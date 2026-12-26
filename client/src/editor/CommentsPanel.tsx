@@ -60,14 +60,21 @@ export function CommentsPanel({ projectId, comments, currentFile, draft, meId, c
       {draft && (
         <div className="comment-thread draft">
           <blockquote>{draft.quote}</blockquote>
-          <textarea autoFocus rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment" onKeyDown={async (e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
-              if (await send(text, draft)) {
-                setText('');
-                onCancelDraft();
+          <textarea
+            autoFocus
+            rows={3}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Add a comment"
+            onKeyDown={async (e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
+                if (await send(text, draft)) {
+                  setText('');
+                  onCancelDraft();
+                }
               }
-            }
-          }} />
+            }}
+          />
           <div className="row end">
             <button className="ghost small" onClick={onCancelDraft}>
               Cancel
@@ -88,9 +95,21 @@ export function CommentsPanel({ projectId, comments, currentFile, draft, meId, c
         </div>
       )}
       <div className="comment-list">
-        {threads.length === 0 && !draft && <p className="muted small pad">No comments here. Select text and press the comment button (or Ctrl+Shift+C) to start one.</p>}
+        {threads.length === 0 && !draft && (
+          <p className="muted small pad">No comments here. Select text and press the comment button (or Ctrl+Shift+C) to start one.</p>
+        )}
         {threads.map((t) => (
-          <Thread key={t[0].threadId} thread={t} projectId={projectId} meId={meId} canResolve={canResolve} isOwner={isOwner} showFile={allFiles} send={send} onFocus={() => onFocusThread(t[0])} />
+          <Thread
+            key={t[0].threadId}
+            thread={t}
+            projectId={projectId}
+            meId={meId}
+            canResolve={canResolve}
+            isOwner={isOwner}
+            showFile={allFiles}
+            send={send}
+            onFocus={() => onFocusThread(t[0])}
+          />
         ))}
       </div>
     </div>
@@ -156,7 +175,10 @@ function Thread({
           }}
         />
         {canResolve && (
-          <button className="small" onClick={() => post(`/api/projects/${projectId}/comments/${root.threadId}/resolve`, { resolved: !root.resolved }).catch(toastError)}>
+          <button
+            className="small"
+            onClick={() => post(`/api/projects/${projectId}/comments/${root.threadId}/resolve`, { resolved: !root.resolved }).catch(toastError)}
+          >
             <Icon name={root.resolved ? 'restore' : 'check'} size={13} /> {root.resolved ? 'Reopen' : 'Resolve'}
           </button>
         )}

@@ -49,14 +49,25 @@ export class Auth {
 
   createUser(input: { username: string; name?: string; email?: string; password: string; admin?: boolean }): UserRow {
     const username = String(input.username ?? '').trim();
-    if (!/^[A-Za-z0-9_.-]{2,40}$/.test(username)) throw Object.assign(new Error('Usernames use 2 to 40 letters, numbers, dots, dashes or underscores'), { status: 400 });
+    if (!/^[A-Za-z0-9_.-]{2,40}$/.test(username))
+      throw Object.assign(new Error('Usernames use 2 to 40 letters, numbers, dots, dashes or underscores'), { status: 400 });
     if (String(input.password ?? '').length < 8) throw Object.assign(new Error('Passwords need at least 8 characters'), { status: 400 });
     const exists = this.db.prepare('SELECT 1 FROM users WHERE username = ?').get(username);
     if (exists) throw Object.assign(new Error('That username is taken'), { status: 409 });
     const id = newId(9);
-    this.db
-      .prepare('INSERT INTO users (id, username, name, email, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, username, String(input.name ?? '').trim().slice(0, 100) || username, String(input.email ?? '').trim().slice(0, 200), hashPassword(input.password), input.admin ? 1 : 0, Date.now());
+    this.db.prepare('INSERT INTO users (id, username, name, email, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      id,
+      username,
+      String(input.name ?? '')
+        .trim()
+        .slice(0, 100) || username,
+      String(input.email ?? '')
+        .trim()
+        .slice(0, 200),
+      hashPassword(input.password),
+      input.admin ? 1 : 0,
+      Date.now(),
+    );
     return this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow;
   }
 
@@ -101,9 +112,8 @@ export class Auth {
     if (this.config.singleUser) return this.singleUser();
     const id = parseCookies(cookieHeader)[COOKIE];
     if (!id) return undefined;
-    const row = this.db
-      .prepare('SELECT u.*, s.expires_at AS s_exp FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?')
-      .get(id) as unknown as (UserRow & { s_exp: number }) | undefined;
+    const row = this.db.prepare('SELECT u.*, s.expires_at AS s_exp FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?').get(id) as unknown as
+      (UserRow & { s_exp: number }) | undefined;
     if (!row || row.s_exp < Date.now()) return undefined;
     const { s_exp: _exp, ...user } = row;
     return user as UserRow;

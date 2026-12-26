@@ -21,7 +21,10 @@ function connect(c: Client, projectId: string, docId: string) {
     }
   }
   const doc = new Y.Doc();
-  const provider = new WebsocketProvider(c.base.replace('http', 'ws') + '/ws/doc', `${projectId}/${docId}`, doc, { WebSocketPolyfill: CookieWS as any, disableBc: true });
+  const provider = new WebsocketProvider(c.base.replace('http', 'ws') + '/ws/doc', `${projectId}/${docId}`, doc, {
+    WebSocketPolyfill: CookieWS as any,
+    disableBc: true,
+  });
   providers.push(provider);
   return { doc, text: doc.getText('content'), provider };
 }

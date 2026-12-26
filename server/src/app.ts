@@ -117,7 +117,11 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
-  app.get('/api/me', requireUser, h((req) => ({ user: publicUser(req.user!) })));
+  app.get(
+    '/api/me',
+    requireUser,
+    h((req) => ({ user: publicUser(req.user!) })),
+  );
 
   app.patch(
     '/api/me',
@@ -188,7 +192,14 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     requireUser,
     h(async (req) => {
       const repos = await GH.listRepos(tokenOf(req.user!));
-      return repos.map((r) => ({ fullName: r.full_name, private: r.private, defaultBranch: r.default_branch, url: r.html_url, updatedAt: r.updated_at, description: r.description }));
+      return repos.map((r) => ({
+        fullName: r.full_name,
+        private: r.private,
+        defaultBranch: r.default_branch,
+        url: r.html_url,
+        updatedAt: r.updated_at,
+        description: r.description,
+      }));
     }),
   );
 
@@ -233,8 +244,16 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   );
 
   // ------------------------------------------------------------ projects
-  app.get('/api/templates', requireUser, h(() => listTemplates()));
-  app.get('/api/projects', requireUser, h((req) => recto.listProjects(req.user!)));
+  app.get(
+    '/api/templates',
+    requireUser,
+    h(() => listTemplates()),
+  );
+  app.get(
+    '/api/projects',
+    requireUser,
+    h((req) => recto.listProjects(req.user!)),
+  );
 
   app.post(
     '/api/projects',
@@ -272,11 +291,13 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/api/join/:token',
     requireUser,
     h((req) => {
-      const link = db.prepare('SELECT * FROM share_links WHERE token = ?').get(String(req.params.token)) as unknown as { project_id: string; role: Role } | undefined;
+      const link = db.prepare('SELECT * FROM share_links WHERE token = ?').get(String(req.params.token)) as unknown as
+        { project_id: string; role: Role } | undefined;
       if (!link) throw new HttpError(404, 'This invite link is no longer valid');
       const current = recto.role(link.project_id, req.user!.id);
       if (!current) db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(link.project_id, req.user!.id, link.role);
-      else if (current === 'viewer' && link.role === 'editor') db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run('editor', link.project_id, req.user!.id);
+      else if (current === 'viewer' && link.role === 'editor')
+        db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run('editor', link.project_id, req.user!.id);
       recto.events.emit(link.project_id, { type: 'members' });
       return { id: link.project_id };
     }),
@@ -291,9 +312,13 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   const own = (req: Request) => recto.require(pid(req), req.user!, 'own');
 
   const members = (projectId: string) =>
-    (db
-      .prepare('SELECT u.id, u.username, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY m.role = \'owner\' DESC, u.name')
-      .all(projectId) as { id: string; username: string; name: string; role: Role }[]).map((m) => ({ ...m, color: colorFor(m.id) }));
+    (
+      db
+        .prepare(
+          "SELECT u.id, u.username, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY m.role = 'owner' DESC, u.name",
+        )
+        .all(projectId) as { id: string; username: string; name: string; role: Role }[]
+    ).map((m) => ({ ...m, color: colorFor(m.id) }));
 
   P.get(
     '/',
@@ -361,7 +386,10 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   );
 
   // ---------------- files
-  P.get('/tree', h((req) => (read(req), recto.tree(pid(req)))));
+  P.get(
+    '/tree',
+    h((req) => (read(req), recto.tree(pid(req)))),
+  );
 
   P.post(
     '/files',
@@ -415,7 +443,10 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       res.setHeader('Content-Type', type);
       // SVG and HTML could run scripts on our origin, so they are always downloads.
       const inline = /^(image\/(png|jpe?g|gif|webp)|application\/pdf|text\/plain)/.test(String(type));
-      res.setHeader('Content-Disposition', `${inline && !req.query.download ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(path.basename(rel))}`);
+      res.setHeader(
+        'Content-Disposition',
+        `${inline && !req.query.download ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(path.basename(rel))}`,
+      );
       res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
       res.sendFile(abs);
     }),
@@ -464,7 +495,10 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
-  P.post('/compile/stop', h((req) => (read(req), recto.stopCompile(pid(req)), { ok: true })));
+  P.post(
+    '/compile/stop',
+    h((req) => (read(req), recto.stopCompile(pid(req)), { ok: true })),
+  );
 
   P.get(
     '/compile',
@@ -498,7 +532,10 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
-  P.delete('/cache', h((req) => (write(req), recto.clearCache(pid(req)), { ok: true })));
+  P.delete(
+    '/cache',
+    h((req) => (write(req), recto.clearCache(pid(req)), { ok: true })),
+  );
 
   P.get(
     '/synctex/forward',
@@ -516,11 +553,20 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
-  P.get('/symbols', h((req) => (read(req), recto.symbols(pid(req)))));
-  P.get('/wordcount', h((req) => (read(req), recto.wordCount(pid(req)))));
+  P.get(
+    '/symbols',
+    h((req) => (read(req), recto.symbols(pid(req)))),
+  );
+  P.get(
+    '/wordcount',
+    h((req) => (read(req), recto.wordCount(pid(req)))),
+  );
 
   // ---------------- history
-  P.get('/history', h(async (req) => (read(req), recto.history(pid(req)))));
+  P.get(
+    '/history',
+    h(async (req) => (read(req), recto.history(pid(req)))),
+  );
 
   P.get(
     '/history/file',
@@ -552,7 +598,10 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   );
 
   // ---------------- sharing
-  P.get('/members', h((req) => (read(req), members(pid(req)))));
+  P.get(
+    '/members',
+    h((req) => (read(req), members(pid(req)))),
+  );
 
   P.post(
     '/members',
@@ -597,7 +646,10 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
-  P.get('/share-links', h((req) => (own(req), db.prepare('SELECT token, role, created_at AS createdAt FROM share_links WHERE project_id = ?').all(pid(req)))));
+  P.get(
+    '/share-links',
+    h((req) => (own(req), db.prepare('SELECT token, role, created_at AS createdAt FROM share_links WHERE project_id = ?').all(pid(req)))),
+  );
 
   P.post(
     '/share-links',
@@ -651,8 +703,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       let quote = '';
       if (req.body?.threadId) {
         const root = db.prepare('SELECT * FROM comments WHERE project_id = ? AND thread_id = ? ORDER BY created_at LIMIT 1').get(pid(req), threadId) as
-          | { file: string; anchor: string; quote: string }
-          | undefined;
+          { file: string; anchor: string; quote: string } | undefined;
         if (!root) throw new HttpError(404, 'Thread not found');
         ({ file, anchor, quote } = root);
       } else {
@@ -682,7 +733,11 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h((req) => {
       write(req);
-      db.prepare('UPDATE comments SET resolved = ? WHERE project_id = ? AND thread_id = ?').run(req.body?.resolved === false ? 0 : 1, pid(req), String(req.params.threadId));
+      db.prepare('UPDATE comments SET resolved = ? WHERE project_id = ? AND thread_id = ?').run(
+        req.body?.resolved === false ? 0 : 1,
+        pid(req),
+        String(req.params.threadId),
+      );
       recto.events.emit(pid(req), { type: 'comments' });
       return { ok: true };
     }),
@@ -692,7 +747,8 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/comments/:commentId',
     h((req) => {
       const { role } = read(req);
-      const c = db.prepare('SELECT * FROM comments WHERE project_id = ? AND id = ?').get(pid(req), String(req.params.commentId)) as unknown as { user_id: string; thread_id: string; id: string } | undefined;
+      const c = db.prepare('SELECT * FROM comments WHERE project_id = ? AND id = ?').get(pid(req), String(req.params.commentId)) as unknown as
+        { user_id: string; thread_id: string; id: string } | undefined;
       if (!c) throw new HttpError(404, 'Comment not found');
       if (c.user_id !== req.user!.id && role !== 'owner') throw new HttpError(403, 'You can only delete your own comments');
       if (c.thread_id === c.id) db.prepare('DELETE FROM comments WHERE project_id = ? AND thread_id = ?').run(pid(req), c.id);
@@ -702,8 +758,40 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
+  // ---------------- chat
+  P.get(
+    '/chat',
+    h((req) => {
+      read(req);
+      const rows = db
+        .prepare(
+          `SELECT c.id, c.body, c.created_at AS createdAt, u.id AS userId, u.name AS userName FROM chat c JOIN users u ON u.id = c.user_id
+           WHERE c.project_id = ? ORDER BY c.created_at DESC LIMIT 300`,
+        )
+        .all(pid(req)) as unknown as { userId: string }[];
+      return rows.reverse().map((r) => ({ ...r, color: colorFor(r.userId) }));
+    }),
+  );
+
+  P.post(
+    '/chat',
+    json,
+    h((req) => {
+      read(req);
+      const body = str(req.body?.body, 'body').trim().slice(0, 4000);
+      if (!body) throw new HttpError(400, 'Write a message first');
+      const id = newId(9);
+      db.prepare('INSERT INTO chat (id, project_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)').run(id, pid(req), req.user!.id, body, Date.now());
+      recto.events.emit(pid(req), { type: 'chat', from: req.user!.id });
+      return { id };
+    }),
+  );
+
   // ---------------- GitHub sync
-  P.get('/sync', h(async (req) => (read(req), recto.syncStatus(pid(req), req.user!, req.query.fetch === '1'))));
+  P.get(
+    '/sync',
+    h(async (req) => (read(req), recto.syncStatus(pid(req), req.user!, req.query.fetch === '1'))),
+  );
 
   P.post(
     '/sync/link',
@@ -728,7 +816,10 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
-  P.delete('/sync/link', h(async (req) => (write(req), await recto.unlinkRemote(pid(req)), { ok: true })));
+  P.delete(
+    '/sync/link',
+    h(async (req) => (write(req), await recto.unlinkRemote(pid(req)), { ok: true })),
+  );
 
   P.post(
     '/sync',
@@ -751,8 +842,14 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     }),
   );
 
-  P.post('/sync/finish', h(async (req) => (write(req), recto.finishMerge(pid(req), req.user!))));
-  P.post('/sync/abort', h(async (req) => (write(req), await recto.abortMerge(pid(req)), recto.syncStatus(pid(req), req.user!))));
+  P.post(
+    '/sync/finish',
+    h(async (req) => (write(req), recto.finishMerge(pid(req), req.user!))),
+  );
+  P.post(
+    '/sync/abort',
+    h(async (req) => (write(req), await recto.abortMerge(pid(req)), recto.syncStatus(pid(req), req.user!))),
+  );
 
   // ------------------------------------------------------------ errors and client
   app.use('/api', (_req, res) => {
@@ -771,10 +868,21 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const status =
-      err instanceof HttpError ? err.status : err instanceof PathError ? err.status : err instanceof GH.GitHubError ? (err.status === 401 ? 400 : 502) : ((err as { status?: number }).status ?? 500);
+      err instanceof HttpError
+        ? err.status
+        : err instanceof PathError
+          ? err.status
+          : err instanceof GH.GitHubError
+            ? err.status === 401
+              ? 400
+              : 502
+            : ((err as { status?: number }).status ?? 500);
     if (status >= 500) console.error(err);
     const message = err instanceof Error ? err.message : 'Something went wrong';
-    if (!res.headersSent) res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) && !(err instanceof GH.GitHubError) ? `Server error: ${message}` : message });
+    if (!res.headersSent)
+      res
+        .status(status)
+        .json({ error: status >= 500 && !(err instanceof HttpError) && !(err instanceof GH.GitHubError) ? `Server error: ${message}` : message });
   });
 
   return app;

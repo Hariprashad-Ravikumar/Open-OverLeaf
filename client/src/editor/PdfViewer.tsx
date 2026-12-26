@@ -169,7 +169,12 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Pro
         <button className="icon-btn" onClick={() => zoomBy(1.15)} title="Zoom in" aria-label="Zoom in">
           <Icon name="zoomIn" />
         </button>
-        <button className={`icon-btn ${zoom === 'width' ? 'on' : ''}`} onClick={() => setZoom(zoom === 'width' ? 'page' : 'width')} title={zoom === 'width' ? 'Fit page' : 'Fit width'} aria-label="Fit">
+        <button
+          className={`icon-btn ${zoom === 'width' ? 'on' : ''}`}
+          onClick={() => setZoom(zoom === 'width' ? 'page' : 'width')}
+          title={zoom === 'width' ? 'Fit page' : 'Fit width'}
+          aria-label="Fit"
+        >
           <Icon name="fit" />
         </button>
         {dark && (
@@ -302,7 +307,16 @@ function PdfPage({
       <canvas ref={canvasRef} style={{ width: size.width * scale, height: size.height * scale }} />
       <div className="textLayer" ref={textRef} />
       {marks.map((b, i) => (
-        <div key={i} className="synctex-mark" style={{ left: b.h * scale - 2, top: (b.v - b.height) * scale - 2, width: Math.max(b.width * scale, 20) + 4, height: Math.max(b.height * scale, 10) + 4 }} />
+        <div
+          key={i}
+          className="synctex-mark"
+          style={{
+            left: b.h * scale - 2,
+            top: (b.v - b.height) * scale - 2,
+            width: Math.max(b.width * scale, 20) + 4,
+            height: Math.max(b.height * scale, 10) + 4,
+          }}
+        />
       ))}
     </div>
   );

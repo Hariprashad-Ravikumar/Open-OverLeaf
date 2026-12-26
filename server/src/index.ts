@@ -7,14 +7,6 @@ import { createApp, VERSION } from './app.js';
 import { attachWebSockets } from './ws.js';
 import { detectTex } from './compile.js';
 
-// node:sqlite prints an "experimental" warning on Node 22; it is stable enough for our use.
-const emit = process.emitWarning.bind(process);
-process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-  const text = typeof warning === 'string' ? warning : warning.message;
-  if (/SQLite is an experimental feature/.test(text)) return;
-  return (emit as (...a: unknown[]) => void)(warning, ...rest);
-}) as typeof process.emitWarning;
-
 export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = {}) {
   const config = { ...loadConfig(), ...overrides };
   const db = openDb(config.dataDir);

@@ -1,0 +1,18 @@
+services:
+  recto:
+    build: .
+    image: recto
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:3210:3210'
+    volumes:
+      - recto-data:/data
+    environment:
+      # Let people create their own accounts. The first account is always the admin.
+      RECTO_ALLOW_SIGNUP: 'false'
+      # Set to "true" when Recto sits behind HTTPS.
+      RECTO_SECURE_COOKIES: 'false'
+      RECTO_COMPILE_TIMEOUT: '120'
+
+volumes:
+  recto-data:

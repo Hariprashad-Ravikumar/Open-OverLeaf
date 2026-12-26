@@ -59,7 +59,15 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
     });
 
   return (
-    <Modal title={<><Icon name="github" /> GitHub sync</>} onClose={onClose} wide>
+    <Modal
+      title={
+        <>
+          <Icon name="github" /> GitHub sync
+        </>
+      }
+      onClose={onClose}
+      wide
+    >
       {!st ? (
         <div className="center-pad">
           <Spinner /> Checking the repository...
@@ -113,13 +121,18 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
             <div className="change-list">
               {st.changes.map((c) => (
                 <div key={c.path} className="change-row">
-                  <span className={`dot ${c.change}`} /> <span className="mono">{c.path}</span> <span className="muted small">{CHANGE_LABEL[c.change] ?? c.change}</span>
+                  <span className={`dot ${c.change}`} /> <span className="mono">{c.path}</span>{' '}
+                  <span className="muted small">{CHANGE_LABEL[c.change] ?? c.change}</span>
                 </div>
               ))}
             </div>
           )}
 
-          {result?.state === 'ok' && <div className="banner ok inline"><Icon name="check" /> {result.message}</div>}
+          {result?.state === 'ok' && (
+            <div className="banner ok inline">
+              <Icon name="check" /> {result.message}
+            </div>
+          )}
 
           {!readOnly && (
             <>
@@ -139,7 +152,8 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
                 </button>
               </div>
               <p className="muted small">
-                Sync commits your edits under your name, merges what co-authors pushed, and pushes the result to <b>{st.branch}</b>. If someone pushed while you were syncing, Recto merges again and retries. Pull only also commits your current edits first, so git can merge them.
+                Sync commits your edits under your name, merges what co-authors pushed, and pushes the result to <b>{st.branch}</b>. If someone pushed while you
+                were syncing, Recto merges again and retries. Pull only also commits your current edits first, so git can merge them.
               </p>
               <details className="small">
                 <summary>Link settings</summary>
@@ -166,17 +180,37 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
   );
 }
 
-function LinkForm({ projectId, projectName, hasToken, readOnly, onLinked }: { projectId: string; projectName: string; hasToken: boolean; readOnly: boolean; onLinked: (s: SyncStatus) => void }) {
+function LinkForm({
+  projectId,
+  projectName,
+  hasToken,
+  readOnly,
+  onLinked,
+}: {
+  projectId: string;
+  projectName: string;
+  hasToken: boolean;
+  readOnly: boolean;
+  onLinked: (s: SyncStatus) => void;
+}) {
   const [mode, setMode] = useState<'existing' | 'new'>(hasToken ? 'new' : 'existing');
   const [remote, setRemote] = useState('');
   const [branch, setBranch] = useState('main');
-  const [name, setName] = useState(projectName.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'paper');
+  const [name, setName] = useState(
+    projectName
+      .replace(/[^\w.-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 80) || 'paper',
+  );
   const [priv, setPriv] = useState(true);
   const [busy, setBusy] = useState(false);
   const [repos, setRepos] = useState<{ fullName: string; private: boolean; defaultBranch: string }[] | null>(null);
 
   useEffect(() => {
-    if (hasToken) get('/api/github/repos').then(setRepos).catch(() => setRepos([]));
+    if (hasToken)
+      get('/api/github/repos')
+        .then(setRepos)
+        .catch(() => setRepos([]));
   }, [hasToken]);
 
   if (readOnly) return <p>This project is not linked to a repository. The owner or an editor can link it.</p>;
@@ -209,7 +243,8 @@ function LinkForm({ projectId, projectName, hasToken, readOnly, onLinked }: { pr
   return (
     <div className="link-form">
       <p>
-        Link this project to a git repository. Each co-author can then work in their own Recto, or in any editor with plain git, and you all meet in the repository. Recto commits under your name, pulls their commits and merges them.
+        Link this project to a git repository. Each co-author can then work in their own Recto, or in any editor with plain git, and you all meet in the
+        repository. Recto commits under your name, pulls their commits and merges them.
       </p>
       <div className="seg">
         <button className={mode === 'new' ? 'active' : ''} onClick={() => setMode('new')}>
@@ -237,7 +272,8 @@ function LinkForm({ projectId, projectName, hasToken, readOnly, onLinked }: { pr
           </>
         ) : (
           <p className="note">
-            To create repositories, add a GitHub token in <a href="/account">your account settings</a>. You can also create an empty repository on GitHub yourself and link it with the other option.
+            To create repositories, add a GitHub token in <a href="/account">your account settings</a>. You can also create an empty repository on GitHub
+            yourself and link it with the other option.
           </p>
         )
       ) : (
@@ -266,8 +302,15 @@ function LinkForm({ projectId, projectName, hasToken, readOnly, onLinked }: { pr
               ))}
             </div>
           )}
-          {!hasToken && <p className="muted small">Public repositories can be pulled without a token. To push, or to use private repositories, add a GitHub token in your account settings.</p>}
-          <p className="muted small">If the repository already has files, the first sync merges them with this project. To start from a repository's files instead, use Import from GitHub on the projects page.</p>
+          {!hasToken && (
+            <p className="muted small">
+              Public repositories can be pulled without a token. To push, or to use private repositories, add a GitHub token in your account settings.
+            </p>
+          )}
+          <p className="muted small">
+            If the repository already has files, the first sync merges them with this project. To start from a repository's files instead, use Import from
+            GitHub on the projects page.
+          </p>
           <div className="row end">
             <button className="primary" onClick={link} disabled={busy || !remote.trim()}>
               {busy ? <Spinner /> : <Icon name="link" />} Link repository
@@ -301,7 +344,8 @@ function ConflictView({
   return (
     <div className="conflict-view">
       <div className="banner warn inline">
-        <Icon name="alert" /> Your edits and a co-author's edits changed the same lines. For each file, keep your version, keep theirs, or open it and combine both by hand.
+        <Icon name="alert" /> Your edits and a co-author's edits changed the same lines. For each file, keep your version, keep theirs, or open it and combine
+        both by hand.
       </div>
       {st.conflicts.length > 0 ? (
         <div className="conflict-list">
@@ -318,13 +362,19 @@ function ConflictView({
               <button className="small" onClick={() => onOpenFile(f)}>
                 <Icon name="edit" size={13} /> Edit
               </button>
-              <button className="small primary" onClick={() => resolve(f, 'edited')} disabled={!!busy} title="Use the file as it is now. Remove the <<<<<<< ======= >>>>>>> markers first.">
+              <button
+                className="small primary"
+                onClick={() => resolve(f, 'edited')}
+                disabled={!!busy}
+                title="Use the file as it is now. Remove the <<<<<<< ======= >>>>>>> markers first."
+              >
                 Mark fixed
               </button>
             </div>
           ))}
           <p className="muted small">
-            When you edit by hand, the file shows both versions between <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> and <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code> markers. Keep what you want, delete the markers, then press Mark fixed.
+            When you edit by hand, the file shows both versions between <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> and <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>{' '}
+            markers. Keep what you want, delete the markers, then press Mark fixed.
           </p>
         </div>
       ) : (

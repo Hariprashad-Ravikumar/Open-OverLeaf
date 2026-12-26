@@ -147,7 +147,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       const view = viewRef.current;
       if (!view) return;
       const l = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)));
-      view.dispatch({ selection: select ? EditorSelection.range(l.from, l.to) : EditorSelection.cursor(l.from), effects: EditorView.scrollIntoView(l.from, { y: 'center' }) });
+      view.dispatch({
+        selection: select ? EditorSelection.range(l.from, l.to) : EditorSelection.cursor(l.from),
+        effects: EditorView.scrollIntoView(l.from, { y: 'center' }),
+      });
       view.focus();
     },
     selectRange(from, to) {
@@ -247,7 +250,16 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           () => propsRef.current.onCompile(),
           () => propsRef.current.onComment(),
         ),
-        keymap.of([{ key: 'Mod-/', run: toggleComment }, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...foldKeymap, ...completionKeymap, ...yUndoManagerKeymap, indentWithTab]),
+        keymap.of([
+          { key: 'Mod-/', run: toggleComment },
+          ...closeBracketsKeymap,
+          ...defaultKeymap,
+          ...searchKeymap,
+          ...foldKeymap,
+          ...completionKeymap,
+          ...yUndoManagerKeymap,
+          indentWithTab,
+        ]),
         yCollab(ytext, provider!.awareness, { undoManager }),
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),

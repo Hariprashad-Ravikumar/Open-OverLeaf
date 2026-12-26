@@ -46,7 +46,12 @@ test('SyncTeX maps source to PDF and back', async () => {
 });
 
 test('errors come back with file, line and a hint', async () => {
-  await c.call('PUT', `/api/projects/${id}/upload?path=broken.tex`, Buffer.from('\\documentclass{article}\n\\begin{document}\nHello\n\\badcommand\nx_1\n\\end{document}\n'), true);
+  await c.call(
+    'PUT',
+    `/api/projects/${id}/upload?path=broken.tex`,
+    Buffer.from('\\documentclass{article}\n\\begin{document}\nHello\n\\badcommand\nx_1\n\\end{document}\n'),
+    true,
+  );
   await c.call('PATCH', `/api/projects/${id}`, { mainFile: 'broken.tex' });
   const r = await c.call('POST', `/api/projects/${id}/compile`, {});
   assert.equal(r.status, 'failure');
@@ -64,7 +69,15 @@ test('errors come back with file, line and a hint', async () => {
 test('a document with \\include in subfolders compiles', async () => {
   const { id: tid } = await c.call('POST', '/api/projects', { name: 'Thesis', template: 'thesis' });
   const r = await c.call('POST', `/api/projects/${tid}/compile`, {});
-  assert.equal(r.status, 'success', JSON.stringify(r.entries.filter((e: any) => e.severity !== 'typesetting'), null, 1));
+  assert.equal(
+    r.status,
+    'success',
+    JSON.stringify(
+      r.entries.filter((e: any) => e.severity !== 'typesetting'),
+      null,
+      1,
+    ),
+  );
   const back = await c.call('GET', `/api/projects/${tid}/synctex/forward?file=chapters/background.tex&line=5`);
   assert.ok(back.length >= 1);
   const wc = await c.call('GET', `/api/projects/${tid}/wordcount`);
@@ -82,11 +95,34 @@ test('xelatex and the slides template work', async () => {
 
 test('a missing package gets an install hint and shell escape is off', async () => {
   const { id: xid } = await c.call('POST', '/api/projects', { name: 'X', template: 'blank' });
-  await c.call('PUT', `/api/projects/${xid}/upload?path=main.tex`, Buffer.from('\\documentclass{article}\n\\usepackage{doesnotexist}\n\\begin{document}\n\\immediate\\write18{touch pwned}\nHi\n\\end{document}\n'), true);
+  await c.call(
+    'PUT',
+    `/api/projects/${xid}/upload?path=main.tex`,
+    Buffer.from('\\documentclass{article}\n\\usepackage{doesnotexist}\n\\begin{document}\n\\immediate\\write18{touch pwned}\nHi\n\\end{document}\n'),
+    true,
+  );
   const r = await c.call('POST', `/api/projects/${xid}/compile`, {});
   const e = r.entries.find((x: any) => /doesnotexist\.sty/.test(x.message));
   assert.ok(e, JSON.stringify(r.entries));
   assert.match(e.hint, /tlmgr install doesnotexist/);
   const tree = await c.call('GET', `/api/projects/${xid}/tree`);
   assert.ok(!tree.some((f: any) => f.path === 'pwned'));
+});
+
+test('documents cannot read files outside the project', async () => {
+  const { id: sid } = await c.call('POST', '/api/projects', { name: 'Snoop', template: 'blank' });
+  await c.call(
+    'PUT',
+    `/api/projects/${sid}/upload?path=main.tex`,
+    Buffer.from('\\documentclass{article}\n\\begin{document}\n\\input{/etc/hostname}\n\\input{../../recto.db}\n\\end{document}\n'),
+    true,
+  );
+  const r = await c.call('POST', `/api/projects/${sid}/compile`, {});
+  const errs = r.entries
+    .filter((e: any) => e.severity === 'error')
+    .map((e: any) => e.message)
+    .join('\n');
+  assert.match(errs, /not found|can't|not allowed|forbidden/i, errs);
+  const text = await (await c.fetchRaw(`/api/projects/${sid}/output.log`)).text();
+  assert.ok(!text.includes('SQLite format'), 'database was not read');
 });

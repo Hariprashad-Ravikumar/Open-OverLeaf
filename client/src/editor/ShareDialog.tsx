@@ -2,7 +2,19 @@ import { useEffect, useState } from 'react';
 import { del, get, patch, post, type Member } from '../api';
 import { Avatar, Icon, Modal, copyText, toastError } from '../components/ui';
 
-export function ShareDialog({ projectId, isOwner, members, meId, onClose }: { projectId: string; isOwner: boolean; members: Member[]; meId: string; onClose: () => void }) {
+export function ShareDialog({
+  projectId,
+  isOwner,
+  members,
+  meId,
+  onClose,
+}: {
+  projectId: string;
+  isOwner: boolean;
+  members: Member[];
+  meId: string;
+  onClose: () => void;
+}) {
   const [list, setList] = useState(members);
   const [username, setUsername] = useState('');
   const [role, setRole] = useState<'editor' | 'viewer'>('editor');
@@ -10,14 +22,19 @@ export function ShareDialog({ projectId, isOwner, members, meId, onClose }: { pr
 
   useEffect(() => setList(members), [members]);
   useEffect(() => {
-    if (isOwner) get(`/api/projects/${projectId}/share-links`).then(setLinks).catch(() => {});
+    if (isOwner)
+      get(`/api/projects/${projectId}/share-links`)
+        .then(setLinks)
+        .catch(() => {});
   }, [isOwner]);
 
   const linkUrl = (t: string) => `${location.origin}/join/${t}`;
 
   return (
     <Modal title="Share" onClose={onClose}>
-      <p className="muted small">People with an account on this Recto server can edit with you live. Co-authors on their own Recto, or using git, work through GitHub sync instead.</p>
+      <p className="muted small">
+        People with an account on this Recto server can edit with you live. Co-authors on their own Recto, or using git, work through GitHub sync instead.
+      </p>
       {isOwner && (
         <div className="row">
           <input placeholder="Their username on this server" value={username} onChange={(e) => setUsername(e.target.value)} aria-label="Username" />

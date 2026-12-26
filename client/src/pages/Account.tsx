@@ -48,7 +48,10 @@ export function AccountPage({ session }: { session: Session }) {
 
         <section className="card">
           <h2>Profile</h2>
-          <p className="muted">Your name and email go into the git commits you make from Recto. To have commits count on your GitHub profile, use an email that is on your GitHub account, or your GitHub no-reply address.</p>
+          <p className="muted">
+            Your name and email go into the git commits you make from Recto. To have commits count on your GitHub profile, use an email that is on your GitHub
+            account, or your GitHub no-reply address.
+          </p>
           <div className="grid2">
             <label>
               Name
@@ -89,9 +92,7 @@ export function AccountPage({ session }: { session: Session }) {
             </div>
           ) : (
             <>
-              <p>
-                Recto talks to GitHub with a personal access token that you create. It is stored encrypted on this server and used only for your own syncs.
-              </p>
+              <p>Recto talks to GitHub with a personal access token that you create. It is stored encrypted on this server and used only for your own syncs.</p>
               <ol className="steps">
                 <li>
                   Open{' '}
@@ -102,19 +103,29 @@ export function AccountPage({ session }: { session: Session }) {
                 </li>
                 <li>Pick the repositories Recto may use (or all of them).</li>
                 <li>
-                  Under <b>Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>. To create repositories from Recto, use a classic token with the <code>repo</code> scope instead.
+                  Under <b>Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>. To create repositories from Recto, use a classic token with
+                  the <code>repo</code> scope instead.
                 </li>
                 <li>Paste the token here.</li>
               </ol>
               <div className="row">
-                <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="github_pat_..." aria-label="GitHub token" autoComplete="off" />
+                <input
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="github_pat_..."
+                  aria-label="GitHub token"
+                  autoComplete="off"
+                />
                 <button className="primary" onClick={saveToken} disabled={!token.trim() || busy}>
                   {busy ? <Spinner /> : null} Connect
                 </button>
               </div>
             </>
           )}
-          <p className="muted small">Not on GitHub? Any git server works. Link a project with an SSH URL and Recto uses the SSH keys of the account it runs under.</p>
+          <p className="muted small">
+            Not on GitHub? Any git server works. Link a project with an SSH URL and Recto uses the SSH keys of the account it runs under.
+          </p>
         </section>
 
         {!session.status.singleUser && (
@@ -154,8 +165,12 @@ export function AccountPage({ session }: { session: Session }) {
         <section className="card">
           <h2>About this server</h2>
           <p className="muted small">
-            Recto {session.status.version}. {session.status.tex.version ?? 'TeX not found.'}{' '}
-            Engines: {Object.entries(session.status.tex.engines).filter(([, ok]) => ok).map(([e]) => e).join(', ') || 'none'}.
+            Recto {session.status.version}. {session.status.tex.version ?? 'TeX not found.'} Engines:{' '}
+            {Object.entries(session.status.tex.engines)
+              .filter(([, ok]) => ok)
+              .map(([e]) => e)
+              .join(', ') || 'none'}
+            .
           </p>
         </section>
       </main>

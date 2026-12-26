@@ -10,6 +10,7 @@ import { HistoryView } from './HistoryView';
 import { SyncDialog } from './SyncDialog';
 import { ShareDialog } from './ShareDialog';
 import { CommentsPanel } from './CommentsPanel';
+import { ChatPanel } from './ChatPanel';
 import { parseOutline } from './latex';
 import type { Session } from '../main';
 
@@ -64,6 +65,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'settings' | 'words'>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [showChat, setShowChat] = useState(false);
+  const [chatVersion, setChatVersion] = useState(0);
+  const [unread, setUnread] = useState(0);
+  const showChatRef = useRef(false);
+  showChatRef.current = showChat;
   const [comments, setComments] = useState<Comment[]>([]);
   const [draft, setDraft] = useState<{ file: string; anchor: string; quote: string } | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 0 });
@@ -84,6 +90,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const textChangedSinceCompile = useRef(false);
 
   const readOnly = project?.role === 'viewer';
+  const meRef = useRef<string | undefined>(undefined);
+  meRef.current = project?.me.id;
   const fileEntry = tree.find((e) => e.path === file);
 
   // ------------------------------------------------------------ loading
@@ -94,7 +102,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       setTree(p.tree);
       setMembers(p.members);
       document.title = `${p.name} · Recto`;
-      setFile((f) => (f && p.tree.some((e) => e.path === f) ? f : p.tree.some((e) => e.path === p.mainFile) ? p.mainFile : (p.tree.find((e) => e.text)?.path ?? null)));
+      setFile((f) =>
+        f && p.tree.some((e) => e.path === f) ? f : p.tree.some((e) => e.path === p.mainFile) ? p.mainFile : (p.tree.find((e) => e.text)?.path ?? null),
+      );
       return p;
     } catch (e) {
       setLoadError((e as Error).message);
@@ -102,10 +112,34 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     }
   }, [projectId]);
 
-  const loadTree = useCallback(() => get<TreeEntry[]>(`/api/projects/${projectId}/tree`).then(setTree).catch(() => {}), [projectId]);
-  const loadComments = useCallback(() => get<Comment[]>(`/api/projects/${projectId}/comments`).then(setComments).catch(() => {}), [projectId]);
-  const loadSymbols = useCallback(() => get<Symbols>(`/api/projects/${projectId}/symbols`).then((s) => (symbolsRef.current = s)).catch(() => {}), [projectId]);
-  const loadSync = useCallback(() => get<SyncStatus>(`/api/projects/${projectId}/sync`).then(setSync).catch(() => {}), [projectId]);
+  const loadTree = useCallback(
+    () =>
+      get<TreeEntry[]>(`/api/projects/${projectId}/tree`)
+        .then(setTree)
+        .catch(() => {}),
+    [projectId],
+  );
+  const loadComments = useCallback(
+    () =>
+      get<Comment[]>(`/api/projects/${projectId}/comments`)
+        .then(setComments)
+        .catch(() => {}),
+    [projectId],
+  );
+  const loadSymbols = useCallback(
+    () =>
+      get<Symbols>(`/api/projects/${projectId}/symbols`)
+        .then((s) => (symbolsRef.current = s))
+        .catch(() => {}),
+    [projectId],
+  );
+  const loadSync = useCallback(
+    () =>
+      get<SyncStatus>(`/api/projects/${projectId}/sync`)
+        .then(setSync)
+        .catch(() => {}),
+    [projectId],
+  );
 
   useEffect(() => {
     loadProject().then((p) => {
@@ -152,17 +186,24 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             loadProject();
             break;
           case 'members':
-            get<Member[]>(`/api/projects/${projectId}/members`).then(setMembers).catch(() => {});
+            get<Member[]>(`/api/projects/${projectId}/members`)
+              .then(setMembers)
+              .catch(() => {});
             break;
           case 'comments':
             loadComments();
+            break;
+          case 'chat':
+            setChatVersion((v) => v + 1);
+            if (!showChatRef.current && ev.from !== meRef.current) setUnread((n) => n + 1);
             break;
           case 'compile':
             if (ev.state === 'running') setCompileState('running');
             else {
               setCompileState('idle');
               // Someone else's compile also refreshes our preview.
-              if (!compiling.current) get<CompileResult>(`/api/projects/${projectId}/compile`).then((r) => r && (setResult(r), r.pdf && setPdfBuild(r.buildId)));
+              if (!compiling.current)
+                get<CompileResult>(`/api/projects/${projectId}/compile`).then((r) => r && (setResult(r), r.pdf && setPdfBuild(r.buildId)));
             }
             break;
           case 'sync':
@@ -280,7 +321,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const forwardSearch = async () => {
     if (!file) return;
     try {
-      const boxes = await get<PdfBox[]>(`/api/projects/${projectId}/synctex/forward?file=${encodeURIComponent(file)}&line=${cursor.line}&column=${cursor.column}`);
+      const boxes = await get<PdfBox[]>(
+        `/api/projects/${projectId}/synctex/forward?file=${encodeURIComponent(file)}&line=${cursor.line}&column=${cursor.column}`,
+      );
       if (!boxes.length) return toast('That line is not in the PDF. Compile first, or move to a line with text.');
       setRightTab('pdf');
       if (view === 'editor') setView('split');
@@ -445,7 +488,20 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         </div>
         <button className={`ghost ${showComments ? 'on' : ''}`} onClick={() => setShowComments(!showComments)} title="Comments">
           <Icon name="comment" /> <span className="label">Comments</span>
-          {comments.filter((c) => c.id === c.threadId && !c.resolved).length > 0 && <span className="count">{comments.filter((c) => c.id === c.threadId && !c.resolved).length}</span>}
+          {comments.filter((c) => c.id === c.threadId && !c.resolved).length > 0 && (
+            <span className="count">{comments.filter((c) => c.id === c.threadId && !c.resolved).length}</span>
+          )}
+        </button>
+        <button
+          className={`ghost ${showChat ? 'on' : ''}`}
+          onClick={() => {
+            setShowChat(!showChat);
+            setUnread(0);
+          }}
+          title="Chat"
+        >
+          <Icon name="chat" /> <span className="label">Chat</span>
+          {unread > 0 && <span className="count">{unread}</span>}
         </button>
         <button className={`ghost ${showHistory ? 'on' : ''}`} onClick={() => setShowHistory(!showHistory)} title="History">
           <Icon name="history" /> <span className="label">History</span>
@@ -552,7 +608,12 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               {showEditor && (
                 <div className="editor-pane" style={{ flexBasis: showPdf ? `${split * 100}%` : '100%' }}>
                   <div className="editor-tabbar">
-                    <button className="icon-btn" onClick={() => setShowSide(!showSide)} title={showSide ? 'Hide files' : 'Show files'} aria-label="Toggle file panel">
+                    <button
+                      className="icon-btn"
+                      onClick={() => setShowSide(!showSide)}
+                      title={showSide ? 'Hide files' : 'Show files'}
+                      aria-label="Toggle file panel"
+                    >
                       <Icon name={showSide ? 'chevronLeft' : 'chevronRight'} size={14} />
                     </button>
                     <span className="crumbs">{file ?? 'No file open'}</span>
@@ -619,6 +680,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                         }}
                       />
                     )}
+                    {showChat && <ChatPanel projectId={projectId} version={chatVersion} meId={project.me.id} onClose={() => setShowChat(false)} />}
                   </div>
                 </div>
               )}
@@ -637,13 +699,25 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                     <div className="spacer" />
                     {result && compileState === 'idle' && (
                       <span className={`compile-status ${result.status}`}>
-                        {result.status === 'success' ? 'Up to date' : result.status === 'failure' ? 'Compiled with errors' : result.status === 'timeout' ? 'Timed out' : 'Failed'}
+                        {result.status === 'success'
+                          ? 'Up to date'
+                          : result.status === 'failure'
+                            ? 'Compiled with errors'
+                            : result.status === 'timeout'
+                              ? 'Timed out'
+                              : 'Failed'}
                       </span>
                     )}
                   </div>
                   <div className="preview-body">
                     <div style={{ display: rightTab === 'pdf' ? 'contents' : 'none' }}>
-                      <PdfViewer url={pdfUrl} downloadUrl={`/api/projects/${projectId}/output.pdf?download=1`} highlight={highlight} onBackward={backwardSearch} dark={theme === 'dark'} />
+                      <PdfViewer
+                        url={pdfUrl}
+                        downloadUrl={`/api/projects/${projectId}/output.pdf?download=1`}
+                        highlight={highlight}
+                        onBackward={backwardSearch}
+                        dark={theme === 'dark'}
+                      />
                     </div>
                     {rightTab === 'logs' && (
                       <LogPanel
@@ -686,10 +760,30 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       </footer>
 
       {dialog === 'sync' && (
-        <SyncDialog projectId={projectId} projectName={project.name} readOnly={readOnly} onClose={() => (setDialog(null), loadSync())} onOpenFile={(p) => (setDialog(null), openFile(p))} onStatus={setSync} />
+        <SyncDialog
+          projectId={projectId}
+          projectName={project.name}
+          readOnly={readOnly}
+          onClose={() => (setDialog(null), loadSync())}
+          onOpenFile={(p) => (setDialog(null), openFile(p))}
+          onStatus={setSync}
+        />
       )}
-      {dialog === 'share' && <ShareDialog projectId={projectId} isOwner={project.role === 'owner'} members={members} meId={project.me.id} onClose={() => setDialog(null)} />}
-      {dialog === 'settings' && <SettingsDialog project={project} tree={tree} prefs={prefs} setPrefs={setPrefs} readOnly={readOnly} onClose={() => setDialog(null)} onSaved={loadProject} session={session} />}
+      {dialog === 'share' && (
+        <ShareDialog projectId={projectId} isOwner={project.role === 'owner'} members={members} meId={project.me.id} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'settings' && (
+        <SettingsDialog
+          project={project}
+          tree={tree}
+          prefs={prefs}
+          setPrefs={setPrefs}
+          readOnly={readOnly}
+          onClose={() => setDialog(null)}
+          onSaved={loadProject}
+          session={session}
+        />
+      )}
       {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}
     </div>
   );
@@ -842,7 +936,9 @@ function WordCountDialog({ projectId, onClose }: { projectId: string; onClose: (
               <div>math blocks</div>
             </div>
           </div>
-          <p className="muted small">Counted from the main document and every file it brings in with \input or \include: {wc.files.join(', ')}. Commands, comments and math are left out.</p>
+          <p className="muted small">
+            Counted from the main document and every file it brings in with \input or \include: {wc.files.join(', ')}. Commands, comments and math are left out.
+          </p>
         </>
       )}
     </Modal>

@@ -177,7 +177,7 @@ export class Recto {
       updatedAt: r.updated_at,
       createdAt: r.created_at,
       trashed: !!r.trashed,
-      remote: r.remote_url ? repoWebUrl(r.remote_url) ?? r.remote_url : null,
+      remote: r.remote_url ? (repoWebUrl(r.remote_url) ?? r.remote_url) : null,
       online: this.events.online(r.id).length,
     }));
   }
@@ -223,12 +223,23 @@ export class Recto {
 
   async importZip(owner: UserRow, name: string, zip: Uint8Array): Promise<ProjectRow> {
     let files: Record<string, Uint8Array>;
+    let unpacked = 0;
     try {
-      files = unzipSync(zip);
-    } catch {
+      // Check sizes before inflating anything, so a zip bomb cannot fill the memory.
+      files = unzipSync(zip, {
+        filter: (f) => {
+          unpacked += f.originalSize;
+          if (unpacked > 500 * 1024 * 1024) throw new HttpError(400, 'The archive is larger than 500 MB unpacked');
+          return true;
+        },
+      });
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
       throw new HttpError(400, 'That file is not a valid zip archive');
     }
-    const entries = Object.entries(files).filter(([p]) => !p.endsWith('/') && !p.startsWith('__MACOSX/') && !p.split('/').some((s) => s === '.DS_Store' || s === '.git'));
+    const entries = Object.entries(files).filter(
+      ([p]) => !p.endsWith('/') && !p.startsWith('__MACOSX/') && !p.split('/').some((s) => s === '.DS_Store' || s === '.git'),
+    );
     if (!entries.length) throw new HttpError(400, 'The zip archive is empty');
     // Drop a single top-level folder, as most zips of a project have one.
     const tops = new Set(entries.map(([p]) => p.split('/')[0]));
@@ -236,10 +247,7 @@ export class Recto {
     const project = this.insertProject(owner, name, 'main.tex');
     const dir = this.dir(project.id);
     await G.initRepo(dir);
-    let total = 0;
     for (const [p, data] of entries) {
-      total += data.length;
-      if (total > 500 * 1024 * 1024) throw new HttpError(400, 'The archive is larger than 500 MB unpacked');
       let rel: string;
       try {
         rel = cleanRelPath(p.slice(strip.length));
@@ -260,7 +268,8 @@ export class Recto {
     const token = this.githubToken(owner);
     try {
       fs.mkdirSync(path.dirname(dir), { recursive: true });
-      const args = ['clone', '--quiet', ...(branch ? ['--branch', branch] : []), url, dir];
+      // core.symlinks=false: a symlink committed by someone else becomes a plain file, so it can't point TeX at server files.
+      const args = ['-c', 'core.symlinks=false', 'clone', '--quiet', ...(branch ? ['--branch', branch] : []), url, dir];
       await G.git(path.dirname(dir), args, { env: G.tokenAuthEnv(url, token), timeoutMs: 5 * 60_000 });
     } catch (e) {
       this.db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
@@ -268,6 +277,7 @@ export class Recto {
       throw new HttpError(400, cloneHint(e, url, !!token));
     }
     await G.git(dir, ['config', 'core.autocrlf', 'false']);
+    await G.git(dir, ['config', 'core.symlinks', 'false']);
     const realBranch = await G.currentBranch(dir);
     this.db.prepare('UPDATE projects SET remote_url = ?, remote_branch = ?, last_sync_at = ? WHERE id = ?').run(url, realBranch, Date.now(), project.id);
     if (!(await G.headSha(dir))) {
@@ -285,7 +295,8 @@ export class Recto {
     const copy = this.insertProject(user, name || `${src.name} (copy)`, src.main_file);
     const dir = this.dir(copy.id);
     await G.initRepo(dir);
-    for (const e of walk(this.dir(projectId))) if (e.type === 'file') writeFileAtomic(path.join(dir, e.path), fs.readFileSync(path.join(this.dir(projectId), e.path)));
+    for (const e of walk(this.dir(projectId)))
+      if (e.type === 'file') writeFileAtomic(path.join(dir, e.path), fs.readFileSync(path.join(this.dir(projectId), e.path)));
     this.db.prepare('UPDATE projects SET compiler = ? WHERE id = ?').run(src.compiler, copy.id);
     await G.commitAll(dir, `Copy of ${src.name}`, this.authorFor(user));
     return this.project(copy.id);
@@ -378,7 +389,9 @@ export class Recto {
     const p = this.project(projectId);
     if (p.main_file === cFrom) this.setMainFile(projectId, cTo);
     else if (p.main_file.startsWith(cFrom + '/')) this.setMainFile(projectId, cTo + p.main_file.slice(cFrom.length));
-    this.db.prepare("UPDATE comments SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')").run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
+    this.db
+      .prepare("UPDATE comments SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
+      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
     this.changed(projectId, user.id);
     this.events.emit(projectId, { type: 'renamed', from: cFrom, to: cTo });
   }
@@ -430,7 +443,16 @@ export class Recto {
             buildId: Date.now().toString(36),
             durationMs: 0,
             pdf: false,
-            entries: [{ severity: 'error', message: `The main document ${p.main_file} does not exist.`, file: null, line: null, context: '', hint: 'Pick the main document in the project settings.' }],
+            entries: [
+              {
+                severity: 'error',
+                message: `The main document ${p.main_file} does not exist.`,
+                file: null,
+                line: null,
+                context: '',
+                hint: 'Pick the main document in the project settings.',
+              },
+            ],
             log: '',
             output: '',
           };
@@ -689,12 +711,23 @@ export class Recto {
           if (newOnes > 0) {
             const base = head ? await G.git(dir, ['merge-base', 'HEAD', remoteRef], { check: false }) : null;
             const unrelated = !base || base.code !== 0;
-            const m = await G.git(dir, ['merge', '--no-edit', ...(unrelated ? ['--allow-unrelated-histories'] : []), '-m', `Merge changes from ${branch}`, remoteRef], { author, check: false });
+            const m = await G.git(
+              dir,
+              ['merge', '--no-edit', ...(unrelated ? ['--allow-unrelated-histories'] : []), '-m', `Merge changes from ${branch}`, remoteRef],
+              { author, check: false },
+            );
             pulled += newOnes;
             if (m.code !== 0) {
               const conflicts = await G.conflictedFiles(dir);
               if (conflicts.length) {
-                return { state: 'conflict', committed, pulled, pushed: false, conflicts, message: 'Your changes and a co-author\'s changes overlap. Pick which version to keep for each file.' };
+                return {
+                  state: 'conflict',
+                  committed,
+                  pulled,
+                  pushed: false,
+                  conflicts,
+                  message: "Your changes and a co-author's changes overlap. Pick which version to keep for each file.",
+                };
               }
               throw new HttpError(500, `Merge failed: ${G.scrubSecrets(m.stderr || m.stdout)}`);
             }
@@ -733,7 +766,8 @@ export class Recto {
       const dir = this.dir(projectId);
       if (choice === 'edited') {
         const text = fs.existsSync(path.join(dir, clean)) ? fs.readFileSync(path.join(dir, clean), 'utf8') : '';
-        if (/^(<{7}|>{7}|={7})( |$)/m.test(text)) throw new HttpError(400, 'The file still has conflict markers (<<<<<<<, =======, >>>>>>>). Remove them first.');
+        if (/^(<{7}|>{7}|={7})( |$)/m.test(text))
+          throw new HttpError(400, 'The file still has conflict markers (<<<<<<<, =======, >>>>>>>). Remove them first.');
         await G.git(dir, ['add', '-A', '--', clean]);
       } else {
         const stage = choice === 'ours' ? ':2:' : ':3:';
@@ -863,7 +897,9 @@ Start writing here.
 `;
 
 function escapeTex(s: string): string {
-  return s.replace(/[\\{}$&#^_%~]/g, (c) => (c === '\\' ? '\\textbackslash{}' : c === '~' ? '\\textasciitilde{}' : c === '^' ? '\\textasciicircum{}' : `\\${c}`));
+  return s.replace(/[\\{}$&#^_%~]/g, (c) =>
+    c === '\\' ? '\\textbackslash{}' : c === '~' ? '\\textasciitilde{}' : c === '^' ? '\\textasciicircum{}' : `\\${c}`,
+  );
 }
 
 function capitalize(s: string) {
@@ -942,7 +978,8 @@ export function countWords(src: string): { words: number; headers: number; math:
   let text = src.replace(/(^|[^\\])%.*$/gm, '$1');
   text = text.replace(/\\end\{document\}[\s\S]*$/, '');
   let math = 0;
-  const mathRe = /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$]*\$|\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}[\s\S]*?\\end\{\1\*?\}/g;
+  const mathRe =
+    /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$]*\$|\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}[\s\S]*?\\end\{\1\*?\}/g;
   text = text.replace(mathRe, () => {
     math++;
     return ' ';
@@ -953,7 +990,10 @@ export function countWords(src: string): { words: number; headers: number; math:
     return ' ';
   });
   text = text
-    .replace(/\\(begin|end|label|ref|eqref|cite\w*|includegraphics|input|include|usepackage|documentclass|bibliography\w*|url|href)\*?(\[[^\]]*\])?\{[^}]*\}/g, ' ')
+    .replace(
+      /\\(begin|end|label|ref|eqref|cite\w*|includegraphics|input|include|usepackage|documentclass|bibliography\w*|url|href)\*?(\[[^\]]*\])?\{[^}]*\}/g,
+      ' ',
+    )
     .replace(/\\[a-zA-Z@]+\*?/g, ' ')
     .replace(/[{}[\]~\\&]/g, ' ');
   const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;

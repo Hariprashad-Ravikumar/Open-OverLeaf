@@ -54,7 +54,18 @@ function App() {
   let page: React.ReactNode;
   let m: RegExpExecArray | null;
   if (isAuthPage) page = <AuthPage mode={path.slice(1) as 'login' | 'signup' | 'setup'} session={session} />;
-  else if ((m = /^\/project\/([\w-]+)\/?$/.exec(path))) page = <Suspense fallback={<div className="center-page"><Spinner size={22} /></div>}><EditorPage key={m[1]} projectId={m[1]} session={session} /></Suspense>;
+  else if ((m = /^\/project\/([\w-]+)\/?$/.exec(path)))
+    page = (
+      <Suspense
+        fallback={
+          <div className="center-page">
+            <Spinner size={22} />
+          </div>
+        }
+      >
+        <EditorPage key={m[1]} projectId={m[1]} session={session} />
+      </Suspense>
+    );
   else if ((m = /^\/join\/([\w-]+)$/.exec(path))) page = <JoinPage token={m[1]} />;
   else if (path === '/account') page = <AccountPage session={session} />;
   else page = <Dashboard session={session} />;

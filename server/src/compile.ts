@@ -92,7 +92,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     error_line: '254',
     half_error_line: '238',
     openout_any: 'p',
-    openin_any: 'a',
+    // Paranoid mode: documents can't read or write files by absolute path or with '..'.
+    openin_any: 'p',
     TEXMFOUTPUT: opts.buildDir,
   };
 
@@ -136,7 +137,14 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     entries.push(...parseBibLog(text, /biber/i.test(text.slice(0, 200)) ? 'biber' : 'bibtex'));
   }
   if (/Could not start latexmk/.test(output)) {
-    entries.unshift({ severity: 'error', message: 'latexmk is not installed or not on PATH.', file: null, line: null, context: output, hint: 'Install TeX Live (or MiKTeX) with latexmk, or run Recto with Docker, which includes TeX Live.' });
+    entries.unshift({
+      severity: 'error',
+      message: 'latexmk is not installed or not on PATH.',
+      file: null,
+      line: null,
+      context: output,
+      hint: 'Install TeX Live (or MiKTeX) with latexmk, or run Recto with Docker, which includes TeX Live.',
+    });
   }
 
   const pdfNow = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).mtimeMs : 0;
@@ -201,7 +209,14 @@ export async function synctexForward(projectDir: string, buildDir: string, mainF
 }
 
 /** PDF position -> source file and line. */
-export async function synctexBackward(projectDir: string, buildDir: string, mainFile: string, page: number, x: number, y: number): Promise<{ file: string; line: number } | null> {
+export async function synctexBackward(
+  projectDir: string,
+  buildDir: string,
+  mainFile: string,
+  page: number,
+  x: number,
+  y: number,
+): Promise<{ file: string; line: number } | null> {
   const pdf = path.join(buildDir, `${outputBase(mainFile)}.pdf`);
   const out = await runSynctex(['edit', '-o', `${page}:${x}:${y}:${pdf}`, '-d', buildDir], projectDir);
   if (!out) return null;

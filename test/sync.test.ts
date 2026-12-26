@@ -137,7 +137,10 @@ test('overlapping edits stop with a conflict that can be resolved in the editor'
 
   // A sync is refused while the merge is open, and "edited" is refused while markers remain.
   await assert.rejects(ada.call('POST', `/api/projects/${aId}/sync`, { message: 'x' }), (e: any) => e.status === 409);
-  await assert.rejects(ada.call('POST', `/api/projects/${aId}/sync/resolve`, { path: 'chapters/introduction.tex', choice: 'edited' }), (e: any) => e.status === 400);
+  await assert.rejects(
+    ada.call('POST', `/api/projects/${aId}/sync/resolve`, { path: 'chapters/introduction.tex', choice: 'edited' }),
+    (e: any) => e.status === 400,
+  );
 
   // Ada fixes the file by hand, keeping both ideas.
   const fixed = marked.replace(/<<<<<<< [^\n]*\n[\s\S]*?>>>>>>> [^\n]*\n/, '\\chapter{Overview and motivation}\n');

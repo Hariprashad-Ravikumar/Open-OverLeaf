@@ -618,9 +618,7 @@ label.check input,
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(circle at 20% 10%, var(--accent-soft), transparent 45%),
-    radial-gradient(circle at 85% 90%, var(--accent-soft), transparent 40%),
-    var(--bg);
+    radial-gradient(circle at 20% 10%, var(--accent-soft), transparent 45%), radial-gradient(circle at 85% 90%, var(--accent-soft), transparent 40%), var(--bg);
 }
 .auth-card {
   width: 100%;
@@ -1802,4 +1800,19 @@ details summary {
   .comments-panel {
     width: 240px;
   }
+}
+
+/* ------------------------------------------------------------------ chat */
+.chat-msg {
+  margin: 8px 4px 0;
+}
+.chat-msg.grouped {
+  margin-top: 2px;
+}
+.chat-msg .comment-body {
+  padding-left: 26px;
+}
+.chat-input {
+  padding: 8px;
+  border-top: 1px solid var(--border);
 }

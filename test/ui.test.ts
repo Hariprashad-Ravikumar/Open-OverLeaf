@@ -27,7 +27,8 @@ async function until<T>(fn: () => T | null | undefined | false, what: string, ms
 }
 const $ = (sel: string) => w.document.querySelector(sel);
 const $$ = (sel: string): any[] => [...w.document.querySelectorAll(sel)];
-const byText = (sel: string, text: string | RegExp) => $$(sel).find((e) => (typeof text === 'string' ? e.textContent.trim() === text : text.test(e.textContent)));
+const byText = (sel: string, text: string | RegExp) =>
+  $$(sel).find((e) => (typeof text === 'string' ? e.textContent.trim() === text : text.test(e.textContent)));
 function click(el: any) {
   el.dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true }));
   el.dispatchEvent(new w.MouseEvent('mouseup', { bubbles: true }));
@@ -50,7 +51,11 @@ const labelInput = (label: RegExp) => {
 before(async () => {
   srv = await startServer();
   const code = await bundleClient();
-  dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', { url: srv.base + '/', pretendToBeVisual: true, runScripts: 'outside-only' });
+  dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
+    url: srv.base + '/',
+    pretendToBeVisual: true,
+    runScripts: 'outside-only',
+  });
   w = dom.window;
   w.__rectoTest = true;
   w.fetch = async (input: any, init: any = {}) => {
@@ -137,7 +142,8 @@ test('typing reaches the server and errors show in the logs with a jump link', a
   const pos = view.state.doc.toString().indexOf('\\section{Conclusion}');
   view.dispatch({ changes: { from: pos, insert: '\\undefinedmacro\n' } });
   await until(async () => true, 'tick');
-  const disk = async () => (await (await fetch(`${srv.base}/api/projects/${id}/raw?path=main.tex`, { headers: { cookie } })).text()).includes('\\undefinedmacro');
+  const disk = async () =>
+    (await (await fetch(`${srv.base}/api/projects/${id}/raw?path=main.tex`, { headers: { cookie } })).text()).includes('\\undefinedmacro');
   for (let i = 0; i < 100 && !(await disk()); i++) await sleep(50);
   assert.ok(await disk(), 'edit was written to disk');
   click($('.compile-btn'));
@@ -216,6 +222,15 @@ test('share links and word count work', async () => {
   const n = await until(() => $('.modal .big-num'), 'word count');
   assert.ok(Number(n.textContent.replace(/,/g, '')) > 50);
   click($('.modal header .icon-btn'));
+});
+
+test('chat messages appear for everyone in the project', async () => {
+  await press('.editor-header button', /Chat/);
+  const box = await until(() => $('.chat-input textarea'), 'chat box');
+  type(box, 'Compiles fine for me');
+  await sleep(20);
+  box.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await until(() => byText('.chat-msg .comment-body', 'Compiles fine for me'), 'chat message');
 });
 
 test('the project list shows the project as synced', async () => {

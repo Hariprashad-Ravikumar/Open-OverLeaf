@@ -1,0 +1,192 @@
+# Recto
+
+Recto is a LaTeX editor that you run yourself. It has a live PDF preview, real-time co-editing, comments, chat and a full version history, and every project can sync with a GitHub repository. Co-authors can each run their own copy of Recto (or use plain git) and meet in the repository: Recto commits under your name, pulls what they pushed, merges it and pushes the result.
+
+It is free and open source under the MIT license. Nothing is paid or locked.
+
+![The Recto editor with a document and its PDF side by side](docs/screenshots/editor-light.png)
+
+## Features
+
+**Writing**
+
+- Code editor with LaTeX highlighting, bracket matching, folding, search and replace, and Vim keys if you want them
+- Autocomplete for commands, environments, your `\label`s in `\ref`, your BibTeX keys in `\cite` (with titles), and file names in `\includegraphics` and `\input`
+- Document outline that follows the cursor
+- Browser spell check, word count across `\input` and `\include` files, light and dark themes
+
+**Compiling**
+
+- pdfLaTeX, XeLaTeX and LuaLaTeX through latexmk, so BibTeX, Biber and repeated runs happen on their own
+- Compile with Ctrl+Enter, or as you type
+- PDF preview with zoom, page jump, text selection and a dark mode
+- SyncTeX both ways: double-click the PDF to jump to the source, or send the cursor line to the PDF
+- Errors and warnings with file, line, the log context and a plain hint (for example, which package to install), shown in the editor gutter too
+
+**Working together**
+
+- Real-time co-editing with everyone's cursor, built on Yjs
+- Share by username or by invite link, with edit or view-only access
+- Comments anchored to text that stay attached while the text around them changes, with replies and resolve
+- Project chat
+
+**Keeping your work**
+
+- Unlimited history: Recto saves a version every few minutes while people edit, and you can compare any version with now or restore one file or the whole project
+- Download the source as a .zip or the PDF, upload a .zip to start a project, five templates (blank, article, thesis, slides, letter)
+
+**GitHub sync**
+
+- Link a project to a new or existing repository, or import a repository as a new project
+- One button commits your changes, merges your co-authors' commits and pushes
+- When two people changed the same lines, Recto stops and shows each file: keep yours, keep theirs, or open it and combine both by hand
+- Works with any git host over HTTPS or SSH, not only GitHub
+
+## How the GitHub sync works
+
+Every Recto project is a git repository on the server. The sync button runs the same steps a careful person would run by hand:
+
+1. Commit the edits in the project under your name and email.
+2. Fetch the branch from the remote.
+3. Merge what your co-authors pushed. If git can merge on its own, it does. If not, the merge stays open and Recto lists the conflicted files.
+4. Push. If someone pushed in the meantime, Recto fetches, merges and tries again.
+
+Live editors stay open during a sync. Before git touches the folder, Recto writes every open document to disk and pauses further writes. Afterwards it replays the file changes into the live documents as a Yjs update made from the state at the pause, so whatever people typed while the sync ran is merged in, not lost.
+
+The automatic history snapshots are stored on their own git ref (`refs/recto/snapshots`), so they never appear in the branch you push. Your co-authors only see the commits you make on purpose.
+
+## Install
+
+### Docker (recommended)
+
+The image includes TeX Live, so nothing else needs installing.
+
+```bash
+git clone https://github.com/Hariprashad-Ravikumar/Recto.git
+cd Recto
+docker compose up -d
+```
+
+Open <http://localhost:3210> and create the first account. It becomes the admin.
+
+Without Compose:
+
+```bash
+docker build -t recto .
+docker run -d -p 127.0.0.1:3210:3210 -v recto-data:/data recto
+```
+
+The default image has a broad TeX Live selection (about 2 GB). For every TeX package, build with `--build-arg TEXLIVE=texlive-full` (about 6 GB).
+
+### From source
+
+You need Node.js 22.13 or newer, git, and a TeX distribution with latexmk (TeX Live on Linux and macOS, or MiKTeX on Windows).
+
+```bash
+git clone https://github.com/Hariprashad-Ravikumar/Recto.git
+cd Recto
+npm install
+npm run build
+node bin/recto.js --open
+```
+
+For a laptop with one user, skip the sign-in screen:
+
+```bash
+node bin/recto.js --single-user --open
+```
+
+Single-user mode has no login at all, so keep the server on 127.0.0.1 (the default).
+
+## Connecting GitHub
+
+1. In Recto, open your name in the top right, then **Account and GitHub**.
+2. Set your name and the email for commits. To have commits count on your GitHub profile, use an email on your GitHub account or your GitHub no-reply address. Recto fills in the no-reply address when you connect, if the field is empty.
+3. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for the repositories Recto may use, with **Contents: Read and write**. To create new repositories from Recto, use a classic token with the `repo` scope instead.
+4. Paste it into Recto. The token is encrypted on the server (AES-256-GCM) and used only for your own syncs.
+
+Public repositories can be imported without a token. SSH URLs (`git@github.com:owner/repo.git`) use the SSH keys of the account Recto runs under.
+
+### Writing with a co-author
+
+- **On the same Recto server:** share the project. You edit together live.
+- **On different machines:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
+
+## Configuration
+
+Set these as environment variables (or the matching `bin/recto.js` flags).
+
+| Variable                 | Default     | What it does                                                                       |
+| ------------------------ | ----------- | ---------------------------------------------------------------------------------- |
+| `RECTO_PORT`             | `3210`      | Port to listen on (`--port`)                                                       |
+| `RECTO_HOST`             | `127.0.0.1` | Address to bind; `0.0.0.0` to serve a network (`--host`)                           |
+| `RECTO_DATA_DIR`         | `~/.recto`  | Projects, history, database and keys (`--data`)                                    |
+| `RECTO_SINGLE_USER`      | `false`     | No sign-in, one local account (`--single-user`)                                    |
+| `RECTO_ALLOW_SIGNUP`     | `false`     | Let anyone who reaches the server create an account; the admin can change it later |
+| `RECTO_COMPILE_TIMEOUT`  | `120`       | Seconds before a compile is stopped                                                |
+| `RECTO_MAX_UPLOAD_MB`    | `50`        | Largest file upload                                                                |
+| `RECTO_SNAPSHOT_MINUTES` | `5`         | How often history saves a version while people edit                                |
+| `RECTO_SHELL_ESCAPE`     | `false`     | Allow `\write18` and project `latexmkrc` files. Only for trusted users             |
+| `RECTO_SECURE_COOKIES`   | `false`     | Set when Recto runs behind HTTPS                                                   |
+
+To put Recto on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `RECTO_SECURE_COOKIES=true`, and forward websockets on `/ws/`.
+
+## Security
+
+Recto is built for people who trust each other enough to share a server, such as a research group or a small lab.
+
+- Documents compile with shell escape off and project `latexmkrc` files ignored, so a document can't run programs.
+- TeX runs in paranoid file mode: a document can't read or write files by absolute path or through `..`, so it can't read the server's database or keys.
+- Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
+- Every state-changing request needs a custom header, which blocks cross-site request forgery, and websockets check the page origin.
+- Passwords are hashed with scrypt, and login attempts are rate limited.
+
+TeX itself is still a large program. If you let strangers sign up, run Recto in Docker (or another container) so a TeX bug can't reach the host.
+
+## Architecture
+
+```
+browser                                   server (Node.js)
++-------------------------------+         +--------------------------------------------+
+| React app                     |  HTTP   | Express API: accounts, projects, files,    |
+|  CodeMirror 6 + y-codemirror  | <-----> |   compile, history, sync, comments, chat   |
+|  pdf.js viewer                |         |                                            |
+|  Yjs doc per open file        |  ws     | Yjs doc manager (y-websocket protocol)     |
+|                               | <-----> |   writes text files to disk, keeps state   |
+| project events (tree, compile,|  ws     | Event hub: presence, tree, compile, sync   |
+|  presence, sync)              | <-----> |                                            |
++-------------------------------+         | latexmk + SyncTeX      git (system binary) |
+                                          | SQLite (node:sqlite) for users and sharing |
+                                          +--------------------------------------------+
+```
+
+Data layout under `RECTO_DATA_DIR`:
+
+- `projects/<id>/` the project's files; also a normal git working tree
+- `state/<id>/ydocs/` saved Yjs state for each open text file
+- `builds/<id>/` compile output, outside the project so it never gets committed
+- `recto.db` accounts, membership, share links, comments, chat
+- `secret.key` the key that encrypts GitHub tokens
+
+## Development
+
+```bash
+npm install
+npm run dev        # API on :3210 with reload, Vite on :5173
+npm test           # 35 tests: compile, SyncTeX, co-editing, history, two-machine GitHub sync, the browser app
+npm run typecheck
+npm run format
+```
+
+The tests need TeX Live with latexmk and git on the PATH. The sync tests run two separate Recto servers against one bare repository, the way two co-authors would. The UI tests run the real browser bundle in jsdom against a live server.
+
+## Limitations
+
+- There is no rich-text (visual) editing mode; you edit the LaTeX source.
+- Tracked changes are not built in. Comments, history and git cover most review needs.
+- One TeX installation serves every project on a server, so per-project TeX Live versions are not possible.
+- It has been tested on Linux. macOS should work the same way; Windows has not been tested.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

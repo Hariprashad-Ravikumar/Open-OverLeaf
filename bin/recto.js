@@ -30,6 +30,13 @@ if (flag('host')) process.env.RECTO_HOST = flag('host');
 if (flag('data')) process.env.RECTO_DATA_DIR = flag('data');
 if (args.includes('--single-user')) process.env.RECTO_SINGLE_USER = '1';
 
+// node:sqlite still calls itself experimental on Node 22; that warning only confuses people.
+const emitWarning = process.emitWarning.bind(process);
+process.emitWarning = (warning, ...rest) => {
+  if (/SQLite is an experimental feature/.test(String(warning?.message ?? warning))) return;
+  return emitWarning(warning, ...rest);
+};
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const entry = path.join(here, '..', 'dist', 'server', 'index.js');
 if (!existsSync(entry)) {
@@ -37,11 +44,20 @@ if (!existsSync(entry)) {
   process.exit(1);
 }
 const { start } = await import(entry);
-const { port, config } = await start();
+const { port, config, stop } = await start();
 const host = config.host === '0.0.0.0' ? 'localhost' : config.host;
 const url = `http://${host}:${port}`;
 console.log(`Recto is running at ${url}`);
 console.log(`Projects are stored in ${config.dataDir}`);
+let stopping = false;
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    console.log('Saving and shutting down...');
+    stop().finally(() => process.exit(0));
+  });
+}
 if (args.includes('--open')) {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
   spawn(cmd, [url], { stdio: 'ignore', detached: true, shell: process.platform === 'win32' }).unref();

@@ -52,7 +52,14 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
         )}
         <label>
           Password
-          <input type="password" autoComplete={isNew ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} required minLength={isNew ? 8 : undefined} />
+          <input
+            type="password"
+            autoComplete={isNew ? 'new-password' : 'current-password'}
+            value={form.password}
+            onChange={set('password')}
+            required
+            minLength={isNew ? 8 : undefined}
+          />
         </label>
         <button className="primary big" disabled={busy}>
           {mode === 'login' ? 'Sign in' : mode === 'setup' ? 'Create admin account' : 'Create account'}

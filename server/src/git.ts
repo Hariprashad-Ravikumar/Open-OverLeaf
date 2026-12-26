@@ -116,6 +116,8 @@ export async function initRepo(dir: string, branch = 'main'): Promise<void> {
     await git(dir, ['init', '-q', '-b', branch]);
   }
   await git(dir, ['config', 'core.autocrlf', 'false']);
+  // Never create real symlinks from what co-authors push.
+  await git(dir, ['config', 'core.symlinks', 'false']);
 }
 
 export async function currentBranch(dir: string): Promise<string> {
@@ -213,10 +215,7 @@ async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], 
 }
 
 export async function history(dir: string, limit = 200): Promise<HistoryEntry[]> {
-  const [snaps, commits] = await Promise.all([
-    logEntries(dir, SNAPSHOT_REF, 'snapshot', limit),
-    logEntries(dir, 'HEAD', 'commit', limit),
-  ]);
+  const [snaps, commits] = await Promise.all([logEntries(dir, SNAPSHOT_REF, 'snapshot', limit), logEntries(dir, 'HEAD', 'commit', limit)]);
   return [...snaps, ...commits].sort((a, b) => b.time - a.time).slice(0, limit);
 }
 

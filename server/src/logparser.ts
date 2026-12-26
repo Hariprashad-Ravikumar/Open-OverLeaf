@@ -17,7 +17,8 @@ export interface LogEntry {
   hint?: string;
 }
 
-const FILE_RE = /\(((?:\.{0,2}\/|[A-Za-z]:[\\/]|\/)?[^\s()"'{}]+\.(?:tex|sty|cls|clo|cfg|def|fd|ltx|bbl|aux|toc|lof|lot|out|nav|snm|vrb|ind|gls|dtx|ins|bib|lua|tikz|pgf|code\.tex|map|enc))/g;
+const FILE_RE =
+  /\(((?:\.{0,2}\/|[A-Za-z]:[\\/]|\/)?[^\s()"'{}]+\.(?:tex|sty|cls|clo|cfg|def|fd|ltx|bbl|aux|toc|lof|lot|out|nav|snm|vrb|ind|gls|dtx|ins|bib|lua|tikz|pgf|code\.tex|map|enc))/g;
 
 function normalizeFile(f: string, projectDir?: string): string {
   let p = f.replace(/\\/g, '/');
@@ -39,7 +40,8 @@ function hintFor(message: string): string | undefined {
   }
   if (/Undefined control sequence/.test(message)) return 'A command is misspelled, or the package that defines it is not loaded.';
   if (/Missing \$ inserted/.test(message)) return 'Math is used outside math mode, for example an _ or ^ in normal text. Wrap it in $...$ or escape it as \\_.';
-  if (/Missing \\begin\{document\}/.test(message)) return 'Text appears before \\begin{document}, or the main file setting points at a file that is not the main document.';
+  if (/Missing \\begin\{document\}/.test(message))
+    return 'Text appears before \\begin{document}, or the main file setting points at a file that is not the main document.';
   if (/Environment (\S+) undefined/.test(message)) return 'The environment is misspelled or its package is not loaded.';
   if (/\\begin\{(\S+)\} on input line \d+ ended by \\end\{(\S+)\}/.test(message)) return 'A \\begin and \\end do not match.';
   m = /Citation `([^']+)'/.exec(message);
@@ -101,7 +103,14 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
         ctx.push(l);
       }
       const message = fle[3].trim();
-      entries.push({ severity: 'error', message, file: normalizeFile(fle[1], projectDir), line: lineNo, context: ctx.join('\n').trim(), hint: hintFor(message) });
+      entries.push({
+        severity: 'error',
+        message,
+        file: normalizeFile(fle[1], projectDir),
+        line: lineNo,
+        context: ctx.join('\n').trim(),
+        hint: hintFor(message),
+      });
       continue;
     }
 
@@ -126,7 +135,9 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
       continue;
     }
 
-    const warn = /^(LaTeX|Package ([\w@.-]+)|Class ([\w@.-]+)|LaTeX Font|pdfTeX) warning: ?(.*)$/i.exec(line) ?? /^(LaTeX|Package ([\w@.-]+)|Class ([\w@.-]+)|LaTeX Font) Warning: (.*)$/.exec(line);
+    const warn =
+      /^(LaTeX|Package ([\w@.-]+)|Class ([\w@.-]+)|LaTeX Font|pdfTeX) warning: ?(.*)$/i.exec(line) ??
+      /^(LaTeX|Package ([\w@.-]+)|Class ([\w@.-]+)|LaTeX Font) Warning: (.*)$/.exec(line);
     if (warn) {
       let message = warn[4];
       const pkg = warn[2] ?? warn[3];

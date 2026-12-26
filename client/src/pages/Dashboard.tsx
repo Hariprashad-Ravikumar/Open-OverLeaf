@@ -113,7 +113,8 @@ export function Dashboard({ session }: { session: Session }) {
       <AppHeader session={session} />
       {!tex.latexmk && (
         <div className="banner warn">
-          <Icon name="alert" /> TeX was not found on this server, so documents will not compile. Install TeX Live with latexmk, or run Recto with the Docker image.
+          <Icon name="alert" /> TeX was not found on this server, so documents will not compile. Install TeX Live with latexmk, or run Recto with the Docker
+          image.
         </div>
       )}
       <main className="dashboard">
@@ -164,7 +165,8 @@ export function Dashboard({ session }: { session: Session }) {
             ))}
           </nav>
           <div className="dash-hint">
-            <Icon name="github" size={14} /> Link any project to a GitHub repository from its <b>GitHub</b> button to write with co-authors who use their own Recto, or plain git.
+            <Icon name="github" size={14} /> Link any project to a GitHub repository from its <b>GitHub</b> button to write with co-authors who use their own
+            Recto, or plain git.
           </div>
         </aside>
         <section className="dash-main">
@@ -246,7 +248,10 @@ function ProjectActions({ p, reload }: { p: ProjectRow; reload: () => void }) {
           <button
             className="icon-btn danger"
             title="Delete forever"
-            onClick={() => confirm(`Delete "${p.name}" forever? This removes its files and history from this server. A linked GitHub repository is not touched.`) && act(() => del(`/api/projects/${p.id}`), 'Deleted')}
+            onClick={() =>
+              confirm(`Delete "${p.name}" forever? This removes its files and history from this server. A linked GitHub repository is not touched.`) &&
+              act(() => del(`/api/projects/${p.id}`), 'Deleted')
+            }
           >
             <Icon name="trash" />
           </button>
@@ -264,7 +269,10 @@ function ProjectActions({ p, reload }: { p: ProjectRow; reload: () => void }) {
       <button
         className="icon-btn"
         title={p.role === 'owner' ? 'Move to trash' : 'Leave project'}
-        onClick={() => (p.role === 'owner' || confirm(`Leave "${p.name}"? The owner can invite you again.`)) && act(() => post(`/api/projects/${p.id}/trash`, { trashed: true }))}
+        onClick={() =>
+          (p.role === 'owner' || confirm(`Leave "${p.name}"? The owner can invite you again.`)) &&
+          act(() => post(`/api/projects/${p.id}/trash`, { trashed: true }))
+        }
       >
         <Icon name="trash" />
       </button>
@@ -336,7 +344,10 @@ function ImportGitDialog({ session, onClose }: { session: Session; onClose: () =
   const [repos, setRepos] = useState<{ fullName: string; private: boolean; updatedAt: string }[] | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (session.user?.hasGithubToken) get('/api/github/repos').then(setRepos).catch(() => setRepos([]));
+    if (session.user?.hasGithubToken)
+      get('/api/github/repos')
+        .then(setRepos)
+        .catch(() => setRepos([]));
   }, []);
   const go = async () => {
     setBusy(true);

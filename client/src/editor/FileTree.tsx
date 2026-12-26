@@ -167,7 +167,6 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
     }
   };
 
-
   const render = (list: Node[], depth: number): React.ReactNode =>
     list.map((n) => {
       const isOpen = open.has(n.path);
@@ -207,7 +206,11 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
                 {n.name}
               </span>
             )}
-            {n.path === mainFile && <span className="main-badge" title="Main document">main</span>}
+            {n.path === mainFile && (
+              <span className="main-badge" title="Main document">
+                main
+              </span>
+            )}
             {dirtyPaths?.has(n.path) && <span className="dirty-dot" title="Changed since the last sync" />}
             {!readOnly && renaming !== n.path && (
               <span className="row-menu" onClick={(e) => e.stopPropagation()}>
@@ -223,12 +226,18 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
                     <>
                       {n.type === 'dir' && (
                         <>
-                          <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'file' }))}>New file here</button>
-                          <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'folder' }))}>New folder here</button>
+                          <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'file' }))}>
+                            New file here
+                          </button>
+                          <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'folder' }))}>
+                            New folder here
+                          </button>
                           <button onClick={() => (close(), (uploadFolder.current = n.path), uploadInput.current?.click())}>Upload here</button>
                         </>
                       )}
-                      {n.type === 'file' && /\.(tex|ltx)$/.test(n.name) && n.path !== mainFile && <button onClick={() => (close(), onSetMain(n.path))}>Set as main document</button>}
+                      {n.type === 'file' && /\.(tex|ltx)$/.test(n.name) && n.path !== mainFile && (
+                        <button onClick={() => (close(), onSetMain(n.path))}>Set as main document</button>
+                      )}
                       <button onClick={() => (close(), setRenaming(n.path))}>Rename</button>
                       {n.type === 'file' && (
                         <a href={`/api/projects/${projectId}/raw?path=${encodeURIComponent(n.path)}&download=1`} onClick={close}>
