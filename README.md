@@ -173,7 +173,7 @@ Data layout under `RECTO_DATA_DIR`:
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 35 tests: compile, SyncTeX, co-editing, history, two-machine GitHub sync, the browser app
+npm test           # 36 tests: compile, SyncTeX, co-editing, restarts, history, two-machine GitHub sync, the browser app
 npm run typecheck
 npm run format
 ```

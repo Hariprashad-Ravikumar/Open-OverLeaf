@@ -274,9 +274,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     }, 1500);
   };
 
-  const onText = useCallback((t: string) => {
+  const onText = useCallback((t: string, initial: boolean) => {
     setText((prev) => {
-      if (prev && prev !== t) {
+      if (!initial && prev !== t) {
         lastEdit.current = Date.now();
         textChangedSinceCompile.current = true;
         if (autoCompileRef.current && !compiling.current) scheduleAuto();

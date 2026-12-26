@@ -59,7 +59,7 @@ interface Props {
   onCompile: () => void;
   onComment: () => void;
   onCursor: (line: number, column: number) => void;
-  onText: (text: string) => void;
+  onText: (text: string, initial: boolean) => void;
   onGone: (reason: string) => void;
   onStatus: (connected: boolean) => void;
 }
@@ -208,9 +208,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       provider.on('connection-close', (event: CloseEvent | null) => {
         if (!event) return;
         if (event.code === 4409) {
-          // The server lost this doc (restart): start over with a fresh one.
-          provider?.disconnect();
-          setReopen((n) => n + 1);
+          // The server restarted and has not loaded this file yet. Ask it to, then let the
+          // provider reconnect with the same document, so nothing typed offline is lost.
+          // (y-websocket does not retry 44xx closes by itself.)
+          get<{ docId: string }>(`/api/projects/${props.projectId}/doc?path=${encodeURIComponent(props.path)}`)
+            .then((r) => {
+              if (r.docId !== docId) {
+                provider?.disconnect();
+                setReopen((n) => n + 1);
+              } else if (!disposed) provider?.connect();
+            })
+            .catch(() => {});
         } else if (event.code === 4404 || event.code === 4403) {
           provider?.disconnect();
           propsRef.current.onGone(event.reason || 'The file was removed');
@@ -275,7 +283,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
                 const line = u.state.doc.lineAt(head);
                 propsRef.current.onCursor(line.number, head - line.from);
               }
-              if (u.docChanged) propsRef.current.onText(u.state.doc.toString());
+              if (u.docChanged) propsRef.current.onText(u.state.doc.toString(), false);
             }
           },
         ),
@@ -285,7 +293,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       // Lets the automated UI tests drive the editor; unused in normal use.
       if ((window as unknown as { __rectoTest?: boolean }).__rectoTest) (window as unknown as { __rectoView?: EditorView }).__rectoView = view;
       setLoading(false);
-      propsRef.current.onText(ytext.toString());
+      propsRef.current.onText(ytext.toString(), true);
       view.focus();
     })();
 

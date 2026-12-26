@@ -136,6 +136,8 @@ class SharedDoc {
       const abs = path.join(this.manager.hooks.projectDir(this.projectId), this.relPath);
       writeFileAtomic(abs, current);
       this.diskText = current;
+      // Save the Yjs state at the same moment, so after a crash the saved state and the file agree.
+      this.persist();
     }
     this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
   }

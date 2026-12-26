@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, del, post, type TreeEntry } from '../api';
 import { Icon, Menu, toast, toastError } from '../components/ui';
 
@@ -98,6 +98,16 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
     }
     return s;
   });
+  useEffect(() => {
+    // Open the folders above the current file, for example after a jump from the PDF.
+    if (!current?.includes('/')) return;
+    const parts = current.split('/');
+    setOpen((s) => {
+      const next = new Set(s);
+      for (let i = 1; i < parts.length; i++) next.add(parts.slice(0, i).join('/'));
+      return next.size === s.size ? s : next;
+    });
+  }, [current]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ parent: string; type: 'file' | 'folder' } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
