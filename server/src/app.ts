@@ -447,7 +447,8 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
         'Content-Disposition',
         `${inline && !req.query.download ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(path.basename(rel))}`,
       );
-      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      // PDFs open in the browser's own viewer, which a sandbox would block; everything else is sandboxed.
+      if (type !== 'application/pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
       res.sendFile(abs);
     }),
   );
