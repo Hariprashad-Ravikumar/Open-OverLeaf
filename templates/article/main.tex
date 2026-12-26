@@ -1,0 +1,66 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[numbers]{natbib}
+\usepackage{hyperref}
+
+\title{{{TITLE}}}
+\author{{{AUTHOR}}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A short summary of the question, the method and the main result.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+State the problem and why it matters. Cite earlier work like this~\cite{knuth1984}.
+Section~\ref{sec:method} describes the method.
+
+\section{Method}
+\label{sec:method}
+Equations get numbers and labels:
+\begin{equation}
+  \label{eq:gauss}
+  \int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}.
+\end{equation}
+Equation~\eqref{eq:gauss} is the Gaussian integral.
+
+\begin{figure}[t]
+  \centering
+  \fbox{\parbox[c][3cm][c]{0.6\linewidth}{\centering Put a figure here with \texttt{\textbackslash includegraphics}.}}
+  \caption{A placeholder figure. Upload an image and include it.}
+  \label{fig:placeholder}
+\end{figure}
+
+\section{Results}
+Table~\ref{tab:results} uses \texttt{booktabs}.
+\begin{table}[h]
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Case & Value & Error \\
+    \midrule
+    A & 1.00 & 0.02 \\
+    B & 2.50 & 0.05 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Example results.}
+  \label{tab:results}
+\end{table}
+
+\section{Conclusion}
+Summarize what you found.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

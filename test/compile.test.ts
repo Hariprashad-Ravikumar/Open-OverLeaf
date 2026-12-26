@@ -1,0 +1,92 @@
+import { test, after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer, signedIn, type Client } from './helpers.js';
+
+let srv: Awaited<ReturnType<typeof startServer>>;
+let c: Client;
+let id: string;
+
+before(async () => {
+  srv = await startServer();
+  c = await signedIn(srv.base);
+  ({ id } = await c.call('POST', '/api/projects', { name: 'Paper & notes', template: 'article' }));
+});
+after(async () => srv.stop());
+
+test('a new project from the article template has its files', async () => {
+  const p = await c.call('GET', `/api/projects/${id}`);
+  const files = p.tree.filter((e: any) => e.type === 'file').map((e: any) => e.path);
+  assert.deepEqual(files.sort(), ['main.tex', 'references.bib']);
+  assert.equal(p.mainFile, 'main.tex');
+  assert.equal(p.role, 'owner');
+  const main = await (await c.fetchRaw(`/api/projects/${id}/raw?path=main.tex`)).text();
+  assert.match(main, /\\title\{Paper \\& notes\}/);
+});
+
+test('compiles to a PDF with the bibliography and no errors', async () => {
+  const r = await c.call('POST', `/api/projects/${id}/compile`, {});
+  assert.equal(r.status, 'success', JSON.stringify(r.entries.filter((e: any) => e.severity === 'error')));
+  assert.equal(r.pdf, true);
+  assert.ok(r.pages >= 1);
+  const pdf = await c.fetchRaw(`/api/projects/${id}/output.pdf`);
+  assert.equal(pdf.status, 200);
+  const bytes = Buffer.from(await pdf.arrayBuffer());
+  assert.equal(bytes.subarray(0, 4).toString(), '%PDF');
+  // No undefined citations: BibTeX ran.
+  assert.ok(!r.entries.some((e: any) => /Citation .* undefined/.test(e.message)), JSON.stringify(r.entries));
+});
+
+test('SyncTeX maps source to PDF and back', async () => {
+  const fwd = await c.call('GET', `/api/projects/${id}/synctex/forward?file=main.tex&line=27&column=0`);
+  assert.ok(fwd.length >= 1, 'forward search found a box');
+  const box = fwd[0];
+  const back = await c.call('GET', `/api/projects/${id}/synctex/backward?page=${box.page}&x=${box.h + 2}&y=${box.v - 2}`);
+  assert.equal(back.file, 'main.tex');
+  assert.ok(Math.abs(back.line - 27) <= 3, `line ${back.line}`);
+});
+
+test('errors come back with file, line and a hint', async () => {
+  await c.call('PUT', `/api/projects/${id}/upload?path=broken.tex`, Buffer.from('\\documentclass{article}\n\\begin{document}\nHello\n\\badcommand\nx_1\n\\end{document}\n'), true);
+  await c.call('PATCH', `/api/projects/${id}`, { mainFile: 'broken.tex' });
+  const r = await c.call('POST', `/api/projects/${id}/compile`, {});
+  assert.equal(r.status, 'failure');
+  const err = r.entries.find((e: any) => e.severity === 'error' && /Undefined control sequence/.test(e.message));
+  assert.ok(err, JSON.stringify(r.entries));
+  assert.equal(err.file, 'broken.tex');
+  assert.equal(err.line, 4);
+  assert.ok(err.hint);
+  const math = r.entries.find((e: any) => /Missing \$ inserted/.test(e.message));
+  assert.ok(math);
+  assert.equal(math.line, 5);
+  await c.call('PATCH', `/api/projects/${id}`, { mainFile: 'main.tex' });
+});
+
+test('a document with \\include in subfolders compiles', async () => {
+  const { id: tid } = await c.call('POST', '/api/projects', { name: 'Thesis', template: 'thesis' });
+  const r = await c.call('POST', `/api/projects/${tid}/compile`, {});
+  assert.equal(r.status, 'success', JSON.stringify(r.entries.filter((e: any) => e.severity !== 'typesetting'), null, 1));
+  const back = await c.call('GET', `/api/projects/${tid}/synctex/forward?file=chapters/background.tex&line=5`);
+  assert.ok(back.length >= 1);
+  const wc = await c.call('GET', `/api/projects/${tid}/wordcount`);
+  assert.ok(wc.words > 40 && wc.words < 120, String(wc.words));
+  assert.deepEqual(wc.files.sort(), ['chapters/background.tex', 'chapters/introduction.tex', 'main.tex']);
+});
+
+test('xelatex and the slides template work', async () => {
+  const { id: bid } = await c.call('POST', '/api/projects', { name: 'Talk', template: 'beamer' });
+  await c.call('PATCH', `/api/projects/${bid}`, { compiler: 'xelatex' });
+  const r = await c.call('POST', `/api/projects/${bid}/compile`, {});
+  assert.equal(r.status === 'success' || r.status === 'failure', true);
+  assert.equal(r.pdf, true, JSON.stringify(r.entries.slice(0, 5)));
+});
+
+test('a missing package gets an install hint and shell escape is off', async () => {
+  const { id: xid } = await c.call('POST', '/api/projects', { name: 'X', template: 'blank' });
+  await c.call('PUT', `/api/projects/${xid}/upload?path=main.tex`, Buffer.from('\\documentclass{article}\n\\usepackage{doesnotexist}\n\\begin{document}\n\\immediate\\write18{touch pwned}\nHi\n\\end{document}\n'), true);
+  const r = await c.call('POST', `/api/projects/${xid}/compile`, {});
+  const e = r.entries.find((x: any) => /doesnotexist\.sty/.test(x.message));
+  assert.ok(e, JSON.stringify(r.entries));
+  assert.match(e.hint, /tlmgr install doesnotexist/);
+  const tree = await c.call('GET', `/api/projects/${xid}/tree`);
+  assert.ok(!tree.some((f: any) => f.path === 'pwned'));
+});

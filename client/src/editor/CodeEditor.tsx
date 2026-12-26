@@ -1,0 +1,347 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import * as Y from 'yjs';
+import { WebsocketProvider } from 'y-websocket';
+import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
+import { Compartment, EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  crosshairCursor,
+  drawSelection,
+  dropCursor,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+  type DecorationSet,
+  type ViewUpdate,
+} from '@codemirror/view';
+import { defaultKeymap, indentWithTab, toggleComment } from '@codemirror/commands';
+import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language';
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import { tags as t } from '@lezer/highlight';
+import { vim } from '@replit/codemirror-vim';
+import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from './latex';
+import { get, type Comment, type LogEntry } from '../api';
+import { Spinner } from '../components/ui';
+
+export interface EditorPrefs {
+  fontSize: number;
+  vim: boolean;
+  wrap: boolean;
+}
+
+export interface CodeEditorHandle {
+  gotoLine(line: number, select?: boolean): void;
+  selectRange(from: number, to: number): void;
+  /** Returns an anchor for a comment on the current selection, or null when nothing is selected. */
+  commentAnchor(): { anchor: string; quote: string } | null;
+  resolveAnchor(anchor: string): { from: number; to: number } | null;
+  text(): string;
+  focus(): void;
+  insert(text: string): void;
+}
+
+interface Props {
+  projectId: string;
+  path: string;
+  readOnly: boolean;
+  user: { name: string; color: string };
+  prefs: EditorPrefs;
+  symbols: SymbolSource;
+  entries: LogEntry[];
+  comments: Comment[];
+  onCompile: () => void;
+  onComment: () => void;
+  onCursor: (line: number, column: number) => void;
+  onText: (text: string) => void;
+  onGone: (reason: string) => void;
+  onStatus: (connected: boolean) => void;
+}
+
+const highlight = HighlightStyle.define([
+  { tag: t.tagName, color: 'var(--cm-command)' },
+  { tag: t.keyword, color: 'var(--cm-keyword)', fontWeight: '600' },
+  { tag: t.atom, color: 'var(--cm-atom)' },
+  { tag: t.number, color: 'var(--cm-number)' },
+  { tag: t.comment, color: 'var(--cm-comment)', fontStyle: 'italic' },
+  { tag: t.bracket, color: 'var(--cm-bracket)' },
+  { tag: t.special(t.variableName), color: 'var(--cm-env)' },
+  { tag: t.variableName, color: 'var(--cm-env)' },
+  { tag: t.string, color: 'var(--cm-string)' },
+  { tag: t.invalid, color: 'var(--cm-error)' },
+]);
+
+const baseTheme = EditorView.theme({
+  '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--editor-bg)' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },
+  '.cm-content': { caretColor: 'var(--accent)', padding: '12px 0 40vh' },
+  '.cm-gutters': { backgroundColor: 'var(--editor-gutter)', color: 'var(--text-faint)', border: 'none', borderRight: '1px solid var(--border)' },
+  '.cm-activeLine': { backgroundColor: 'var(--editor-active)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--editor-active)', color: 'var(--text)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--editor-selection) !important' },
+  '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
+  '.cm-matchingBracket': { backgroundColor: 'var(--editor-match)', outline: '1px solid var(--accent-soft-strong)' },
+  '.cm-tooltip': { backgroundColor: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '8px', boxShadow: 'var(--shadow)' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--accent)', color: '#fff' },
+  '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--text)', borderColor: 'var(--border)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--search-match)' },
+  '.cm-ySelectionInfo': { fontFamily: 'var(--sans)', fontSize: '11px', padding: '1px 4px', opacity: '1', borderRadius: '3px 3px 3px 0' },
+  '.cm-comment-mark': { backgroundColor: 'var(--comment-bg)', borderBottom: '2px solid var(--comment-line)' },
+});
+
+const setComments = StateEffect.define<{ from: number; to: number }[]>();
+const commentField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (e.is(setComments)) {
+        const b = new RangeSetBuilder<Decoration>();
+        const mark = Decoration.mark({ class: 'cm-comment-mark' });
+        for (const r of [...e.value].sort((a, z) => a.from - z.from)) if (r.to > r.from) b.add(r.from, r.to, mark);
+        deco = b.finish();
+      }
+    }
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+function encodeAnchor(ydoc: Y.Doc, ytext: Y.Text, from: number, to: number): string {
+  const a = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, from));
+  const b = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, to, -1));
+  void ydoc;
+  return JSON.stringify({ from: a, to: b });
+}
+
+function decodeAnchor(ydoc: Y.Doc, anchor: string): { from: number; to: number } | null {
+  try {
+    const { from, to } = JSON.parse(anchor);
+    const a = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(from), ydoc);
+    const b = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(to), ydoc);
+    if (!a || !b) return null;
+    return { from: a.index, to: Math.max(a.index, b.index) };
+  } catch {
+    return null;
+  }
+}
+
+export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props, ref) {
+  const host = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const yref = useRef<{ ydoc: Y.Doc; ytext: Y.Text; provider: WebsocketProvider } | null>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const compartments = useRef({ font: new Compartment(), vim: new Compartment(), ro: new Compartment(), wrap: new Compartment() });
+  const [loading, setLoading] = useState(true);
+  const [reopen, setReopen] = useState(0);
+
+  useImperativeHandle(ref, () => ({
+    gotoLine(line, select = true) {
+      const view = viewRef.current;
+      if (!view) return;
+      const l = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)));
+      view.dispatch({ selection: select ? EditorSelection.range(l.from, l.to) : EditorSelection.cursor(l.from), effects: EditorView.scrollIntoView(l.from, { y: 'center' }) });
+      view.focus();
+    },
+    selectRange(from, to) {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({ selection: EditorSelection.range(from, to), effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+      view.focus();
+    },
+    commentAnchor() {
+      const view = viewRef.current;
+      const y = yref.current;
+      if (!view || !y) return null;
+      const { from, to } = view.state.selection.main;
+      if (from === to) return null;
+      return { anchor: encodeAnchor(y.ydoc, y.ytext, from, to), quote: view.state.sliceDoc(from, to).slice(0, 300) };
+    },
+    resolveAnchor(anchor) {
+      const y = yref.current;
+      return y ? decodeAnchor(y.ydoc, anchor) : null;
+    },
+    text: () => viewRef.current?.state.doc.toString() ?? '',
+    focus: () => viewRef.current?.focus(),
+    insert(text) {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch(view.state.replaceSelection(text));
+      view.focus();
+    },
+  }));
+
+  // Open the shared document and the editor.
+  useEffect(() => {
+    let disposed = false;
+    let view: EditorView | null = null;
+    let provider: WebsocketProvider | null = null;
+    let ydoc: Y.Doc | null = null;
+    setLoading(true);
+
+    (async () => {
+      let docId: string;
+      try {
+        ({ docId } = await get<{ docId: string }>(`/api/projects/${props.projectId}/doc?path=${encodeURIComponent(props.path)}`));
+      } catch (e) {
+        if (!disposed) propsRef.current.onGone((e as Error).message);
+        return;
+      }
+      if (disposed) return;
+      ydoc = new Y.Doc();
+      const ytext = ydoc.getText('content');
+      const wsBase = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/doc`;
+      provider = new WebsocketProvider(wsBase, `${props.projectId}/${docId}`, ydoc, { disableBc: true, maxBackoffTime: 5000 });
+      provider.awareness.setLocalStateField('user', { name: props.user.name, color: props.user.color, colorLight: props.user.color + '33' });
+      yref.current = { ydoc, ytext, provider };
+      provider.on('status', ({ status }: { status: string }) => propsRef.current.onStatus(status === 'connected'));
+      provider.on('connection-close', (event: CloseEvent | null) => {
+        if (!event) return;
+        if (event.code === 4409) {
+          // The server lost this doc (restart): start over with a fresh one.
+          provider?.disconnect();
+          setReopen((n) => n + 1);
+        } else if (event.code === 4404 || event.code === 4403) {
+          provider?.disconnect();
+          propsRef.current.onGone(event.reason || 'The file was removed');
+        }
+      });
+      await new Promise<void>((resolve) => {
+        if (provider!.synced) resolve();
+        else provider!.once('sync', () => resolve());
+      });
+      if (disposed) return;
+
+      const undoManager = new Y.UndoManager(ytext);
+      const c = compartments.current;
+      const p = propsRef.current;
+      const extensions: Extension[] = [
+        c.vim.of(p.prefs.vim ? vim() : []),
+        lineNumbers(),
+        highlightActiveLineGutter(),
+        foldGutter(),
+        lintGutter(),
+        highlightSpecialChars(),
+        drawSelection(),
+        dropCursor(),
+        EditorState.allowMultipleSelections.of(true),
+        indentOnInput(),
+        syntaxHighlighting(highlight),
+        bracketMatching(),
+        closeBrackets(),
+        autocompletion({ override: [latexCompletions(p.symbols)], activateOnTyping: true, icons: false }),
+        rectangularSelection(),
+        crosshairCursor(),
+        highlightActiveLine(),
+        highlightSelectionMatches(),
+        search({ top: true }),
+        latexLanguage,
+        latexKeymap(
+          () => propsRef.current.onCompile(),
+          () => propsRef.current.onComment(),
+        ),
+        keymap.of([{ key: 'Mod-/', run: toggleComment }, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...foldKeymap, ...completionKeymap, ...yUndoManagerKeymap, indentWithTab]),
+        yCollab(ytext, provider!.awareness, { undoManager }),
+        c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
+        c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
+        c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
+        EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
+        baseTheme,
+        commentField,
+        ViewPlugin.fromClass(
+          class {
+            update(u: ViewUpdate) {
+              if (u.selectionSet || u.docChanged) {
+                const head = u.state.selection.main.head;
+                const line = u.state.doc.lineAt(head);
+                propsRef.current.onCursor(line.number, head - line.from);
+              }
+              if (u.docChanged) propsRef.current.onText(u.state.doc.toString());
+            }
+          },
+        ),
+      ];
+      view = new EditorView({ state: EditorState.create({ doc: ytext.toString(), extensions }), parent: host.current! });
+      viewRef.current = view;
+      // Lets the automated UI tests drive the editor; unused in normal use.
+      if ((window as unknown as { __rectoTest?: boolean }).__rectoTest) (window as unknown as { __rectoView?: EditorView }).__rectoView = view;
+      setLoading(false);
+      propsRef.current.onText(ytext.toString());
+      view.focus();
+    })();
+
+    return () => {
+      disposed = true;
+      propsRef.current.onStatus(true);
+      view?.destroy();
+      viewRef.current = null;
+      provider?.awareness.setLocalState(null);
+      provider?.destroy();
+      ydoc?.destroy();
+      yref.current = null;
+    };
+  }, [props.projectId, props.path, reopen]);
+
+  // Preferences.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const c = compartments.current;
+    view.dispatch({
+      effects: [
+        c.font.reconfigure(EditorView.theme({ '&': { fontSize: `${props.prefs.fontSize}px` } })),
+        c.vim.reconfigure(props.prefs.vim ? vim() : []),
+        c.wrap.reconfigure(props.prefs.wrap ? EditorView.lineWrapping : []),
+        c.ro.reconfigure([EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)]),
+      ],
+    });
+  }, [props.prefs.fontSize, props.prefs.vim, props.prefs.wrap, props.readOnly, loading]);
+
+  // Compile errors and warnings for this file, shown in the gutter.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const diags: Diagnostic[] = [];
+    for (const e of props.entries) {
+      if (e.file !== props.path || !e.line || e.line > view.state.doc.lines) continue;
+      const line = view.state.doc.line(e.line);
+      diags.push({
+        from: line.from,
+        to: line.to,
+        severity: e.severity === 'error' ? 'error' : e.severity === 'warning' ? 'warning' : 'info',
+        message: e.message + (e.hint ? `\n${e.hint}` : ''),
+        source: 'LaTeX',
+      });
+    }
+    view.dispatch(setDiagnostics(view.state, diags));
+  }, [props.entries, props.path, loading]);
+
+  // Comment highlights.
+  useEffect(() => {
+    const view = viewRef.current;
+    const y = yref.current;
+    if (!view || !y) return;
+    const ranges = props.comments
+      .filter((c) => c.file === props.path && c.threadId === c.id && !c.resolved)
+      .map((c) => decodeAnchor(y.ydoc, c.anchor))
+      .filter((r): r is { from: number; to: number } => !!r && r.to <= view.state.doc.length);
+    view.dispatch({ effects: setComments.of(ranges) });
+  }, [props.comments, props.path, loading]);
+
+  return (
+    <div className="code-editor" ref={host}>
+      {loading && (
+        <div className="editor-loading">
+          <Spinner /> Opening {props.path}
+        </div>
+      )}
+    </div>
+  );
+});

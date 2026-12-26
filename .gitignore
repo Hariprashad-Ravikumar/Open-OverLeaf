@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.recto-data/
+*.log
+.DS_Store
+coverage/

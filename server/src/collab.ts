@@ -1,0 +1,433 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import * as Y from 'yjs';
+import * as syncProtocol from 'y-protocols/sync';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import * as encoding from 'lib0/encoding';
+import * as decoding from 'lib0/decoding';
+import diff from 'fast-diff';
+import type { WebSocket } from 'ws';
+import { writeFileAtomic } from './fsutil.js';
+import { newId } from './security.js';
+
+const MSG_SYNC = 0;
+const MSG_AWARENESS = 1;
+const MSG_QUERY_AWARENESS = 3;
+
+/** Close codes the client understands. */
+export const CLOSE_DOC_GONE = 4404;
+export const CLOSE_DOC_REPLACED = 4409;
+export const CLOSE_FORBIDDEN = 4403;
+
+export interface ConnUser {
+  id: string;
+  name: string;
+  canWrite: boolean;
+}
+
+interface Conn {
+  ws: WebSocket;
+  user: ConnUser;
+  awarenessIds: Set<number>;
+}
+
+export interface DocHooks {
+  projectDir(projectId: string): string;
+  stateDir(projectId: string): string;
+  /** Called after a user edit, so the project can schedule a history snapshot. */
+  onEdit(projectId: string, userId: string): void;
+  /** True while a git operation owns the project folder; disk writes wait. */
+  writesPaused(projectId: string): boolean;
+}
+
+/** Applies the change from `from` to `to` onto a Y.Text, using a character diff. */
+export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
+  if (from === to) return;
+  const ops = diff(from, to);
+  let index = 0;
+  for (const [op, text] of ops) {
+    if (op === diff.EQUAL) index += text.length;
+    else if (op === diff.DELETE) ytext.delete(index, text.length);
+    else {
+      ytext.insert(index, text);
+      index += text.length;
+    }
+  }
+}
+
+class SharedDoc {
+  readonly ydoc = new Y.Doc();
+  readonly text: Y.Text;
+  readonly awareness: awarenessProtocol.Awareness;
+  readonly conns = new Map<WebSocket, Conn>();
+  /** Text last written to or read from disk. */
+  diskText = '';
+  /** Doc state at the moment diskText was synced, for three-way updates from git. */
+  baseUpdate: Uint8Array = new Uint8Array();
+  writeTimer: NodeJS.Timeout | null = null;
+  persistTimer: NodeJS.Timeout | null = null;
+  firstDirtyAt = 0;
+  closed = false;
+
+  constructor(
+    readonly manager: DocManager,
+    readonly projectId: string,
+    public relPath: string,
+    readonly docId: string,
+  ) {
+    this.text = this.ydoc.getText('content');
+    this.awareness = new awarenessProtocol.Awareness(this.ydoc);
+    this.awareness.setLocalState(null);
+    this.ydoc.on('update', (update: Uint8Array, origin: unknown) => this.onUpdate(update, origin));
+    this.awareness.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
+      const changed = added.concat(updated, removed);
+      const conn = origin ? this.conns.get(origin as WebSocket) : undefined;
+      if (conn) {
+        for (const id of added) conn.awarenessIds.add(id);
+        for (const id of removed) conn.awarenessIds.delete(id);
+      }
+      const enc = encoding.createEncoder();
+      encoding.writeVarUint(enc, MSG_AWARENESS);
+      encoding.writeVarUint8Array(enc, awarenessProtocol.encodeAwarenessUpdate(this.awareness, changed));
+      this.broadcast(encoding.toUint8Array(enc));
+    });
+  }
+
+  private onUpdate(update: Uint8Array, origin: unknown) {
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SYNC);
+    syncProtocol.writeUpdate(enc, update);
+    this.broadcast(encoding.toUint8Array(enc));
+    const conn = origin ? this.conns.get(origin as WebSocket) : undefined;
+    if (conn) this.manager.hooks.onEdit(this.projectId, conn.user.id);
+    if (origin !== 'disk') this.scheduleWrite();
+    this.schedulePersist();
+  }
+
+  broadcast(msg: Uint8Array) {
+    for (const { ws } of this.conns.values()) {
+      if (ws.readyState === ws.OPEN) ws.send(msg, { binary: true });
+    }
+  }
+
+  scheduleWrite() {
+    const now = Date.now();
+    if (!this.firstDirtyAt) this.firstDirtyAt = now;
+    if (this.writeTimer) clearTimeout(this.writeTimer);
+    // Write after 400 ms of quiet, but never wait more than 2 s while someone types.
+    const wait = Math.max(0, Math.min(400, this.firstDirtyAt + 2000 - now));
+    this.writeTimer = setTimeout(() => this.flush(), wait);
+  }
+
+  /** Writes the current text to disk unless a git operation holds the folder. */
+  flush(force = false): void {
+    if (this.writeTimer) {
+      clearTimeout(this.writeTimer);
+      this.writeTimer = null;
+    }
+    if (this.closed) return;
+    if (!force && this.manager.hooks.writesPaused(this.projectId)) {
+      this.writeTimer = setTimeout(() => this.flush(), 300);
+      return;
+    }
+    this.firstDirtyAt = 0;
+    const current = this.text.toString();
+    if (current !== this.diskText) {
+      const abs = path.join(this.manager.hooks.projectDir(this.projectId), this.relPath);
+      writeFileAtomic(abs, current);
+      this.diskText = current;
+    }
+    this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
+  }
+
+  schedulePersist() {
+    if (this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.persist();
+    }, 2000);
+  }
+
+  persist() {
+    if (this.closed) return;
+    writeFileAtomic(this.manager.statePath(this.projectId, this.docId), Y.encodeStateAsUpdate(this.ydoc));
+  }
+
+  /**
+   * Brings the doc in line with the file on disk after something other than the editor
+   * changed it (a git merge, a restore, an upload). Edits made since the last flush are kept:
+   * the disk change is replayed on a copy of the doc as it was at that flush, and the two
+   * histories are merged by Yjs.
+   */
+  reloadFromDisk(newText: string) {
+    const base = this.diskText;
+    if (newText === base) return;
+    if (this.text.toString() === base) {
+      this.ydoc.transact(() => applyTextDiff(this.text, base, newText), 'disk');
+    } else {
+      const fork = new Y.Doc();
+      Y.applyUpdate(fork, this.baseUpdate);
+      const before = Y.encodeStateVector(fork);
+      fork.transact(() => applyTextDiff(fork.getText('content'), base, newText));
+      Y.applyUpdate(this.ydoc, Y.encodeStateAsUpdate(fork, before), 'disk');
+      fork.destroy();
+    }
+    this.diskText = newText;
+    this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
+    // The merged text may differ from disk if users typed meanwhile.
+    if (this.text.toString() !== this.diskText) this.scheduleWrite();
+  }
+
+  close(code: number, reason: string) {
+    this.closed = true;
+    if (this.writeTimer) clearTimeout(this.writeTimer);
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    for (const { ws } of this.conns.values()) ws.close(code, reason);
+    this.conns.clear();
+    this.awareness.destroy();
+    this.ydoc.destroy();
+  }
+}
+
+interface DocIndex {
+  [relPath: string]: string;
+}
+
+export class DocManager {
+  private docs = new Map<string, SharedDoc>(); // key: projectId/docId
+  private byPath = new Map<string, string>(); // key: projectId\0path -> docId
+
+  constructor(readonly hooks: DocHooks) {}
+
+  statePath(projectId: string, docId: string) {
+    return path.join(this.hooks.stateDir(projectId), 'ydocs', `${docId}.bin`);
+  }
+
+  private indexPath(projectId: string) {
+    return path.join(this.hooks.stateDir(projectId), 'ydocs', 'index.json');
+  }
+
+  private readIndex(projectId: string): DocIndex {
+    try {
+      return JSON.parse(fs.readFileSync(this.indexPath(projectId), 'utf8'));
+    } catch {
+      return {};
+    }
+  }
+
+  private writeIndex(projectId: string, idx: DocIndex) {
+    writeFileAtomic(this.indexPath(projectId), JSON.stringify(idx));
+  }
+
+  private key(projectId: string, docId: string) {
+    return `${projectId}/${docId}`;
+  }
+
+  /** Opens (or returns) the live doc for a text file. Returns its docId. */
+  open(projectId: string, relPath: string): SharedDoc {
+    const known = this.byPath.get(`${projectId}\0${relPath}`);
+    if (known) {
+      const d = this.docs.get(this.key(projectId, known));
+      if (d) return d;
+    }
+    const abs = path.join(this.hooks.projectDir(projectId), relPath);
+    const diskText = fs.readFileSync(abs, 'utf8');
+    const idx = this.readIndex(projectId);
+    let docId = idx[relPath];
+    let doc: SharedDoc | null = null;
+    if (docId) {
+      try {
+        const state = fs.readFileSync(this.statePath(projectId, docId));
+        doc = new SharedDoc(this, projectId, relPath, docId);
+        Y.applyUpdate(doc.ydoc, state, 'disk');
+        doc.diskText = doc.text.toString();
+        doc.baseUpdate = Y.encodeStateAsUpdate(doc.ydoc);
+        if (doc.diskText !== diskText) doc.reloadFromDisk(diskText);
+      } catch {
+        doc = null;
+      }
+    }
+    if (!doc) {
+      docId = newId(9);
+      doc = new SharedDoc(this, projectId, relPath, docId);
+      doc.ydoc.transact(() => doc!.text.insert(0, diskText), 'disk');
+      doc.diskText = diskText;
+      doc.baseUpdate = Y.encodeStateAsUpdate(doc.ydoc);
+      idx[relPath] = docId;
+      this.writeIndex(projectId, idx);
+      doc.persist();
+    }
+    this.docs.set(this.key(projectId, doc.docId), doc);
+    this.byPath.set(`${projectId}\0${relPath}`, doc.docId);
+    return doc;
+  }
+
+  get(projectId: string, docId: string): SharedDoc | undefined {
+    return this.docs.get(this.key(projectId, docId));
+  }
+
+  loadedDocs(projectId: string): SharedDoc[] {
+    return [...this.docs.values()].filter((d) => d.projectId === projectId);
+  }
+
+  /** Current text of a file: the live doc if open, otherwise the file on disk. */
+  readText(projectId: string, relPath: string): string | null {
+    const docId = this.byPath.get(`${projectId}\0${relPath}`);
+    const d = docId && this.docs.get(this.key(projectId, docId));
+    if (d) return d.text.toString();
+    try {
+      return fs.readFileSync(path.join(this.hooks.projectDir(projectId), relPath), 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  /** Writes every open doc of a project to disk now. */
+  flushProject(projectId: string, force = false) {
+    for (const d of this.loadedDocs(projectId)) d.flush(force);
+  }
+
+  /** After the folder changed underneath us, re-read every open doc. Missing files close their doc. */
+  reloadProject(projectId: string, onlyPaths?: string[]) {
+    const dir = this.hooks.projectDir(projectId);
+    for (const d of this.loadedDocs(projectId)) {
+      if (onlyPaths && !onlyPaths.includes(d.relPath)) continue;
+      let text: string | null = null;
+      try {
+        text = fs.readFileSync(path.join(dir, d.relPath), 'utf8');
+      } catch {
+        text = null;
+      }
+      if (text === null) this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'File was removed');
+      else d.reloadFromDisk(text);
+    }
+  }
+
+  /** Moves docs when files or folders are renamed. */
+  rename(projectId: string, fromPath: string, toPath: string) {
+    const idx = this.readIndex(projectId);
+    let changed = false;
+    for (const [p, docId] of Object.entries(idx)) {
+      let next: string | null = null;
+      if (p === fromPath) next = toPath;
+      else if (p.startsWith(fromPath + '/')) next = toPath + p.slice(fromPath.length);
+      if (next === null) continue;
+      delete idx[p];
+      idx[next] = docId;
+      changed = true;
+      const d = this.docs.get(this.key(projectId, docId));
+      this.byPath.delete(`${projectId}\0${p}`);
+      if (d) {
+        d.relPath = next;
+        this.byPath.set(`${projectId}\0${next}`, docId);
+      }
+    }
+    if (changed) this.writeIndex(projectId, idx);
+  }
+
+  /** Drops a doc (file deleted). Clients are told so they close the tab. */
+  forget(projectId: string, relPath: string, code = CLOSE_DOC_GONE, reason = 'File was removed') {
+    const idx = this.readIndex(projectId);
+    const prefix = relPath + '/';
+    for (const [p, docId] of Object.entries(idx)) {
+      if (p !== relPath && !p.startsWith(prefix)) continue;
+      delete idx[p];
+      const d = this.docs.get(this.key(projectId, docId));
+      if (d) {
+        d.close(code, reason);
+        this.docs.delete(this.key(projectId, docId));
+      }
+      this.byPath.delete(`${projectId}\0${p}`);
+      fs.rmSync(this.statePath(projectId, docId), { force: true });
+    }
+    this.writeIndex(projectId, idx);
+  }
+
+  closeProject(projectId: string) {
+    for (const d of this.loadedDocs(projectId)) {
+      d.flush(true);
+      d.persist();
+      d.close(CLOSE_DOC_GONE, 'Project closed');
+      this.docs.delete(this.key(projectId, d.docId));
+      this.byPath.delete(`${projectId}\0${d.relPath}`);
+    }
+  }
+
+  /** Frees docs nobody is connected to. */
+  sweep() {
+    for (const [k, d] of this.docs) {
+      if (d.conns.size > 0) continue;
+      d.flush(true);
+      d.persist();
+      d.close(1000, 'idle');
+      this.docs.delete(k);
+      this.byPath.delete(`${d.projectId}\0${d.relPath}`);
+    }
+  }
+
+  shutdown() {
+    for (const d of this.docs.values()) {
+      d.flush(true);
+      d.persist();
+      d.close(1001, 'Server is restarting');
+    }
+    this.docs.clear();
+    this.byPath.clear();
+  }
+
+  /** Wires a websocket into a doc using the y-websocket protocol. */
+  attach(doc: SharedDoc, ws: WebSocket, user: ConnUser) {
+    const conn: Conn = { ws, user, awarenessIds: new Set() };
+    doc.conns.set(ws, conn);
+    ws.binaryType = 'arraybuffer';
+    ws.on('message', (data: ArrayBuffer | Buffer) => {
+      try {
+        const buf = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        this.handleMessage(doc, conn, buf);
+      } catch (e) {
+        console.error('[collab] bad message', e);
+      }
+    });
+    ws.on('close', () => {
+      doc.conns.delete(ws);
+      awarenessProtocol.removeAwarenessStates(doc.awareness, [...conn.awarenessIds], null);
+    });
+    // Start the handshake: send our state vector, and current awareness.
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SYNC);
+    syncProtocol.writeSyncStep1(enc, doc.ydoc);
+    ws.send(encoding.toUint8Array(enc), { binary: true });
+    const states = doc.awareness.getStates();
+    if (states.size > 0) {
+      const a = encoding.createEncoder();
+      encoding.writeVarUint(a, MSG_AWARENESS);
+      encoding.writeVarUint8Array(a, awarenessProtocol.encodeAwarenessUpdate(doc.awareness, [...states.keys()]));
+      ws.send(encoding.toUint8Array(a), { binary: true });
+    }
+  }
+
+  private handleMessage(doc: SharedDoc, conn: Conn, buf: Uint8Array) {
+    const dec = decoding.createDecoder(buf);
+    const type = decoding.readVarUint(dec);
+    if (type === MSG_SYNC) {
+      const enc = encoding.createEncoder();
+      encoding.writeVarUint(enc, MSG_SYNC);
+      const subtype = decoding.peekVarUint(dec);
+      if (!conn.user.canWrite && subtype !== syncProtocol.messageYjsSyncStep1) {
+        // Viewers may read but their updates are dropped.
+        return;
+      }
+      syncProtocol.readSyncMessage(dec, enc, doc.ydoc, conn.ws);
+      if (encoding.length(enc) > 1) conn.ws.send(encoding.toUint8Array(enc), { binary: true });
+    } else if (type === MSG_AWARENESS) {
+      awarenessProtocol.applyAwarenessUpdate(doc.awareness, decoding.readVarUint8Array(dec), conn.ws);
+    } else if (type === MSG_QUERY_AWARENESS) {
+      const enc = encoding.createEncoder();
+      encoding.writeVarUint(enc, MSG_AWARENESS);
+      encoding.writeVarUint8Array(enc, awarenessProtocol.encodeAwarenessUpdate(doc.awareness, [...doc.awareness.getStates().keys()]));
+      conn.ws.send(encoding.toUint8Array(enc), { binary: true });
+    }
+  }
+}
+
+export type { SharedDoc };

@@ -1,0 +1,226 @@
+import { test, after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { JSDOM } from 'jsdom';
+import WebSocket from 'ws';
+import { startServer, tempDir } from './helpers.js';
+import { bundleClient } from './ui-bundle.js';
+
+// Runs the real browser app in jsdom against a real server. There is no layout engine,
+// so this checks behaviour and wiring, not looks.
+let srv: Awaited<ReturnType<typeof startServer>>;
+let dom: JSDOM;
+let w: any;
+let cookie = '';
+const errors: string[] = [];
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until<T>(fn: () => T | null | undefined | false, what: string, ms = 15000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = fn();
+    if (v) return v;
+    await sleep(40);
+  }
+  throw new Error(`Timed out waiting for ${what}\nPage text: ${w.document.body.textContent.slice(0, 1500)}\nErrors: ${errors.join('\n')}`);
+}
+const $ = (sel: string) => w.document.querySelector(sel);
+const $$ = (sel: string): any[] => [...w.document.querySelectorAll(sel)];
+const byText = (sel: string, text: string | RegExp) => $$(sel).find((e) => (typeof text === 'string' ? e.textContent.trim() === text : text.test(e.textContent)));
+function click(el: any) {
+  el.dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true }));
+  el.dispatchEvent(new w.MouseEvent('mouseup', { bubbles: true }));
+  el.click();
+}
+function type(el: any, value: string) {
+  const proto = el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+  el.dispatchEvent(new w.Event('input', { bubbles: true }));
+}
+async function press(sel: string, text: string | RegExp, what = String(text)) {
+  click(await until(() => byText(sel, text), what));
+  await sleep(20);
+}
+const labelInput = (label: RegExp) => {
+  const l = $$('label').find((x) => label.test(x.textContent));
+  return l?.querySelector('input, textarea, select');
+};
+
+before(async () => {
+  srv = await startServer();
+  const code = await bundleClient();
+  dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', { url: srv.base + '/', pretendToBeVisual: true, runScripts: 'outside-only' });
+  w = dom.window;
+  w.__rectoTest = true;
+  w.fetch = async (input: any, init: any = {}) => {
+    const url = new URL(String(input), w.location.href);
+    const headers = { ...(init.headers ?? {}), cookie };
+    const res = await fetch(url, { ...init, headers });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    return res;
+  };
+  w.WebSocket = class extends WebSocket {
+    constructor(url: string, protocols?: string | string[]) {
+      super(url, protocols, { headers: { cookie } });
+    }
+  };
+  w.ResizeObserver = class {
+    constructor(private cb: any) {}
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  };
+  w.IntersectionObserver = class {
+    constructor(private cb: any) {}
+    observe(el: any) {
+      this.cb([{ isIntersecting: true, target: el }]);
+    }
+    disconnect() {}
+    unobserve() {}
+  };
+  w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w.confirm = () => true;
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.Element.prototype.scrollTo = function () {};
+  w.Element.prototype.scrollIntoView = function () {};
+  w.scrollTo = () => {};
+  w.Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+  w.Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
+  w.document.elementFromPoint = () => null;
+  w.addEventListener('error', (e: any) => errors.push(String(e.error?.stack ?? e.message)));
+  w.console.error = (...a: any[]) => {
+    const msg = a.map(String).join(' ');
+    if (!/pdf|worker|canvas|Not implemented/i.test(msg)) errors.push(msg);
+  };
+  w.eval(code);
+});
+
+after(async () => {
+  w?.close();
+  await srv.stop();
+});
+
+test('first visit asks to create the admin account, then shows projects', async () => {
+  const form = await until(() => $('form.auth-card'), 'setup form');
+  assert.match(form.textContent, /Create admin account/);
+  type(labelInput(/^Username/), 'hari');
+  type(labelInput(/Your name/), 'Hari R');
+  type(labelInput(/^Password/), 'a good password');
+  form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await until(() => byText('h1', 'All projects'), 'dashboard');
+  assert.match($('.empty').textContent, /No projects yet/);
+});
+
+test('a project from a template opens in the editor and compiles by itself', async () => {
+  await press('button', /New project/);
+  await press('.menu button', 'From a template');
+  const card = await until(() => byText('.template-card', /Research article/), 'template list');
+  click(card);
+  type(await until(() => labelInput(/Project name/), 'name field'), 'UI test paper');
+  await press('.modal button', 'Create');
+  await until(() => w.location.pathname.startsWith('/project/'), 'editor route');
+  await until(() => $('.cm-content'), 'CodeMirror');
+  await until(() => w.__rectoView?.state.doc.toString().includes('\\documentclass'), 'document text from the server');
+  assert.ok(byText('.tree-name', 'main.tex'));
+  assert.ok(byText('.tree-name', 'references.bib'));
+  assert.ok($('.main-badge'));
+  await until(() => byText('.compile-status', 'Up to date'), 'first compile', 30000);
+  const outline = $$('.outline-item').map((e) => e.textContent);
+  assert.deepEqual(outline.slice(0, 4), ['Introduction', 'Method', 'Results', 'Conclusion']);
+});
+
+test('typing reaches the server and errors show in the logs with a jump link', async () => {
+  const id = w.location.pathname.split('/')[2];
+  const view = w.__rectoView;
+  const pos = view.state.doc.toString().indexOf('\\section{Conclusion}');
+  view.dispatch({ changes: { from: pos, insert: '\\undefinedmacro\n' } });
+  await until(async () => true, 'tick');
+  const disk = async () => (await (await fetch(`${srv.base}/api/projects/${id}/raw?path=main.tex`, { headers: { cookie } })).text()).includes('\\undefinedmacro');
+  for (let i = 0; i < 100 && !(await disk()); i++) await sleep(50);
+  assert.ok(await disk(), 'edit was written to disk');
+  click($('.compile-btn'));
+  await until(() => $('.preview-tabs .count.error'), 'error badge', 30000);
+  await press('.preview-tabs button', /Logs/);
+  const entry = await until(() => byText('.log-entry.error', /Undefined control sequence/), 'error entry');
+  const jump = entry.querySelector('.log-entry-head button.link');
+  assert.match(jump.textContent, /^main\.tex:\d+$/);
+  click(jump);
+  await sleep(100);
+  const line = view.state.doc.lineAt(view.state.selection.main.head);
+  assert.match(line.text, /undefinedmacro/);
+  // Fix it again so later steps compile cleanly.
+  view.dispatch({ changes: { from: line.from, to: line.to + 1, insert: '' } });
+});
+
+test('autocomplete knows the project labels', async () => {
+  const id = w.location.pathname.split('/')[2];
+  const sym = await (await fetch(`${srv.base}/api/projects/${id}/symbols`, { headers: { cookie } })).json();
+  assert.ok(sym.labels.some((l: any) => l.name === 'eq:gauss'));
+  assert.ok(sym.cites.some((c: any) => c.key === 'knuth1984'));
+});
+
+test('GitHub panel links a repository and pushes', async () => {
+  const view = w.__rectoView;
+  view.dispatch({ changes: { from: view.state.doc.toString().indexOf('Summarize what you found.'), insert: 'We found it. ' } });
+  await sleep(1500);
+  const remote = path.join(await tempDir('recto-ui-remote-'), 'r.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+  await press('.editor-header button', /GitHub/);
+  await press('.modal button', 'Use an existing repository');
+  type(await until(() => labelInput(/^Repository/), 'repo field'), remote);
+  await sleep(30);
+  await press('.modal button', /Link repository/);
+  await until(() => byText('.modal button', /Commit, pull and push/), 'sync view');
+  type(labelInput(/Commit message/), 'First draft from the UI');
+  await sleep(30);
+  await press('.modal button', /Commit, pull and push/);
+  await until(() => $('.banner.ok'), 'sync result', 20000);
+  assert.match($('.banner.ok').textContent, /committed your changes.*pushed to main/i);
+  const log = execFileSync('git', ['log', '--format=%an|%s', 'main'], { cwd: remote, encoding: 'utf8' });
+  assert.match(log, /Hari R\|First draft from the UI/);
+  click($('.modal header .icon-btn'));
+});
+
+test('history lists saved versions and commits', async () => {
+  await press('.editor-header button', /History/);
+  await until(() => $$('.history-item').length >= 2, 'history items');
+  assert.ok(byText('.kind', 'commit'));
+  await until(() => $('.diff-line') || $('.diff.muted'), 'diff view');
+  w.__rectoView = undefined;
+  click(byText('.editor-header button', /History/));
+});
+
+test('comments attach to selected text', async () => {
+  const view = await until(() => w.__rectoView, 'editor back');
+  await until(() => view.state.doc.length > 0, 'doc loaded');
+  const from = view.state.doc.toString().indexOf('Gaussian integral');
+  view.dispatch({ selection: { anchor: from, head: from + 'Gaussian integral'.length } });
+  await press('.editor-tabbar button', /Comment/);
+  const box = await until(() => $('.comment-thread.draft textarea'), 'comment box');
+  type(box, 'Cite a source for this?');
+  await sleep(30);
+  await press('.comment-thread.draft button', 'Comment');
+  await until(() => byText('.comment-body', 'Cite a source for this?'), 'saved comment');
+  assert.match($('.comment-thread blockquote').textContent, /Gaussian integral/);
+});
+
+test('share links and word count work', async () => {
+  await press('.editor-header button', /Share/);
+  await press('.modal button', /Make link/);
+  await until(() => $$('.modal input').some((i: any) => /\/join\//.test(i.value)), 'invite link');
+  click($('.modal header .icon-btn'));
+  click($('.editor-header .icon-btn[aria-label="Menu"]'));
+  await press('.menu button', /Word count/);
+  const n = await until(() => $('.modal .big-num'), 'word count');
+  assert.ok(Number(n.textContent.replace(/,/g, '')) > 50);
+  click($('.modal header .icon-btn'));
+});
+
+test('the project list shows the project as synced', async () => {
+  click($('.editor-header .brand'));
+  const row = await until(() => byText('.project-table tr', /UI test paper/), 'project row');
+  assert.match(row.textContent, /synced/);
+  assert.deepEqual(errors, []);
+});

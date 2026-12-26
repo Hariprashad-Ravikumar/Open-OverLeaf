@@ -1,0 +1,79 @@
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { Auth } from './auth.js';
+import type { Recto } from './service.js';
+import { CLOSE_DOC_REPLACED, CLOSE_FORBIDDEN } from './collab.js';
+import { colorFor } from './events.js';
+
+/** Refuses websocket connections started by other sites (cross-site websocket hijacking). */
+function sameOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true; // non-browser clients
+  try {
+    const o = new URL(origin);
+    const host = req.headers['x-forwarded-host'] ?? req.headers.host;
+    return o.host === host;
+  } catch {
+    return false;
+  }
+}
+
+export function attachWebSockets(server: Server, recto: Recto, auth: Auth) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
+
+  // Keep idle connections alive through proxies, and drop dead ones.
+  const alive = new WeakMap<WebSocket, boolean>();
+  const ping = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (alive.get(ws) === false) {
+        ws.terminate();
+        continue;
+      }
+      alive.set(ws, false);
+      ws.ping();
+    }
+  }, 30_000);
+  wss.on('close', () => clearInterval(ping));
+
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const parts = url.pathname.split('/').filter(Boolean); // ws, doc|events, projectId, docId
+    if (parts[0] !== 'ws' || !sameOrigin(req)) {
+      socket.destroy();
+      return;
+    }
+    const user = auth.userFromCookie(req.headers.cookie);
+    if (!user) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const projectId = parts[2];
+    const role = projectId ? recto.role(projectId, user.id) : null;
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      alive.set(ws, true);
+      ws.on('pong', () => alive.set(ws, true));
+      if (!role) {
+        ws.close(CLOSE_FORBIDDEN, 'No access');
+        return;
+      }
+      if (parts[1] === 'events') {
+        recto.events.join(projectId, ws, { id: user.id, name: user.name || user.username, color: colorFor(user.id) });
+        return;
+      }
+      if (parts[1] === 'doc' && parts[3]) {
+        const doc = recto.docs.get(projectId, parts[3]);
+        if (!doc) {
+          // The server restarted or the doc was dropped; the client asks for a fresh docId.
+          ws.close(CLOSE_DOC_REPLACED, 'Reopen the file');
+          return;
+        }
+        recto.docs.attach(doc, ws, { id: user.id, name: user.name, canWrite: role !== 'viewer' });
+        return;
+      }
+      ws.close(1008, 'Unknown channel');
+    });
+  });
+  return wss;
+}

@@ -1,0 +1,328 @@
+import { useMemo, useRef, useState } from 'react';
+import { api, del, post, type TreeEntry } from '../api';
+import { Icon, Menu, toast, toastError } from '../components/ui';
+
+interface Node {
+  name: string;
+  path: string;
+  type: 'file' | 'dir';
+  text: boolean;
+  children: Node[];
+}
+
+function build(entries: TreeEntry[]): Node[] {
+  const root: Node = { name: '', path: '', type: 'dir', text: false, children: [] };
+  const dirs = new Map<string, Node>([['', root]]);
+  const ensureDir = (p: string): Node => {
+    if (dirs.has(p)) return dirs.get(p)!;
+    const parent = ensureDir(p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+    const n: Node = { name: p.split('/').pop()!, path: p, type: 'dir', text: false, children: [] };
+    parent.children.push(n);
+    dirs.set(p, n);
+    return n;
+  };
+  for (const e of entries) {
+    if (e.type === 'dir') ensureDir(e.path);
+    else if (!e.path.endsWith('/.gitkeep') && e.path !== '.gitkeep') {
+      const parentPath = e.path.includes('/') ? e.path.slice(0, e.path.lastIndexOf('/')) : '';
+      ensureDir(parentPath).children.push({ name: e.path.split('/').pop()!, path: e.path, type: 'file', text: e.text, children: [] });
+    }
+  }
+  const sort = (n: Node) => {
+    n.children.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.type === 'dir' ? -1 : 1));
+    n.children.forEach(sort);
+  };
+  sort(root);
+  return root.children;
+}
+
+function iconFor(n: Node, open: boolean) {
+  if (n.type === 'dir') return open ? 'folderOpen' : 'folder';
+  if (/\.(png|jpe?g|gif|svg|eps|webp)$/i.test(n.name)) return 'image';
+  if (/\.pdf$/i.test(n.name)) return 'pdf';
+  return 'file';
+}
+
+interface Props {
+  projectId: string;
+  tree: TreeEntry[];
+  current: string | null;
+  mainFile: string;
+  readOnly: boolean;
+  onOpen: (path: string) => void;
+  onSetMain: (path: string) => void;
+  dirtyPaths?: Set<string>;
+}
+
+export async function uploadFiles(projectId: string, folder: string, files: FileList | File[]) {
+  const list = [...files];
+  for (const f of list) {
+    const rel = (folder ? folder + '/' : '') + ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name);
+    await api('PUT', `/api/projects/${projectId}/upload?path=${encodeURIComponent(rel)}`, f, { raw: true });
+  }
+  toast(list.length === 1 ? `Uploaded ${list[0].name}` : `Uploaded ${list.length} files`, 'success');
+}
+
+function NameInput({ initial, onDone }: { initial: string; onDone: (v: string) => void }) {
+  const done = useRef(false);
+  const finish = (v: string) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(v);
+  };
+  return (
+    <input
+      className="tree-input"
+      autoFocus
+      defaultValue={initial}
+      onFocus={(e) => {
+        const dot = initial.lastIndexOf('.');
+        e.target.setSelectionRange(0, dot > 0 ? dot : initial.length);
+      }}
+      onBlur={(e) => finish(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') finish((e.target as HTMLInputElement).value);
+        if (e.key === 'Escape') finish('');
+      }}
+    />
+  );
+}
+
+export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen, onSetMain, dirtyPaths }: Props) {
+  const nodes = useMemo(() => build(tree), [tree]);
+  const [open, setOpen] = useState<Set<string>>(() => {
+    const s = new Set<string>();
+    if (current?.includes('/')) {
+      const parts = current.split('/');
+      for (let i = 1; i < parts.length; i++) s.add(parts.slice(0, i).join('/'));
+    }
+    return s;
+  });
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [creating, setCreating] = useState<{ parent: string; type: 'file' | 'folder' } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const uploadFolder = useRef('');
+
+  const toggle = (p: string) => setOpen((s) => (s.has(p) ? (s.delete(p), new Set(s)) : new Set(s).add(p)));
+
+  const create = async (name: string) => {
+    if (!creating || !name.trim()) return setCreating(null);
+    const rel = (creating.parent ? creating.parent + '/' : '') + name.trim();
+    try {
+      await post(`/api/projects/${projectId}/files`, { path: rel, type: creating.type });
+      if (creating.type === 'file') onOpen(rel);
+      if (creating.parent) setOpen((s) => new Set(s).add(creating.parent));
+    } catch (e) {
+      toastError(e);
+    }
+    setCreating(null);
+  };
+
+  const rename = async (from: string, name: string) => {
+    setRenaming(null);
+    const base = from.includes('/') ? from.slice(0, from.lastIndexOf('/') + 1) : '';
+    const to = base + name.trim();
+    if (!name.trim() || to === from) return;
+    try {
+      await post(`/api/projects/${projectId}/rename`, { from, to });
+    } catch (e) {
+      toastError(e);
+    }
+  };
+
+  const move = async (from: string, folder: string) => {
+    const name = from.split('/').pop()!;
+    const to = (folder ? folder + '/' : '') + name;
+    if (to === from || folder === from || folder.startsWith(from + '/')) return;
+    try {
+      await post(`/api/projects/${projectId}/rename`, { from, to });
+    } catch (e) {
+      toastError(e);
+    }
+  };
+
+  const remove = async (p: string, isDir: boolean) => {
+    if (!confirm(`Delete ${p}${isDir ? ' and everything in it' : ''}? You can bring it back from History.`)) return;
+    try {
+      await del(`/api/projects/${projectId}/files?path=${encodeURIComponent(p)}`);
+    } catch (e) {
+      toastError(e);
+    }
+  };
+
+  const onDrop = async (e: React.DragEvent, folder: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropTarget(null);
+    if (readOnly) return;
+    const moved = e.dataTransfer.getData('application/x-recto-path');
+    if (moved) return move(moved, folder);
+    if (e.dataTransfer.files.length) {
+      try {
+        await uploadFiles(projectId, folder, e.dataTransfer.files);
+      } catch (err) {
+        toastError(err);
+      }
+    }
+  };
+
+
+  const render = (list: Node[], depth: number): React.ReactNode =>
+    list.map((n) => {
+      const isOpen = open.has(n.path);
+      const isCurrent = n.path === current;
+      return (
+        <div key={n.path}>
+          <div
+            className={`tree-row ${isCurrent ? 'current' : ''} ${dropTarget === n.path ? 'drop' : ''}`}
+            style={{ paddingLeft: 8 + depth * 14 }}
+            draggable={!readOnly && renaming !== n.path}
+            onDragStart={(e) => e.dataTransfer.setData('application/x-recto-path', n.path)}
+            onDragOver={(e) => {
+              if (n.type !== 'dir' || readOnly) return;
+              e.preventDefault();
+              setDropTarget(n.path);
+            }}
+            onDragLeave={() => setDropTarget((d) => (d === n.path ? null : d))}
+            onDrop={(e) => n.type === 'dir' && onDrop(e, n.path)}
+            onClick={() => (n.type === 'dir' ? toggle(n.path) : onOpen(n.path))}
+            onDoubleClick={() => !readOnly && setRenaming(n.path)}
+            role="treeitem"
+            aria-expanded={n.type === 'dir' ? isOpen : undefined}
+            aria-selected={isCurrent}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') n.type === 'dir' ? toggle(n.path) : onOpen(n.path);
+              if (e.key === 'F2' && !readOnly) setRenaming(n.path);
+              if (e.key === 'Delete' && !readOnly) remove(n.path, n.type === 'dir');
+            }}
+          >
+            {n.type === 'dir' ? <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={12} className="chev" /> : <span className="chev" />}
+            <Icon name={iconFor(n, isOpen)} size={15} className={n.type === 'dir' ? 'folder-icon' : ''} />
+            {renaming === n.path ? (
+              <NameInput initial={n.name} onDone={(v) => rename(n.path, v)} />
+            ) : (
+              <span className="tree-name" title={n.path}>
+                {n.name}
+              </span>
+            )}
+            {n.path === mainFile && <span className="main-badge" title="Main document">main</span>}
+            {dirtyPaths?.has(n.path) && <span className="dirty-dot" title="Changed since the last sync" />}
+            {!readOnly && renaming !== n.path && (
+              <span className="row-menu" onClick={(e) => e.stopPropagation()}>
+                <Menu
+                  align="right"
+                  trigger={(o) => (
+                    <button className="icon-btn tiny" onClick={o} aria-label={`Actions for ${n.name}`}>
+                      <Icon name="more" size={14} />
+                    </button>
+                  )}
+                >
+                  {(close) => (
+                    <>
+                      {n.type === 'dir' && (
+                        <>
+                          <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'file' }))}>New file here</button>
+                          <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'folder' }))}>New folder here</button>
+                          <button onClick={() => (close(), (uploadFolder.current = n.path), uploadInput.current?.click())}>Upload here</button>
+                        </>
+                      )}
+                      {n.type === 'file' && /\.(tex|ltx)$/.test(n.name) && n.path !== mainFile && <button onClick={() => (close(), onSetMain(n.path))}>Set as main document</button>}
+                      <button onClick={() => (close(), setRenaming(n.path))}>Rename</button>
+                      {n.type === 'file' && (
+                        <a href={`/api/projects/${projectId}/raw?path=${encodeURIComponent(n.path)}&download=1`} onClick={close}>
+                          Download
+                        </a>
+                      )}
+                      <button className="danger" onClick={() => (close(), remove(n.path, n.type === 'dir'))}>
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </Menu>
+              </span>
+            )}
+          </div>
+          {n.type === 'dir' && isOpen && (
+            <>
+              {render(n.children, depth + 1)}
+              {creating?.parent === n.path && (
+                <div className="tree-row" style={{ paddingLeft: 8 + (depth + 1) * 14 }}>
+                  <span className="chev" />
+                  <Icon name={creating.type === 'folder' ? 'folder' : 'file'} size={15} />
+                  <NameInput initial={creating.type === 'file' ? 'untitled.tex' : 'folder'} onDone={create} />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      );
+    });
+
+  return (
+    <div className="file-tree">
+      <div className="panel-head">
+        <span>Files</span>
+        {!readOnly && (
+          <div className="panel-actions">
+            <button className="icon-btn" title="New file" aria-label="New file" onClick={() => setCreating({ parent: '', type: 'file' })}>
+              <Icon name="plus" />
+            </button>
+            <button className="icon-btn" title="New folder" aria-label="New folder" onClick={() => setCreating({ parent: '', type: 'folder' })}>
+              <Icon name="folder" />
+            </button>
+            <button
+              className="icon-btn"
+              title="Upload files"
+              aria-label="Upload files"
+              onClick={() => {
+                uploadFolder.current = '';
+                uploadInput.current?.click();
+              }}
+            >
+              <Icon name="upload" />
+            </button>
+          </div>
+        )}
+      </div>
+      <div
+        className={`tree-body ${dropTarget === '' ? 'drop' : ''}`}
+        role="tree"
+        onDragOver={(e) => {
+          if (readOnly) return;
+          e.preventDefault();
+          if (e.target === e.currentTarget) setDropTarget('');
+        }}
+        onDragLeave={(e) => e.target === e.currentTarget && setDropTarget(null)}
+        onDrop={(e) => onDrop(e, '')}
+      >
+        {render(nodes, 0)}
+        {creating?.parent === '' && (
+          <div className="tree-row" style={{ paddingLeft: 8 }}>
+            <span className="chev" />
+            <Icon name={creating.type === 'folder' ? 'folder' : 'file'} size={15} />
+            <NameInput initial={creating.type === 'file' ? 'untitled.tex' : 'folder'} onDone={create} />
+          </div>
+        )}
+        {!readOnly && <div className="tree-hint">Drop files here to upload</div>}
+      </div>
+      <input
+        ref={uploadInput}
+        type="file"
+        multiple
+        hidden
+        onChange={async (e) => {
+          if (e.target.files?.length) {
+            try {
+              await uploadFiles(projectId, uploadFolder.current, e.target.files);
+            } catch (err) {
+              toastError(err);
+            }
+          }
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+}

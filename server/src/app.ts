@@ -1,0 +1,785 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import mime from 'mime-types';
+import type { DB, Role, UserRow } from './db.js';
+import { setSetting } from './db.js';
+import type { Config } from './config.js';
+import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
+import { HttpError, listTemplates, Recto } from './service.js';
+import { cleanRelPath, isTextPath, PathError } from './paths.js';
+import { detectTex } from './compile.js';
+import { newId, verifyPassword, hashPassword } from './security.js';
+import * as GH from './github.js';
+import { colorFor } from './events.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const VERSION = '0.1.0';
+
+type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
+
+/** Wraps a handler so thrown errors become JSON responses. */
+function h(fn: Handler) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res))
+      .then((out) => {
+        if (out !== undefined && !res.headersSent) res.json(out);
+      })
+      .catch(next);
+  };
+}
+
+function str(v: unknown, field: string): string {
+  if (typeof v !== 'string') throw new HttpError(400, `Missing ${field}`);
+  return v;
+}
+
+export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 'loopback');
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+  });
+  app.use(auth.middleware);
+
+  // Every state-changing API call must carry this header. Browsers will not add it to
+  // cross-site form posts, so it blocks CSRF without tokens.
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.get('x-recto') !== '1') {
+      res.status(403).json({ error: 'Missing X-Recto header' });
+      return;
+    }
+    next();
+  });
+
+  const json = express.json({ limit: '5mb' });
+  const raw = express.raw({ type: () => true, limit: config.maxUpload });
+
+  let texInfo: Awaited<ReturnType<typeof detectTex>> | null = null;
+  const tex = async () => (texInfo ??= await detectTex());
+
+  // ------------------------------------------------------------ accounts
+  app.get(
+    '/api/status',
+    h(async (req) => ({
+      version: VERSION,
+      needsSetup: !config.singleUser && auth.userCount() === 0,
+      singleUser: config.singleUser,
+      allowSignup: auth.signupAllowed(),
+      signedIn: !!req.user,
+      tex: await tex(),
+    })),
+  );
+
+  app.post(
+    '/api/setup',
+    json,
+    h((req, res) => {
+      if (auth.userCount() > 0) throw new HttpError(409, 'Recto is already set up');
+      const user = auth.createUser({ ...req.body, admin: true });
+      auth.startSession(res, user);
+      return { user: publicUser(user) };
+    }),
+  );
+
+  app.post(
+    '/api/signup',
+    json,
+    h((req, res) => {
+      if (!auth.signupAllowed() && auth.userCount() > 0) throw new HttpError(403, 'Sign-up is closed. Ask the admin for an account.');
+      const user = auth.createUser({ ...req.body, admin: auth.userCount() === 0 });
+      auth.startSession(res, user);
+      return { user: publicUser(user) };
+    }),
+  );
+
+  app.post(
+    '/api/login',
+    json,
+    h((req, res) => {
+      const user = auth.checkLogin(str(req.body?.username, 'username').trim(), str(req.body?.password, 'password'), req.ip ?? '');
+      auth.startSession(res, user);
+      return { user: publicUser(user) };
+    }),
+  );
+
+  app.post(
+    '/api/logout',
+    h((req, res) => {
+      auth.endSession(req, res);
+      return { ok: true };
+    }),
+  );
+
+  app.get('/api/me', requireUser, h((req) => ({ user: publicUser(req.user!) })));
+
+  app.patch(
+    '/api/me',
+    requireUser,
+    json,
+    h((req) => {
+      const u = req.user!;
+      const name = req.body?.name !== undefined ? String(req.body.name).trim().slice(0, 100) : u.name;
+      const email = req.body?.email !== undefined ? String(req.body.email).trim().slice(0, 200) : u.email;
+      if (email && !/^[^\s@]+@[^\s@]+$/.test(email)) throw new HttpError(400, 'That email address does not look right');
+      db.prepare('UPDATE users SET name = ?, email = ? WHERE id = ?').run(name || u.username, email, u.id);
+      return { user: publicUser(recto.user(u.id)!) };
+    }),
+  );
+
+  app.post(
+    '/api/me/password',
+    requireUser,
+    json,
+    h((req) => {
+      const u = req.user!;
+      if (!verifyPassword(String(req.body?.current ?? ''), u.password_hash)) throw new HttpError(400, 'The current password is wrong');
+      const next = String(req.body?.next ?? '');
+      if (next.length < 8) throw new HttpError(400, 'Passwords need at least 8 characters');
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(next), u.id);
+      return { ok: true };
+    }),
+  );
+
+  app.put(
+    '/api/me/github',
+    requireUser,
+    json,
+    h(async (req) => {
+      const token = str(req.body?.token, 'token').trim();
+      let gh: GH.GitHubUser;
+      try {
+        gh = await GH.getUser(token);
+      } catch (e) {
+        throw new HttpError(400, `GitHub did not accept that token (${(e as Error).message})`);
+      }
+      const u = req.user!;
+      db.prepare('UPDATE users SET github_token = ?, github_login = ? WHERE id = ?').run(recto.secrets.seal(token), gh.login, u.id);
+      // Commits only count on a GitHub profile when the email matches the account.
+      if (!u.email) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(GH.noreplyEmail(gh), u.id);
+      if (!u.name || u.name === u.username) if (gh.name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(gh.name, u.id);
+      return { user: publicUser(recto.user(u.id)!), suggestedEmail: GH.noreplyEmail(gh) };
+    }),
+  );
+
+  app.delete(
+    '/api/me/github',
+    requireUser,
+    h((req) => {
+      db.prepare('UPDATE users SET github_token = NULL, github_login = NULL WHERE id = ?').run(req.user!.id);
+      return { user: publicUser(recto.user(req.user!.id)!) };
+    }),
+  );
+
+  const tokenOf = (u: UserRow) => {
+    const t = recto.githubToken(u);
+    if (!t) throw new HttpError(400, 'Add a GitHub token in your account settings first');
+    return t;
+  };
+
+  app.get(
+    '/api/github/repos',
+    requireUser,
+    h(async (req) => {
+      const repos = await GH.listRepos(tokenOf(req.user!));
+      return repos.map((r) => ({ fullName: r.full_name, private: r.private, defaultBranch: r.default_branch, url: r.html_url, updatedAt: r.updated_at, description: r.description }));
+    }),
+  );
+
+  // ------------------------------------------------------------ admin
+  app.get(
+    '/api/admin/users',
+    requireUser,
+    requireAdmin,
+    h(() => (db.prepare('SELECT * FROM users ORDER BY created_at').all() as unknown as UserRow[]).map((u) => ({ ...publicUser(u), createdAt: u.created_at }))),
+  );
+
+  app.post(
+    '/api/admin/users',
+    requireUser,
+    requireAdmin,
+    json,
+    h((req) => publicUser(auth.createUser({ ...req.body, admin: !!req.body?.admin }))),
+  );
+
+  app.delete(
+    '/api/admin/users/:id',
+    requireUser,
+    requireAdmin,
+    h(async (req) => {
+      if (String(req.params.id) === req.user!.id) throw new HttpError(400, 'You cannot delete your own account here');
+      const owned = db.prepare('SELECT id FROM projects WHERE owner_id = ?').all(String(req.params.id)) as unknown as { id: string }[];
+      for (const p of owned) await recto.deleteProject(p.id);
+      db.prepare('DELETE FROM users WHERE id = ?').run(String(req.params.id));
+      return { ok: true };
+    }),
+  );
+
+  app.patch(
+    '/api/admin/settings',
+    requireUser,
+    requireAdmin,
+    json,
+    h((req) => {
+      if (req.body?.allowSignup !== undefined) setSetting(db, 'allow_signup', req.body.allowSignup ? '1' : '0');
+      return { allowSignup: auth.signupAllowed() };
+    }),
+  );
+
+  // ------------------------------------------------------------ projects
+  app.get('/api/templates', requireUser, h(() => listTemplates()));
+  app.get('/api/projects', requireUser, h((req) => recto.listProjects(req.user!)));
+
+  app.post(
+    '/api/projects',
+    requireUser,
+    json,
+    h(async (req) => {
+      const p = await recto.createProject(req.user!, String(req.body?.name ?? 'Untitled'), String(req.body?.template ?? 'blank'));
+      return { id: p.id };
+    }),
+  );
+
+  app.post(
+    '/api/projects/import-zip',
+    requireUser,
+    raw,
+    h(async (req) => {
+      if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the zip file as the request body');
+      const p = await recto.importZip(req.user!, String(req.query.name ?? 'Imported project'), req.body);
+      return { id: p.id };
+    }),
+  );
+
+  app.post(
+    '/api/projects/import-git',
+    requireUser,
+    json,
+    h(async (req) => {
+      const branch = req.body?.branch ? String(req.body.branch).trim() : undefined;
+      const p = await recto.importGit(req.user!, String(req.body?.name ?? ''), str(req.body?.url, 'url'), branch);
+      return { id: p.id };
+    }),
+  );
+
+  app.post(
+    '/api/join/:token',
+    requireUser,
+    h((req) => {
+      const link = db.prepare('SELECT * FROM share_links WHERE token = ?').get(String(req.params.token)) as unknown as { project_id: string; role: Role } | undefined;
+      if (!link) throw new HttpError(404, 'This invite link is no longer valid');
+      const current = recto.role(link.project_id, req.user!.id);
+      if (!current) db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(link.project_id, req.user!.id, link.role);
+      else if (current === 'viewer' && link.role === 'editor') db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run('editor', link.project_id, req.user!.id);
+      recto.events.emit(link.project_id, { type: 'members' });
+      return { id: link.project_id };
+    }),
+  );
+
+  // Everything below is scoped to one project.
+  const P = express.Router({ mergeParams: true });
+  app.use('/api/projects/:id', requireUser, P);
+  const pid = (req: Request) => String(req.params.id);
+  const read = (req: Request) => recto.require(pid(req), req.user!, 'read');
+  const write = (req: Request) => recto.require(pid(req), req.user!, 'write');
+  const own = (req: Request) => recto.require(pid(req), req.user!, 'own');
+
+  const members = (projectId: string) =>
+    (db
+      .prepare('SELECT u.id, u.username, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY m.role = \'owner\' DESC, u.name')
+      .all(projectId) as { id: string; username: string; name: string; role: Role }[]).map((m) => ({ ...m, color: colorFor(m.id) }));
+
+  P.get(
+    '/',
+    h((req) => {
+      const { project, role } = read(req);
+      const last = recto.lastResult(project.id);
+      return {
+        id: project.id,
+        name: project.name,
+        role,
+        mainFile: project.main_file,
+        compiler: project.compiler,
+        remote: project.remote_url,
+        branch: project.remote_branch,
+        tree: recto.tree(project.id),
+        members: members(project.id),
+        me: { ...publicUser(req.user!), color: colorFor(req.user!.id) },
+        lastCompile: last ? { status: last.status, buildId: last.buildId, pdf: last.pdf } : null,
+      };
+    }),
+  );
+
+  P.patch(
+    '/',
+    json,
+    h((req) => {
+      write(req);
+      recto.updateSettings(pid(req), req.body ?? {});
+      return { ok: true };
+    }),
+  );
+
+  P.post(
+    '/copy',
+    json,
+    h(async (req) => {
+      read(req);
+      const p = await recto.copyProject(req.user!, pid(req), String(req.body?.name ?? ''));
+      return { id: p.id };
+    }),
+  );
+
+  P.post(
+    '/trash',
+    json,
+    h((req) => {
+      const { role } = read(req);
+      if (role === 'owner') db.prepare('UPDATE projects SET trashed = ? WHERE id = ?').run(req.body?.trashed ? 1 : 0, pid(req));
+      else if (req.body?.trashed) {
+        // Collaborators "trash" by leaving the project.
+        db.prepare('DELETE FROM members WHERE project_id = ? AND user_id = ?').run(pid(req), req.user!.id);
+        recto.events.emit(pid(req), { type: 'members' });
+      }
+      return { ok: true };
+    }),
+  );
+
+  P.delete(
+    '/',
+    h(async (req) => {
+      own(req);
+      await recto.deleteProject(pid(req));
+      return { ok: true };
+    }),
+  );
+
+  // ---------------- files
+  P.get('/tree', h((req) => (read(req), recto.tree(pid(req)))));
+
+  P.post(
+    '/files',
+    json,
+    h((req) => {
+      write(req);
+      const rel = cleanRelPath(req.body?.path);
+      if (req.body?.type === 'folder') recto.createFolder(pid(req), req.user!, rel);
+      else recto.createFile(pid(req), req.user!, rel, typeof req.body?.content === 'string' ? req.body.content : '');
+      return { path: rel };
+    }),
+  );
+
+  P.put(
+    '/upload',
+    raw,
+    h((req) => {
+      write(req);
+      const rel = cleanRelPath(req.query.path);
+      recto.upload(pid(req), req.user!, rel, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+      return { path: rel };
+    }),
+  );
+
+  P.post(
+    '/rename',
+    json,
+    h((req) => {
+      write(req);
+      recto.rename(pid(req), req.user!, str(req.body?.from, 'from'), str(req.body?.to, 'to'));
+      return { ok: true };
+    }),
+  );
+
+  P.delete(
+    '/files',
+    h((req) => {
+      write(req);
+      recto.remove(pid(req), req.user!, String(req.query.path ?? ''));
+      return { ok: true };
+    }),
+  );
+
+  P.get(
+    '/raw',
+    h((req, res) => {
+      read(req);
+      const rel = cleanRelPath(req.query.path);
+      const { abs } = recto.readRaw(pid(req), rel);
+      const type = isTextPath(rel) ? 'text/plain; charset=utf-8' : mime.lookup(rel) || 'application/octet-stream';
+      res.setHeader('Content-Type', type);
+      // SVG and HTML could run scripts on our origin, so they are always downloads.
+      const inline = /^(image\/(png|jpe?g|gif|webp)|application\/pdf|text\/plain)/.test(String(type));
+      res.setHeader('Content-Disposition', `${inline && !req.query.download ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(path.basename(rel))}`);
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      res.sendFile(abs);
+    }),
+  );
+
+  P.get(
+    '/doc',
+    h((req) => {
+      read(req);
+      const rel = cleanRelPath(req.query.path);
+      if (!isTextPath(rel)) throw new HttpError(400, 'Only text files open in the editor');
+      recto.readRaw(pid(req), rel);
+      const doc = recto.docs.open(pid(req), rel);
+      return { docId: doc.docId, path: rel };
+    }),
+  );
+
+  P.get(
+    '/download.zip',
+    h((req, res) => {
+      const { project } = read(req);
+      const data = recto.zipProject(project.id);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}.zip`);
+      res.end(Buffer.from(data));
+    }),
+  );
+
+  // ---------------- compile
+  const compileSummary = (r: Awaited<ReturnType<Recto['compile']>>) => ({
+    status: r.status,
+    buildId: r.buildId,
+    durationMs: r.durationMs,
+    pdf: r.pdf,
+    pages: r.pages,
+    entries: r.entries,
+    output: r.output,
+  });
+
+  P.post(
+    '/compile',
+    json,
+    h(async (req) => {
+      read(req);
+      return compileSummary(await recto.compile(pid(req), { stopOnError: !!req.body?.stopOnError }));
+    }),
+  );
+
+  P.post('/compile/stop', h((req) => (read(req), recto.stopCompile(pid(req)), { ok: true })));
+
+  P.get(
+    '/compile',
+    h((req) => {
+      read(req);
+      const r = recto.lastResult(pid(req));
+      return r ? compileSummary(r) : null;
+    }),
+  );
+
+  P.get(
+    '/output.pdf',
+    h((req, res) => {
+      const { project } = read(req);
+      const file = recto.pdfPath(project.id);
+      if (!fs.existsSync(file)) throw new HttpError(404, 'No PDF yet. Compile first.');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'no-store');
+      const name = `${safeName(project.name)}.pdf`;
+      res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
+      res.sendFile(file);
+    }),
+  );
+
+  P.get(
+    '/output.log',
+    h((req, res) => {
+      read(req);
+      const r = recto.lastResult(pid(req));
+      res.type('text/plain').send(r?.log ?? '');
+    }),
+  );
+
+  P.delete('/cache', h((req) => (write(req), recto.clearCache(pid(req)), { ok: true })));
+
+  P.get(
+    '/synctex/forward',
+    h(async (req) => {
+      read(req);
+      return recto.synctexForward(pid(req), String(req.query.file), Number(req.query.line) || 1, Number(req.query.column) || 0);
+    }),
+  );
+
+  P.get(
+    '/synctex/backward',
+    h(async (req) => {
+      read(req);
+      return (await recto.synctexBackward(pid(req), Number(req.query.page), Number(req.query.x), Number(req.query.y))) ?? null;
+    }),
+  );
+
+  P.get('/symbols', h((req) => (read(req), recto.symbols(pid(req)))));
+  P.get('/wordcount', h((req) => (read(req), recto.wordCount(pid(req)))));
+
+  // ---------------- history
+  P.get('/history', h(async (req) => (read(req), recto.history(pid(req)))));
+
+  P.get(
+    '/history/file',
+    h(async (req, res) => {
+      read(req);
+      const data = await recto.versionFile(pid(req), String(req.query.sha), String(req.query.path));
+      if (!data) throw new HttpError(404, 'Not in that version');
+      res.type('text/plain').send(data);
+    }),
+  );
+
+  P.get(
+    '/history/diff',
+    h(async (req, res) => {
+      read(req);
+      const from = req.query.from ? String(req.query.from) : null;
+      res.type('text/plain').send(await recto.diff(pid(req), from, String(req.query.to ?? 'WORKTREE'), String(req.query.path)));
+    }),
+  );
+
+  P.post(
+    '/history/restore',
+    json,
+    h(async (req) => {
+      write(req);
+      await recto.restore(pid(req), req.user!, str(req.body?.sha, 'sha'), req.body?.path ? String(req.body.path) : undefined);
+      return { ok: true };
+    }),
+  );
+
+  // ---------------- sharing
+  P.get('/members', h((req) => (read(req), members(pid(req)))));
+
+  P.post(
+    '/members',
+    json,
+    h((req) => {
+      own(req);
+      const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
+      const user = db.prepare('SELECT * FROM users WHERE username = ?').get(str(req.body?.username, 'username').trim()) as UserRow | undefined;
+      if (!user) throw new HttpError(404, 'No account has that username on this server');
+      if (recto.role(pid(req), user.id)) throw new HttpError(409, 'That person is already in the project');
+      db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(pid(req), user.id, role);
+      recto.events.emit(pid(req), { type: 'members' });
+      return members(pid(req));
+    }),
+  );
+
+  P.patch(
+    '/members/:userId',
+    json,
+    h((req) => {
+      own(req);
+      const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
+      const r = recto.role(pid(req), String(req.params.userId));
+      if (!r || r === 'owner') throw new HttpError(400, 'Cannot change that member');
+      db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run(role, pid(req), String(req.params.userId));
+      recto.events.emit(pid(req), { type: 'members' });
+      recto.events.kick(pid(req), String(req.params.userId));
+      return members(pid(req));
+    }),
+  );
+
+  P.delete(
+    '/members/:userId',
+    h((req) => {
+      own(req);
+      const r = recto.role(pid(req), String(req.params.userId));
+      if (!r || r === 'owner') throw new HttpError(400, 'Cannot remove that member');
+      db.prepare('DELETE FROM members WHERE project_id = ? AND user_id = ?').run(pid(req), String(req.params.userId));
+      recto.events.emit(pid(req), { type: 'members' });
+      recto.events.kick(pid(req), String(req.params.userId));
+      return members(pid(req));
+    }),
+  );
+
+  P.get('/share-links', h((req) => (own(req), db.prepare('SELECT token, role, created_at AS createdAt FROM share_links WHERE project_id = ?').all(pid(req)))));
+
+  P.post(
+    '/share-links',
+    json,
+    h((req) => {
+      own(req);
+      const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
+      db.prepare('DELETE FROM share_links WHERE project_id = ? AND role = ?').run(pid(req), role);
+      const token = newId(18);
+      db.prepare('INSERT INTO share_links (token, project_id, role, created_at) VALUES (?, ?, ?, ?)').run(token, pid(req), role, Date.now());
+      return { token, role };
+    }),
+  );
+
+  P.delete(
+    '/share-links/:token',
+    h((req) => {
+      own(req);
+      db.prepare('DELETE FROM share_links WHERE project_id = ? AND token = ?').run(pid(req), String(req.params.token));
+      return { ok: true };
+    }),
+  );
+
+  // ---------------- comments
+  P.get(
+    '/comments',
+    h((req) => {
+      read(req);
+      return db
+        .prepare(
+          `SELECT c.id, c.thread_id AS threadId, c.file, c.anchor, c.quote, c.body, c.created_at AS createdAt, c.resolved,
+                  u.id AS userId, u.name AS userName
+           FROM comments c JOIN users u ON u.id = c.user_id WHERE c.project_id = ? ORDER BY c.created_at`,
+        )
+        .all(pid(req));
+    }),
+  );
+
+  P.post(
+    '/comments',
+    json,
+    h((req) => {
+      // Viewers may comment too, as on most review tools.
+      read(req);
+      const body = str(req.body?.body, 'body').trim().slice(0, 5000);
+      if (!body) throw new HttpError(400, 'Write a comment first');
+      const id = newId(9);
+      let threadId = req.body?.threadId ? String(req.body.threadId) : id;
+      let file = '';
+      let anchor = '';
+      let quote = '';
+      if (req.body?.threadId) {
+        const root = db.prepare('SELECT * FROM comments WHERE project_id = ? AND thread_id = ? ORDER BY created_at LIMIT 1').get(pid(req), threadId) as
+          | { file: string; anchor: string; quote: string }
+          | undefined;
+        if (!root) throw new HttpError(404, 'Thread not found');
+        ({ file, anchor, quote } = root);
+      } else {
+        file = cleanRelPath(req.body?.file);
+        anchor = str(req.body?.anchor, 'anchor').slice(0, 4000);
+        quote = String(req.body?.quote ?? '').slice(0, 500);
+        threadId = id;
+      }
+      db.prepare('INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        id,
+        pid(req),
+        threadId,
+        file,
+        anchor,
+        quote,
+        req.user!.id,
+        body,
+        Date.now(),
+      );
+      recto.events.emit(pid(req), { type: 'comments' });
+      return { id, threadId };
+    }),
+  );
+
+  P.post(
+    '/comments/:threadId/resolve',
+    json,
+    h((req) => {
+      write(req);
+      db.prepare('UPDATE comments SET resolved = ? WHERE project_id = ? AND thread_id = ?').run(req.body?.resolved === false ? 0 : 1, pid(req), String(req.params.threadId));
+      recto.events.emit(pid(req), { type: 'comments' });
+      return { ok: true };
+    }),
+  );
+
+  P.delete(
+    '/comments/:commentId',
+    h((req) => {
+      const { role } = read(req);
+      const c = db.prepare('SELECT * FROM comments WHERE project_id = ? AND id = ?').get(pid(req), String(req.params.commentId)) as unknown as { user_id: string; thread_id: string; id: string } | undefined;
+      if (!c) throw new HttpError(404, 'Comment not found');
+      if (c.user_id !== req.user!.id && role !== 'owner') throw new HttpError(403, 'You can only delete your own comments');
+      if (c.thread_id === c.id) db.prepare('DELETE FROM comments WHERE project_id = ? AND thread_id = ?').run(pid(req), c.id);
+      else db.prepare('DELETE FROM comments WHERE id = ?').run(c.id);
+      recto.events.emit(pid(req), { type: 'comments' });
+      return { ok: true };
+    }),
+  );
+
+  // ---------------- GitHub sync
+  P.get('/sync', h(async (req) => (read(req), recto.syncStatus(pid(req), req.user!, req.query.fetch === '1'))));
+
+  P.post(
+    '/sync/link',
+    json,
+    h(async (req) => {
+      write(req);
+      await recto.linkRemote(pid(req), req.user!, str(req.body?.remote, 'remote'), req.body?.branch ? String(req.body.branch) : undefined);
+      return recto.syncStatus(pid(req), req.user!, true);
+    }),
+  );
+
+  P.post(
+    '/sync/create-repo',
+    json,
+    h(async (req) => {
+      write(req);
+      const name = str(req.body?.name, 'name').trim();
+      if (!/^[\w.-]{1,100}$/.test(name)) throw new HttpError(400, 'Repository names use letters, numbers, dots, dashes and underscores');
+      const repo = await GH.createRepo(tokenOf(req.user!), name, req.body?.private !== false, 'LaTeX project edited with Recto');
+      await recto.linkRemote(pid(req), req.user!, repo.full_name, 'main');
+      return recto.sync(pid(req), req.user!, 'Initial commit from Recto', true);
+    }),
+  );
+
+  P.delete('/sync/link', h(async (req) => (write(req), await recto.unlinkRemote(pid(req)), { ok: true })));
+
+  P.post(
+    '/sync',
+    json,
+    h(async (req) => {
+      write(req);
+      return recto.sync(pid(req), req.user!, String(req.body?.message ?? ''), req.body?.push !== false);
+    }),
+  );
+
+  P.post(
+    '/sync/resolve',
+    json,
+    h(async (req) => {
+      write(req);
+      const choice = req.body?.choice;
+      if (!['ours', 'theirs', 'edited'].includes(choice)) throw new HttpError(400, 'Pick ours, theirs or edited');
+      await recto.resolveConflict(pid(req), req.user!, str(req.body?.path, 'path'), choice);
+      return recto.syncStatus(pid(req), req.user!);
+    }),
+  );
+
+  P.post('/sync/finish', h(async (req) => (write(req), recto.finishMerge(pid(req), req.user!))));
+  P.post('/sync/abort', h(async (req) => (write(req), await recto.abortMerge(pid(req)), recto.syncStatus(pid(req), req.user!))));
+
+  // ------------------------------------------------------------ errors and client
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+
+  const clientDir = [path.resolve(here, '../client'), path.resolve(here, '../../dist/client')].find((d) => fs.existsSync(path.join(d, 'index.html')));
+  if (clientDir) {
+    app.use(express.static(clientDir, { index: false, maxAge: '1h' }));
+    app.get(/^(?!\/api\/|\/ws\/).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(clientDir, 'index.html'));
+    });
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status =
+      err instanceof HttpError ? err.status : err instanceof PathError ? err.status : err instanceof GH.GitHubError ? (err.status === 401 ? 400 : 502) : ((err as { status?: number }).status ?? 500);
+    if (status >= 500) console.error(err);
+    const message = err instanceof Error ? err.message : 'Something went wrong';
+    if (!res.headersSent) res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) && !(err instanceof GH.GitHubError) ? `Server error: ${message}` : message });
+  });
+
+  return app;
+}
+
+function safeName(s: string): string {
+  return s.replace(/[^\w .()-]+/g, '_').trim() || 'project';
+}

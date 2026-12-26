@@ -1,0 +1,295 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export interface GitResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface Author {
+  name: string;
+  email: string;
+}
+
+export interface GitOptions {
+  env?: Record<string, string>;
+  input?: string | Buffer;
+  author?: Author;
+  /** Throw on a non-zero exit code. Default true. */
+  check?: boolean;
+  timeoutMs?: number;
+  binary?: boolean;
+}
+
+export class GitError extends Error {
+  constructor(
+    message: string,
+    public result: GitResult,
+    public args: string[],
+  ) {
+    super(message);
+  }
+}
+
+const BASE_ENV: Record<string, string> = {
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_OPTIONAL_LOCKS: '0',
+  LC_ALL: 'C',
+  // Ignore any system or global config that could change behaviour (hooks, signing, pagers).
+  GIT_CONFIG_NOSYSTEM: '1',
+};
+
+/** Builds env vars that give git an Authorization header for one host without putting the token in argv. */
+export function tokenAuthEnv(remoteUrl: string, token: string | null | undefined): Record<string, string> {
+  if (!token) return {};
+  let url: URL;
+  try {
+    url = new URL(remoteUrl);
+  } catch {
+    return {};
+  }
+  if (url.protocol !== 'https:') return {};
+  const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+  return {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `http.${url.origin}/.extraheader`,
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+  };
+}
+
+export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise<GitResult & { buf?: Buffer }> {
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), ...BASE_ENV, ...(opts.env ?? {}) };
+  if (opts.author) {
+    env.GIT_AUTHOR_NAME = opts.author.name;
+    env.GIT_AUTHOR_EMAIL = opts.author.email;
+    env.GIT_COMMITTER_NAME = opts.author.name;
+    env.GIT_COMMITTER_EMAIL = opts.author.email;
+  }
+  // When no global identity exists git refuses to commit; give it a harmless default.
+  env.GIT_AUTHOR_NAME ??= 'Recto';
+  env.GIT_AUTHOR_EMAIL ??= 'recto@localhost';
+  env.GIT_COMMITTER_NAME ??= env.GIT_AUTHOR_NAME;
+  env.GIT_COMMITTER_EMAIL ??= env.GIT_AUTHOR_EMAIL;
+  const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...args];
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let timer: NodeJS.Timeout | undefined;
+    if (opts.timeoutMs) timer = setTimeout(() => child.kill('SIGKILL'), opts.timeoutMs);
+    child.stdout.on('data', (d: Buffer) => out.push(d));
+    child.stderr.on('data', (d: Buffer) => err.push(d));
+    child.on('error', (e) => {
+      if (timer) clearTimeout(timer);
+      reject(e);
+    });
+    child.on('close', (code) => {
+      if (timer) clearTimeout(timer);
+      const buf = Buffer.concat(out);
+      const result = { code: code ?? -1, stdout: buf.toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), buf };
+      if (opts.check !== false && result.code !== 0) {
+        reject(new GitError(`git ${args[0]} failed: ${scrubSecrets(result.stderr.trim() || result.stdout.trim())}`, result, args));
+      } else resolve(result);
+    });
+    if (opts.input !== undefined) child.stdin.end(opts.input);
+    else child.stdin.end();
+  });
+}
+
+/** Removes anything that looks like a credential from text we show to users. */
+export function scrubSecrets(text: string): string {
+  return text
+    .replace(/(https?:\/\/)[^/@\s]+@/g, '$1***@')
+    .replace(/(gh[pousr]_|github_pat_)[A-Za-z0-9_]+/g, '$1***')
+    .replace(/(AUTHORIZATION: basic )\S+/gi, '$1***');
+}
+
+export async function isRepo(dir: string): Promise<boolean> {
+  return fs.existsSync(path.join(dir, '.git'));
+}
+
+export async function initRepo(dir: string, branch = 'main'): Promise<void> {
+  fs.mkdirSync(dir, { recursive: true });
+  if (!(await isRepo(dir))) {
+    await git(dir, ['init', '-q', '-b', branch]);
+  }
+  await git(dir, ['config', 'core.autocrlf', 'false']);
+}
+
+export async function currentBranch(dir: string): Promise<string> {
+  const r = await git(dir, ['symbolic-ref', '--short', 'HEAD'], { check: false });
+  return r.code === 0 ? r.stdout.trim() : 'main';
+}
+
+export async function headSha(dir: string): Promise<string | null> {
+  const r = await git(dir, ['rev-parse', '--verify', '-q', 'HEAD'], { check: false });
+  return r.code === 0 ? r.stdout.trim() : null;
+}
+
+export async function revParse(dir: string, ref: string): Promise<string | null> {
+  const r = await git(dir, ['rev-parse', '--verify', '-q', ref], { check: false });
+  return r.code === 0 ? r.stdout.trim() : null;
+}
+
+// ---------------------------------------------------------------------------
+// History snapshots. These live on their own ref so they never show up on the
+// branch that gets pushed to GitHub, while still giving full project history.
+// ---------------------------------------------------------------------------
+
+export const SNAPSHOT_REF = 'refs/recto/snapshots';
+
+function snapshotIndex(dir: string): string {
+  return path.join(dir, '.git', 'recto-snapshot-index');
+}
+
+export async function writeWorktreeTree(dir: string): Promise<string> {
+  const env = { GIT_INDEX_FILE: snapshotIndex(dir) };
+  await git(dir, ['add', '-A', '.'], { env });
+  const r = await git(dir, ['write-tree'], { env });
+  return r.stdout.trim();
+}
+
+/** Records the current files as a snapshot. Returns the snapshot sha, or null when nothing changed. */
+export async function snapshot(dir: string, message: string, author: Author): Promise<string | null> {
+  const tree = await writeWorktreeTree(dir);
+  const prev = await revParse(dir, SNAPSHOT_REF);
+  if (prev) {
+    const prevTree = (await git(dir, ['rev-parse', `${prev}^{tree}`])).stdout.trim();
+    if (prevTree === tree) return null;
+  } else {
+    const head = await headSha(dir);
+    if (head) {
+      const headTree = (await git(dir, ['rev-parse', `${head}^{tree}`])).stdout.trim();
+      if (headTree === tree) return null;
+    }
+  }
+  const args = ['commit-tree', tree, '-m', message];
+  if (prev) args.splice(2, 0, '-p', prev);
+  const commit = (await git(dir, args, { author })).stdout.trim();
+  await git(dir, ['update-ref', SNAPSHOT_REF, commit, ...(prev ? [prev] : [])]);
+  return commit;
+}
+
+export interface HistoryEntry {
+  sha: string;
+  kind: 'snapshot' | 'commit';
+  author: string;
+  email: string;
+  time: number;
+  message: string;
+  parent: string | null;
+  files: { status: string; path: string }[];
+}
+
+async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], limit: number): Promise<HistoryEntry[]> {
+  if (!(await revParse(dir, ref))) return [];
+  const SEP = '\x1e';
+  const r = await git(dir, [
+    'log',
+    `--max-count=${limit}`,
+    '--name-status',
+    '--no-renames',
+    '-m',
+    '--first-parent',
+    `--format=${SEP}%H%x00%an%x00%ae%x00%at%x00%P%x00%s`,
+    ref,
+  ]);
+  const entries: HistoryEntry[] = [];
+  for (const block of r.stdout.split(SEP)) {
+    if (!block.trim()) continue;
+    const [header, ...rest] = block.split('\n');
+    const [sha, author, email, at, parents, message] = header.split('\0');
+    const files = rest
+      .filter((l) => l.trim())
+      .map((l) => {
+        const [status, ...p] = l.split('\t');
+        return { status: status.charAt(0), path: p.join('\t') };
+      });
+    entries.push({ sha, kind, author, email, time: Number(at) * 1000, message, parent: parents.split(' ')[0] || null, files });
+  }
+  return entries;
+}
+
+export async function history(dir: string, limit = 200): Promise<HistoryEntry[]> {
+  const [snaps, commits] = await Promise.all([
+    logEntries(dir, SNAPSHOT_REF, 'snapshot', limit),
+    logEntries(dir, 'HEAD', 'commit', limit),
+  ]);
+  return [...snaps, ...commits].sort((a, b) => b.time - a.time).slice(0, limit);
+}
+
+export async function showFile(dir: string, sha: string, rel: string): Promise<Buffer | null> {
+  if (!/^[0-9a-f]{7,64}$/i.test(sha)) throw new Error('Bad version id');
+  const r = await git(dir, ['show', `${sha}:${rel}`], { check: false });
+  return r.code === 0 ? r.buf! : null;
+}
+
+export async function listTree(dir: string, sha: string): Promise<string[]> {
+  if (!/^[0-9a-f]{7,64}$/i.test(sha)) throw new Error('Bad version id');
+  const r = await git(dir, ['ls-tree', '-r', '-z', '--name-only', sha]);
+  return r.stdout.split('\0').filter(Boolean);
+}
+
+/** Unified diff of one file between two versions; `to` may be 'WORKTREE'. */
+export async function diffFile(dir: string, from: string | null, to: string, rel: string): Promise<string> {
+  const toTree = to === 'WORKTREE' ? await writeWorktreeTree(dir) : to;
+  const fromRef = from ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // the empty tree
+  const r = await git(dir, ['diff', '--no-color', '--no-renames', fromRef, toTree, '--', rel], { check: false });
+  return r.stdout;
+}
+
+// ---------------------------------------------------------------------------
+// Working tree status and commits for GitHub sync.
+// ---------------------------------------------------------------------------
+
+export interface StatusEntry {
+  path: string;
+  index: string;
+  worktree: string;
+}
+
+export async function status(dir: string): Promise<StatusEntry[]> {
+  const r = await git(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  const parts = r.stdout.split('\0');
+  const out: StatusEntry[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p) continue;
+    const x = p[0];
+    const y = p[1];
+    const file = p.slice(3);
+    out.push({ path: file, index: x, worktree: y });
+    if (x === 'R' || x === 'C') i++; // skip rename source
+  }
+  return out;
+}
+
+export async function commitAll(dir: string, message: string, author: Author): Promise<string | null> {
+  await git(dir, ['add', '-A', '.']);
+  const staged = await git(dir, ['diff', '--cached', '--quiet'], { check: false });
+  const hasHead = !!(await headSha(dir));
+  if (staged.code === 0 && hasHead) return null;
+  await git(dir, ['commit', '-q', '--allow-empty-message', '-m', message], { author });
+  return headSha(dir);
+}
+
+export async function mergeInProgress(dir: string): Promise<boolean> {
+  return fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD'));
+}
+
+export async function conflictedFiles(dir: string): Promise<string[]> {
+  const r = await git(dir, ['diff', '--name-only', '--diff-filter=U', '-z'], { check: false });
+  return r.stdout.split('\0').filter(Boolean);
+}
+
+export async function setRemote(dir: string, url: string): Promise<void> {
+  const has = await git(dir, ['remote', 'get-url', 'origin'], { check: false });
+  if (has.code === 0) await git(dir, ['remote', 'set-url', 'origin', url]);
+  else await git(dir, ['remote', 'add', 'origin', url]);
+}
+
+export async function removeRemote(dir: string): Promise<void> {
+  await git(dir, ['remote', 'remove', 'origin'], { check: false });
+}
