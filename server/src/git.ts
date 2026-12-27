@@ -167,8 +167,10 @@ export async function snapshot(dir: string, message: string, author: Author): Pr
       if (headTree === tree) return null;
     }
   }
+  // The first snapshot hangs off the current commit, so its diff shows only what changed since then.
+  const parent = prev ?? (await headSha(dir));
   const args = ['commit-tree', tree, '-m', message];
-  if (prev) args.splice(2, 0, '-p', prev);
+  if (parent) args.splice(2, 0, '-p', parent);
   const commit = (await git(dir, args, { author })).stdout.trim();
   await git(dir, ['update-ref', SNAPSHOT_REF, commit, ...(prev ? [prev] : [])]);
   return commit;
@@ -185,7 +187,7 @@ export interface HistoryEntry {
   files: { status: string; path: string }[];
 }
 
-async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], limit: number): Promise<HistoryEntry[]> {
+async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], limit: number, exclude?: string): Promise<HistoryEntry[]> {
   if (!(await revParse(dir, ref))) return [];
   const SEP = '\x1e';
   const r = await git(dir, [
@@ -197,6 +199,7 @@ async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], 
     '--first-parent',
     `--format=${SEP}%H%x00%an%x00%ae%x00%at%x00%P%x00%s`,
     ref,
+    ...(exclude && (await revParse(dir, exclude)) ? ['--not', exclude] : []),
   ]);
   const entries: HistoryEntry[] = [];
   for (const block of r.stdout.split(SEP)) {
@@ -215,7 +218,7 @@ async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], 
 }
 
 export async function history(dir: string, limit = 200): Promise<HistoryEntry[]> {
-  const [snaps, commits] = await Promise.all([logEntries(dir, SNAPSHOT_REF, 'snapshot', limit), logEntries(dir, 'HEAD', 'commit', limit)]);
+  const [snaps, commits] = await Promise.all([logEntries(dir, SNAPSHOT_REF, 'snapshot', limit, 'HEAD'), logEntries(dir, 'HEAD', 'commit', limit)]);
   return [...snaps, ...commits].sort((a, b) => b.time - a.time).slice(0, limit);
 }
 

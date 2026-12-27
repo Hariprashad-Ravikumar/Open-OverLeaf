@@ -204,7 +204,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       provider = new WebsocketProvider(wsBase, `${props.projectId}/${docId}`, ydoc, { disableBc: true, maxBackoffTime: 5000 });
       provider.awareness.setLocalStateField('user', { name: props.user.name, color: props.user.color, colorLight: props.user.color + '33' });
       yref.current = { ydoc, ytext, provider };
-      provider.on('status', ({ status }: { status: string }) => propsRef.current.onStatus(status === 'connected'));
+      provider.on('status', ({ status }: { status: string }) => {
+        if (!disposed) propsRef.current.onStatus(status === 'connected');
+      });
       provider.on('connection-close', (event: CloseEvent | null) => {
         if (!event) return;
         if (event.code === 4409) {

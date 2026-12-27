@@ -550,7 +550,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
       {sync?.merging && (
         <div className="banner warn">
-          <Icon name="alert" /> A GitHub merge is waiting for you. {sync.conflicts.length} file{sync.conflicts.length === 1 ? '' : 's'} need a decision.
+          <Icon name="alert" /> A GitHub merge is waiting for you. {sync.conflicts.length === 1 ? '1 file needs' : `${sync.conflicts.length} files need`} a
+          decision.
           <button className="small" onClick={() => setDialog('sync')}>
             Resolve
           </button>

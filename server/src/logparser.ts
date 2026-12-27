@@ -169,9 +169,13 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
   return dedupe(entries);
 }
 
+/** Notices that TeX Live prints on every normal compile and that need no action. */
+const NOISE = [/^epstopdf: Shell escape feature is not enabled/];
+
 function dedupe(entries: LogEntry[]): LogEntry[] {
   const seen = new Set<string>();
   return entries.filter((e) => {
+    if (NOISE.some((re) => re.test(e.message))) return false;
     const k = `${e.severity}|${e.file}|${e.line}|${e.message}`;
     if (seen.has(k)) return false;
     seen.add(k);

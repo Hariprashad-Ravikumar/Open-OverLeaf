@@ -6,6 +6,8 @@ It is free and open source under the MIT license. Nothing is paid or locked.
 
 > Open-OverLeaf is an independent project. It is not affiliated with or endorsed by Overleaf. Overleaf is a trademark of its owner, and the name is used here only to say what this project is an alternative to. Open-OverLeaf shares no code with Overleaf.
 
+![The Open-OverLeaf editor: LaTeX source on the left, the compiled PDF on the right](docs/screenshots/editor-light.png)
+
 ## Features
 
 **Writing**
@@ -30,6 +32,8 @@ It is free and open source under the MIT license. Nothing is paid or locked.
 - Comments anchored to text that stay attached while the text around them changes, with replies and resolve
 - Project chat
 
+![Compile errors listed with file, line and a plain hint](docs/screenshots/errors.png)
+
 **Keeping your work**
 
 - Unlimited history: Open-OverLeaf saves a version every few minutes while people edit, and you can compare any version with now or restore one file or the whole project
@@ -43,6 +47,8 @@ It is free and open source under the MIT license. Nothing is paid or locked.
 - Works with any git host over HTTPS or SSH, not only GitHub
 
 ## How the GitHub sync works
+
+![A merge conflict in the GitHub sync window, with buttons to keep mine, keep theirs, edit or mark fixed](docs/screenshots/conflict.png)
 
 Every Open-OverLeaf project is a git repository on the server. The sync button runs the same steps a careful person would run by hand:
 
