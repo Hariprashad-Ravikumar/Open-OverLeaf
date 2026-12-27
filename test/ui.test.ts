@@ -57,7 +57,7 @@ before(async () => {
     runScripts: 'outside-only',
   });
   w = dom.window;
-  w.__rectoTest = true;
+  w.__oolTest = true;
   w.fetch = async (input: any, init: any = {}) => {
     const url = new URL(String(input), w.location.href);
     const headers = { ...(init.headers ?? {}), cookie };
@@ -127,7 +127,7 @@ test('a project from a template opens in the editor and compiles by itself', asy
   await press('.modal button', 'Create');
   await until(() => w.location.pathname.startsWith('/project/'), 'editor route');
   await until(() => $('.cm-content'), 'CodeMirror');
-  await until(() => w.__rectoView?.state.doc.toString().includes('\\documentclass'), 'document text from the server');
+  await until(() => w.__oolView?.state.doc.toString().includes('\\documentclass'), 'document text from the server');
   assert.ok(byText('.tree-name', 'main.tex'));
   assert.ok(byText('.tree-name', 'references.bib'));
   assert.ok($('.main-badge'));
@@ -138,7 +138,7 @@ test('a project from a template opens in the editor and compiles by itself', asy
 
 test('typing reaches the server and errors show in the logs with a jump link', async () => {
   const id = w.location.pathname.split('/')[2];
-  const view = w.__rectoView;
+  const view = w.__oolView;
   const pos = view.state.doc.toString().indexOf('\\section{Conclusion}');
   view.dispatch({ changes: { from: pos, insert: '\\undefinedmacro\n' } });
   await until(async () => true, 'tick');
@@ -168,10 +168,10 @@ test('autocomplete knows the project labels', async () => {
 });
 
 test('GitHub panel links a repository and pushes', async () => {
-  const view = w.__rectoView;
+  const view = w.__oolView;
   view.dispatch({ changes: { from: view.state.doc.toString().indexOf('Summarize what you found.'), insert: 'We found it. ' } });
   await sleep(1500);
-  const remote = path.join(await tempDir('recto-ui-remote-'), 'r.git');
+  const remote = path.join(await tempDir('ool-ui-remote-'), 'r.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
   await press('.editor-header button', /GitHub/);
   await press('.modal button', 'Use an existing repository');
@@ -194,12 +194,12 @@ test('history lists saved versions and commits', async () => {
   await until(() => $$('.history-item').length >= 2, 'history items');
   assert.ok(byText('.kind', 'commit'));
   await until(() => $('.diff-line') || $('.diff.muted'), 'diff view');
-  w.__rectoView = undefined;
+  w.__oolView = undefined;
   click(byText('.editor-header button', /History/));
 });
 
 test('comments attach to selected text', async () => {
-  const view = await until(() => w.__rectoView, 'editor back');
+  const view = await until(() => w.__oolView, 'editor back');
   await until(() => view.state.doc.length > 0, 'doc loaded');
   const from = view.state.doc.toString().indexOf('Gaussian integral');
   view.dispatch({ selection: { anchor: from, head: from + 'Gaussian integral'.length } });

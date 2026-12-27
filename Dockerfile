@@ -1,6 +1,6 @@
-# Recto with TeX Live included.
-# Build:  docker build -t recto .
-# Run:    docker run -p 3210:3210 -v recto-data:/data recto
+# Open-OverLeaf with TeX Live included.
+# Build:  docker build -t open-overleaf .
+# Run:    docker run -p 3210:3210 -v ool-data:/data open-overleaf
 
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
@@ -16,8 +16,8 @@ ARG TEXLIVE="texlive-latex-base texlive-latex-recommended texlive-latex-extra te
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates openssh-client tini ${TEXLIVE} \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --uid 10001 recto \
- && mkdir /data && chown recto:recto /data
+ && useradd --create-home --uid 10001 ool \
+ && mkdir /data && chown ool:ool /data
 
 WORKDIR /app
 COPY --from=build /app/package.json ./
@@ -27,11 +27,11 @@ COPY --from=build /app/templates ./templates
 COPY --from=build /app/bin ./bin
 
 ENV NODE_ENV=production \
-    RECTO_HOST=0.0.0.0 \
-    RECTO_PORT=3210 \
-    RECTO_DATA_DIR=/data
+    OPEN_OVERLEAF_HOST=0.0.0.0 \
+    OPEN_OVERLEAF_PORT=3210 \
+    OPEN_OVERLEAF_DATA_DIR=/data
 
-USER recto
+USER ool
 VOLUME /data
 EXPOSE 3210
 HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:3210/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

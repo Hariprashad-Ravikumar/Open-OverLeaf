@@ -73,7 +73,7 @@ interface Activity {
   lastEdit: number;
 }
 
-export class Recto {
+export class Workspace {
   readonly docs: DocManager;
   readonly events = new EventHub();
   readonly locks = new KeyedMutex();
@@ -127,7 +127,7 @@ export class Recto {
   }
 
   authorFor(user: UserRow): G.Author {
-    return { name: user.name || user.username, email: user.email || `${user.username}@users.noreply.recto.local` };
+    return { name: user.name || user.username, email: user.email || `${user.username}@users.noreply.open-overleaf.local` };
   }
 
   githubToken(user: UserRow): string | null {
@@ -543,7 +543,7 @@ export class Recto {
       this.docs.flushProject(projectId, true);
       const names = a ? [...a.users.values()] : [];
       const firstUser = a ? this.user([...a.users.keys()][0]) : undefined;
-      const author = firstUser ? this.authorFor(firstUser) : { name: 'Recto', email: 'recto@localhost' };
+      const author = firstUser ? this.authorFor(firstUser) : { name: 'Open-OverLeaf', email: 'open-overleaf@localhost' };
       const msg = message ?? (names.length ? `Edits by ${names.join(', ')}` : 'Edits');
       const sha = await G.snapshot(this.dir(projectId), msg, author);
       this.lastSnapshot.set(projectId, Date.now());
@@ -696,7 +696,7 @@ export class Recto {
     const summary = await this.withGit(projectId, async (): Promise<SyncSummary> => {
       const dir = this.dir(projectId);
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'Finish or cancel the open merge first');
-      const committed = await G.commitAll(dir, message.trim() || `Update from Recto by ${author.name}`, author);
+      const committed = await G.commitAll(dir, message.trim() || `Update from Open-OverLeaf by ${author.name}`, author);
       let pulled = 0;
       let pushed = false;
       for (let attempt = 0; attempt < 3; attempt++) {

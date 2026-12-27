@@ -32,10 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
-        run: docker build -t recto .
+        run: docker build -t open-overleaf .
       - name: Start it and compile three templates
         run: |
-          docker run -d --name recto -p 3210:3210 recto
+          docker run -d --name open-overleaf -p 3210:3210 open-overleaf
           node scripts/smoke.mjs http://127.0.0.1:3210
       - if: failure()
-        run: docker logs recto
+        run: docker logs open-overleaf

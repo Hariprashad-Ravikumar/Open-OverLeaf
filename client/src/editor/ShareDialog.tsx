@@ -33,7 +33,8 @@ export function ShareDialog({
   return (
     <Modal title="Share" onClose={onClose}>
       <p className="muted small">
-        People with an account on this Recto server can edit with you live. Co-authors on their own Recto, or using git, work through GitHub sync instead.
+        People with an account on this Open-OverLeaf server can edit with you live. Co-authors on their own Open-OverLeaf, or using git, work through GitHub
+        sync instead.
       </p>
       {isOwner && (
         <div className="row">

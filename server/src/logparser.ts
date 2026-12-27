@@ -1,6 +1,6 @@
 /**
  * Turns a TeX log into a list of errors, warnings and bad boxes with file and line.
- * Recto runs TeX with max_print_line set very high and -file-line-error, which makes the
+ * Open-OverLeaf runs TeX with max_print_line set very high and -file-line-error, which makes the
  * log far easier to read than the default 79-column wrapped output.
  */
 

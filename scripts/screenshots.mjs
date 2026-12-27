@@ -1,6 +1,6 @@
 // Takes the screenshots in docs/ with a real browser. Needs Playwright:
 //   npm i --no-save playwright && npx playwright install chromium
-//   RECTO_SINGLE_USER=1 RECTO_DATA_DIR=/tmp/shots node dist/server/index.js &
+//   OPEN_OVERLEAF_SINGLE_USER=1 OPEN_OVERLEAF_DATA_DIR=/tmp/shots node dist/server/index.js &
 //   node scripts/screenshots.mjs http://127.0.0.1:3210 docs
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
@@ -13,13 +13,13 @@ const outDir = process.argv[3] ?? 'docs';
 fs.mkdirSync(outDir, { recursive: true });
 
 const api = async (method, url, body) => {
-  const res = await fetch(base + url, { method, headers: { 'x-recto': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  const res = await fetch(base + url, { method, headers: { 'x-open-overleaf': '1', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(`${url}: ${JSON.stringify(data)}`);
   return data;
 };
 const upload = (id, file, text) =>
-  fetch(`${base}/api/projects/${id}/upload?path=${encodeURIComponent(file)}`, { method: 'PUT', headers: { 'x-recto': '1' }, body: text });
+  fetch(`${base}/api/projects/${id}/upload?path=${encodeURIComponent(file)}`, { method: 'PUT', headers: { 'x-open-overleaf': '1' }, body: text });
 const raw = async (id, file) => (await fetch(`${base}/api/projects/${id}/raw?path=${encodeURIComponent(file)}`)).text();
 
 await api('PATCH', '/api/me', { name: 'Ada Lovelace', email: 'ada@example.com' });
@@ -58,7 +58,7 @@ await api('POST', `/api/projects/${a}/sync`, { message: 'Shorter chapter title' 
 const browser = await chromium.launch();
 const shoot = async (theme, name, fn) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2, colorScheme: theme });
-  await ctx.addInitScript((t) => localStorage.setItem('recto.theme', t), theme);
+  await ctx.addInitScript((t) => localStorage.setItem('ool.theme', t), theme);
   const page = await ctx.newPage();
   await fn(page);
   await page.screenshot({ path: path.join(outDir, `${name}.png`) });

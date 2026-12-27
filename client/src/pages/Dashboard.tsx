@@ -30,7 +30,7 @@ export function AppHeader({ session }: { session: Session }) {
     <header className="app-header">
       <Link to="/" className="brand">
         <Logo size={26} />
-        <span>Recto</span>
+        <span>Open-OverLeaf</span>
       </Link>
       <div className="spacer" />
       <button className="icon-btn" onClick={toggleTheme} title={theme === 'dark' ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme">
@@ -81,7 +81,7 @@ export function Dashboard({ session }: { session: Session }) {
   const load = () => get<ProjectRow[]>('/api/projects').then(setProjects).catch(toastError);
   useEffect(() => {
     load();
-    document.title = 'Projects · Recto';
+    document.title = 'Projects · Open-OverLeaf';
   }, []);
 
   const shown = useMemo(() => {
@@ -113,8 +113,8 @@ export function Dashboard({ session }: { session: Session }) {
       <AppHeader session={session} />
       {!tex.latexmk && (
         <div className="banner warn">
-          <Icon name="alert" /> TeX was not found on this server, so documents will not compile. Install TeX Live with latexmk, or run Recto with the Docker
-          image.
+          <Icon name="alert" /> TeX was not found on this server, so documents will not compile. Install TeX Live with latexmk, or run Open-OverLeaf with the
+          Docker image.
         </div>
       )}
       <main className="dashboard">
@@ -166,7 +166,7 @@ export function Dashboard({ session }: { session: Session }) {
           </nav>
           <div className="dash-hint">
             <Icon name="github" size={14} /> Link any project to a GitHub repository from its <b>GitHub</b> button to write with co-authors who use their own
-            Recto, or plain git.
+            Open-OverLeaf, or plain git.
           </div>
         </aside>
         <section className="dash-main">

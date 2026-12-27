@@ -88,7 +88,9 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
             <Icon name="close" />
           </button>
         </div>
-        <p className="muted small pad">Recto saves a version every few minutes while people edit. Commits come from GitHub syncs. Everything is kept.</p>
+        <p className="muted small pad">
+          Open-OverLeaf saves a version every few minutes while people edit. Commits come from GitHub syncs. Everything is kept.
+        </p>
         {!entries && <Spinner />}
         {groups.map(([label, list]) => (
           <div key={label}>

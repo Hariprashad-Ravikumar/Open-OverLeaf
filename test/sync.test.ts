@@ -8,7 +8,7 @@ import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { startServer, signedIn, tempDir, waitFor, type Client } from './helpers.js';
 
-// Two co-authors, each with their own Recto on their own machine, share one git remote.
+// Two co-authors, each with their own Open-OverLeaf on their own machine, share one git remote.
 // The remote here is a bare repository on disk; GitHub behaves the same way over HTTPS.
 let A: Awaited<ReturnType<typeof startServer>>;
 let B: Awaited<ReturnType<typeof startServer>>;
@@ -22,7 +22,7 @@ const providers: WebsocketProvider[] = [];
 const gitOut = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 before(async () => {
-  remote = path.join(await tempDir('recto-remote-'), 'paper.git');
+  remote = path.join(await tempDir('ool-remote-'), 'paper.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
   A = await startServer();
   B = await startServer();
@@ -60,7 +60,7 @@ test('Ada links her project to an empty repository and pushes it', async () => {
   assert.equal(gitOut(remote, 'for-each-ref', '--format=%(refname)'), 'refs/heads/main');
 });
 
-test('Bob imports the repository into his own Recto', async () => {
+test('Bob imports the repository into his own Open-OverLeaf', async () => {
   ({ id: bId } = await bob.call('POST', '/api/projects/import-git', { url: remote }));
   const p = await bob.call('GET', `/api/projects/${bId}`);
   assert.equal(p.mainFile, 'main.tex');

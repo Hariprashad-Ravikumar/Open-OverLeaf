@@ -1,18 +1,18 @@
 services:
-  recto:
+  open-overleaf:
     build: .
-    image: recto
+    image: open-overleaf
     restart: unless-stopped
     ports:
       - '127.0.0.1:3210:3210'
     volumes:
-      - recto-data:/data
+      - ool-data:/data
     environment:
       # Let people create their own accounts. The first account is always the admin.
-      RECTO_ALLOW_SIGNUP: 'false'
-      # Set to "true" when Recto sits behind HTTPS.
-      RECTO_SECURE_COOKIES: 'false'
-      RECTO_COMPILE_TIMEOUT: '120'
+      OPEN_OVERLEAF_ALLOW_SIGNUP: 'false'
+      # Set to "true" when Open-OverLeaf sits behind HTTPS.
+      OPEN_OVERLEAF_SECURE_COOKIES: 'false'
+      OPEN_OVERLEAF_COMPILE_TIMEOUT: '120'
 
 volumes:
-  recto-data:
+  ool-data:

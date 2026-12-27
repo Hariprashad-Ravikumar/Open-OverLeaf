@@ -5,7 +5,7 @@ import os from 'node:os';
 
 /** Bundles the browser app into one IIFE script that runs inside jsdom. */
 export async function bundleClient(): Promise<string> {
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'recto-ui-')), 'app.js');
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ool-ui-')), 'app.js');
   await build({
     entryPoints: [path.resolve('client/src/main.tsx')],
     outfile: out,

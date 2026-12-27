@@ -29,11 +29,11 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
         <div className="auth-brand">
           <Logo size={40} />
           <div>
-            <h1>Recto</h1>
+            <h1>Open-OverLeaf</h1>
             <p>LaTeX, on your own machine</p>
           </div>
         </div>
-        {mode === 'setup' && <p className="muted">Welcome. Create the first account. It becomes the admin of this Recto server.</p>}
+        {mode === 'setup' && <p className="muted">Welcome. Create the first account. It becomes the admin of this Open-OverLeaf server.</p>}
         <label>
           Username
           <input autoComplete="username" value={form.username} onChange={set('username')} required autoFocus />
@@ -69,6 +69,7 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
             New here? <Link to="/signup">Create an account</Link>
           </p>
         )}
+        <p className="muted small center">Open-source LaTeX editor. Not affiliated with or endorsed by Overleaf.</p>
         {mode === 'signup' && (
           <p className="muted center">
             Have an account? <Link to="/login">Sign in</Link>

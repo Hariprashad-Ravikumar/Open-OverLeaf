@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 
-const target = process.env.RECTO_DEV_SERVER ?? 'http://127.0.0.1:3210';
+const target = process.env.OPEN_OVERLEAF_DEV_SERVER ?? 'http://127.0.0.1:3210';
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),

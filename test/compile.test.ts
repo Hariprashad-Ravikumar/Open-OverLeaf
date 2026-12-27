@@ -114,7 +114,7 @@ test('documents cannot read files outside the project', async () => {
   await c.call(
     'PUT',
     `/api/projects/${sid}/upload?path=main.tex`,
-    Buffer.from('\\documentclass{article}\n\\begin{document}\n\\input{/etc/hostname}\n\\input{../../recto.db}\n\\end{document}\n'),
+    Buffer.from('\\documentclass{article}\n\\begin{document}\n\\input{/etc/hostname}\n\\input{../../open-overleaf.db}\n\\end{document}\n'),
     true,
   );
   const r = await c.call('POST', `/api/projects/${sid}/compile`, {});

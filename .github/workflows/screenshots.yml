@@ -20,7 +20,7 @@ jobs:
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium
       - name: Take screenshots
         run: |
-          RECTO_SINGLE_USER=1 RECTO_DATA_DIR=$RUNNER_TEMP/shots node dist/server/index.js &
+          OPEN_OVERLEAF_SINGLE_USER=1 OPEN_OVERLEAF_DATA_DIR=$RUNNER_TEMP/shots node dist/server/index.js &
           sleep 3
           node scripts/screenshots.mjs http://127.0.0.1:3210 docs/screenshots
       - uses: actions/upload-artifact@v4

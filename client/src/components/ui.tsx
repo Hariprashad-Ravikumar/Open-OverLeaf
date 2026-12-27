@@ -228,14 +228,14 @@ export function useTheme(): [string, () => void] {
   const toggle = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
-    localStorage.setItem('recto.theme', next);
+    localStorage.setItem('ool.theme', next);
     setTheme(next);
-    window.dispatchEvent(new Event('recto:theme'));
+    window.dispatchEvent(new Event('ool:theme'));
   };
   useEffect(() => {
     const on = () => setTheme(document.documentElement.dataset.theme ?? 'light');
-    window.addEventListener('recto:theme', on);
-    return () => window.removeEventListener('recto:theme', on);
+    window.addEventListener('ool:theme', on);
+    return () => window.removeEventListener('ool:theme', on);
   }, []);
   return [theme, toggle];
 }

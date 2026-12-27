@@ -291,7 +291,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       view = new EditorView({ state: EditorState.create({ doc: ytext.toString(), extensions }), parent: host.current! });
       viewRef.current = view;
       // Lets the automated UI tests drive the editor; unused in normal use.
-      if ((window as unknown as { __rectoTest?: boolean }).__rectoTest) (window as unknown as { __rectoView?: EditorView }).__rectoView = view;
+      if ((window as unknown as { __oolTest?: boolean }).__oolTest) (window as unknown as { __oolView?: EditorView }).__oolView = view;
       setLoading(false);
       propsRef.current.onText(ytext.toString(), true);
       view.focus();

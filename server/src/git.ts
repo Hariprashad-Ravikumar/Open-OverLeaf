@@ -68,8 +68,8 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
     env.GIT_COMMITTER_EMAIL = opts.author.email;
   }
   // When no global identity exists git refuses to commit; give it a harmless default.
-  env.GIT_AUTHOR_NAME ??= 'Recto';
-  env.GIT_AUTHOR_EMAIL ??= 'recto@localhost';
+  env.GIT_AUTHOR_NAME ??= 'Open-OverLeaf';
+  env.GIT_AUTHOR_EMAIL ??= 'open-overleaf@localhost';
   env.GIT_COMMITTER_NAME ??= env.GIT_AUTHOR_NAME;
   env.GIT_COMMITTER_EMAIL ??= env.GIT_AUTHOR_EMAIL;
   const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...args];
@@ -140,10 +140,10 @@ export async function revParse(dir: string, ref: string): Promise<string | null>
 // branch that gets pushed to GitHub, while still giving full project history.
 // ---------------------------------------------------------------------------
 
-export const SNAPSHOT_REF = 'refs/recto/snapshots';
+export const SNAPSHOT_REF = 'refs/open-overleaf/snapshots';
 
 function snapshotIndex(dir: string): string {
-  return path.join(dir, '.git', 'recto-snapshot-index');
+  return path.join(dir, '.git', 'ool-snapshot-index');
 }
 
 export async function writeWorktreeTree(dir: string): Promise<string> {

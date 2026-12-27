@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { start } from '../server/src/index.js';
 
-export async function tempDir(prefix = 'recto-test-') {
+export async function tempDir(prefix = 'ool-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
@@ -29,7 +29,7 @@ export function client(base: string, cookie = ''): Client {
       const res = await fetch(base + url, {
         method,
         headers: {
-          'x-recto': '1',
+          'x-open-overleaf': '1',
           cookie: c.cookie,
           ...(body !== undefined && !raw ? { 'content-type': 'application/json' } : {}),
           ...(raw ? { 'content-type': 'application/octet-stream' } : {}),

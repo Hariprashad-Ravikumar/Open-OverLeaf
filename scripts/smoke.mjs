@@ -1,4 +1,4 @@
-// Checks a running Recto end to end over HTTP: create an account, make a project, compile it.
+// Checks a running Open-OverLeaf end to end over HTTP: create an account, make a project, compile it.
 // Usage: node scripts/smoke.mjs http://localhost:3210
 const base = process.argv[2] ?? 'http://127.0.0.1:3210';
 let cookie = '';
@@ -6,7 +6,7 @@ let cookie = '';
 async function call(method, url, body) {
   const res = await fetch(base + url, {
     method,
-    headers: { 'x-recto': '1', 'content-type': 'application/json', cookie },
+    headers: { 'x-open-overleaf': '1', 'content-type': 'application/json', cookie },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const set = res.headers.get('set-cookie');

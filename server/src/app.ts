@@ -7,7 +7,7 @@ import type { DB, Role, UserRow } from './db.js';
 import { setSetting } from './db.js';
 import type { Config } from './config.js';
 import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
-import { HttpError, listTemplates, Recto } from './service.js';
+import { HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { detectTex } from './compile.js';
 import { newId, verifyPassword, hashPassword } from './security.js';
@@ -35,7 +35,7 @@ function str(v: unknown, field: string): string {
   return v;
 }
 
-export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
+export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
@@ -51,8 +51,8 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   // Every state-changing API call must carry this header. Browsers will not add it to
   // cross-site form posts, so it blocks CSRF without tokens.
   app.use('/api', (req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.get('x-recto') !== '1') {
-      res.status(403).json({ error: 'Missing X-Recto header' });
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.get('x-open-overleaf') !== '1') {
+      res.status(403).json({ error: 'Missing X-Open-Overleaf header' });
       return;
     }
     next();
@@ -81,7 +81,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/api/setup',
     json,
     h((req, res) => {
-      if (auth.userCount() > 0) throw new HttpError(409, 'Recto is already set up');
+      if (auth.userCount() > 0) throw new HttpError(409, 'Open-OverLeaf is already set up');
       const user = auth.createUser({ ...req.body, admin: true });
       auth.startSession(res, user);
       return { user: publicUser(user) };
@@ -133,7 +133,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       const email = req.body?.email !== undefined ? String(req.body.email).trim().slice(0, 200) : u.email;
       if (email && !/^[^\s@]+@[^\s@]+$/.test(email)) throw new HttpError(400, 'That email address does not look right');
       db.prepare('UPDATE users SET name = ?, email = ? WHERE id = ?').run(name || u.username, email, u.id);
-      return { user: publicUser(recto.user(u.id)!) };
+      return { user: publicUser(core.user(u.id)!) };
     }),
   );
 
@@ -164,11 +164,11 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
         throw new HttpError(400, `GitHub did not accept that token (${(e as Error).message})`);
       }
       const u = req.user!;
-      db.prepare('UPDATE users SET github_token = ?, github_login = ? WHERE id = ?').run(recto.secrets.seal(token), gh.login, u.id);
+      db.prepare('UPDATE users SET github_token = ?, github_login = ? WHERE id = ?').run(core.secrets.seal(token), gh.login, u.id);
       // Commits only count on a GitHub profile when the email matches the account.
       if (!u.email) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(GH.noreplyEmail(gh), u.id);
       if (!u.name || u.name === u.username) if (gh.name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(gh.name, u.id);
-      return { user: publicUser(recto.user(u.id)!), suggestedEmail: GH.noreplyEmail(gh) };
+      return { user: publicUser(core.user(u.id)!), suggestedEmail: GH.noreplyEmail(gh) };
     }),
   );
 
@@ -177,12 +177,12 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     requireUser,
     h((req) => {
       db.prepare('UPDATE users SET github_token = NULL, github_login = NULL WHERE id = ?').run(req.user!.id);
-      return { user: publicUser(recto.user(req.user!.id)!) };
+      return { user: publicUser(core.user(req.user!.id)!) };
     }),
   );
 
   const tokenOf = (u: UserRow) => {
-    const t = recto.githubToken(u);
+    const t = core.githubToken(u);
     if (!t) throw new HttpError(400, 'Add a GitHub token in your account settings first');
     return t;
   };
@@ -226,7 +226,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     h(async (req) => {
       if (String(req.params.id) === req.user!.id) throw new HttpError(400, 'You cannot delete your own account here');
       const owned = db.prepare('SELECT id FROM projects WHERE owner_id = ?').all(String(req.params.id)) as unknown as { id: string }[];
-      for (const p of owned) await recto.deleteProject(p.id);
+      for (const p of owned) await core.deleteProject(p.id);
       db.prepare('DELETE FROM users WHERE id = ?').run(String(req.params.id));
       return { ok: true };
     }),
@@ -252,7 +252,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   app.get(
     '/api/projects',
     requireUser,
-    h((req) => recto.listProjects(req.user!)),
+    h((req) => core.listProjects(req.user!)),
   );
 
   app.post(
@@ -260,7 +260,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     requireUser,
     json,
     h(async (req) => {
-      const p = await recto.createProject(req.user!, String(req.body?.name ?? 'Untitled'), String(req.body?.template ?? 'blank'));
+      const p = await core.createProject(req.user!, String(req.body?.name ?? 'Untitled'), String(req.body?.template ?? 'blank'));
       return { id: p.id };
     }),
   );
@@ -271,7 +271,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     raw,
     h(async (req) => {
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the zip file as the request body');
-      const p = await recto.importZip(req.user!, String(req.query.name ?? 'Imported project'), req.body);
+      const p = await core.importZip(req.user!, String(req.query.name ?? 'Imported project'), req.body);
       return { id: p.id };
     }),
   );
@@ -282,7 +282,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h(async (req) => {
       const branch = req.body?.branch ? String(req.body.branch).trim() : undefined;
-      const p = await recto.importGit(req.user!, String(req.body?.name ?? ''), str(req.body?.url, 'url'), branch);
+      const p = await core.importGit(req.user!, String(req.body?.name ?? ''), str(req.body?.url, 'url'), branch);
       return { id: p.id };
     }),
   );
@@ -294,11 +294,11 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       const link = db.prepare('SELECT * FROM share_links WHERE token = ?').get(String(req.params.token)) as unknown as
         { project_id: string; role: Role } | undefined;
       if (!link) throw new HttpError(404, 'This invite link is no longer valid');
-      const current = recto.role(link.project_id, req.user!.id);
+      const current = core.role(link.project_id, req.user!.id);
       if (!current) db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(link.project_id, req.user!.id, link.role);
       else if (current === 'viewer' && link.role === 'editor')
         db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run('editor', link.project_id, req.user!.id);
-      recto.events.emit(link.project_id, { type: 'members' });
+      core.events.emit(link.project_id, { type: 'members' });
       return { id: link.project_id };
     }),
   );
@@ -307,9 +307,9 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   const P = express.Router({ mergeParams: true });
   app.use('/api/projects/:id', requireUser, P);
   const pid = (req: Request) => String(req.params.id);
-  const read = (req: Request) => recto.require(pid(req), req.user!, 'read');
-  const write = (req: Request) => recto.require(pid(req), req.user!, 'write');
-  const own = (req: Request) => recto.require(pid(req), req.user!, 'own');
+  const read = (req: Request) => core.require(pid(req), req.user!, 'read');
+  const write = (req: Request) => core.require(pid(req), req.user!, 'write');
+  const own = (req: Request) => core.require(pid(req), req.user!, 'own');
 
   const members = (projectId: string) =>
     (
@@ -324,7 +324,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/',
     h((req) => {
       const { project, role } = read(req);
-      const last = recto.lastResult(project.id);
+      const last = core.lastResult(project.id);
       return {
         id: project.id,
         name: project.name,
@@ -333,7 +333,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
         compiler: project.compiler,
         remote: project.remote_url,
         branch: project.remote_branch,
-        tree: recto.tree(project.id),
+        tree: core.tree(project.id),
         members: members(project.id),
         me: { ...publicUser(req.user!), color: colorFor(req.user!.id) },
         lastCompile: last ? { status: last.status, buildId: last.buildId, pdf: last.pdf } : null,
@@ -346,7 +346,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h((req) => {
       write(req);
-      recto.updateSettings(pid(req), req.body ?? {});
+      core.updateSettings(pid(req), req.body ?? {});
       return { ok: true };
     }),
   );
@@ -356,7 +356,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h(async (req) => {
       read(req);
-      const p = await recto.copyProject(req.user!, pid(req), String(req.body?.name ?? ''));
+      const p = await core.copyProject(req.user!, pid(req), String(req.body?.name ?? ''));
       return { id: p.id };
     }),
   );
@@ -370,7 +370,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       else if (req.body?.trashed) {
         // Collaborators "trash" by leaving the project.
         db.prepare('DELETE FROM members WHERE project_id = ? AND user_id = ?').run(pid(req), req.user!.id);
-        recto.events.emit(pid(req), { type: 'members' });
+        core.events.emit(pid(req), { type: 'members' });
       }
       return { ok: true };
     }),
@@ -380,7 +380,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/',
     h(async (req) => {
       own(req);
-      await recto.deleteProject(pid(req));
+      await core.deleteProject(pid(req));
       return { ok: true };
     }),
   );
@@ -388,7 +388,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   // ---------------- files
   P.get(
     '/tree',
-    h((req) => (read(req), recto.tree(pid(req)))),
+    h((req) => (read(req), core.tree(pid(req)))),
   );
 
   P.post(
@@ -397,8 +397,8 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     h((req) => {
       write(req);
       const rel = cleanRelPath(req.body?.path);
-      if (req.body?.type === 'folder') recto.createFolder(pid(req), req.user!, rel);
-      else recto.createFile(pid(req), req.user!, rel, typeof req.body?.content === 'string' ? req.body.content : '');
+      if (req.body?.type === 'folder') core.createFolder(pid(req), req.user!, rel);
+      else core.createFile(pid(req), req.user!, rel, typeof req.body?.content === 'string' ? req.body.content : '');
       return { path: rel };
     }),
   );
@@ -409,7 +409,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     h((req) => {
       write(req);
       const rel = cleanRelPath(req.query.path);
-      recto.upload(pid(req), req.user!, rel, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+      core.upload(pid(req), req.user!, rel, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
       return { path: rel };
     }),
   );
@@ -419,7 +419,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h((req) => {
       write(req);
-      recto.rename(pid(req), req.user!, str(req.body?.from, 'from'), str(req.body?.to, 'to'));
+      core.rename(pid(req), req.user!, str(req.body?.from, 'from'), str(req.body?.to, 'to'));
       return { ok: true };
     }),
   );
@@ -428,7 +428,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/files',
     h((req) => {
       write(req);
-      recto.remove(pid(req), req.user!, String(req.query.path ?? ''));
+      core.remove(pid(req), req.user!, String(req.query.path ?? ''));
       return { ok: true };
     }),
   );
@@ -438,7 +438,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     h((req, res) => {
       read(req);
       const rel = cleanRelPath(req.query.path);
-      const { abs } = recto.readRaw(pid(req), rel);
+      const { abs } = core.readRaw(pid(req), rel);
       const type = isTextPath(rel) ? 'text/plain; charset=utf-8' : mime.lookup(rel) || 'application/octet-stream';
       res.setHeader('Content-Type', type);
       // SVG and HTML could run scripts on our origin, so they are always downloads.
@@ -459,8 +459,8 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       read(req);
       const rel = cleanRelPath(req.query.path);
       if (!isTextPath(rel)) throw new HttpError(400, 'Only text files open in the editor');
-      recto.readRaw(pid(req), rel);
-      const doc = recto.docs.open(pid(req), rel);
+      core.readRaw(pid(req), rel);
+      const doc = core.docs.open(pid(req), rel);
       return { docId: doc.docId, path: rel };
     }),
   );
@@ -469,7 +469,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/download.zip',
     h((req, res) => {
       const { project } = read(req);
-      const data = recto.zipProject(project.id);
+      const data = core.zipProject(project.id);
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}.zip`);
       res.end(Buffer.from(data));
@@ -477,7 +477,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   );
 
   // ---------------- compile
-  const compileSummary = (r: Awaited<ReturnType<Recto['compile']>>) => ({
+  const compileSummary = (r: Awaited<ReturnType<Workspace['compile']>>) => ({
     status: r.status,
     buildId: r.buildId,
     durationMs: r.durationMs,
@@ -492,20 +492,20 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h(async (req) => {
       read(req);
-      return compileSummary(await recto.compile(pid(req), { stopOnError: !!req.body?.stopOnError }));
+      return compileSummary(await core.compile(pid(req), { stopOnError: !!req.body?.stopOnError }));
     }),
   );
 
   P.post(
     '/compile/stop',
-    h((req) => (read(req), recto.stopCompile(pid(req)), { ok: true })),
+    h((req) => (read(req), core.stopCompile(pid(req)), { ok: true })),
   );
 
   P.get(
     '/compile',
     h((req) => {
       read(req);
-      const r = recto.lastResult(pid(req));
+      const r = core.lastResult(pid(req));
       return r ? compileSummary(r) : null;
     }),
   );
@@ -514,7 +514,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/output.pdf',
     h((req, res) => {
       const { project } = read(req);
-      const file = recto.pdfPath(project.id);
+      const file = core.pdfPath(project.id);
       if (!fs.existsSync(file)) throw new HttpError(404, 'No PDF yet. Compile first.');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Cache-Control', 'no-store');
@@ -528,21 +528,21 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/output.log',
     h((req, res) => {
       read(req);
-      const r = recto.lastResult(pid(req));
+      const r = core.lastResult(pid(req));
       res.type('text/plain').send(r?.log ?? '');
     }),
   );
 
   P.delete(
     '/cache',
-    h((req) => (write(req), recto.clearCache(pid(req)), { ok: true })),
+    h((req) => (write(req), core.clearCache(pid(req)), { ok: true })),
   );
 
   P.get(
     '/synctex/forward',
     h(async (req) => {
       read(req);
-      return recto.synctexForward(pid(req), String(req.query.file), Number(req.query.line) || 1, Number(req.query.column) || 0);
+      return core.synctexForward(pid(req), String(req.query.file), Number(req.query.line) || 1, Number(req.query.column) || 0);
     }),
   );
 
@@ -550,30 +550,30 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/synctex/backward',
     h(async (req) => {
       read(req);
-      return (await recto.synctexBackward(pid(req), Number(req.query.page), Number(req.query.x), Number(req.query.y))) ?? null;
+      return (await core.synctexBackward(pid(req), Number(req.query.page), Number(req.query.x), Number(req.query.y))) ?? null;
     }),
   );
 
   P.get(
     '/symbols',
-    h((req) => (read(req), recto.symbols(pid(req)))),
+    h((req) => (read(req), core.symbols(pid(req)))),
   );
   P.get(
     '/wordcount',
-    h((req) => (read(req), recto.wordCount(pid(req)))),
+    h((req) => (read(req), core.wordCount(pid(req)))),
   );
 
   // ---------------- history
   P.get(
     '/history',
-    h(async (req) => (read(req), recto.history(pid(req)))),
+    h(async (req) => (read(req), core.history(pid(req)))),
   );
 
   P.get(
     '/history/file',
     h(async (req, res) => {
       read(req);
-      const data = await recto.versionFile(pid(req), String(req.query.sha), String(req.query.path));
+      const data = await core.versionFile(pid(req), String(req.query.sha), String(req.query.path));
       if (!data) throw new HttpError(404, 'Not in that version');
       res.type('text/plain').send(data);
     }),
@@ -584,7 +584,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     h(async (req, res) => {
       read(req);
       const from = req.query.from ? String(req.query.from) : null;
-      res.type('text/plain').send(await recto.diff(pid(req), from, String(req.query.to ?? 'WORKTREE'), String(req.query.path)));
+      res.type('text/plain').send(await core.diff(pid(req), from, String(req.query.to ?? 'WORKTREE'), String(req.query.path)));
     }),
   );
 
@@ -593,7 +593,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h(async (req) => {
       write(req);
-      await recto.restore(pid(req), req.user!, str(req.body?.sha, 'sha'), req.body?.path ? String(req.body.path) : undefined);
+      await core.restore(pid(req), req.user!, str(req.body?.sha, 'sha'), req.body?.path ? String(req.body.path) : undefined);
       return { ok: true };
     }),
   );
@@ -612,9 +612,9 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
       const user = db.prepare('SELECT * FROM users WHERE username = ?').get(str(req.body?.username, 'username').trim()) as UserRow | undefined;
       if (!user) throw new HttpError(404, 'No account has that username on this server');
-      if (recto.role(pid(req), user.id)) throw new HttpError(409, 'That person is already in the project');
+      if (core.role(pid(req), user.id)) throw new HttpError(409, 'That person is already in the project');
       db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(pid(req), user.id, role);
-      recto.events.emit(pid(req), { type: 'members' });
+      core.events.emit(pid(req), { type: 'members' });
       return members(pid(req));
     }),
   );
@@ -625,11 +625,11 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     h((req) => {
       own(req);
       const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
-      const r = recto.role(pid(req), String(req.params.userId));
+      const r = core.role(pid(req), String(req.params.userId));
       if (!r || r === 'owner') throw new HttpError(400, 'Cannot change that member');
       db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run(role, pid(req), String(req.params.userId));
-      recto.events.emit(pid(req), { type: 'members' });
-      recto.events.kick(pid(req), String(req.params.userId));
+      core.events.emit(pid(req), { type: 'members' });
+      core.events.kick(pid(req), String(req.params.userId));
       return members(pid(req));
     }),
   );
@@ -638,11 +638,11 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     '/members/:userId',
     h((req) => {
       own(req);
-      const r = recto.role(pid(req), String(req.params.userId));
+      const r = core.role(pid(req), String(req.params.userId));
       if (!r || r === 'owner') throw new HttpError(400, 'Cannot remove that member');
       db.prepare('DELETE FROM members WHERE project_id = ? AND user_id = ?').run(pid(req), String(req.params.userId));
-      recto.events.emit(pid(req), { type: 'members' });
-      recto.events.kick(pid(req), String(req.params.userId));
+      core.events.emit(pid(req), { type: 'members' });
+      core.events.kick(pid(req), String(req.params.userId));
       return members(pid(req));
     }),
   );
@@ -724,7 +724,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
         body,
         Date.now(),
       );
-      recto.events.emit(pid(req), { type: 'comments' });
+      core.events.emit(pid(req), { type: 'comments' });
       return { id, threadId };
     }),
   );
@@ -739,7 +739,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
         pid(req),
         String(req.params.threadId),
       );
-      recto.events.emit(pid(req), { type: 'comments' });
+      core.events.emit(pid(req), { type: 'comments' });
       return { ok: true };
     }),
   );
@@ -754,7 +754,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       if (c.user_id !== req.user!.id && role !== 'owner') throw new HttpError(403, 'You can only delete your own comments');
       if (c.thread_id === c.id) db.prepare('DELETE FROM comments WHERE project_id = ? AND thread_id = ?').run(pid(req), c.id);
       else db.prepare('DELETE FROM comments WHERE id = ?').run(c.id);
-      recto.events.emit(pid(req), { type: 'comments' });
+      core.events.emit(pid(req), { type: 'comments' });
       return { ok: true };
     }),
   );
@@ -783,7 +783,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       if (!body) throw new HttpError(400, 'Write a message first');
       const id = newId(9);
       db.prepare('INSERT INTO chat (id, project_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)').run(id, pid(req), req.user!.id, body, Date.now());
-      recto.events.emit(pid(req), { type: 'chat', from: req.user!.id });
+      core.events.emit(pid(req), { type: 'chat', from: req.user!.id });
       return { id };
     }),
   );
@@ -791,7 +791,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
   // ---------------- GitHub sync
   P.get(
     '/sync',
-    h(async (req) => (read(req), recto.syncStatus(pid(req), req.user!, req.query.fetch === '1'))),
+    h(async (req) => (read(req), core.syncStatus(pid(req), req.user!, req.query.fetch === '1'))),
   );
 
   P.post(
@@ -799,8 +799,8 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h(async (req) => {
       write(req);
-      await recto.linkRemote(pid(req), req.user!, str(req.body?.remote, 'remote'), req.body?.branch ? String(req.body.branch) : undefined);
-      return recto.syncStatus(pid(req), req.user!, true);
+      await core.linkRemote(pid(req), req.user!, str(req.body?.remote, 'remote'), req.body?.branch ? String(req.body.branch) : undefined);
+      return core.syncStatus(pid(req), req.user!, true);
     }),
   );
 
@@ -811,15 +811,15 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       write(req);
       const name = str(req.body?.name, 'name').trim();
       if (!/^[\w.-]{1,100}$/.test(name)) throw new HttpError(400, 'Repository names use letters, numbers, dots, dashes and underscores');
-      const repo = await GH.createRepo(tokenOf(req.user!), name, req.body?.private !== false, 'LaTeX project edited with Recto');
-      await recto.linkRemote(pid(req), req.user!, repo.full_name, 'main');
-      return recto.sync(pid(req), req.user!, 'Initial commit from Recto', true);
+      const repo = await GH.createRepo(tokenOf(req.user!), name, req.body?.private !== false, 'LaTeX project edited with Open-OverLeaf');
+      await core.linkRemote(pid(req), req.user!, repo.full_name, 'main');
+      return core.sync(pid(req), req.user!, 'Initial commit from Open-OverLeaf', true);
     }),
   );
 
   P.delete(
     '/sync/link',
-    h(async (req) => (write(req), await recto.unlinkRemote(pid(req)), { ok: true })),
+    h(async (req) => (write(req), await core.unlinkRemote(pid(req)), { ok: true })),
   );
 
   P.post(
@@ -827,7 +827,7 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
     json,
     h(async (req) => {
       write(req);
-      return recto.sync(pid(req), req.user!, String(req.body?.message ?? ''), req.body?.push !== false);
+      return core.sync(pid(req), req.user!, String(req.body?.message ?? ''), req.body?.push !== false);
     }),
   );
 
@@ -838,18 +838,18 @@ export function createApp(config: Config, db: DB, recto: Recto, auth: Auth) {
       write(req);
       const choice = req.body?.choice;
       if (!['ours', 'theirs', 'edited'].includes(choice)) throw new HttpError(400, 'Pick ours, theirs or edited');
-      await recto.resolveConflict(pid(req), req.user!, str(req.body?.path, 'path'), choice);
-      return recto.syncStatus(pid(req), req.user!);
+      await core.resolveConflict(pid(req), req.user!, str(req.body?.path, 'path'), choice);
+      return core.syncStatus(pid(req), req.user!);
     }),
   );
 
   P.post(
     '/sync/finish',
-    h(async (req) => (write(req), recto.finishMerge(pid(req), req.user!))),
+    h(async (req) => (write(req), core.finishMerge(pid(req), req.user!))),
   );
   P.post(
     '/sync/abort',
-    h(async (req) => (write(req), await recto.abortMerge(pid(req)), recto.syncStatus(pid(req), req.user!))),
+    h(async (req) => (write(req), await core.abortMerge(pid(req)), core.syncStatus(pid(req), req.user!))),
   );
 
   // ------------------------------------------------------------ errors and client

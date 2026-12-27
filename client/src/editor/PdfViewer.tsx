@@ -33,20 +33,20 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Pro
   const [doc, setDoc] = useState<pdfjs.PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [zoom, setZoom] = useState<Zoom>(() => {
-    const z = localStorage.getItem('recto.pdfZoom');
+    const z = localStorage.getItem('ool.pdfZoom');
     return z === null ? 'width' : z === 'width' || z === 'page' ? z : Number(z);
   });
   const [width, setWidth] = useState(600);
   const [height, setHeight] = useState(800);
   const [current, setCurrent] = useState(1);
-  const [invert, setInvert] = useState(() => localStorage.getItem('recto.pdfInvert') === '1');
+  const [invert, setInvert] = useState(() => localStorage.getItem('ool.pdfInvert') === '1');
   const [error, setError] = useState<string | null>(null);
   const keepScroll = useRef<{ ratio: number; left: number } | null>(null);
   const flash = useRef<{ boxes: PdfBox[]; until: number } | null>(null);
   const taskRef = useRef<pdfjs.PDFDocumentLoadingTask | null>(null);
 
   useEffect(() => {
-    localStorage.setItem('recto.pdfZoom', String(zoom));
+    localStorage.setItem('ool.pdfZoom', String(zoom));
   }, [zoom]);
 
   // Track the panel size for "fit width".
@@ -124,7 +124,7 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Pro
     const top = pageEl.offsetTop + (b.v - b.height) * scale - scroller.current.clientHeight / 3;
     scroller.current.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
     flash.current = { boxes: highlight.boxes, until: Date.now() + 2200 };
-    window.dispatchEvent(new Event('recto:pdf-flash'));
+    window.dispatchEvent(new Event('ool:pdf-flash'));
   }, [highlight?.nonce]);
 
   const onScroll = useCallback(() => {
@@ -181,7 +181,7 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Pro
           <button
             className={`icon-btn ${invert ? 'on' : ''}`}
             onClick={() => {
-              localStorage.setItem('recto.pdfInvert', invert ? '0' : '1');
+              localStorage.setItem('ool.pdfInvert', invert ? '0' : '1');
               setInvert(!invert);
             }}
             title="Dark PDF"
@@ -251,8 +251,8 @@ function PdfPage({
       setMarks(mine);
       if (mine.length) setTimeout(() => setMarks([]), Math.max(0, f.until - Date.now()));
     };
-    window.addEventListener('recto:pdf-flash', on);
-    return () => window.removeEventListener('recto:pdf-flash', on);
+    window.addEventListener('ool:pdf-flash', on);
+    return () => window.removeEventListener('ool:pdf-flash', on);
   }, [num]);
 
   useEffect(() => {

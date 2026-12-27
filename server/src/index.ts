@@ -2,7 +2,7 @@ import http from 'node:http';
 import { loadConfig } from './config.js';
 import { openDb } from './db.js';
 import { Auth } from './auth.js';
-import { Recto } from './service.js';
+import { Workspace } from './service.js';
 import { createApp, VERSION } from './app.js';
 import { attachWebSockets } from './ws.js';
 import { detectTex } from './compile.js';
@@ -11,15 +11,15 @@ export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = 
   const config = { ...loadConfig(), ...overrides };
   const db = openDb(config.dataDir);
   const auth = new Auth(db, config);
-  const recto = new Recto(config, db);
-  const app = createApp(config, db, recto, auth);
+  const core = new Workspace(config, db);
+  const app = createApp(config, db, core, auth);
   const server = http.createServer(app);
-  const wss = attachWebSockets(server, recto, auth);
+  const wss = attachWebSockets(server, core, auth);
   await new Promise<void>((resolve) => server.listen(config.port, config.host, resolve));
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : config.port;
   const stop = async () => {
-    await recto.shutdown();
+    await core.shutdown();
     for (const c of wss.clients) c.terminate();
     wss.close();
     const closed = new Promise<void>((r) => server.close(() => r()));
@@ -27,7 +27,7 @@ export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = 
     await closed;
     db.close();
   };
-  return { server, port, config, recto, db, stop };
+  return { server, port, config, core, db, stop };
 }
 
 const isMain = process.argv[1] && /(?:^|[\\/])(index\.(?:ts|js))$/.test(process.argv[1]);
@@ -36,7 +36,7 @@ if (isMain) {
     .then(async ({ port, config, stop }) => {
       const tex = await detectTex();
       const host = config.host === '0.0.0.0' ? 'localhost' : config.host;
-      console.log(`Recto ${VERSION} is running at http://${host}:${port}`);
+      console.log(`Open-OverLeaf ${VERSION} is running at http://${host}:${port}`);
       console.log(`Data folder: ${config.dataDir}`);
       if (!tex.latexmk) console.warn('Warning: latexmk was not found, so documents will not compile. Install TeX Live or use the Docker image.');
       else console.log(tex.version ?? 'TeX found');

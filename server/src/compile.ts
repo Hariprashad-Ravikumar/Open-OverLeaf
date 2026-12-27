@@ -143,7 +143,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       file: null,
       line: null,
       context: output,
-      hint: 'Install TeX Live (or MiKTeX) with latexmk, or run Recto with Docker, which includes TeX Live.',
+      hint: 'Install TeX Live (or MiKTeX) with latexmk, or run Open-OverLeaf with Docker, which includes TeX Live.',
     });
   }
 

@@ -8,7 +8,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T = any>(method: string, url: string, body?: unknown, opts: { raw?: boolean; signal?: AbortSignal } = {}): Promise<T> {
-  const headers: Record<string, string> = { 'X-Recto': '1' };
+  const headers: Record<string, string> = { 'X-Open-Overleaf': '1' };
   let payload: BodyInit | undefined;
   if (body !== undefined) {
     if (opts.raw) {

@@ -2,7 +2,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Auth } from './auth.js';
-import type { Recto } from './service.js';
+import type { Workspace } from './service.js';
 import { CLOSE_DOC_REPLACED, CLOSE_FORBIDDEN } from './collab.js';
 import { colorFor } from './events.js';
 
@@ -19,7 +19,7 @@ function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
-export function attachWebSockets(server: Server, recto: Recto, auth: Auth) {
+export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 
   // Keep idle connections alive through proxies, and drop dead ones.
@@ -50,7 +50,7 @@ export function attachWebSockets(server: Server, recto: Recto, auth: Auth) {
       return;
     }
     const projectId = parts[2];
-    const role = projectId ? recto.role(projectId, user.id) : null;
+    const role = projectId ? core.role(projectId, user.id) : null;
     wss.handleUpgrade(req, socket, head, (ws) => {
       alive.set(ws, true);
       ws.on('pong', () => alive.set(ws, true));
@@ -59,17 +59,17 @@ export function attachWebSockets(server: Server, recto: Recto, auth: Auth) {
         return;
       }
       if (parts[1] === 'events') {
-        recto.events.join(projectId, ws, { id: user.id, name: user.name || user.username, color: colorFor(user.id) });
+        core.events.join(projectId, ws, { id: user.id, name: user.name || user.username, color: colorFor(user.id) });
         return;
       }
       if (parts[1] === 'doc' && parts[3]) {
-        const doc = recto.docs.get(projectId, parts[3]);
+        const doc = core.docs.get(projectId, parts[3]);
         if (!doc) {
           // The server restarted or the doc was dropped; the client asks for a fresh docId.
           ws.close(CLOSE_DOC_REPLACED, 'Reopen the file');
           return;
         }
-        recto.docs.attach(doc, ws, { id: user.id, name: user.name, canWrite: role !== 'viewer' });
+        core.docs.attach(doc, ws, { id: user.id, name: user.name, canWrite: role !== 'viewer' });
         return;
       }
       ws.close(1008, 'Unknown channel');

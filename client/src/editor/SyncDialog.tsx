@@ -138,7 +138,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
             <>
               <label>
                 Commit message <span className="muted">(what changed, for your co-authors)</span>
-                <textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={`Update from Recto`} />
+                <textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={`Update from Open-OverLeaf`} />
               </label>
               <div className="row end wrap">
                 <button className="ghost" onClick={() => run('fetch', () => load(true))} disabled={!!busy}>
@@ -153,7 +153,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
               </div>
               <p className="muted small">
                 Sync commits your edits under your name, merges what co-authors pushed, and pushes the result to <b>{st.branch}</b>. If someone pushed while you
-                were syncing, Recto merges again and retries. Pull only also commits your current edits first, so git can merge them.
+                were syncing, Open-OverLeaf merges again and retries. Pull only also commits your current edits first, so git can merge them.
               </p>
               <details className="small">
                 <summary>Link settings</summary>
@@ -243,8 +243,8 @@ function LinkForm({
   return (
     <div className="link-form">
       <p>
-        Link this project to a git repository. Each co-author can then work in their own Recto, or in any editor with plain git, and you all meet in the
-        repository. Recto commits under your name, pulls their commits and merges them.
+        Link this project to a git repository. Each co-author can then work in their own Open-OverLeaf, or in any editor with plain git, and you all meet in the
+        repository. Open-OverLeaf commits under your name, pulls their commits and merges them.
       </p>
       <div className="seg">
         <button className={mode === 'new' ? 'active' : ''} onClick={() => setMode('new')}>

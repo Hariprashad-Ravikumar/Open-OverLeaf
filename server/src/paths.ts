@@ -5,7 +5,7 @@ export class PathError extends Error {
   status = 400;
 }
 
-/** Files Recto never shows or lets a user touch inside a project folder. */
+/** Files Open-OverLeaf never shows or lets a user touch inside a project folder. */
 export function isHiddenName(name: string): boolean {
   return name === '.git';
 }

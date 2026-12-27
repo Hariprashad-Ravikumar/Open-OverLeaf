@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 export function navigate(to: string, replace = false) {
   if (replace) history.replaceState(null, '', to);
   else history.pushState(null, '', to);
-  window.dispatchEvent(new Event('recto:navigate'));
+  window.dispatchEvent(new Event('ool:navigate'));
 }
 
 export function useLocation() {
@@ -11,10 +11,10 @@ export function useLocation() {
   useEffect(() => {
     const on = () => setLoc(location.pathname + location.search);
     window.addEventListener('popstate', on);
-    window.addEventListener('recto:navigate', on);
+    window.addEventListener('ool:navigate', on);
     return () => {
       window.removeEventListener('popstate', on);
-      window.removeEventListener('recto:navigate', on);
+      window.removeEventListener('ool:navigate', on);
     };
   }, []);
   return loc;

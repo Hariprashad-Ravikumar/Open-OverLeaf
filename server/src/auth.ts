@@ -4,7 +4,7 @@ import { getSetting } from './db.js';
 import type { Config } from './config.js';
 import { hashPassword, newId, verifyPassword } from './security.js';
 
-export const COOKIE = 'recto_session';
+export const COOKIE = 'ool_session';
 const SESSION_DAYS = 30;
 
 declare module 'express-serve-static-core' {

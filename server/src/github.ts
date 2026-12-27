@@ -15,7 +15,7 @@ async function gh<T>(token: string, path: string, init: RequestInit = {}): Promi
     headers: {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
-      'User-Agent': 'Recto',
+      'User-Agent': 'Open-OverLeaf',
       'X-GitHub-Api-Version': '2022-11-28',
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       ...(init.headers ?? {}),

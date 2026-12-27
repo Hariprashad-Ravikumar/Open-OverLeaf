@@ -114,14 +114,14 @@ test('paths cannot escape the project', async () => {
   for (const bad of ['../x.tex', '.git/config', 'a/../../b', '..']) {
     await assert.rejects(ada.call('POST', `/api/projects/${id}/files`, { path: bad }), (e: any) => e.status === 400, bad);
   }
-  await assert.rejects(ada.call('GET', `/api/projects/${id}/raw?path=..%2F..%2Frecto.db`), (e: any) => e.status === 400);
+  await assert.rejects(ada.call('GET', `/api/projects/${id}/raw?path=..%2F..%2Fopen-overleaf.db`), (e: any) => e.status === 400);
   // A leading slash means the project root, never the server's root.
   await ada.call('POST', `/api/projects/${id}/files`, { path: '/etc/passwd' });
   assert.ok(fs.existsSync(path.join(srv.dataDir, 'projects', id, 'etc', 'passwd')));
   await ada.call('DELETE', `/api/projects/${id}/files?path=etc`);
 });
 
-test('requests without the X-Recto header are refused', async () => {
+test('requests without the X-Open-Overleaf header are refused', async () => {
   const res = await fetch(`${srv.base}/api/projects`, { method: 'POST', headers: { cookie: ada.cookie, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(res.status, 403);
 });

@@ -106,7 +106,7 @@ export type DB = DatabaseSync;
 
 export function openDb(dataDir: string): DB {
   fs.mkdirSync(dataDir, { recursive: true });
-  const db = new DatabaseSync(path.join(dataDir, 'recto.db'));
+  const db = new DatabaseSync(path.join(dataDir, 'ool.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
   return db;

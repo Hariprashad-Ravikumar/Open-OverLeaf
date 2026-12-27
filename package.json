@@ -1,12 +1,12 @@
 {
-  "name": "recto",
+  "name": "open-overleaf",
   "version": "0.1.0",
   "description": "A self-hosted LaTeX editor with live PDF preview, real-time co-editing and GitHub sync.",
   "license": "MIT",
   "author": "Hariprashad Ravikumar",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Hariprashad-Ravikumar/Recto.git"
+    "url": "https://github.com/Hariprashad-Ravikumar/Open-OverLeaf.git"
   },
   "keywords": [
     "latex",
@@ -21,7 +21,7 @@
   ],
   "type": "module",
   "bin": {
-    "recto": "bin/recto.js"
+    "open-overleaf": "bin/open-overleaf.js"
   },
   "engines": {
     "node": ">=22.13"

@@ -12,7 +12,7 @@ export function AccountPage({ session }: { session: Session }) {
   const [pw, setPw] = useState({ current: '', next: '' });
 
   useEffect(() => {
-    document.title = 'Account · Recto';
+    document.title = 'Account · Open-OverLeaf';
   }, []);
 
   const saveProfile = async () => {
@@ -49,8 +49,8 @@ export function AccountPage({ session }: { session: Session }) {
         <section className="card">
           <h2>Profile</h2>
           <p className="muted">
-            Your name and email go into the git commits you make from Recto. To have commits count on your GitHub profile, use an email that is on your GitHub
-            account, or your GitHub no-reply address.
+            Your name and email go into the git commits you make from Open-OverLeaf. To have commits count on your GitHub profile, use an email that is on your
+            GitHub account, or your GitHub no-reply address.
           </p>
           <div className="grid2">
             <label>
@@ -77,7 +77,7 @@ export function AccountPage({ session }: { session: Session }) {
           {user.hasGithubToken ? (
             <div className="row">
               <span>
-                Connected as <b>{user.githubLogin}</b>. Recto can push to and pull from the repositories this token can reach.
+                Connected as <b>{user.githubLogin}</b>. Open-OverLeaf can push to and pull from the repositories this token can reach.
               </span>
               <button
                 className="danger-outline"
@@ -92,7 +92,10 @@ export function AccountPage({ session }: { session: Session }) {
             </div>
           ) : (
             <>
-              <p>Recto talks to GitHub with a personal access token that you create. It is stored encrypted on this server and used only for your own syncs.</p>
+              <p>
+                Open-OverLeaf talks to GitHub with a personal access token that you create. It is stored encrypted on this server and used only for your own
+                syncs.
+              </p>
               <ol className="steps">
                 <li>
                   Open{' '}
@@ -101,10 +104,10 @@ export function AccountPage({ session }: { session: Session }) {
                   </a>
                   .
                 </li>
-                <li>Pick the repositories Recto may use (or all of them).</li>
+                <li>Pick the repositories Open-OverLeaf may use (or all of them).</li>
                 <li>
-                  Under <b>Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>. To create repositories from Recto, use a classic token with
-                  the <code>repo</code> scope instead.
+                  Under <b>Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>. To create repositories from Open-OverLeaf, use a classic
+                  token with the <code>repo</code> scope instead.
                 </li>
                 <li>Paste the token here.</li>
               </ol>
@@ -124,7 +127,7 @@ export function AccountPage({ session }: { session: Session }) {
             </>
           )}
           <p className="muted small">
-            Not on GitHub? Any git server works. Link a project with an SSH URL and Recto uses the SSH keys of the account it runs under.
+            Not on GitHub? Any git server works. Link a project with an SSH URL and Open-OverLeaf uses the SSH keys of the account it runs under.
           </p>
         </section>
 
@@ -165,12 +168,15 @@ export function AccountPage({ session }: { session: Session }) {
         <section className="card">
           <h2>About this server</h2>
           <p className="muted small">
-            Recto {session.status.version}. {session.status.tex.version ?? 'TeX not found.'} Engines:{' '}
+            Open-OverLeaf {session.status.version}. {session.status.tex.version ?? 'TeX not found.'} Engines:{' '}
             {Object.entries(session.status.tex.engines)
               .filter(([, ok]) => ok)
               .map(([e]) => e)
               .join(', ') || 'none'}
             .
+          </p>
+          <p className="muted small">
+            Open-OverLeaf is an open-source project and is not affiliated with or endorsed by Overleaf. Overleaf is a trademark of its owner.
           </p>
         </section>
       </main>

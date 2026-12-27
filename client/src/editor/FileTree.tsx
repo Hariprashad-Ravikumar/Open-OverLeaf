@@ -166,7 +166,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
     e.stopPropagation();
     setDropTarget(null);
     if (readOnly) return;
-    const moved = e.dataTransfer.getData('application/x-recto-path');
+    const moved = e.dataTransfer.getData('application/x-ool-path');
     if (moved) return move(moved, folder);
     if (e.dataTransfer.files.length) {
       try {
@@ -187,7 +187,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
             className={`tree-row ${isCurrent ? 'current' : ''} ${dropTarget === n.path ? 'drop' : ''}`}
             style={{ paddingLeft: 8 + depth * 14 }}
             draggable={!readOnly && renaming !== n.path}
-            onDragStart={(e) => e.dataTransfer.setData('application/x-recto-path', n.path)}
+            onDragStart={(e) => e.dataTransfer.setData('application/x-ool-path', n.path)}
             onDragOver={(e) => {
               if (n.type !== 'dir' || readOnly) return;
               e.preventDefault();
