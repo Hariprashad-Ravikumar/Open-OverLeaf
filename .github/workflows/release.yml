@@ -50,14 +50,14 @@ jobs:
         run: |
           docker build -t "$IMAGE:$TAG" \
             --label org.opencontainers.image.source=https://github.com/Hariprashad-Ravikumar/Open-OverLeaf \
-            --label org.opencontainers.image.description="Self-hosted LaTeX editor with live PDF preview, real-time co-editing and GitHub sync" \
+            --label org.opencontainers.image.description="Self-hosted LaTeX editor with real-time co-editing, tracked changes, a visual editor and GitHub sync" \
             --label org.opencontainers.image.licenses=MIT \
             --label org.opencontainers.image.version="${{ needs.version.outputs.version }}" .
           docker image ls "$IMAGE"
-      - name: Start it and compile three templates
+      - name: Start it and compile every template
         run: |
           docker run -d --name open-overleaf -p 3210:3210 "$IMAGE:$TAG"
-          node scripts/smoke.mjs http://127.0.0.1:3210
+          EXPECT_SANDBOX=1 node scripts/smoke.mjs http://127.0.0.1:3210
       - if: failure()
         run: docker logs open-overleaf
       - name: Push the image

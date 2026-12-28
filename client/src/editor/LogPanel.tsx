@@ -61,7 +61,8 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }:
             )}
             {result.status === 'failure' && (
               <>
-                The PDF was made, but TeX reported {errors.length} error{errors.length === 1 ? '' : 's'}. Fix them so the output is reliable.
+                The PDF was made, but TeX reported {errors.length} error{errors.length === 1 ? '' : 's'}. Fix {errors.length === 1 ? 'it' : 'them'} so the
+                output is reliable.
               </>
             )}
             {result.status === 'error' && <>No PDF was produced. The first error below is usually the cause.</>}

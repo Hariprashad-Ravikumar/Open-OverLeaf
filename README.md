@@ -1,12 +1,12 @@
 # Open-OverLeaf
 
-Open-OverLeaf is an open-source alternative to Overleaf™: a LaTeX editor that you run yourself. It has a live PDF preview, real-time co-editing, comments, chat and a full version history, and every project can sync with a GitHub repository. Co-authors can each run their own copy (or use plain git) and meet in the repository: Open-OverLeaf commits under your name, pulls what they pushed, merges it and pushes the result.
+Open-OverLeaf is an open-source alternative to Overleaf™: a LaTeX editor that you run yourself. People pay Overleaf for more co-authors, tracked changes, the full history, longer compiles and git or GitHub sync. Open-OverLeaf has all of these for free. The price is that you host it: on your laptop, on a lab server or on a small rented machine.
 
-It is free and open source under the MIT license. Nothing is paid or locked.
+It is open source under the MIT license. Nothing is paid or locked.
 
 > Open-OverLeaf is an independent project. It is not affiliated with or endorsed by Overleaf. Overleaf is a trademark of its owner, and the name is used here only to say what this project is an alternative to. Open-OverLeaf shares no code with Overleaf.
 
-![Two people edit the same LaTeX paper in Open-OverLeaf, then compile it and the PDF updates](docs/screenshots/demo.gif)
+![A reviewer suggests an edit while the author types, the author accepts it, compiles the paper and switches to the visual editor](docs/screenshots/demo.gif)
 
 ## Try it
 
@@ -21,48 +21,109 @@ Then open <http://localhost:3210> and create the first account.
 Or, if you already have Node.js 22.13 or newer and TeX on your computer, start it with one command and no account:
 
 ```bash
-npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.1.0/open-overleaf-0.1.0.tgz --single-user --open
+npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.2.0/open-overleaf-0.2.0.tgz --single-user --open
 ```
 
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
 
+## Next to Overleaf's plans
+
+Limits and prices are from Overleaf's own [plans page](https://www.overleaf.com/user/subscription/plans) and [documentation](https://docs.overleaf.com), read on December 27, 2026.
+
+|                                    | Open-OverLeaf                                 | Overleaf, free plan | Overleaf, paid plans                                                 |
+| ---------------------------------- | --------------------------------------------- | ------------------- | -------------------------------------------------------------------- |
+| Co-authors on a project            | No limit                                      | 1                   | 10 on Standard, no limit on Pro                                      |
+| Tracked changes                    | Yes                                           | No                  | Yes                                                                  |
+| Project history                    | All of it, with named versions                | Last 24 hours       | All of it                                                            |
+| Longest compile                    | You decide (240 seconds unless you change it) | 10 seconds          | 240 seconds                                                          |
+| GitHub sync                        | Yes, and any other git host                   | No                  | Yes                                                                  |
+| Clone and push a project with git  | Yes                                           | No                  | Yes                                                                  |
+| Dropbox                            | Through a folder that Dropbox syncs           | No                  | Yes                                                                  |
+| Find references by author or title | Yes                                           | No                  | Yes                                                                  |
+| Zotero                             | Yes                                           | No                  | Yes                                                                  |
+| Mendeley and other managers        | Through a .bib address or file                | .bib file           | Mendeley and ReadCube built in                                       |
+| Symbol palette                     | Yes                                           | No                  | Yes                                                                  |
+| Compile one chapter                | Yes                                           | No                  | Overleaf compiles only the current page                              |
+| Visual editor                      | Yes                                           | Yes                 | Yes                                                                  |
+| AI writing help                    | Optional, with your own model or key          | 5 uses a day        | More uses                                                            |
+| Single sign-on, managed accounts   | No                                            | No                  | On organization plans                                                |
+| Who runs the server                | You                                           | Overleaf            | Overleaf                                                             |
+| Price                              | Free                                          | Free                | From $8.25 a month for students and $16.75 for Standard, paid yearly |
+
+Choose Overleaf if you don't want to run a server, or if you need single sign-on, support or its large template gallery.
+
 ## Features
+
+**Reviewing**
+
+- Switch from Editing to Suggesting, and your edits show up as insertions and struck-out text that a co-author accepts or rejects. The owner can turn this on for everyone.
+- Four roles: owner, editor, reviewer and viewer. A reviewer can suggest and comment, and the server refuses any other edit they send.
+- The PDF shows the text as it would read with the suggestions accepted
+- Comments anchored to text that stay attached while the text around them changes, with replies and resolve
+- Project chat
+
+![Tracked changes from a reviewer, with accept and reject buttons, beside the compiled paper](docs/screenshots/review.png)
 
 **Writing**
 
-- Code editor with LaTeX highlighting, bracket matching, folding, search and replace, and Vim keys if you want them
-- Autocomplete for commands, environments, your `\label`s in `\ref`, your BibTeX keys in `\cite` (with titles), and file names in `\includegraphics` and `\input`
-- Document outline that follows the cursor
-- Browser spell check, word count across `\input` and `\include` files, light and dark themes
+- Code editor with LaTeX highlighting, folding, search and replace, a document outline, and Vim keys if you want them
+- A visual editor that shows headings, equations, figures and citations while the file stays plain LaTeX. Two people can work on the same file, one in each view.
+- A symbol palette you can search by name
+- Autocomplete for commands, environments, your `\label`s in `\ref` and file names in `\includegraphics` and `\input`
+- Eight templates: blank, article, RevTeX (APS journals), IEEE, thesis, slides, letter and CV
+- Browser spell check, word count across `\input` and `\include` files, light and dark themes, and a layout for phones
+
+![The visual editor shows a paper with its equations, beside the PDF](docs/screenshots/visual.png)
+
+**References**
+
+- Type an author, a year or words from the title inside `\cite{}` and pick the paper
+- Add a reference from its DOI or arXiv number
+- Link a Zotero library or collection, or any address that serves a .bib file, and refresh it with one button
+
+![Typing noether 19 in a cite command finds the 1918 paper](docs/screenshots/references.png)
 
 **Compiling**
 
-- pdfLaTeX, XeLaTeX and LuaLaTeX through latexmk, so BibTeX, Biber and repeated runs happen on their own
+- pdfLaTeX, XeLaTeX and LuaLaTeX through latexmk, with BibTeX, Biber, indexes, glossaries and nomenclature
 - Compile with Ctrl+Enter, or as you type
-- PDF preview with zoom, page jump, text selection and a dark mode
+- A first compile shows its pages before the references are settled, and later compiles skip reloading the packages
+- Compile only the chapter you are in, with page numbers and references kept from the last full run
 - SyncTeX both ways: double-click the PDF to jump to the source, or send the cursor line to the PDF
-- Errors and warnings with file, line, the log context and a plain hint (for example, which package to install), shown in the editor gutter too
-
-**Working together**
-
-- Real-time co-editing with everyone's cursor, built on Yjs
-- Share by username or by invite link, with edit or view-only access
-- Comments anchored to text that stay attached while the text around them changes, with replies and resolve
-- Project chat
+- Errors and warnings with file, line and a plain hint (for example, which package to install)
 
 ![Compile errors listed with file, line and a plain hint](docs/screenshots/errors.png)
 
 **Keeping your work**
 
-- Unlimited history: Open-OverLeaf saves a version every few minutes while people edit, and you can compare any version with now or restore one file or the whole project
-- Download the source as a .zip or the PDF, upload a .zip to start a project, five templates (blank, article, thesis, slides, letter)
+- Open-OverLeaf saves a version every few minutes while people edit. Name the ones that matter, compare any version with now, and restore one file or the whole project.
+- If the connection drops, keep typing. Your edits merge when it comes back, as long as the tab stays open.
+- Download the source as a .zip or the PDF, and upload a .zip to start a project
 
-**GitHub sync**
+**Working in your own tools**
 
-- Link a project to a new or existing repository, or import a repository as a new project
-- One button commits your changes, merges your co-authors' commits and pushes
-- When two people changed the same lines, Open-OverLeaf stops and shows each file: keep yours, keep theirs, or open it and combine both by hand
-- Works with any git host over HTTPS or SSH, not only GitHub
+- Sync with a new or existing GitHub repository, or any git host over HTTPS or SSH. One button commits, merges and pushes.
+- `git clone` a project from Open-OverLeaf and push back to it. People who have the file open see your push merge into their editor.
+- Keep projects in step with a folder that Dropbox, Nextcloud, Syncthing or iCloud syncs
+
+**Optional AI help**
+
+- Point Open-OverLeaf at a model on your own machine (Ollama, for example) or at any service with an OpenAI-style API. It can rewrite a selection, draft a passage, and explain a compile error and fix it.
+- Whatever it writes arrives as a suggestion that you accept or reject. With no model set, these buttons don't appear and nothing is sent anywhere.
+
+## How fast it is
+
+Measured on a 4-core Linux machine with TeX Live 2023. Your numbers will depend on your machine and your packages.
+
+| What                                                      | Time                                     |
+| --------------------------------------------------------- | ---------------------------------------- |
+| Small edit to a 24-page paper, until the new PDF is ready | 0.78 s (1.16 s in version 0.1.0)         |
+| First compile of that paper                               | 4.4 s, with pages to read after 1.2 s    |
+| Small edit to a 194-page thesis                           | 4.4 s, or 2.2 s for one chapter          |
+| A keystroke reaching 10 co-authors                        | 1 ms median, 3 ms for the slowest 5%     |
+| A keystroke reaching 50 co-authors                        | 101 ms median, 400 ms for the slowest 5% |
+
+The co-editing times leave out the network, because the server and all the test clients ran on one machine.
 
 ## How the GitHub sync works
 
@@ -89,11 +150,11 @@ Overleaf has an open-source edition too, public [since 2014](https://www.overlea
 | Project history      | Yes           | Yes                        |
 | Comments             | Yes           | No                         |
 | Git and GitHub sync  | Yes           | No                         |
-| Track changes        | No            | No                         |
+| Track changes        | Yes           | No                         |
 | License              | MIT           | AGPL-3.0                   |
 | Open source since    | December 2026 | 2014                       |
 
-Choose Overleaf if you want the established project or a hosted service. Open-OverLeaf fits best when you and your co-authors already keep papers in git.
+Community Edition is the established project, with years of use behind it. Open-OverLeaf is new, so keep a copy of anything important in git.
 
 ## Install
 
@@ -150,24 +211,55 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 ### Writing with a co-author
 
 - **On the same Open-OverLeaf server:** share the project. You edit together live.
-- **On different machines:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
+- **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
+- **On different servers:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
+
+## Git access
+
+Open the menu in the top right of a project and choose **Git clone and folder sync**. It shows a `git clone` address. Git asks for a password: use your username and an access token, which you make in the same window or under **Account and GitHub**.
+
+A push merges into the live documents, so people who are typing keep their text. Viewers can clone and can't push. Reviewers can't push either, because a push can't arrive as suggestions.
+
+## Folder sync, and Dropbox
+
+Set `OPEN_OVERLEAF_SYNC_DIR` to a folder on the server, for example one inside Dropbox. Each project's owner can then turn on folder sync for that project, and Open-OverLeaf keeps the two in step in both directions. When both sides change the same lines, it keeps both versions of the file.
+
+With Docker, mount the folder first:
+
+```bash
+docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data \\
+  -v ~/Dropbox/Papers:/sync -e OPEN_OVERLEAF_SYNC_DIR=/sync ghcr.io/hariprashad-ravikumar/open-overleaf
+```
+
+The container writes as user id 10001, so the folder has to be writable for that user. If that is a nuisance, run Open-OverLeaf without Docker on the computer that has Dropbox.
+
+## AI help with your own model
+
+Off until an admin sets it, under **Account and GitHub** or with the variables below. For a model on the same computer, start Ollama and use `http://127.0.0.1:11434/v1` as the address. From inside Docker, that computer is `http://host.docker.internal:11434/v1` (on Linux, add `--add-host host.docker.internal:host-gateway`).
+
+If you use an outside service instead, the text you ask about is sent to that service.
 
 ## Configuration
 
 Set these as environment variables (or the matching `bin/open-overleaf.js` flags).
 
-| Variable                         | Default            | What it does                                                                       |
-| -------------------------------- | ------------------ | ---------------------------------------------------------------------------------- |
-| `OPEN_OVERLEAF_PORT`             | `3210`             | Port to listen on (`--port`)                                                       |
-| `OPEN_OVERLEAF_HOST`             | `127.0.0.1`        | Address to bind; `0.0.0.0` to serve a network (`--host`)                           |
-| `OPEN_OVERLEAF_DATA_DIR`         | `~/.open-overleaf` | Projects, history, database and keys (`--data`)                                    |
-| `OPEN_OVERLEAF_SINGLE_USER`      | `false`            | No sign-in, one local account (`--single-user`)                                    |
-| `OPEN_OVERLEAF_ALLOW_SIGNUP`     | `false`            | Let anyone who reaches the server create an account; the admin can change it later |
-| `OPEN_OVERLEAF_COMPILE_TIMEOUT`  | `120`              | Seconds before a compile is stopped                                                |
-| `OPEN_OVERLEAF_MAX_UPLOAD_MB`    | `50`               | Largest file upload                                                                |
-| `OPEN_OVERLEAF_SNAPSHOT_MINUTES` | `5`                | How often history saves a version while people edit                                |
-| `OPEN_OVERLEAF_SHELL_ESCAPE`     | `false`            | Allow `\write18` and project `latexmkrc` files. Only for trusted users             |
-| `OPEN_OVERLEAF_SECURE_COOKIES`   | `false`            | Set when Open-OverLeaf runs behind HTTPS                                           |
+| Variable                                                                 | Default            | What it does                                                                       |
+| ------------------------------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------- |
+| `OPEN_OVERLEAF_PORT`                                                     | `3210`             | Port to listen on (`--port`)                                                       |
+| `OPEN_OVERLEAF_HOST`                                                     | `127.0.0.1`        | Address to bind; `0.0.0.0` to serve a network (`--host`)                           |
+| `OPEN_OVERLEAF_DATA_DIR`                                                 | `~/.open-overleaf` | Projects, history, database and keys (`--data`)                                    |
+| `OPEN_OVERLEAF_SINGLE_USER`                                              | `false`            | No sign-in, one local account (`--single-user`)                                    |
+| `OPEN_OVERLEAF_ALLOW_SIGNUP`                                             | `false`            | Let anyone who reaches the server create an account; the admin can change it later |
+| `OPEN_OVERLEAF_COMPILE_TIMEOUT`                                          | `240`              | Seconds before a compile is stopped                                                |
+| `OPEN_OVERLEAF_MAX_UPLOAD_MB`                                            | `50`               | Largest file upload                                                                |
+| `OPEN_OVERLEAF_SNAPSHOT_MINUTES`                                         | `5`                | How often history saves a version while people edit                                |
+| `OPEN_OVERLEAF_SHELL_ESCAPE`                                             | `false`            | Allow `\write18` and project `latexmkrc` files. Only for trusted users             |
+| `OPEN_OVERLEAF_SECURE_COOKIES`                                           | `false`            | Set when Open-OverLeaf runs behind HTTPS                                           |
+| `OPEN_OVERLEAF_SYNC_DIR`                                                 | none               | Folder that projects can sync with                                                 |
+| `OPEN_OVERLEAF_AI_URL`, `OPEN_OVERLEAF_AI_MODEL`, `OPEN_OVERLEAF_AI_KEY` | none               | Address, model name and key for the AI help                                        |
+| `OPEN_OVERLEAF_SANDBOX`                                                  | `auto`             | `off` stops confining compiles to their own project                                |
+| `OPEN_OVERLEAF_PRIVATE_URLS`                                             | `false`            | Let .bib addresses point at your own network (on in single-user mode)              |
+| `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses    |
 
 To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`.
 
@@ -175,11 +267,16 @@ To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (
 
 Open-OverLeaf is built for people who trust each other enough to share a server, such as a research group or a small lab.
 
-- Documents compile with shell escape off and project `latexmkrc` files ignored, so a document can't run programs.
-- TeX runs in paranoid file mode: a document can't read or write files by absolute path or through `..`, so it can't read the server's database or keys.
+- On Linux, each compile runs in a sandbox (Landlock, which also works inside Docker). A document can read its own project and the TeX installation, write to its own build folder, and nothing else. It has no TCP network access on Linux 6.7 or newer.
+- Without the sandbox (macOS and Windows without Docker, or a kernel older than 5.13), a server with several accounts refuses LuaLaTeX, because Lua code can open any file. pdfLaTeX and XeLaTeX run in TeX's paranoid file mode.
+- Documents compile with shell escape off and project `latexmkrc` files ignored, so a document can't run programs. The server's settings and keys are kept out of its environment.
+- The server checks every edit against the person's role, so a viewer can't write and a reviewer can only suggest.
 - Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
-- Every state-changing request needs a custom header, which blocks cross-site request forgery, and websockets check the page origin.
-- Passwords are hashed with scrypt, and login attempts are rate limited.
+- Every state-changing request needs a custom header, which blocks cross-site request forgery. Websockets check the page origin, and a content security policy blocks outside scripts.
+- .bib addresses can't point at the server itself or its network unless you allow it.
+- Passwords are hashed with scrypt, access tokens with SHA-256, and login attempts are rate limited. GitHub tokens, Zotero keys and the AI key are encrypted.
+
+Version 0.1.0 had none of the compile sandbox: a LuaLaTeX document could read any file the server could. If you share a server, update to 0.2.0.
 
 TeX itself is still a large program. If you let strangers sign up, run Open-OverLeaf in Docker (or another container) so a TeX bug can't reach the host.
 
@@ -195,7 +292,7 @@ browser                                   server (Node.js)
 |                               | <-----> |   writes text files to disk, keeps state   |
 | project events (tree, compile,|  ws     | Event hub: presence, tree, compile, sync   |
 |  presence, sync)              | <-----> |                                            |
-+-------------------------------+         | latexmk + SyncTeX      git (system binary) |
++-------------------------------+         | sandboxed latexmk      git (system binary) |
                                           | SQLite (node:sqlite) for users and sharing |
                                           +--------------------------------------------+
 ```
@@ -205,15 +302,16 @@ Data layout under `OPEN_OVERLEAF_DATA_DIR`:
 - `projects/<id>/` the project's files; also a normal git working tree
 - `state/<id>/ydocs/` saved Yjs state for each open text file
 - `builds/<id>/` compile output, outside the project so it never gets committed
-- `ool.db` accounts, membership, share links, comments, chat
-- `secret.key` the key that encrypts GitHub tokens
+- `ool.db` accounts, membership, share links, comments, chat, access tokens
+- `secret.key` the key that encrypts stored tokens and keys
 
 ## Development
 
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 37 tests: compile, SyncTeX, co-editing, restarts, history, two-machine GitHub sync, the browser app
+npm test           # 81 tests against real servers, TeX and git
+node scripts/e2e.mjs   # several people in real browsers (needs Playwright)
 npm run typecheck
 npm run format
 ```
@@ -224,10 +322,13 @@ The tests need TeX Live with latexmk and git on the PATH. The sync tests run two
 
 ## Limitations
 
-- There is no rich-text (visual) editing mode; you edit the LaTeX source.
-- Tracked changes are not built in. Comments, history and git cover most review needs.
-- The Docker image has TeX Live 2025. One TeX installation serves every project on a server, so per-project TeX Live versions are not possible.
-- It has been tested on Linux. macOS should work the same way; Windows has not been tested.
+- You run it yourself. There is no hosted version.
+- Single sign-on, audit logs and managed accounts are not built in.
+- There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.
+- Offline typing is kept only while the tab stays open.
+- Lookups by DOI and arXiv number and the Zotero link were tested against stand-in servers, not yet against the live services.
+- One TeX installation serves every project on a server, so per-project TeX Live versions are not possible. The Docker image has TeX Live 2025.
+- It has been tested on Linux. macOS should work the same way, and Windows has not been tested.
 
 ## License
 

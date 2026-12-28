@@ -30,7 +30,7 @@ function normalizeFile(f: string, projectDir?: string): string {
   return p;
 }
 
-function hintFor(message: string): string | undefined {
+function hintFor(message: string, context = ''): string | undefined {
   let m = /File `([^']+)' not found/.exec(message);
   if (m) {
     const name = m[1];
@@ -38,7 +38,11 @@ function hintFor(message: string): string | undefined {
       return `TeX can't find ${name}. If it's a package, install it (for TeX Live: tlmgr install ${name.replace(/\.(sty|cls)$/, '')}), or upload the file to the project.`;
     return `TeX can't find ${name}. Check the name and that the file is in the project.`;
   }
-  if (/Undefined control sequence/.test(message)) return 'A command is misspelled, or the package that defines it is not loaded.';
+  if (/Undefined control sequence/.test(message)) {
+    // TeX breaks the line right after the command it doesn't know.
+    const name = /^(?:l\.\d+|<[^>]+>).*?(\\(?:[A-Za-z@]+|.))\s*$/m.exec(context)?.[1];
+    return `${name ?? 'A command'} is misspelled, or the package that defines it is not loaded.`;
+  }
   if (/Missing \$ inserted/.test(message)) return 'Math is used outside math mode, for example an _ or ^ in normal text. Wrap it in $...$ or escape it as \\_.';
   if (/Missing \\begin\{document\}/.test(message))
     return 'Text appears before \\begin{document}, or the main file setting points at a file that is not the main document.';
@@ -109,7 +113,7 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
         file: normalizeFile(fle[1], projectDir),
         line: lineNo,
         context: ctx.join('\n').trim(),
-        hint: hintFor(message),
+        hint: hintFor(message, ctx.join('\n')),
       });
       continue;
     }
