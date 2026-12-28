@@ -15,6 +15,10 @@ import * as GH from './github.js';
 import { colorFor } from './events.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+// Express refuses paths with a dot folder in them by default, and the data folder is ~/.open-overleaf.
+// Paths are checked before they get here.
+const sendOptions = { dotfiles: 'allow' as const };
 export const VERSION = '0.1.0';
 
 type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
@@ -449,7 +453,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       );
       // PDFs open in the browser's own viewer, which a sandbox would block; everything else is sandboxed.
       if (type !== 'application/pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
-      res.sendFile(abs);
+      res.sendFile(abs, sendOptions);
     }),
   );
 
@@ -520,7 +524,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       res.setHeader('Cache-Control', 'no-store');
       const name = `${safeName(project.name)}.pdf`;
       res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
-      res.sendFile(file);
+      res.sendFile(file, sendOptions);
     }),
   );
 
@@ -862,7 +866,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     app.use(express.static(clientDir, { index: false, maxAge: '1h' }));
     app.get(/^(?!\/api\/|\/ws\/).*/, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(clientDir, 'index.html'));
+      res.sendFile(path.join(clientDir, 'index.html'), sendOptions);
     });
   }
 
