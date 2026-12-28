@@ -1,88 +1,121 @@
-// Records docs/screenshots/demo.gif: two people edit one paper and compile it. Needs Playwright and ffmpeg:
+// Records docs/screenshots/demo.gif: a reviewer suggests an edit, the author accepts it, compiles and
+// switches to the visual editor. Needs Playwright and ffmpeg:
 //   npm i --no-save playwright && npx playwright install chromium
 //   OPEN_OVERLEAF_ALLOW_SIGNUP=true OPEN_OVERLEAF_DATA_DIR=/tmp/demo node dist/server/index.js &
 //   node scripts/demo.mjs http://127.0.0.1:3210 docs/screenshots
-import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const base = process.argv[2] ?? 'http://127.0.0.1:3210';
 const outDir = process.argv[3] ?? 'docs/screenshots';
 const size = { width: 1280, height: 720 };
 const headers = { 'x-open-overleaf': '1' };
+const paper = path.join(import.meta.dirname, 'demo-paper');
 
-const browser = await chromium.launch(process.env.DEMO_LAUNCH ? JSON.parse(process.env.DEMO_LAUNCH) : {});
+const browser = await chromium.launch(process.env.LAUNCH ? JSON.parse(process.env.LAUNCH) : {});
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-'));
-const adaCtx = await browser.newContext({ viewport: size, recordVideo: { dir: tmp, size } });
+const adaCtx = await browser.newContext({ viewport: size, deviceScaleFactor: 2 });
 const emmyCtx = await browser.newContext({ viewport: size });
-await adaCtx.addInitScript(() => localStorage.setItem('ool.theme', 'light'));
-
-const post = async (ctx, url, data) => {
-  const res = await ctx.request.post(base + url, { headers, data });
+for (const ctx of [adaCtx, emmyCtx])
+  await ctx.addInitScript(() => {
+    window.__oolTest = true;
+    localStorage.setItem('ool.theme', 'light');
+  });
+const call = async (ctx, method, url, data) => {
+  const res = await ctx.request.fetch(base + url, { method, headers, data });
   if (!res.ok()) throw new Error(`${url}: ${await res.text()}`);
   return res.json();
 };
-await post(adaCtx, '/api/setup', { username: 'ada', name: 'Ada', email: 'ada@example.com', password: 'demo-password' });
-await post(emmyCtx, '/api/signup', { username: 'emmy', name: 'Emmy', email: 'emmy@example.com', password: 'demo-password' });
-const { id } = await post(adaCtx, '/api/projects', { name: 'Joint paper', template: 'article' });
-const source = await (await adaCtx.request.get(`${base}/api/projects/${id}/raw?path=main.tex`)).text();
-await adaCtx.request.put(`${base}/api/projects/${id}/upload?path=main.tex`, {
-  headers,
-  // Short lines, so nothing wraps in the recording.
-  data: source
-    .replace('A short summary of the question, the method and the main result.', 'Abstract goes here.')
-    .replace('State the problem and why it matters. Cite', 'Why it matters.\nCite'),
-});
-await post(adaCtx, `/api/projects/${id}/members`, { username: 'emmy', role: 'editor' });
-await post(adaCtx, `/api/projects/${id}/compile`, {});
+await call(adaCtx, 'POST', '/api/setup', { username: 'ada', name: 'Ada', email: 'ada@example.com', password: 'demo-password' });
+await call(emmyCtx, 'POST', '/api/signup', { username: 'emmy', name: 'Emmy', email: 'emmy@example.com', password: 'demo-password' });
+const { id } = await call(adaCtx, 'POST', '/api/projects', { name: 'Pendulum paper', template: 'article' });
+for (const f of fs.readdirSync(paper))
+  await call(adaCtx, 'PUT', `/api/projects/${id}/upload?path=${encodeURIComponent(f)}`, fs.readFileSync(path.join(paper, f), 'utf8'));
+await call(adaCtx, 'POST', `/api/projects/${id}/members`, { username: 'emmy', role: 'reviewer' });
+await call(adaCtx, 'POST', `/api/projects/${id}/compile`, {});
 
 const open = async (ctx) => {
   const page = await ctx.newPage();
   await page.goto(`${base}/project/${id}`);
-  await page.waitForSelector('.cm-content');
-  await page.waitForSelector('.pdf-page canvas', { timeout: 60000 });
+  await page.waitForFunction(() => window.__oolView);
+  await page.waitForSelector('.pdf-page canvas', { timeout: 60_000 });
   return page;
 };
-/** Selects one whole line of the source by its text. */
-const selectLine = async (page, text) => {
-  await page.locator('.cm-line', { hasText: text }).first().click();
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Shift+End');
-};
-
+const select = (page, text, collapse = false) =>
+  page.evaluate(
+    ([t, c]) => {
+      const v = window.__oolView;
+      const at = v.state.doc.toString().indexOf(t);
+      v.focus();
+      v.dispatch({ selection: { anchor: c ? at + t.length : at, head: at + t.length } });
+      v.scrollDOM.scrollTop = v.lineBlockAt(v.state.doc.toString().indexOf('\\begin{abstract}')).top - 30;
+    },
+    [text, collapse],
+  );
 const emmy = await open(emmyCtx);
-const recordingStart = Date.now();
 const ada = await open(adaCtx);
-await selectLine(ada, 'Abstract goes here');
+await select(ada, 'worked out long ago', true);
 await ada.waitForTimeout(1200);
-const start = (Date.now() - recordingStart) / 1000;
-await selectLine(emmy, 'Why it matters');
+
+// Take a picture every 125 ms, with the time each one was taken.
+const frames = [];
+let recording = true;
+const recorder = (async () => {
+  while (recording) {
+    const at = Date.now();
+    const file = path.join(tmp, `${String(frames.length).padStart(4, '0')}.png`);
+    await ada.screenshot({ path: file });
+    frames.push({ file, at });
+    await new Promise((r) => setTimeout(r, Math.max(0, 125 - (Date.now() - at))));
+  }
+})();
+const wait = (ms) => ada.waitForTimeout(ms);
+await wait(700);
+await select(emmy, 'only when it swings a little');
 await Promise.all([
-  ada.keyboard.type('Two people can write one paper at the same time.', { delay: 55 }),
-  emmy.keyboard.type('Emailing drafts back and forth is slow.', { delay: 75 }),
+  emmy.keyboard.type('only for small swings', { delay: 95 }),
+  (async () => {
+    await wait(300);
+    await ada.keyboard.type(' by Huygens', { delay: 130 });
+  })(),
 ]);
-await ada.waitForTimeout(500);
-const compiled = ada.waitForResponse((r) => r.url().endsWith('/compile') && r.request().method() === 'POST');
+await wait(500);
+await ada.click('button[title="Suggestions and comments"]');
+const card = ada.locator('.change-card', { hasText: 'small swings' });
+await card.waitFor();
+await wait(1500);
+await card.getByText('Accept', { exact: true }).click();
+await wait(700);
+await ada.click('button[title="Suggestions and comments"]');
+await wait(300);
+const compiled = ada.waitForResponse((r) => r.url().includes('/compile') && r.request().method() === 'POST');
 await ada.keyboard.press('Control+Enter');
 await compiled;
-await ada.waitForTimeout(3000);
-const length = (Date.now() - recordingStart) / 1000 - start;
-await adaCtx.close();
+await wait(1800);
+await ada.getByText('Visual', { exact: true }).click();
+await wait(2600);
+recording = false;
+await recorder;
 await browser.close();
 
-const video = path.join(
-  tmp,
-  fs.readdirSync(tmp).find((f) => f.endsWith('.webm')),
-);
+const list = frames.map((f, i) => `file '${f.file}'\nduration ${(((frames[i + 1]?.at ?? f.at + 1200) - f.at) / 1000).toFixed(3)}`).join('\n');
+fs.writeFileSync(path.join(tmp, 'list.txt'), `${list}\nfile '${frames.at(-1).file}'\n`);
 const gif = path.join(outDir, 'demo.gif');
 execFileSync(
   'ffmpeg',
-  // Recording starts when the page opens, so skip the loading part.
-  ['-y', '-loglevel', 'error', '-ss', start.toFixed(2), '-t', length.toFixed(2), '-i', video, '-vf']
-    .concat('fps=8,scale=1100:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none')
+  ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'list.txt'), '-vf']
+    .concat('fps=8,scale=1100:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=none:diff_mode=rectangle')
     .concat(gif),
   { stdio: 'inherit' },
 );
-console.log('saved', gif, Math.round(fs.statSync(gif).size / 1024), 'KB');
+console.log(
+  'saved',
+  gif,
+  Math.round(fs.statSync(gif).size / 1024),
+  'KB',
+  `${frames.length} frames`,
+  `${((frames.at(-1).at - frames[0].at) / 1000).toFixed(1)} s`,
+);

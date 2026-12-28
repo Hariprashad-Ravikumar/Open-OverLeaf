@@ -1,0 +1,58 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[numbers]{natbib}
+\usepackage{hyperref}
+
+\title{How a pendulum loses its rhythm}
+\author{Ada Lovelace \and Emmy Noether}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A pendulum keeps good time only when it swings a little. We measure how the period grows with the size of the swing and compare it with theory.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Clock makers have known for centuries that wide swings run slow. The effect is small, and it was worked out long ago~\cite{huygens1673}.
+
+\section{Model}
+\label{sec:model}
+For a swing of angle $\theta$, the pendulum obeys
+\begin{equation}
+  \label{eq:motion}
+  \ddot{\theta} + 2\gamma\dot{\theta} + \omega_0^2 \sin\theta = 0 .
+\end{equation}
+For small $\gamma$, the period of equation~\eqref{eq:motion} grows as
+\begin{equation}
+  \label{eq:period}
+  \frac{T}{T_0} = 1 + \frac{\theta_0^2}{16} + \frac{11\,\theta_0^4}{3072} + \cdots
+\end{equation}
+
+\section{Results}
+Figure~\ref{fig:period} shows the period against the first swing.
+
+\begin{figure}[h]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.72\linewidth, height=5.4cm, xlabel={First swing $\theta_0$ (degrees)}, ylabel={$T/T_0$},
+      xmin=0, xmax=90, ymin=0.99, ymax=1.2, legend pos=north west, legend cell align=left, grid=major, grid style={gray!20}]
+      \addplot[blue!70!black, thick, domain=0:90, samples=60] {1 + (x*pi/180)^2/16 + 11*(x*pi/180)^4/3072};
+      \addplot[orange!80!black, dashed, thick] coordinates {(0,1) (90,1)};
+      \legend{Equation~\eqref{eq:period}, Small swings}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Wide swings take longer.}
+  \label{fig:period}
+\end{figure}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

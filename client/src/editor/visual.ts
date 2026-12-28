@@ -120,7 +120,7 @@ function math(tex: string, display: boolean, macros: Record<string, string>): HT
 const tidy = (s: string) =>
   s
     .replace(/\\(?:textbf|textit|emph|texttt|textsc|underline|thanks)\s*\{([^{}]*)\}/g, '$1')
-    .replace(/\\(?:and)\b/g, ', ')
+    .replace(/\s*\\and\b\s*/g, ', ')
     .replace(/\\\\(?:\[[^\]]*\])?/g, ' ')
     .replace(/\\today\b/g, new Date().toLocaleDateString(undefined, { dateStyle: 'long' }))
     .replace(/\\([%&_#$])/g, '$1')
