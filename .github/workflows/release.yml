@@ -105,5 +105,8 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
-      - name: Create the release
-        run: gh release create "v$VERSION" open-overleaf-*.tgz --title "Open-OverLeaf $VERSION" --notes-file "docs/releases/$VERSION.md"
+      - name: Publish the release, or fill in one made on the website
+        run: |
+          gh release view "v$VERSION" > /dev/null 2>&1 || gh release create "v$VERSION" --verify-tag --notes ""
+          gh release edit "v$VERSION" --title "Open-OverLeaf $VERSION" --notes-file "docs/releases/$VERSION.md"
+          gh release upload "v$VERSION" open-overleaf-*.tgz --clobber
