@@ -18,7 +18,7 @@ cd Open-OverLeaf
 docker compose up -d
 ```
 
-Then open <http://localhost:3210> and create the first account. The first build downloads about 2 GB of TeX packages. If you already have Node.js and TeX on your computer, [running it from source](#from-source) is quicker.
+Then open <http://localhost:3210> and create the first account. The first build takes several minutes, because the image holds about 2.7 GB of mostly TeX packages. If you already have Node.js and TeX on your computer, [running it from source](#from-source) is quicker.
 
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
 
@@ -112,7 +112,7 @@ docker build -t open-overleaf .
 docker run -d -p 127.0.0.1:3210:3210 -v ool-data:/data open-overleaf
 ```
 
-The default image has a broad TeX Live selection (about 2 GB). For every TeX package, build with `--build-arg TEXLIVE=texlive-full` (about 6 GB).
+The default image has a broad TeX Live selection (the image is about 2.7 GB). For every TeX package, build with `--build-arg TEXLIVE=texlive-full` (about 6 GB).
 
 ### From source
 

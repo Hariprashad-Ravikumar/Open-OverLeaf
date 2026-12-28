@@ -2,15 +2,15 @@
 # Build:  docker build -t open-overleaf .
 # Run:    docker run -p 3210:3210 -v ool-data:/data open-overleaf
 
-FROM node:22-bookworm-slim AS build
+FROM node:22-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-bookworm-slim
-# A broad TeX Live selection (about 2 GB). For every package ever made, use
+FROM node:22-trixie-slim
+# A broad TeX Live selection (the image is about 2.7 GB). For every package ever made, use
 # --build-arg TEXLIVE="texlive-full" (about 6 GB).
 ARG TEXLIVE="texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-science texlive-pictures texlive-publishers texlive-bibtex-extra texlive-xetex texlive-luatex texlive-lang-european texlive-plain-generic biber latexmk lmodern cm-super"
 RUN apt-get update \
