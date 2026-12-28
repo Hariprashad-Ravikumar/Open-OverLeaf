@@ -1,0 +1,32 @@
+name: Upgrade check
+
+# Moves a data volume from one published image to a newer one and checks that nothing is lost.
+on:
+  workflow_dispatch:
+    inputs:
+      from: { description: Older version, default: 0.1.0 }
+      to: { description: Newer version, default: 0.2.0 }
+  push:
+    branches: [next]
+    paths: [.github/workflows/upgrade-check.yml, scripts/upgrade-check.mts]
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/upgrade-check.mts "$FROM" "$TO"
+        env:
+          FROM: ${{ inputs.from || '0.1.0' }}
+          TO: ${{ inputs.to || '0.2.0' }}
