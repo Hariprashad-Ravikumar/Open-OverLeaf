@@ -1,7 +1,7 @@
 {
   "name": "open-overleaf",
-  "version": "0.1.0",
-  "description": "A self-hosted LaTeX editor with live PDF preview, real-time co-editing and GitHub sync.",
+  "version": "0.2.0",
+  "description": "A self-hosted LaTeX editor with real-time co-editing, track changes, a visual editor, and git and GitHub sync.",
   "license": "MIT",
   "author": "Hariprashad Ravikumar",
   "repository": {

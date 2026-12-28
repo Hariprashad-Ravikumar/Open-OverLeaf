@@ -320,6 +320,16 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   else if (pdf && !hasErrors) status = 'success';
   else if (pdf) status = 'failure';
   else status = 'error';
+  if (status === 'error' && !entries.length && !signal?.aborted) {
+    entries.push({
+      severity: 'error',
+      message: 'TeX stopped before it could read the document.',
+      file: null,
+      line: null,
+      context: output.trim().split('\n').slice(-25).join('\n'),
+      hint: 'The lines below are the last thing it printed.',
+    });
+  }
 
   if (pdf) serve(outDir, base);
   rmrf(tmp);

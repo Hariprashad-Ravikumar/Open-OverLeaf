@@ -12,7 +12,7 @@ services:
       OPEN_OVERLEAF_ALLOW_SIGNUP: 'false'
       # Set to "true" when Open-OverLeaf sits behind HTTPS.
       OPEN_OVERLEAF_SECURE_COOKIES: 'false'
-      OPEN_OVERLEAF_COMPILE_TIMEOUT: '120'
+      OPEN_OVERLEAF_COMPILE_TIMEOUT: '240'
 
 volumes:
   ool-data:
