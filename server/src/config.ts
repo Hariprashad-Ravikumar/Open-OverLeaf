@@ -29,6 +29,8 @@ export interface Config {
   secureCookies: boolean;
   /** Single-user mode: no login screen, one local account. Good for running on your own laptop. */
   singleUser: boolean;
+  /** 'auto' confines each compile to its own project where the system can; 'off' never does. */
+  sandbox: 'auto' | 'off';
   /** Folder that projects can sync with, for Dropbox and similar. Off when empty. */
   syncDir: string | null;
   /** Let bibliography addresses point at this machine or the local network. */
@@ -51,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     shellEscape: bool(env.OPEN_OVERLEAF_SHELL_ESCAPE, false),
     secureCookies: bool(env.OPEN_OVERLEAF_SECURE_COOKIES, false),
     singleUser: bool(env.OPEN_OVERLEAF_SINGLE_USER, false),
+    sandbox: env.OPEN_OVERLEAF_SANDBOX === 'off' ? 'off' : 'auto',
     syncDir: env.OPEN_OVERLEAF_SYNC_DIR ? path.resolve(env.OPEN_OVERLEAF_SYNC_DIR) : null,
     privateUrls: bool(env.OPEN_OVERLEAF_PRIVATE_URLS, bool(env.OPEN_OVERLEAF_SINGLE_USER, false)),
     aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),

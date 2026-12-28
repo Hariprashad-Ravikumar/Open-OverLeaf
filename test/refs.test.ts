@@ -69,7 +69,10 @@ test('BibTeX: nested braces, quotes, @string, accents and broken entries', () =>
 });
 
 test('searching ten thousand references is quick', () => {
-  const src = Array.from({ length: 10_000 }, (_, i) => `@article{key${i}, title={Topic ${i % 97} of study ${i}}, author={Author${i % 500}, X}, year={${1950 + (i % 75)}}}`).join('\n');
+  const src = Array.from(
+    { length: 10_000 },
+    (_, i) => `@article{key${i}, title={Topic ${i % 97} of study ${i}}, author={Author${i % 500}, X}, year={${1950 + (i % 75)}}}`,
+  ).join('\n');
   const list = parseBib(src).map((e) => toCitation(e, 'a.bib'));
   assert.equal(list.length, 10_000);
   const t = performance.now();
@@ -80,7 +83,10 @@ test('searching ten thousand references is quick', () => {
 test('a Zotero collection fills a .bib file, page by page, and refreshes', async () => {
   await assert.rejects(ada.call('POST', `/api/projects/${id}/refs/zotero`, { key: 'bad' }), /did not accept/);
   const places = await ada.call('POST', `/api/projects/${id}/refs/zotero`, { key: 'good' });
-  assert.deepEqual(places.map((p: any) => p.name), ['My library (everything)', 'Thesis', 'Group: Lab']);
+  assert.deepEqual(
+    places.map((p: any) => p.name),
+    ['My library (everything)', 'Thesis', 'Group: Lab'],
+  );
   const [s] = await ada.call('POST', `/api/projects/${id}/refs`, { kind: 'zotero', key: 'good', path: places[1].path, label: 'Thesis', file: 'zotero.bib' });
   assert.equal(s.count, 150);
   assert.ok(!JSON.stringify(s).includes('good'));
@@ -107,9 +113,11 @@ test('adding an entry avoids duplicates and key clashes', async () => {
 });
 
 test('addresses on private networks are refused by default, also after a redirect', async () => {
-  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1', '0.0.0.0']) assert.ok(isPrivateAddress(ip), ip);
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1', '0.0.0.0'])
+    assert.ok(isPrivateAddress(ip), ip);
   for (const ip of ['1.1.1.1', '140.82.112.3', '2606:4700::1111']) assert.ok(!isPrivateAddress(ip), ip);
-  for (const u of [base, 'http://localhost/', 'http://[::1]/', 'http://2130706433/', 'http://0x7f.1/']) await assert.rejects(fetchPublic(u), /private network/, u);
+  for (const u of [base, 'http://localhost/', 'http://[::1]/', 'http://2130706433/', 'http://0x7f.1/'])
+    await assert.rejects(fetchPublic(u), /private network/, u);
   await assert.rejects(fetchPublic('file:///etc/passwd'), /Only http/);
 });
 

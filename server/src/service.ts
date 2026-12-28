@@ -12,7 +12,8 @@ import { newId, SecretBox } from './security.js';
 import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import * as G from './git.js';
-import { compile, ENGINES, outputBase, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
+import { compile, ENGINES, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
+import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { parseBib, toCitation, type Citation } from '../../shared/bibtex.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
@@ -81,8 +82,10 @@ export class Workspace {
   readonly locks = new KeyedMutex();
   readonly secrets: SecretBox;
   readonly folders: FolderSync;
+  /** Whether each compile is confined to its own project. */
+  readonly sandboxed: boolean;
   private gitBusy = new Set<string>();
-  private compiles = new Map<string, { running: Promise<CompileResult>; again: boolean; controller: AbortController }>();
+  private compiles = new Map<string, { running: Promise<CompileResult>; again: boolean; controller: AbortController; file: string | null }>();
   private lastCompile = new Map<string, CompileResult>();
   private activity = new Map<string, Activity>();
   private lastSnapshot = new Map<string, number>();
@@ -103,6 +106,7 @@ export class Workspace {
       onEdit: (projectId, userId) => this.noteEdit(projectId, userId),
       writesPaused: (id) => this.gitBusy.has(id),
     });
+    this.sandboxed = setupSandbox(config.dataDir, config.sandbox === 'off');
     this.folders = new FolderSync(config.syncDir, db, this);
     this.timers.push(setInterval(() => void this.snapshotTick(), 30_000));
     this.timers.push(setInterval(() => this.docs.sweep(), 10 * 60_000));
@@ -110,6 +114,7 @@ export class Workspace {
 
   async shutdown() {
     for (const t of this.timers) clearInterval(t);
+    for (const c of this.compiles.values()) c.controller.abort();
     this.folders.stop();
     for (const id of this.activity.keys()) await this.takeSnapshot(id, 'Edits before shutdown').catch(() => {});
     this.docs.shutdown();
@@ -309,6 +314,9 @@ export class Workspace {
   }
 
   async deleteProject(projectId: string) {
+    this.compiles.get(projectId)?.controller.abort();
+    await this.lastCompile.get(projectId)?.after;
+    this.lastCompile.delete(projectId);
     this.docs.closeProject(projectId);
     this.events.kick(projectId);
     this.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId);
@@ -424,23 +432,28 @@ export class Workspace {
     }
   }
 
-  async compile(projectId: string, opts: { stopOnError?: boolean } = {}): Promise<CompileResult> {
-    const existing = this.compiles.get(projectId);
+  /** Compiles the document, or with `only` just the chapter that file is in, for that one person. */
+  async compile(projectId: string, opts: { stopOnError?: boolean; only?: { file: string; userId: string } } = {}): Promise<CompileResult> {
+    const key = opts.only ? `${projectId}:${opts.only.userId}` : projectId;
+    const existing = this.compiles.get(key);
     if (existing) {
       // A compile is already running: run once more afterwards so the newest edits are included.
       existing.again = true;
+      if (opts.only) existing.file = opts.only.file;
       await existing.running.catch(() => {});
-      const next = this.compiles.get(projectId);
+      const next = this.compiles.get(key);
       if (next) return next.running;
-      return this.lastCompile.get(projectId)!;
+      return this.lastCompile.get(key)!;
     }
     const controller = new AbortController();
-    const entry = { running: null as unknown as Promise<CompileResult>, again: false, controller };
+    const entry = { running: null as unknown as Promise<CompileResult>, again: false, controller, file: opts.only?.file ?? null };
     const run = async (): Promise<CompileResult> => {
       let result: CompileResult;
       do {
         entry.again = false;
-        this.events.emit(projectId, { type: 'compile', state: 'running' });
+        await this.lastCompile.get(projectId)?.after;
+        const part = !!opts.only;
+        this.events.emit(projectId, { type: 'compile', state: 'running', part });
         this.docs.flushProject(projectId, true);
         const p = this.project(projectId);
         const mainAbs = path.join(this.dir(projectId), p.main_file);
@@ -474,31 +487,44 @@ export class Workspace {
                 timeoutSec: this.config.compileTimeout,
                 shellEscape: this.config.shellEscape,
                 stopOnError: opts.stopOnError,
+                only: opts.only ? { file: entry.file!, dir: this.partDir(projectId, opts.only.userId) } : undefined,
+                allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+                onPartial: (buildId) => this.events.emit(projectId, { type: 'compile', state: 'partial', buildId }),
               },
               controller.signal,
             ),
           );
         }
-        this.lastCompile.set(projectId, result);
-        this.events.emit(projectId, { type: 'compile', state: 'done', status: result.status, buildId: result.buildId });
+        this.lastCompile.set(key, result);
+        this.events.emit(projectId, { type: 'compile', state: 'done', status: result.status, buildId: result.buildId, part });
       } while (entry.again);
       return result;
     };
-    entry.running = run().finally(() => this.compiles.delete(projectId));
-    this.compiles.set(projectId, entry);
+    entry.running = run().finally(() => this.compiles.delete(key));
+    this.compiles.set(key, entry);
     return entry.running;
   }
 
-  stopCompile(projectId: string) {
+  private partDir(projectId: string, userId: string) {
+    return path.join(this.buildDir(projectId), `part-${userId.replace(/[^\w-]/g, '_')}`);
+  }
+
+  stopCompile(projectId: string, userId: string) {
     this.compiles.get(projectId)?.controller.abort();
+    this.compiles.get(`${projectId}:${userId}`)?.controller.abort();
   }
 
   lastResult(projectId: string): CompileResult | undefined {
     return this.lastCompile.get(projectId);
   }
 
-  pdfPath(projectId: string): string {
-    return path.join(this.buildDir(projectId), `${outputBase(this.project(projectId).main_file)}.pdf`);
+  /** The folder of the full document, or of one person's chapter preview. */
+  private viewDir(projectId: string, partUser?: string) {
+    return partUser ? this.partDir(projectId, partUser) : this.buildDir(projectId);
+  }
+
+  pdfPath(projectId: string, partUser?: string): string {
+    return path.join(servedDir(this.viewDir(projectId, partUser)), `${outputBase(this.project(projectId).main_file)}.pdf`);
   }
 
   clearCache(projectId: string) {
@@ -506,14 +532,14 @@ export class Workspace {
     this.lastCompile.delete(projectId);
   }
 
-  synctexForward(projectId: string, file: string, line: number, column: number) {
+  synctexForward(projectId: string, file: string, line: number, column: number, partUser?: string) {
     const p = this.project(projectId);
-    return synctexForward(this.dir(projectId), this.buildDir(projectId), p.main_file, cleanRelPath(file), line, column);
+    return synctexForward(this.dir(projectId), this.viewDir(projectId, partUser), p.main_file, cleanRelPath(file), line, column);
   }
 
-  synctexBackward(projectId: string, page: number, x: number, y: number) {
+  synctexBackward(projectId: string, page: number, x: number, y: number, partUser?: string) {
     const p = this.project(projectId);
-    return synctexBackward(this.dir(projectId), this.buildDir(projectId), p.main_file, page, x, y);
+    return synctexBackward(this.dir(projectId), this.viewDir(projectId, partUser), p.main_file, page, x, y);
   }
 
   // ---------------------------------------------------------------- history

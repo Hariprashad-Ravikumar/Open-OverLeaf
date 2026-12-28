@@ -2,7 +2,9 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseBibLog, parseTexLog, type LogEntry } from './logparser.js';
-import { walk } from './fsutil.js';
+import { rmrf, walk } from './fsutil.js';
+import { sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
+import { dropFormat, FROM_FORMAT, formatEnv, prepareFormat, readyFormat } from './preamble.js';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
 export const ENGINES: Engine[] = ['pdflatex', 'xelatex', 'lualatex'];
@@ -16,9 +18,19 @@ export interface CompileOptions {
   shellEscape: boolean;
   /** Stop at the first error instead of pushing on to a PDF. */
   stopOnError?: boolean;
+  /** Set only the chapter this file belongs to. The folder keeps that preview apart from the full document. */
+  only?: { file: string; dir: string };
+  /** LuaLaTeX can read any file unless the sandbox stops it, so servers with several accounts need one. */
+  allowUnsandboxedLua?: boolean;
+  /** A PDF is ready to look at while later runs still settle references. */
+  onPartial?: (buildId: string) => void;
 }
 
 export interface CompileResult {
+  /** Work that continues after the PDF is ready; the next compile waits for it. */
+  after?: Promise<void>;
+  /** Set when this is one chapter, not the document. */
+  part?: string | null;
   status: 'success' | 'failure' | 'timeout' | 'error';
   buildId: string;
   durationMs: number;
@@ -62,74 +74,222 @@ export async function detectTex(): Promise<{ latexmk: boolean; synctex: boolean;
   };
 }
 
+/** Where finished PDFs are kept for viewers, so nobody downloads one that TeX is still writing. */
+export const servedDir = (buildDir: string) => path.join(buildDir, 'served');
+
+function serve(buildDir: string, base: string) {
+  const dir = servedDir(buildDir);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const ext of ['pdf', 'synctex.gz']) {
+    const from = path.join(buildDir, `${base}.${ext}`);
+    if (!fs.existsSync(from)) continue;
+    const tmp = path.join(dir, `${base}.${ext}.tmp`);
+    fs.copyFileSync(from, tmp);
+    fs.renameSync(tmp, path.join(dir, `${base}.${ext}`));
+  }
+}
+
+// Glossaries, acronyms and nomenclature need makeindex with their own style file. latexmk leaves that to a setup file.
+const LATEXMK_RC = String.raw`
+sub ool_index {
+  my ($base, $from, $to, $log, $style) = @_;
+  my ($name, $dir) = fileparse($base);
+  my $back = getcwd();
+  chdir $dir or return 1;
+  my $code = system('makeindex', '-s', $style eq '' ? "$name.ist" : $style, '-t', "$name.$log", '-o', "$name.$to", "$name.$from");
+  chdir $back;
+  return $code ? 1 : 0;
+}
+use File::Basename;
+use Cwd;
+add_cus_dep('glo', 'gls', 0, 'ool_glo'); sub ool_glo { ool_index($_[0], 'glo', 'gls', 'glg', '') }
+add_cus_dep('acn', 'acr', 0, 'ool_acn'); sub ool_acn { ool_index($_[0], 'acn', 'acr', 'alg', '') }
+add_cus_dep('nlo', 'nls', 0, 'ool_nlo'); sub ool_nlo { ool_index($_[0], 'nlo', 'nls', 'nlg', 'nomencl.ist') }
+push @generated_exts, 'glo', 'gls', 'glg', 'acn', 'acr', 'alg', 'nlo', 'nls', 'nlg', 'ist';
+`;
+
+/** Kept beside the build folders, where no document can write. */
+function rcFile(buildDir: string): string {
+  const file = path.join(path.dirname(buildDir), '.latexmkrc');
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== LATEXMK_RC) fs.writeFileSync(file, LATEXMK_RC);
+  return file;
+}
+
+const AUX = /\.(aux|toc|lof|lot|loa|lol|out|bbl|ind|gls|acr|nlo|nls|thm)$/;
+
+/** The \include'd file that holds `file`, directly or through \input. */
+export function chapterOf(projectDir: string, mainFile: string, file: string): string | null {
+  const read = (rel: string) => {
+    try {
+      return fs.readFileSync(path.join(projectDir, rel), 'utf8').replace(/(^|[^\\])%.*$/gm, '$1');
+    } catch {
+      return '';
+    }
+  };
+  const targets = (src: string, cmd: RegExp) => [...src.matchAll(cmd)].map((m) => m[1].trim());
+  const tex = (t: string) => (/\.\w+$/.test(t) ? t : `${t}.tex`);
+  const holds = (rel: string, depth: number): boolean =>
+    rel === file || (depth < 6 && targets(read(rel), /\\(?:input|subfile)\s*\{([^}]+)\}/g).some((t) => holds(path.posix.normalize(tex(t)), depth + 1)));
+  return targets(read(mainFile), /\\include\s*\{([^}]+)\}/g).find((t) => /^[\w./ -]+$/.test(t) && holds(path.posix.normalize(tex(t)), 0)) ?? null;
+}
+
+function problem(message: string, hint: string): CompileResult {
+  return {
+    status: 'error',
+    buildId: Date.now().toString(36),
+    durationMs: 0,
+    pdf: false,
+    entries: [{ severity: 'error', message, file: null, line: null, context: '', hint }],
+    log: '',
+    output: '',
+  };
+}
+
 export async function compile(opts: CompileOptions, signal?: AbortSignal): Promise<CompileResult> {
   const started = Date.now();
   const buildId = `${started.toString(36)}`;
-  fs.mkdirSync(opts.buildDir, { recursive: true });
-  // \include{chapters/x} writes chapters/x.aux into the output folder; make the folders exist.
-  for (const e of walk(opts.projectDir)) if (e.type === 'dir') fs.mkdirSync(path.join(opts.buildDir, e.path), { recursive: true });
-
+  if (opts.engine === 'lualatex' && !sandboxed() && !opts.allowUnsandboxedLua)
+    return problem(
+      'LuaLaTeX is off on this server.',
+      'LuaLaTeX documents can read any file the server can. Open-OverLeaf isolates compiles with Landlock on Linux 5.13 or newer, and that did not work here. Use XeLaTeX instead, or ask the admin about OPEN_OVERLEAF_SANDBOX in the README.',
+    );
   const base = outputBase(opts.mainFile);
-  const pdfPath = path.join(opts.buildDir, `${base}.pdf`);
-  const prevPdfMtime = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).mtimeMs : 0;
+  const only = opts.only ? chapterOf(opts.projectDir, opts.mainFile, opts.only.file) : null;
+  if (opts.only && !only)
+    return problem(
+      `${opts.only.file} is not a chapter of ${opts.mainFile}.`,
+      'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
+    );
+  const outDir = opts.only ? opts.only.dir : opts.buildDir;
+  fs.mkdirSync(outDir, { recursive: true });
+  // \include{chapters/x} writes chapters/x.aux into the output folder; make the folders exist.
+  for (const e of walk(opts.projectDir)) if (e.type === 'dir') fs.mkdirSync(path.join(outDir, e.path), { recursive: true });
+  const tmp = path.join(outDir, 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
 
-  const texOpts = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', opts.shellEscape ? '-shell-escape' : '-no-shell-escape'];
-  if (opts.stopOnError) texOpts.push('-halt-on-error');
-  const args = [
-    // Project rc files can run arbitrary Perl, so they are ignored unless the admin trusts documents.
-    ...(opts.shellEscape ? [] : ['-norc']),
-    ENGINE_FLAG[opts.engine],
-    ...texOpts.map((o) => `-latexoption=${o}`),
-    `-outdir=${opts.buildDir}`,
-    ...(opts.stopOnError ? [] : ['-f']),
-    '-g',
-    opts.mainFile,
-  ];
-
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
+  const env = texEnv({
     max_print_line: '10000',
     error_line: '254',
     half_error_line: '238',
     openout_any: 'p',
     // Paranoid mode: documents can't read or write files by absolute path or with '..'.
     openin_any: 'p',
-    TEXMFOUTPUT: opts.buildDir,
-  };
-
-  let timedOut = false;
-  const output = await new Promise<string>((resolve) => {
-    const child = spawn('latexmk', args, { cwd: opts.projectDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let buf = '';
-    const add = (d: Buffer) => {
-      if (buf.length < 400_000) buf += d.toString('utf8');
-    };
-    child.stdout.on('data', add);
-    child.stderr.on('data', add);
-    const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        /* already gone */
-      }
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      kill();
-    }, opts.timeoutSec * 1000);
-    signal?.addEventListener('abort', kill, { once: true });
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      resolve(`Could not start latexmk: ${e.message}\n`);
-    });
-    child.on('close', () => {
-      clearTimeout(timer);
-      resolve(buf);
-    });
+    TEXMFOUTPUT: outDir,
+    TMPDIR: tmp,
+    ...formatEnv(opts.buildDir),
+    ...(sandboxed() ? { TEXMFVAR: path.join(opts.buildDir, 'texmf-var'), TEXMFCACHE: path.join(opts.buildDir, 'texmf-var') } : {}),
   });
+  const rc = rcFile(opts.buildDir);
+  const access: Access = { read: [opts.projectDir, rc], write: [opts.buildDir] };
+  let timedOut = false;
+  let stopped = false;
+  const deadline = started + opts.timeoutSec * 1000;
+  const run = (cmd: string, args: string[], onOut?: (s: string) => void) =>
+    new Promise<{ code: number; out: string }>((resolve) => {
+      if (stopped || timedOut || signal?.aborted) return resolve({ code: 1, out: '' });
+      const child = spawnTex(cmd, args, access, { cwd: opts.projectDir, env });
+      let buf = '';
+      const add = (d: Buffer) => {
+        if (buf.length < 400_000) buf += d.toString('utf8');
+        onOut?.(d.toString('utf8'));
+      };
+      child.stdout!.on('data', add);
+      child.stderr!.on('data', add);
+      const kill = () => {
+        try {
+          if (child.pid) process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          /* already gone */
+        }
+      };
+      const onAbort = () => {
+        stopped = true;
+        kill();
+      };
+      const timer = setTimeout(
+        () => {
+          timedOut = true;
+          kill();
+        },
+        Math.max(1, deadline - Date.now()),
+      );
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const finish = (code: number) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolve({ code, out: buf });
+      };
+      child.on('error', (e) => {
+        buf += `Could not start ${cmd}: ${e.message}\n`;
+        finish(127);
+      });
+      child.on('close', (code) => {
+        if (code === 127 || /not found|sandbox: latexmk/.test(buf.slice(0, 300))) buf = `Could not start ${cmd}\n${buf}`;
+        finish(code ?? 1);
+      });
+    });
 
-  const logPath = path.join(opts.buildDir, `${base}.log`);
-  const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'latin1') : '';
+  const pdfPath = path.join(outDir, `${base}.pdf`);
+  const texOpts = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', opts.shellEscape ? '-shell-escape' : '-no-shell-escape'];
+  if (opts.stopOnError) texOpts.push('-halt-on-error');
+  let output = '';
+  let usedFormat = false;
+  let ran = true;
+
+  if (only) {
+    // Take page numbers, references and citations from the last full compile.
+    for (const e of walk(opts.buildDir)) {
+      if (e.type !== 'file' || !AUX.test(e.path) || /^(preamble|part-|served|tmp|texmf)/.test(e.path)) continue;
+      const to = path.join(outDir, e.path);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(path.join(opts.buildDir, e.path), to);
+    }
+    const args = [...texOpts, `-output-directory=${outDir}`, `-jobname=${base}`, `\\includeonly{${only}}\\input{${opts.mainFile}}`];
+    for (let pass = 0; pass < 2; pass++) {
+      output += (await run(opts.engine, args)).out;
+      const text = fs.existsSync(path.join(outDir, `${base}.log`)) ? fs.readFileSync(path.join(outDir, `${base}.log`), 'latin1') : '';
+      if (!/Rerun to get/.test(text)) break;
+    }
+  } else {
+    if (opts.engine === 'lualatex' && sandboxed()) await seedLuaCache(opts, env);
+    const format = opts.engine === 'pdflatex' && !opts.shellEscape && readyFormat(opts.projectDir, opts.buildDir, opts.mainFile);
+    const latexmk = async (frozen: boolean) => {
+      let runs = 0;
+      let early = !fs.existsSync(path.join(servedDir(opts.buildDir), `${base}.pdf`));
+      const args = [
+        // Project rc files can run arbitrary Perl, so they are ignored unless the admin trusts documents.
+        ...(opts.shellEscape ? [] : ['-norc']),
+        ...['-r', rc],
+        ENGINE_FLAG[opts.engine],
+        ...texOpts.map((o) => `-latexoption=${o}`),
+        ...(frozen ? FROM_FORMAT.map((o) => `-latexoption=${o}`) : []),
+        `-outdir=${opts.buildDir}`,
+        ...(opts.stopOnError ? [] : ['-f']),
+        opts.mainFile,
+      ];
+      const r = await run('latexmk', args, (s) => {
+        runs += (s.match(/Run number \d+ of rule '(?:pdf|xe|lua)latex/g) ?? []).length;
+        // The first run is done and references are being settled: show the pages now.
+        if (runs >= 2 && (early || Date.now() - started > 4000) && opts.onPartial && fs.existsSync(pdfPath)) {
+          early = false;
+          serve(opts.buildDir, base);
+          opts.onPartial(`${buildId}-${runs}`);
+        }
+      });
+      ran = /Run number \d+ of rule/.test(r.out);
+      return r.out;
+    };
+    output = await latexmk(format);
+    usedFormat = format;
+    if (format && !stopped && !timedOut && !/Output written on/.test(readLog(outDir, base))) {
+      // Never let the shortcut be the reason a document fails.
+      dropFormat(opts.buildDir);
+      output = await latexmk(false);
+      usedFormat = false;
+    }
+  }
+
+  const log = readLog(outDir, base);
   const entries = parseTexLog(log, opts.projectDir);
   const blg = path.join(opts.buildDir, `${base}.blg`);
   if (fs.existsSync(blg)) {
@@ -148,20 +308,33 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   }
 
   const pdfNow = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).mtimeMs : 0;
-  const pdf = pdfNow > 0 && pdfNow >= prevPdfMtime && pdfNow >= started - 1000;
+  // latexmk does nothing when no file changed; the PDF from last time is then still right.
+  const pdf = pdfNow > 0 && (pdfNow >= started - 1000 || (!ran && !stopped && !timedOut));
   const pages = /Output written on .*?\((\d+) pages?/.exec(log)?.[1];
   const hasErrors = entries.some((e) => e.severity === 'error');
   let status: CompileResult['status'];
+  let after: Promise<void> | undefined;
   if (timedOut) status = 'timeout';
   else if (pdf && !hasErrors) status = 'success';
   else if (pdf) status = 'failure';
   else status = 'error';
 
+  if (pdf) serve(outDir, base);
+  rmrf(tmp);
+  if (status === 'success' && ran && !only && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
+    // In the background, so the person already has their PDF.
+    fs.mkdirSync(tmp, { recursive: true });
+    const quiet = async (cmd: string, args: string[]) => (await run(cmd, args)).code;
+    after = prepareFormat(opts.projectDir, opts.buildDir, opts.mainFile, base, quiet).catch((e) => console.error('[preamble]', (e as Error).message));
+  }
+
   return {
+    after,
+    part: only,
     status,
     buildId,
     durationMs: Date.now() - started,
-    pdf: pdfNow > 0,
+    pdf: fs.existsSync(path.join(servedDir(outDir), `${base}.pdf`)),
     entries,
     log: log.length > 2_000_000 ? log.slice(-2_000_000) : log,
     output: output.slice(-50_000),
@@ -169,13 +342,55 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   };
 }
 
-function runSynctex(args: string[], cwd: string): Promise<string | null> {
+function readLog(dir: string, base: string): string {
+  const file = path.join(dir, `${base}.log`);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'latin1') : '';
+}
+
+/**
+ * LuaLaTeX first builds a list of all fonts, which takes a while. It is made once with a document
+ * of our own and copied into each project, so one project can't leave anything for another to load.
+ */
+async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv) {
+  const own = path.join(opts.buildDir, 'texmf-var');
+  if (fs.existsSync(own)) return;
+  const shared = path.join(path.dirname(opts.buildDir), '.lua-fonts');
+  if (!fs.existsSync(path.join(shared, 'done'))) {
+    const dir = path.join(shared, 'doc');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'x.tex'), '\\documentclass{article}\\usepackage{fontspec}\\begin{document}x\\end{document}');
+    await new Promise<void>((resolve) => {
+      const child = spawnTex(
+        'lualatex',
+        ['-interaction=batchmode', '-no-shell-escape', 'x.tex'],
+        { read: [], write: [shared] },
+        {
+          cwd: dir,
+          env: { ...env, TEXMFVAR: shared, TEXMFCACHE: shared, TEXMFOUTPUT: dir, TMPDIR: dir },
+        },
+      );
+      child.stdout!.resume();
+      child.stderr!.resume();
+      child.on('error', () => resolve()).on('close', () => resolve());
+    });
+    rmrf(dir);
+    fs.writeFileSync(path.join(shared, 'done'), '');
+  }
+  fs.cpSync(shared, own, { recursive: true });
+}
+
+function runSynctex(args: string[], cwd: string, buildDir: string): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn('synctex', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawnTex('synctex', args, { read: [cwd, buildDir], write: [] }, { cwd, env: texEnv({}) });
     let out = '';
-    child.stdout.on('data', (d) => (out += d));
+    child.stdout!.on('data', (d) => (out += d));
+    child.stderr!.resume();
+    const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
     child.on('error', () => resolve(null));
-    child.on('close', (code) => resolve(code === 0 ? out : null));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? out : null);
+    });
   });
 }
 
@@ -189,8 +404,8 @@ export interface PdfBox {
 
 /** Source position -> boxes in the PDF. */
 export async function synctexForward(projectDir: string, buildDir: string, mainFile: string, file: string, line: number, column = 0): Promise<PdfBox[]> {
-  const pdf = path.join(buildDir, `${outputBase(mainFile)}.pdf`);
-  const out = await runSynctex(['view', '-i', `${line}:${column}:${path.join(projectDir, file)}`, '-o', pdf, '-d', buildDir], projectDir);
+  const pdf = path.join(servedDir(buildDir), `${outputBase(mainFile)}.pdf`);
+  const out = await runSynctex(['view', '-i', `${line}:${column}:${path.join(projectDir, file)}`, '-o', pdf], projectDir, buildDir);
   if (!out) return [];
   const boxes: PdfBox[] = [];
   let cur: Partial<PdfBox> = {};
@@ -217,8 +432,8 @@ export async function synctexBackward(
   x: number,
   y: number,
 ): Promise<{ file: string; line: number } | null> {
-  const pdf = path.join(buildDir, `${outputBase(mainFile)}.pdf`);
-  const out = await runSynctex(['edit', '-o', `${page}:${x}:${y}:${pdf}`, '-d', buildDir], projectDir);
+  const pdf = path.join(servedDir(buildDir), `${outputBase(mainFile)}.pdf`);
+  const out = await runSynctex(['edit', '-o', `${page}:${x}:${y}:${pdf}`], projectDir, buildDir);
   if (!out) return null;
   const input = /^Input:(.*)$/m.exec(out)?.[1];
   const line = /^Line:(\d+)$/m.exec(out)?.[1];

@@ -86,6 +86,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       allowSignup: auth.signupAllowed(),
       signedIn: !!req.user,
       tex: await tex(),
+      sandboxed: core.sandboxed,
     })),
   );
 
@@ -603,22 +604,27 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     durationMs: r.durationMs,
     pdf: r.pdf,
     pages: r.pages,
+    part: r.part ?? null,
     entries: r.entries,
     output: r.output,
   });
+
+  /** Each person's one-chapter preview is their own. */
+  const partUser = (req: Request) => (req.query.part === '1' ? req.user!.id : undefined);
 
   P.post(
     '/compile',
     json,
     h(async (req) => {
       read(req);
-      return compileSummary(await core.compile(pid(req), { stopOnError: !!req.body?.stopOnError }));
+      const only = typeof req.body?.only === 'string' && req.body.only ? { file: cleanRelPath(req.body.only), userId: req.user!.id } : undefined;
+      return compileSummary(await core.compile(pid(req), { stopOnError: !!req.body?.stopOnError, only }));
     }),
   );
 
   P.post(
     '/compile/stop',
-    h((req) => (read(req), core.stopCompile(pid(req)), { ok: true })),
+    h((req) => (read(req), core.stopCompile(pid(req), req.user!.id), { ok: true })),
   );
 
   P.get(
@@ -634,7 +640,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/output.pdf',
     h((req, res) => {
       const { project } = read(req);
-      const file = core.pdfPath(project.id);
+      const file = core.pdfPath(project.id, partUser(req));
       if (!fs.existsSync(file)) throw new HttpError(404, 'No PDF yet. Compile first.');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Cache-Control', 'no-store');
@@ -662,7 +668,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/synctex/forward',
     h(async (req) => {
       read(req);
-      return core.synctexForward(pid(req), String(req.query.file), Number(req.query.line) || 1, Number(req.query.column) || 0);
+      return core.synctexForward(pid(req), String(req.query.file), Number(req.query.line) || 1, Number(req.query.column) || 0, partUser(req));
     }),
   );
 
@@ -670,7 +676,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/synctex/backward',
     h(async (req) => {
       read(req);
-      return (await core.synctexBackward(pid(req), Number(req.query.page), Number(req.query.x), Number(req.query.y))) ?? null;
+      return (await core.synctexBackward(pid(req), Number(req.query.page), Number(req.query.x), Number(req.query.y), partUser(req))) ?? null;
     }),
   );
 

@@ -24,7 +24,10 @@ async function connect(c: Client, file = 'main.tex') {
     }
   }
   const doc = new Y.Doc();
-  const provider = new WebsocketProvider(c.base.replace('http', 'ws') + '/ws/doc', `${id}/${docId}`, doc, { WebSocketPolyfill: CookieWS as any, disableBc: true });
+  const provider = new WebsocketProvider(c.base.replace('http', 'ws') + '/ws/doc', `${id}/${docId}`, doc, {
+    WebSocketPolyfill: CookieWS as any,
+    disableBc: true,
+  });
   open.push(provider);
   const closed: number[] = [];
   provider.on('connection-close', (e: any) => e && closed.push(e.code));
