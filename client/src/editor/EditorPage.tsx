@@ -65,6 +65,19 @@ function usePersisted<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) =>
   return [v, set];
 }
 
+function usePhone(): boolean {
+  const query = '(max-width: 720px)';
+  const [phone, setPhone] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const m = window.matchMedia?.(query);
+    if (!m) return;
+    const on = () => setPhone(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return phone;
+}
+
 export default function EditorPage({ projectId, session }: { projectId: string; session: Session }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -76,10 +89,16 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [result, setResult] = useState<CompileResult | null>(null);
   const [pdfBuild, setPdfBuild] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'pdf' | 'logs'>('pdf');
-  const [view, setView] = usePersisted<View>('ool.view', 'split');
+  const phone = usePhone();
+  const [wideView, setView] = usePersisted<View>('ool.view', 'split');
+  /** A phone shows one thing at a time. */
+  const view: View = phone && wideView === 'split' ? 'editor' : wideView;
   const [sideWidth, setSideWidth] = usePersisted('ool.sideWidth', 230);
   const [split, setSplit] = usePersisted('ool.split', 0.5);
-  const [showSide, setShowSide] = usePersisted('ool.showSide', true);
+  const [wideSide, setWideSide] = usePersisted('ool.showSide', true);
+  const [phoneSide, setPhoneSide] = useState(false);
+  const showSide = phone ? phoneSide : wideSide;
+  const setShowSide = phone ? setPhoneSide : setWideSide;
   const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 14, vim: false, wrap: true });
   const [autoCompile, setAutoCompile] = usePersisted('ool.autoCompile', true);
   const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
@@ -383,7 +402,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       );
       if (!boxes.length) return toast('That line is not in the PDF. Compile first, or move to a line with text.');
       setRightTab('pdf');
-      if (view === 'editor') setView('split');
+      if (view === 'editor') setView(phone ? 'pdf' : 'split');
       setHighlight({ boxes, nonce: Date.now() });
     } catch (e) {
       toastError(e);
@@ -396,7 +415,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         `/api/projects/${projectId}/synctex/backward?page=${page}&x=${x}&y=${y}${pdfPart ? '&part=1' : ''}`,
       );
       if (r) {
-        if (view === 'pdf') setView('split');
+        if (view === 'pdf') setView(phone ? 'editor' : 'split');
         openFile(r.file, r.line);
       }
     } catch (e) {
@@ -418,7 +437,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   };
 
   const explainError = (entry: LogEntry) => {
-    if (view === 'pdf') setView('split');
+    if (view === 'pdf') setView(phone ? 'editor' : 'split');
     openFile(entry.file!, entry.line!);
     setTimeout(
       () => {
@@ -576,7 +595,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           <button className={view === 'editor' ? 'active' : ''} onClick={() => setView('editor')} title="Editor only">
             <Icon name="edit" size={14} />
           </button>
-          <button className={view === 'split' ? 'active' : ''} onClick={() => setView('split')} title="Editor and PDF">
+          <button className={`phone-hide ${view === 'split' ? 'active' : ''}`} onClick={() => setView('split')} title="Editor and PDF">
             <Icon name="split" size={14} />
           </button>
           <button className={view === 'pdf' ? 'active' : ''} onClick={() => setView('pdf')} title="PDF only">
@@ -588,7 +607,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           {openThreads + changes.length > 0 && <span className="count">{openThreads + changes.length}</span>}
         </button>
         <button
-          className={`ghost ${showChat ? 'on' : ''}`}
+          className={`phone-hide ghost ${showChat ? 'on' : ''}`}
           onClick={() => {
             setShowChat(!showChat);
             setUnread(0);
@@ -598,14 +617,14 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           <Icon name="chat" /> <span className="label">Chat</span>
           {unread > 0 && <span className="count">{unread}</span>}
         </button>
-        <button className={`ghost ${showHistory ? 'on' : ''}`} onClick={() => setShowHistory(!showHistory)} title="History">
+        <button className={`phone-hide ghost ${showHistory ? 'on' : ''}`} onClick={() => setShowHistory(!showHistory)} title="History">
           <Icon name="history" /> <span className="label">History</span>
         </button>
-        <button className="ghost" onClick={() => setDialog('sync')} title="GitHub sync">
+        <button className="ghost phone-hide" onClick={() => setDialog('sync')} title="GitHub sync">
           {syncBusy ? <Spinner /> : <Icon name="github" />} <span className="label">GitHub</span>
           {sync?.linked && sync.changes.length + sync.behind > 0 && <span className="count">{sync.changes.length + sync.behind}</span>}
         </button>
-        <button className="ghost" onClick={() => setDialog('share')} title="Share">
+        <button className="ghost phone-hide" onClick={() => setDialog('share')} title="Share">
           <Icon name="share" /> <span className="label">Share</span>
         </button>
         <Menu
@@ -618,6 +637,22 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         >
           {(close) => (
             <>
+              {phone && (
+                <>
+                  <button onClick={() => (close(), setShowChat(!showChat), setUnread(0))}>
+                    <Icon name="chat" /> Chat
+                  </button>
+                  <button onClick={() => (close(), setShowHistory(!showHistory))}>
+                    <Icon name="history" /> History
+                  </button>
+                  <button onClick={() => (close(), setDialog('sync'))}>
+                    <Icon name="github" /> GitHub
+                  </button>
+                  <button onClick={() => (close(), setDialog('share'))}>
+                    <Icon name="share" /> Share
+                  </button>
+                </>
+              )}
               <button onClick={() => (close(), setDialog('settings'))}>
                 <Icon name="settings" /> Settings
               </button>
@@ -674,7 +709,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               mainFile={project.mainFile}
               readOnly={locked}
               dirtyPaths={dirty}
-              onOpen={(p) => openFile(p)}
+              onOpen={(p) => (setPhoneSide(false), openFile(p))}
               onSetMain={async (p) => {
                 await patch(`/api/projects/${projectId}`, { mainFile: p }).catch(toastError);
                 loadProject();
@@ -886,7 +921,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                         result={result}
                         onExplain={project.ai && !readOnly ? explainError : undefined}
                         onJump={(f, l) => {
-                          if (view === 'pdf') setView('split');
+                          if (view === 'pdf') setView(phone ? 'editor' : 'split');
                           openFile(f, l);
                         }}
                         onClearCache={async () => {

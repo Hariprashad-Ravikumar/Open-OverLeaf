@@ -176,7 +176,7 @@ function decodeAnchor(ydoc: Y.Doc, anchor: string): { from: number; to: number }
 export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const yref = useRef<{ ydoc: Y.Doc; ytext: Y.Text; provider: WebsocketProvider } | null>(null);
+  const yref = useRef<{ ydoc: Y.Doc; ytext: Y.Text; provider: WebsocketProvider; undo?: Y.UndoManager } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const compartments = useRef({ font: new Compartment(), vim: new Compartment(), ro: new Compartment(), wrap: new Compartment(), visual: new Compartment() });
@@ -266,11 +266,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (!y) return;
       const edits = wordEdits(y.ytext.toString().slice(from, to), text, from);
       const { id, name } = propsRef.current.user;
+      y.undo?.stopCapturing();
       y.ydoc.transact(() => applyTracked(y.ydoc, edits, { id, name }), REVIEW_ORIGIN);
+      y.undo?.stopCapturing();
     },
     settle(ids, accept) {
       const y = yref.current;
-      if (y) y.ydoc.transact(() => settle(y.ydoc, ids, accept), REVIEW_ORIGIN);
+      if (!y) return;
+      // A decision is its own undo step, not part of typing just before or after it.
+      y.undo?.stopCapturing();
+      y.ydoc.transact(() => settle(y.ydoc, ids, accept), REVIEW_ORIGIN);
+      y.undo?.stopCapturing();
     },
   }));
 
@@ -331,6 +337,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (disposed) return;
 
       const undoManager = new Y.UndoManager([ytext, deletionMap(ydoc)]);
+      yref.current!.undo = undoManager;
       const c = compartments.current;
       const p = propsRef.current;
       const extensions: Extension[] = [
