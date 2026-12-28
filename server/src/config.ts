@@ -29,6 +29,14 @@ export interface Config {
   secureCookies: boolean;
   /** Single-user mode: no login screen, one local account. Good for running on your own laptop. */
   singleUser: boolean;
+  /** Folder that projects can sync with, for Dropbox and similar. Off when empty. */
+  syncDir: string | null;
+  /** Let bibliography addresses point at this machine or the local network. */
+  privateUrls: boolean;
+  /** Address, model and key of an OpenAI-style chat server for writing help. An admin can also set these in the app. */
+  aiUrl: string;
+  aiModel: string;
+  aiKey: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -37,11 +45,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: int(env.OPEN_OVERLEAF_PORT ?? env.PORT, 3210),
     dataDir: path.resolve(env.OPEN_OVERLEAF_DATA_DIR ?? path.join(os.homedir(), '.open-overleaf')),
     allowSignup: bool(env.OPEN_OVERLEAF_ALLOW_SIGNUP, false),
-    compileTimeout: int(env.OPEN_OVERLEAF_COMPILE_TIMEOUT, 120),
+    compileTimeout: int(env.OPEN_OVERLEAF_COMPILE_TIMEOUT, 240),
     maxUpload: int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024,
     snapshotMinutes: int(env.OPEN_OVERLEAF_SNAPSHOT_MINUTES, 5),
     shellEscape: bool(env.OPEN_OVERLEAF_SHELL_ESCAPE, false),
     secureCookies: bool(env.OPEN_OVERLEAF_SECURE_COOKIES, false),
     singleUser: bool(env.OPEN_OVERLEAF_SINGLE_USER, false),
+    syncDir: env.OPEN_OVERLEAF_SYNC_DIR ? path.resolve(env.OPEN_OVERLEAF_SYNC_DIR) : null,
+    privateUrls: bool(env.OPEN_OVERLEAF_PRIVATE_URLS, bool(env.OPEN_OVERLEAF_SINGLE_USER, false)),
+    aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),
+    aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',
+    aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',
   };
 }

@@ -12,6 +12,10 @@ import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { detectTex } from './compile.js';
 import { newId, verifyPassword, hashPassword } from './security.js';
 import * as GH from './github.js';
+import { createToken, gitRouter, listTokens } from './githttp.js';
+import { References } from './refs.js';
+import { Assistant, type AiTask } from './ai.js';
+
 import { colorFor } from './events.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -50,7 +54,11 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     next();
   });
+  // Git has its own sign-in (access tokens), so it comes before cookies and the header check.
+  app.use('/git', gitRouter(config, db, core, auth));
   app.use(auth.middleware);
+  const refs = new References(config, db, core);
+  const assistant = new Assistant(config, db, core.secrets);
 
   // Every state-changing API call must carry this header. Browsers will not add it to
   // cross-site form posts, so it blocks CSRF without tokens.
@@ -207,7 +215,49 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
+  app.get(
+    '/api/me/tokens',
+    requireUser,
+    h((req) => listTokens(db, req.user!.id)),
+  );
+  app.post(
+    '/api/me/tokens',
+    requireUser,
+    json,
+    h((req) =>
+      createToken(
+        db,
+        req.user!.id,
+        String(req.body?.name ?? '')
+          .trim()
+          .slice(0, 60) || 'Access token',
+      ),
+    ),
+  );
+  app.delete(
+    '/api/me/tokens/:id',
+    requireUser,
+    h((req) => {
+      db.prepare('DELETE FROM tokens WHERE id = ? AND user_id = ?').run(String(req.params.id), req.user!.id);
+      return { ok: true };
+    }),
+  );
+
   // ------------------------------------------------------------ admin
+  app.get(
+    '/api/admin/ai',
+    requireUser,
+    requireAdmin,
+    h(() => assistant.publicSettings()),
+  );
+  app.put(
+    '/api/admin/ai',
+    requireUser,
+    requireAdmin,
+    json,
+    h((req) => assistant.save(req.body ?? {})),
+  );
+
   app.get(
     '/api/admin/users',
     requireUser,
@@ -337,6 +387,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         compiler: project.compiler,
         trackAll: !!project.track_all,
         remote: project.remote_url,
+        ai: assistant.publicSettings().enabled,
+        folderSync: { available: !!config.syncDir, folder: project.sync_folder },
         branch: project.remote_branch,
         tree: core.tree(project.id),
         members: members(project.id),
@@ -486,6 +538,64 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h((req) => (read(req), core.docs.pendingChanges(pid(req)))),
   );
 
+  // ---------------- references
+  P.get(
+    '/refs',
+    h((req) => (read(req), refs.list(pid(req)))),
+  );
+  P.post(
+    '/refs/lookup',
+    json,
+    h((req) => (write(req), refs.lookup(str(req.body?.id, 'id')))),
+  );
+  P.post(
+    '/refs/add',
+    json,
+    h((req) => (write(req), refs.add(pid(req), req.user!, str(req.body?.file, 'file'), str(req.body?.bibtex, 'bibtex')))),
+  );
+  P.post(
+    '/refs/zotero',
+    json,
+    h((req) => (write(req), refs.zoteroPlaces(str(req.body?.key, 'key').trim()))),
+  );
+  P.post(
+    '/refs',
+    json,
+    h((req) => (write(req), refs.link(pid(req), req.user!, req.body ?? {}))),
+  );
+  P.post(
+    '/refs/:refId/refresh',
+    h(async (req) => (write(req), await refs.refresh(pid(req), String(req.params.refId)), refs.list(pid(req)))),
+  );
+  P.delete(
+    '/refs/:refId',
+    h((req) => (write(req), refs.unlink(pid(req), String(req.params.refId)), refs.list(pid(req)))),
+  );
+
+  // ---------------- folder sync and writing help
+  P.put(
+    '/folder-sync',
+    json,
+    h(async (req) => {
+      own(req);
+      if (!config.syncDir) throw new HttpError(400, 'Folder sync is off on this server');
+      if (req.body?.on) {
+        core.folders.enable(pid(req));
+        await core.folders.sync(pid(req));
+      } else core.folders.disable(pid(req));
+      core.events.emit(pid(req), { type: 'settings' });
+      return { folder: core.project(pid(req)).sync_folder };
+    }),
+  );
+  P.post(
+    '/assist',
+    json,
+    h((req) => {
+      if (read(req).role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
+      return assistant.ask(req.user!.id, String(req.body?.task) as AiTask, req.body ?? {});
+    }),
+  );
+
   // ---------------- compile
   const compileSummary = (r: Awaited<ReturnType<Workspace['compile']>>) => ({
     status: r.status,
@@ -576,7 +686,17 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   // ---------------- history
   P.get(
     '/history',
-    h(async (req) => (read(req), core.history(pid(req)))),
+    h(async (req) => (read(req), core.history(pid(req), Math.min(20_000, Math.max(1, Number(req.query.limit) || 200))))),
+  );
+
+  P.put(
+    '/history/name',
+    json,
+    h((req) => {
+      write(req);
+      core.nameVersion(pid(req), req.user!, str(req.body?.sha, 'sha'), String(req.body?.name ?? ''));
+      return { ok: true };
+    }),
   );
 
   P.get(

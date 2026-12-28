@@ -13,6 +13,8 @@ import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import * as G from './git.js';
 import { compile, ENGINES, outputBase, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
+import { FolderSync } from './mirror.js';
+import { parseBib, toCitation, type Citation } from '../../shared/bibtex.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
 
 export class HttpError extends Error {
@@ -78,6 +80,7 @@ export class Workspace {
   readonly events = new EventHub();
   readonly locks = new KeyedMutex();
   readonly secrets: SecretBox;
+  readonly folders: FolderSync;
   private gitBusy = new Set<string>();
   private compiles = new Map<string, { running: Promise<CompileResult>; again: boolean; controller: AbortController }>();
   private lastCompile = new Map<string, CompileResult>();
@@ -100,12 +103,14 @@ export class Workspace {
       onEdit: (projectId, userId) => this.noteEdit(projectId, userId),
       writesPaused: (id) => this.gitBusy.has(id),
     });
+    this.folders = new FolderSync(config.syncDir, db, this);
     this.timers.push(setInterval(() => void this.snapshotTick(), 30_000));
     this.timers.push(setInterval(() => this.docs.sweep(), 10 * 60_000));
   }
 
   async shutdown() {
     for (const t of this.timers) clearInterval(t);
+    this.folders.stop();
     for (const id of this.activity.keys()) await this.takeSnapshot(id, 'Edits before shutdown').catch(() => {});
     this.docs.shutdown();
   }
@@ -554,9 +559,64 @@ export class Workspace {
     });
   }
 
-  async history(projectId: string) {
+  async history(projectId: string, limit = 200) {
     await this.takeSnapshot(projectId);
-    return G.history(this.dir(projectId));
+    const names = new Map(
+      (this.db.prepare('SELECT sha, name FROM version_names WHERE project_id = ?').all(projectId) as { sha: string; name: string }[]).map((r) => [
+        r.sha,
+        r.name,
+      ]),
+    );
+    const list = await G.history(this.dir(projectId), limit);
+    const missing = [...names.keys()].filter((s) => !list.some((e) => e.sha === s));
+    // Named versions always show, however old they are.
+    return [...list, ...(await G.entriesFor(this.dir(projectId), missing))].map((e) => ({ ...e, name: names.get(e.sha) ?? null }));
+  }
+
+  nameVersion(projectId: string, user: UserRow, sha: string, name: string) {
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new HttpError(400, 'Bad version id');
+    const clean = name.trim().slice(0, 100);
+    if (!clean) this.db.prepare('DELETE FROM version_names WHERE project_id = ? AND sha = ?').run(projectId, sha);
+    else
+      this.db
+        .prepare(
+          'INSERT INTO version_names (project_id, sha, name, user_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(project_id, sha) DO UPDATE SET name = excluded.name',
+        )
+        .run(projectId, sha, clean, user.id, Date.now());
+    this.events.emit(projectId, { type: 'history' });
+  }
+
+  // ---------------------------------------------------------------- direct git access
+  branchName(projectId: string) {
+    return G.currentBranch(this.dir(projectId));
+  }
+
+  /** Turns live edits into a commit, so git clients see what the editor shows. */
+  async commitForGit(projectId: string, user: UserRow) {
+    await this.locks.get(projectId).run(async () => {
+      this.docs.flushProject(projectId, true);
+      const dir = this.dir(projectId);
+      if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A GitHub merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
+      const names = this.activity.get(projectId)?.users;
+      const by = names?.size ? ` by ${[...names.values()].join(', ')}` : '';
+      if (await G.commitAll(dir, `Edits in Open-OverLeaf${by}`, this.authorFor(user))) this.events.emit(projectId, { type: 'history' });
+    });
+  }
+
+  /** Runs a push while the folder belongs to git. Open editors then merge in what it changed. */
+  async receivePush(projectId: string, user: UserRow, run: () => Promise<void>) {
+    await this.takeSnapshot(projectId);
+    await this.withGit(projectId, async () => {
+      const dir = this.dir(projectId);
+      if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A GitHub merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
+      // Anything typed since the client looked becomes a commit it doesn't know, so git asks it to pull first.
+      await G.commitAll(dir, 'Edits in Open-OverLeaf', this.authorFor(user));
+      await run();
+    });
+    if (!fs.existsSync(path.join(this.dir(projectId), this.project(projectId).main_file))) this.setMainFile(projectId, detectMainFile(this.dir(projectId)));
+    this.touch(projectId);
+    this.events.emit(projectId, { type: 'history' });
+    this.events.emit(projectId, { type: 'pushed', by: user.name || user.username });
   }
 
   async versionFile(projectId: string, sha: string, rel: string) {
@@ -820,7 +880,7 @@ export class Workspace {
   /** Labels, citation keys and macros across the project, for autocomplete. */
   symbols(projectId: string) {
     const labels = new Map<string, { file: string; line: number }>();
-    const cites: { key: string; title: string; file: string }[] = [];
+    const cites: Citation[] = [];
     const commands = new Set<string>();
     const environments = new Set<string>();
     const files: string[] = [];
@@ -841,11 +901,7 @@ export class Workspace {
         });
       } else if (/\.bib$/i.test(e.path)) {
         const text = this.docs.readText(projectId, e.path) ?? '';
-        for (const m of text.matchAll(/@(\w+)\s*\{\s*([^,\s]+)\s*,([\s\S]*?)(?=\n@|$)/g)) {
-          if (/^(comment|string|preamble)$/i.test(m[1])) continue;
-          const title = /\btitle\s*=\s*[{"]([\s\S]*?)[}"]\s*,?\s*\n/i.exec(m[3])?.[1]?.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim() ?? '';
-          cites.push({ key: m[2], title, file: e.path });
-        }
+        for (const b of parseBib(text)) cites.push(toCitation(b, e.path));
       }
     }
     return {

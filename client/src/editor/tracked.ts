@@ -22,18 +22,19 @@ const redraw = StateEffect.define<null>();
 class StruckText extends WidgetType {
   constructor(
     readonly text: string,
-    readonly color: string,
+    /** The person's colour. Not called `color`: y-codemirror's cursor widget compares that field across classes. */
+    readonly who: string,
     readonly title: string,
   ) {
     super();
   }
   eq(o: StruckText) {
-    return o.text === this.text && o.color === this.color && o.title === this.title;
+    return o.text === this.text && o.who === this.who && o.title === this.title;
   }
   toDOM() {
     const el = document.createElement('del');
     el.className = 'cm-struck';
-    el.style.setProperty('--who', this.color);
+    el.style.setProperty('--who', this.who);
     el.title = this.title;
     const shown = this.text.replace(/\n/g, '↵');
     el.textContent = shown.length > 240 ? `${shown.slice(0, 160)} … ${shown.slice(-60)}` : shown;

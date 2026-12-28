@@ -185,6 +185,8 @@ export interface HistoryEntry {
   message: string;
   parent: string | null;
   files: { status: string; path: string }[];
+  /** A name someone gave this version. */
+  name?: string | null;
 }
 
 async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], limit: number, exclude?: string): Promise<HistoryEntry[]> {
@@ -220,6 +222,13 @@ async function logEntries(dir: string, ref: string, kind: HistoryEntry['kind'], 
 export async function history(dir: string, limit = 200): Promise<HistoryEntry[]> {
   const [snaps, commits] = await Promise.all([logEntries(dir, SNAPSHOT_REF, 'snapshot', limit, 'HEAD'), logEntries(dir, 'HEAD', 'commit', limit)]);
   return [...snaps, ...commits].sort((a, b) => b.time - a.time).slice(0, limit);
+}
+
+/** History entries for specific versions, wherever they are. */
+export async function entriesFor(dir: string, shas: string[]): Promise<HistoryEntry[]> {
+  const out: HistoryEntry[] = [];
+  for (const s of shas) out.push(...(await logEntries(dir, s, 'snapshot', 1)));
+  return out;
 }
 
 export async function showFile(dir: string, sha: string, rel: string): Promise<Buffer | null> {

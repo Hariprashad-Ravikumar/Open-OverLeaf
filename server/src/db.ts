@@ -31,6 +31,8 @@ export interface ProjectRow {
   auto_sync: number;
   /** Everyone's edits become suggestions, not only reviewers'. */
   track_all: number;
+  /** Folder under the server's sync folder, when folder sync is on. */
+  sync_folder: string | null;
 }
 
 const SCHEMA = `
@@ -98,6 +100,34 @@ CREATE TABLE IF NOT EXISTS chat (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, created_at);
+CREATE TABLE IF NOT EXISTS tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  last_used INTEGER
+);
+CREATE TABLE IF NOT EXISTS version_names (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sha TEXT NOT NULL,
+  name TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, sha)
+);
+CREATE TABLE IF NOT EXISTS ref_sources (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  file TEXT NOT NULL,
+  config TEXT NOT NULL,
+  last_at INTEGER,
+  last_error TEXT,
+  count INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -116,7 +146,10 @@ export function openDb(dataDir: string): DB {
 }
 
 /** Columns added after 0.1.0. Each is added once; the data already there is untouched. */
-const ADDED_COLUMNS: [table: string, column: string, type: string][] = [['projects', 'track_all', 'INTEGER NOT NULL DEFAULT 0']];
+const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
+  ['projects', 'track_all', 'INTEGER NOT NULL DEFAULT 0'],
+  ['projects', 'sync_folder', 'TEXT'],
+];
 
 function migrate(db: DB) {
   for (const [table, column, type] of ADDED_COLUMNS) {
