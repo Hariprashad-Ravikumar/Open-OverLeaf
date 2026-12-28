@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
 
-export type Role = 'owner' | 'editor' | 'viewer';
+export type Role = 'owner' | 'editor' | 'reviewer' | 'viewer';
 
 export interface UserRow {
   id: string;
@@ -29,6 +29,8 @@ export interface ProjectRow {
   remote_branch: string | null;
   last_sync_at: number | null;
   auto_sync: number;
+  /** Everyone's edits become suggestions, not only reviewers'. */
+  track_all: number;
 }
 
 const SCHEMA = `
@@ -109,7 +111,18 @@ export function openDb(dataDir: string): DB {
   const db = new DatabaseSync(path.join(dataDir, 'ool.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+/** Columns added after 0.1.0. Each is added once; the data already there is untouched. */
+const ADDED_COLUMNS: [table: string, column: string, type: string][] = [['projects', 'track_all', 'INTEGER NOT NULL DEFAULT 0']];
+
+function migrate(db: DB) {
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const have = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[];
+    if (!have.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
 }
 
 export function getSetting(db: DB, key: string): string | undefined {

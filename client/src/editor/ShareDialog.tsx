@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
-import { del, get, patch, post, type Member } from '../api';
+import { del, get, patch, post, type Member, type Role } from '../api';
 import { Avatar, Icon, Modal, copyText, toastError } from '../components/ui';
+
+const ROLE: Record<Role, string> = { owner: 'Owner', editor: 'Can edit', reviewer: 'Can suggest', viewer: 'Can view' };
+const INVITE = ['editor', 'reviewer', 'viewer'] as const;
+const LINK = { editor: 'Edit link', reviewer: 'Suggest link', viewer: 'View link' };
+const roleOptions = INVITE.map((r) => (
+  <option key={r} value={r}>
+    {ROLE[r]}
+  </option>
+));
 
 export function ShareDialog({
   projectId,
@@ -17,7 +26,7 @@ export function ShareDialog({
 }) {
   const [list, setList] = useState(members);
   const [username, setUsername] = useState('');
-  const [role, setRole] = useState<'editor' | 'viewer'>('editor');
+  const [role, setRole] = useState<Role>('editor');
   const [links, setLinks] = useState<{ token: string; role: string }[]>([]);
 
   useEffect(() => setList(members), [members]);
@@ -34,14 +43,13 @@ export function ShareDialog({
     <Modal title="Share" onClose={onClose}>
       <p className="muted small">
         People with an account on this Open-OverLeaf server can edit with you live. Co-authors on their own Open-OverLeaf, or using git, work through GitHub
-        sync instead.
+        sync instead. There is no limit on how many people you add. "Can suggest" lets someone comment and propose edits that an editor accepts or rejects.
       </p>
       {isOwner && (
         <div className="row">
           <input placeholder="Their username on this server" value={username} onChange={(e) => setUsername(e.target.value)} aria-label="Username" />
-          <select value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')} aria-label="Role">
-            <option value="editor">Can edit</option>
-            <option value="viewer">Can view</option>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Role">
+            {roleOptions}
           </select>
           <button
             className="primary"
@@ -71,7 +79,7 @@ export function ShareDialog({
             </div>
             <div className="spacer" />
             {m.role === 'owner' || !isOwner ? (
-              <span className="muted small">{m.role === 'owner' ? 'Owner' : m.role === 'editor' ? 'Can edit' : 'Can view'}</span>
+              <span className="muted small">{ROLE[m.role]}</span>
             ) : (
               <>
                 <select
@@ -85,8 +93,7 @@ export function ShareDialog({
                     }
                   }}
                 >
-                  <option value="editor">Can edit</option>
-                  <option value="viewer">Can view</option>
+                  {roleOptions}
                 </select>
                 <button
                   className="icon-btn danger"
@@ -111,11 +118,11 @@ export function ShareDialog({
         <>
           <h3>Invite links</h3>
           <p className="muted small">Anyone with an account here who opens the link joins the project.</p>
-          {(['editor', 'viewer'] as const).map((r) => {
+          {INVITE.map((r) => {
             const l = links.find((x) => x.role === r);
             return (
               <div key={r} className="row">
-                <span className="link-label">{r === 'editor' ? 'Edit link' : 'View link'}</span>
+                <span className="link-label">{LINK[r]}</span>
                 {l ? (
                   <>
                     <input readOnly value={linkUrl(l.token)} onFocus={(e) => e.target.select()} aria-label={`${r} link`} />

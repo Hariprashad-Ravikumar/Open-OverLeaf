@@ -10,6 +10,8 @@ import { HistoryView } from './HistoryView';
 import { SyncDialog } from './SyncDialog';
 import { ShareDialog } from './ShareDialog';
 import { CommentsPanel } from './CommentsPanel';
+import { ChangesList } from './ChangesList';
+import type { Change } from '../../../shared/tracking';
 import { ChatPanel } from './ChatPanel';
 import { parseOutline } from './latex';
 import type { Session } from '../main';
@@ -65,6 +67,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'settings' | 'words'>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [reviewTab, setReviewTab] = useState<'changes' | 'comments'>('changes');
+  const [changes, setChanges] = useState<Change[]>([]);
+  const [suggesting, setSuggesting] = usePersisted(`ool.suggesting.${projectId}`, false);
   const [showChat, setShowChat] = useState(false);
   const [chatVersion, setChatVersion] = useState(0);
   const [unread, setUnread] = useState(0);
@@ -90,6 +95,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const textChangedSinceCompile = useRef(false);
 
   const readOnly = project?.role === 'viewer';
+  const isReviewer = project?.role === 'reviewer';
+  /** Reviewers can type, but only as suggestions; everything else that changes the project is closed to them. */
+  const locked = readOnly || isReviewer;
+  const mustSuggest = isReviewer || !!project?.trackAll;
+  const tracking = !readOnly && (mustSuggest || suggesting);
   const meRef = useRef<string | undefined>(undefined);
   meRef.current = project?.me.id;
   const fileEntry = tree.find((e) => e.path === file);
@@ -235,6 +245,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   }, [projectId]);
 
   useEffect(() => {
+    setChanges([]);
     const ws = eventsRef.current;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'focus', file }));
   }, [file]);
@@ -349,6 +360,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     const a = editor.current?.commentAnchor();
     if (!a || !file) return toast('Select some text first, then add a comment.');
     setDraft({ file, ...a });
+    setReviewTab('comments');
     setShowComments(true);
   };
 
@@ -381,6 +393,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     window.addEventListener('mouseup', up);
   };
 
+  const openThreads = comments.filter((c) => c.id === c.threadId && !c.resolved).length;
   const outline = useMemo(() => (file && /\.(tex|ltx)$/.test(file) ? parseOutline(text) : []), [text, file]);
   const errorCount = result?.entries.filter((e) => e.severity === 'error').length ?? 0;
   const warnCount = result?.entries.filter((e) => e.severity === 'warning').length ?? 0;
@@ -430,7 +443,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
         ) : (
-          <button className="project-title" onClick={() => !readOnly && setEditingName(true)} title={readOnly ? project.name : 'Rename project'}>
+          <button className="project-title" onClick={() => !locked && setEditingName(true)} title={locked ? project.name : 'Rename project'}>
             {project.name}
           </button>
         )}
@@ -486,11 +499,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             <Icon name="pdf" size={14} />
           </button>
         </div>
-        <button className={`ghost ${showComments ? 'on' : ''}`} onClick={() => setShowComments(!showComments)} title="Comments">
-          <Icon name="comment" /> <span className="label">Comments</span>
-          {comments.filter((c) => c.id === c.threadId && !c.resolved).length > 0 && (
-            <span className="count">{comments.filter((c) => c.id === c.threadId && !c.resolved).length}</span>
-          )}
+        <button className={`ghost ${showComments ? 'on' : ''}`} onClick={() => setShowComments(!showComments)} title="Suggestions and comments">
+          <Icon name="comment" /> <span className="label">Review</span>
+          {openThreads + changes.length > 0 && <span className="count">{openThreads + changes.length}</span>}
         </button>
         <button
           className={`ghost ${showChat ? 'on' : ''}`}
@@ -571,7 +582,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               tree={tree}
               current={file}
               mainFile={project.mainFile}
-              readOnly={readOnly}
+              readOnly={locked}
               dirtyPaths={dirty}
               onOpen={(p) => openFile(p)}
               onSetMain={async (p) => {
@@ -603,7 +614,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
         <div className="workspace" ref={workRef}>
           {showHistory ? (
-            <HistoryView projectId={projectId} readOnly={readOnly} onClose={() => setShowHistory(false)} />
+            <HistoryView projectId={projectId} readOnly={locked} onClose={() => setShowHistory(false)} />
           ) : (
             <>
               {showEditor && (
@@ -621,6 +632,25 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                     <div className="spacer" />
                     {fileEntry?.text && (
                       <>
+                        {!readOnly && (
+                          <select
+                            className={`mode-select ${tracking ? 'suggesting' : ''}`}
+                            value={tracking ? 'suggest' : 'edit'}
+                            disabled={mustSuggest}
+                            title={
+                              isReviewer
+                                ? 'You can suggest changes in this project'
+                                : project.trackAll
+                                  ? 'Track changes is on for everyone in this project'
+                                  : 'Edit directly, or suggest changes for others to accept'
+                            }
+                            aria-label="Editing mode"
+                            onChange={(e) => setSuggesting(e.target.value === 'suggest')}
+                          >
+                            <option value="edit">Editing</option>
+                            <option value="suggest">Suggesting</option>
+                          </select>
+                        )}
                         <button className="ghost small" onClick={startComment} title="Comment on the selection (Ctrl+Shift+C)">
                           <Icon name="comment" size={14} /> Comment
                         </button>
@@ -638,7 +668,10 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                         projectId={projectId}
                         path={file}
                         readOnly={readOnly}
-                        user={{ name: project.me.name, color: project.me.color }}
+                        user={{ id: project.me.id, name: project.me.name, color: project.me.color }}
+                        tracking={tracking}
+                        colorOf={(id) => members.find((m) => m.id === id)?.color ?? '#64748b'}
+                        onChanges={setChanges}
                         prefs={prefs}
                         symbols={{ get: () => symbolsRef.current }}
                         entries={result?.entries ?? []}
@@ -667,6 +700,24 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                         meId={project.me.id}
                         canResolve={!readOnly}
                         isOwner={project.role === 'owner'}
+                        tab={reviewTab}
+                        onTab={setReviewTab}
+                        suggestionCount={changes.length}
+                        suggestions={
+                          <ChangesList
+                            projectId={projectId}
+                            file={file}
+                            changes={changes}
+                            members={members}
+                            meId={project.me.id}
+                            canDecide={!locked}
+                            readOnly={readOnly}
+                            version={comments.length}
+                            onSettle={(ids, accept) => editor.current?.settle(ids, accept)}
+                            onFocus={(c) => editor.current?.selectRange(c.from, c.to)}
+                            onOpenFile={(p) => openFile(p)}
+                          />
+                        }
                         onCancelDraft={() => setDraft(null)}
                         onClose={() => setShowComments(false)}
                         onFocusThread={(c) => {
@@ -764,7 +815,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         <SyncDialog
           projectId={projectId}
           projectName={project.name}
-          readOnly={readOnly}
+          readOnly={locked}
           onClose={() => (setDialog(null), loadSync())}
           onOpenFile={(p) => (setDialog(null), openFile(p))}
           onStatus={setSync}
@@ -779,7 +830,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           tree={tree}
           prefs={prefs}
           setPrefs={setPrefs}
-          readOnly={readOnly}
+          readOnly={locked}
           onClose={() => setDialog(null)}
           onSaved={loadProject}
           session={session}
@@ -865,6 +916,10 @@ function SettingsDialog({
           </select>
         </label>
       </div>
+      <label className="check">
+        <input type="checkbox" checked={project.trackAll} disabled={readOnly} onChange={(e) => save({ trackAll: e.target.checked })} /> Track changes for
+        everyone: every edit becomes a suggestion
+      </label>
       <p className="muted small">BibTeX and Biber run on their own when the document needs them, through latexmk.</p>
       <h3>Editor (this browser)</h3>
       <div className="grid2">

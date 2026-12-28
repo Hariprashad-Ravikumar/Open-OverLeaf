@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { del, post, timeAgo, type Comment } from '../api';
 import { Icon, toastError } from '../components/ui';
 
@@ -13,9 +13,29 @@ interface Props {
   onCancelDraft: () => void;
   onFocusThread: (c: Comment) => void;
   onClose: () => void;
+  /** The suggestions tab, and how many wait. */
+  suggestions: ReactNode;
+  suggestionCount: number;
+  tab: 'changes' | 'comments';
+  onTab: (t: 'changes' | 'comments') => void;
 }
 
-export function CommentsPanel({ projectId, comments, currentFile, draft, meId, canResolve, isOwner, onCancelDraft, onFocusThread, onClose }: Props) {
+export function CommentsPanel({
+  projectId,
+  comments,
+  currentFile,
+  draft,
+  meId,
+  canResolve,
+  isOwner,
+  onCancelDraft,
+  onFocusThread,
+  onClose,
+  suggestions,
+  suggestionCount,
+  tab,
+  onTab,
+}: Props) {
   const [showResolved, setShowResolved] = useState(false);
   const [allFiles, setAllFiles] = useState(false);
   const [text, setText] = useState('');
@@ -44,76 +64,91 @@ export function CommentsPanel({ projectId, comments, currentFile, draft, meId, c
   return (
     <div className="comments-panel">
       <div className="panel-head">
-        <span>Comments</span>
-        <button className="icon-btn" onClick={onClose} aria-label="Close comments">
+        <div className="review-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'changes'} className={tab === 'changes' ? 'active' : ''} onClick={() => onTab('changes')}>
+            Suggestions{suggestionCount > 0 && <span className="count">{suggestionCount}</span>}
+          </button>
+          <button role="tab" aria-selected={tab === 'comments'} className={tab === 'comments' ? 'active' : ''} onClick={() => onTab('comments')}>
+            Comments
+          </button>
+        </div>
+        <button className="icon-btn" onClick={onClose} aria-label="Close review panel">
           <Icon name="close" />
         </button>
       </div>
-      <div className="comment-filters">
-        <label className="check small">
-          <input type="checkbox" checked={allFiles} onChange={(e) => setAllFiles(e.target.checked)} /> All files
-        </label>
-        <label className="check small">
-          <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Resolved
-        </label>
-      </div>
-      {draft && (
-        <div className="comment-thread draft">
-          <blockquote>{draft.quote}</blockquote>
-          <textarea
-            autoFocus
-            rows={3}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Add a comment"
-            onKeyDown={async (e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
-                if (await send(text, draft)) {
-                  setText('');
-                  onCancelDraft();
-                }
-              }
-            }}
-          />
-          <div className="row end">
-            <button className="ghost small" onClick={onCancelDraft}>
-              Cancel
-            </button>
-            <button
-              className="primary small"
-              disabled={!text.trim()}
-              onClick={async () => {
-                if (await send(text, draft)) {
-                  setText('');
-                  onCancelDraft();
-                }
-              }}
-            >
-              Comment
-            </button>
-          </div>
-        </div>
-      )}
-      <div className="comment-list">
-        {threads.length === 0 && !draft && (
-          <p className="muted small pad">No comments here. Select text and press the comment button (or Ctrl+Shift+C) to start one.</p>
-        )}
-        {threads.map((t) => (
-          <Thread
-            key={t[0].threadId}
-            thread={t}
-            projectId={projectId}
-            meId={meId}
-            canResolve={canResolve}
-            isOwner={isOwner}
-            showFile={allFiles}
-            send={send}
-            onFocus={() => onFocusThread(t[0])}
-          />
-        ))}
-      </div>
+      {tab === 'changes' ? suggestions : commentsView()}
     </div>
   );
+
+  function commentsView() {
+    return (
+      <>
+        <div className="comment-filters">
+          <label className="check small">
+            <input type="checkbox" checked={allFiles} onChange={(e) => setAllFiles(e.target.checked)} /> All files
+          </label>
+          <label className="check small">
+            <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Resolved
+          </label>
+        </div>
+        {draft && (
+          <div className="comment-thread draft">
+            <blockquote>{draft.quote}</blockquote>
+            <textarea
+              autoFocus
+              rows={3}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Add a comment"
+              onKeyDown={async (e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
+                  if (await send(text, draft)) {
+                    setText('');
+                    onCancelDraft();
+                  }
+                }
+              }}
+            />
+            <div className="row end">
+              <button className="ghost small" onClick={onCancelDraft}>
+                Cancel
+              </button>
+              <button
+                className="primary small"
+                disabled={!text.trim()}
+                onClick={async () => {
+                  if (await send(text, draft)) {
+                    setText('');
+                    onCancelDraft();
+                  }
+                }}
+              >
+                Comment
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="comment-list">
+          {threads.length === 0 && !draft && (
+            <p className="muted small pad">No comments here. Select text and press the comment button (or Ctrl+Shift+C) to start one.</p>
+          )}
+          {threads.map((t) => (
+            <Thread
+              key={t[0].threadId}
+              thread={t}
+              projectId={projectId}
+              meId={meId}
+              canResolve={canResolve}
+              isOwner={isOwner}
+              showFile={allFiles}
+              send={send}
+              onFocus={() => onFocusThread(t[0])}
+            />
+          ))}
+        </div>
+      </>
+    );
+  }
 }
 
 function Thread({

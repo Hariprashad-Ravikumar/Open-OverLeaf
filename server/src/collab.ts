@@ -9,6 +9,7 @@ import diff from 'fast-diff';
 import type { WebSocket } from 'ws';
 import { writeFileAtomic } from './fsutil.js';
 import { newId } from './security.js';
+import { listChanges, viewWithout } from '../../shared/tracking.js';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -18,11 +19,14 @@ const MSG_QUERY_AWARENESS = 3;
 export const CLOSE_DOC_GONE = 4404;
 export const CLOSE_DOC_REPLACED = 4409;
 export const CLOSE_FORBIDDEN = 4403;
+export const CLOSE_SUGGEST_ONLY = 4410;
 
 export interface ConnUser {
   id: string;
   name: string;
   canWrite: boolean;
+  /** May change the text only through suggestions. */
+  canSuggest?: boolean;
 }
 
 interface Conn {
@@ -49,7 +53,8 @@ export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
     if (op === diff.EQUAL) index += text.length;
     else if (op === diff.DELETE) ytext.delete(index, text.length);
     else {
-      ytext.insert(index, text);
+      // Empty attributes, or text next to someone's suggestion would become part of it.
+      ytext.insert(index, text, {});
       index += text.length;
     }
   }
@@ -68,6 +73,8 @@ class SharedDoc {
   persistTimer: NodeJS.Timeout | null = null;
   firstDirtyAt = 0;
   closed = false;
+  /** Copy of the doc where a reviewer's update is tried before it is let in. */
+  private trial: Y.Doc | null = null;
 
   constructor(
     readonly manager: DocManager,
@@ -94,6 +101,7 @@ class SharedDoc {
   }
 
   private onUpdate(update: Uint8Array, origin: unknown) {
+    if (this.trial) Y.applyUpdate(this.trial, update);
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
     syncProtocol.writeUpdate(enc, update);
@@ -102,6 +110,24 @@ class SharedDoc {
     if (conn) this.manager.hooks.onEdit(this.projectId, conn.user.id);
     if (origin !== 'disk') this.scheduleWrite();
     this.schedulePersist();
+  }
+
+  /** Applies a reviewer's update if, leaving their own suggestions aside, the document stays the same. */
+  suggest(update: Uint8Array, conn: Conn): boolean {
+    if (!this.trial) {
+      this.trial = new Y.Doc();
+      Y.applyUpdate(this.trial, Y.encodeStateAsUpdate(this.ydoc));
+    }
+    const before = viewWithout(this.ydoc, conn.user.id);
+    Y.applyUpdate(this.trial, update);
+    const { pendingStructs, pendingDs } = this.trial.store;
+    if (pendingStructs || pendingDs || viewWithout(this.trial, conn.user.id) !== before) {
+      this.trial.destroy();
+      this.trial = null;
+      return false;
+    }
+    Y.applyUpdate(this.ydoc, update, conn.ws);
+    return true;
   }
 
   broadcast(msg: Uint8Array) {
@@ -187,6 +213,7 @@ class SharedDoc {
     for (const { ws } of this.conns.values()) ws.close(code, reason);
     this.conns.clear();
     this.awareness.destroy();
+    this.trial?.destroy();
     this.ydoc.destroy();
   }
 }
@@ -198,6 +225,8 @@ interface DocIndex {
 export class DocManager {
   private docs = new Map<string, SharedDoc>(); // key: projectId/docId
   private byPath = new Map<string, string>(); // key: projectId\0path -> docId
+
+  private changeCounts = new Map<string, { stamp: number; count: number }>();
 
   constructor(readonly hooks: DocHooks) {}
 
@@ -282,6 +311,35 @@ export class DocManager {
     } catch {
       return null;
     }
+  }
+
+  /** How many suggestions wait in each file, including files nobody has open. */
+  pendingChanges(projectId: string): { path: string; count: number }[] {
+    const out: { path: string; count: number }[] = [];
+    for (const [relPath, docId] of Object.entries(this.readIndex(projectId))) {
+      const open = this.docs.get(this.key(projectId, docId));
+      let count = 0;
+      if (open) count = listChanges(open.ydoc).length;
+      else {
+        try {
+          const file = this.statePath(projectId, docId);
+          const stamp = fs.statSync(file).mtimeMs;
+          const known = this.changeCounts.get(file);
+          if (known?.stamp === stamp) count = known.count;
+          else {
+            const doc = new Y.Doc();
+            Y.applyUpdate(doc, fs.readFileSync(file));
+            count = listChanges(doc).length;
+            doc.destroy();
+            this.changeCounts.set(file, { stamp, count });
+          }
+        } catch {
+          continue;
+        }
+      }
+      if (count) out.push({ path: relPath, count });
+    }
+    return out.sort((a, b) => a.path.localeCompare(b.path));
   }
 
   /** Writes every open doc of a project to disk now. */
@@ -416,7 +474,11 @@ export class DocManager {
       encoding.writeVarUint(enc, MSG_SYNC);
       const subtype = decoding.peekVarUint(dec);
       if (!conn.user.canWrite && subtype !== syncProtocol.messageYjsSyncStep1) {
-        // Viewers may read but their updates are dropped.
+        // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
+        if (!conn.user.canSuggest) return;
+        decoding.readVarUint(dec);
+        const update = decoding.readVarUint8Array(dec);
+        if (update.length > 2 && !doc.suggest(update, conn)) conn.ws.close(CLOSE_SUGGEST_ONLY, 'Reviewers can only suggest changes');
         return;
       }
       syncProtocol.readSyncMessage(dec, enc, doc.ydoc, conn.ws);

@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
+import { yUndoManagerKeymap } from 'y-codemirror.next';
 import { Compartment, EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
   Decoration,
@@ -27,8 +27,10 @@ import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
 import { vim } from '@replit/codemirror-vim';
 import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from './latex';
+import { collab, REVIEW_ORIGIN } from './tracked';
+import { deletionMap, settle, type Change } from '../../../shared/tracking';
 import { get, type Comment, type LogEntry } from '../api';
-import { Spinner } from '../components/ui';
+import { Spinner, toast } from '../components/ui';
 
 export interface EditorPrefs {
   fontSize: number;
@@ -45,13 +47,19 @@ export interface CodeEditorHandle {
   text(): string;
   focus(): void;
   insert(text: string): void;
+  /** Accepts or rejects suggestions; null means all of them. */
+  settle(ids: string[] | null, accept: boolean): void;
 }
 
 interface Props {
   projectId: string;
   path: string;
   readOnly: boolean;
-  user: { name: string; color: string };
+  user: { id: string; name: string; color: string };
+  /** Edits become suggestions. */
+  tracking: boolean;
+  colorOf: (userId: string) => string;
+  onChanges: (list: Change[]) => void;
   prefs: EditorPrefs;
   symbols: SymbolSource;
   entries: LogEntry[];
@@ -92,6 +100,13 @@ const baseTheme = EditorView.theme({
   '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--text)', borderColor: 'var(--border)' },
   '.cm-searchMatch': { backgroundColor: 'var(--search-match)' },
   '.cm-ySelectionInfo': { fontFamily: 'var(--sans)', fontSize: '11px', padding: '1px 4px', opacity: '1', borderRadius: '3px 3px 3px 0' },
+  '.cm-suggested': {
+    color: 'color-mix(in srgb, var(--who) 78%, var(--text))',
+    backgroundColor: 'color-mix(in srgb, var(--who) 11%, transparent)',
+    borderBottom: '2px solid var(--who)',
+  },
+  '.cm-suggested span': { color: 'inherit' },
+  '.cm-struck': { color: 'color-mix(in srgb, var(--who) 65%, var(--text-muted))', textDecorationColor: 'var(--who)', textDecorationThickness: '1.5px' },
   '.cm-comment-mark': { backgroundColor: 'var(--comment-bg)', borderBottom: '2px solid var(--comment-line)' },
 });
 
@@ -179,6 +194,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       view.dispatch(view.state.replaceSelection(text));
       view.focus();
     },
+    settle(ids, accept) {
+      const y = yref.current;
+      if (y) y.ydoc.transact(() => settle(y.ydoc, ids, accept), REVIEW_ORIGIN);
+    },
   }));
 
   // Open the shared document and the editor.
@@ -221,6 +240,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
               } else if (!disposed) provider?.connect();
             })
             .catch(() => {});
+        } else if (event.code === 4410) {
+          // The server refused an edit that was not a suggestion. Start again from its copy.
+          provider?.disconnect();
+          toast('Reviewers can suggest changes, not edit directly. The file was reloaded.', 'error');
+          setReopen((n) => n + 1);
         } else if (event.code === 4404 || event.code === 4403) {
           provider?.disconnect();
           propsRef.current.onGone(event.reason || 'The file was removed');
@@ -232,7 +256,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       });
       if (disposed) return;
 
-      const undoManager = new Y.UndoManager(ytext);
+      const undoManager = new Y.UndoManager([ytext, deletionMap(ydoc)]);
       const c = compartments.current;
       const p = propsRef.current;
       const extensions: Extension[] = [
@@ -270,7 +294,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           ...yUndoManagerKeymap,
           indentWithTab,
         ]),
-        yCollab(ytext, provider!.awareness, { undoManager }),
+        collab(ytext, provider!.awareness, undoManager, {
+          tracking: () => (propsRef.current.tracking ? { id: propsRef.current.user.id, name: propsRef.current.user.name } : null),
+          color: (id) => propsRef.current.colorOf(id),
+          onChanges: (list) => !disposed && propsRef.current.onChanges(list),
+        }),
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),

@@ -300,8 +300,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       if (!link) throw new HttpError(404, 'This invite link is no longer valid');
       const current = core.role(link.project_id, req.user!.id);
       if (!current) db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(link.project_id, req.user!.id, link.role);
-      else if (current === 'viewer' && link.role === 'editor')
-        db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run('editor', link.project_id, req.user!.id);
+      else if (current !== 'owner' && RANK[link.role] > RANK[current])
+        db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run(link.role, link.project_id, req.user!.id);
       core.events.emit(link.project_id, { type: 'members' });
       return { id: link.project_id };
     }),
@@ -335,6 +335,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         role,
         mainFile: project.main_file,
         compiler: project.compiler,
+        trackAll: !!project.track_all,
         remote: project.remote_url,
         branch: project.remote_branch,
         tree: core.tree(project.id),
@@ -480,6 +481,11 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
+  P.get(
+    '/changes',
+    h((req) => (read(req), core.docs.pendingChanges(pid(req)))),
+  );
+
   // ---------------- compile
   const compileSummary = (r: Awaited<ReturnType<Workspace['compile']>>) => ({
     status: r.status,
@@ -613,7 +619,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       own(req);
-      const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
+      const role = inviteRole(req.body?.role);
       const user = db.prepare('SELECT * FROM users WHERE username = ?').get(str(req.body?.username, 'username').trim()) as UserRow | undefined;
       if (!user) throw new HttpError(404, 'No account has that username on this server');
       if (core.role(pid(req), user.id)) throw new HttpError(409, 'That person is already in the project');
@@ -628,7 +634,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       own(req);
-      const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
+      const role = inviteRole(req.body?.role);
       const r = core.role(pid(req), String(req.params.userId));
       if (!r || r === 'owner') throw new HttpError(400, 'Cannot change that member');
       db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run(role, pid(req), String(req.params.userId));
@@ -661,7 +667,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       own(req);
-      const role = req.body?.role === 'viewer' ? 'viewer' : 'editor';
+      const role = inviteRole(req.body?.role);
       db.prepare('DELETE FROM share_links WHERE project_id = ? AND role = ?').run(pid(req), role);
       const token = newId(18);
       db.prepare('INSERT INTO share_links (token, project_id, role, created_at) VALUES (?, ?, ?, ?)').run(token, pid(req), role, Date.now());
@@ -737,7 +743,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/comments/:threadId/resolve',
     json,
     h((req) => {
-      write(req);
+      if (read(req).role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
       db.prepare('UPDATE comments SET resolved = ? WHERE project_id = ? AND thread_id = ?').run(
         req.body?.resolved === false ? 0 : 1,
         pid(req),
@@ -891,6 +897,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   });
 
   return app;
+}
+
+const RANK: Record<Role, number> = { viewer: 0, reviewer: 1, editor: 2, owner: 3 };
+
+function inviteRole(v: unknown): Role {
+  return v === 'viewer' || v === 'reviewer' ? v : 'editor';
 }
 
 function safeName(s: string): string {

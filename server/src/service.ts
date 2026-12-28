@@ -156,6 +156,7 @@ export class Workspace {
     const role = this.role(projectId, user.id);
     if (!role) throw new HttpError(404, 'Project not found');
     if (need === 'write' && role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
+    if (need === 'write' && role === 'reviewer') throw new HttpError(403, 'Reviewers can comment and suggest changes, but not do this');
     if (need === 'own' && role !== 'owner') throw new HttpError(403, 'Only the owner can do that');
     return { project, role };
   }
@@ -311,7 +312,7 @@ export class Workspace {
     rmrf(this.buildDir(projectId));
   }
 
-  updateSettings(projectId: string, patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean }) {
+  updateSettings(projectId: string, patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean }) {
     if (patch.name !== undefined) {
       const name = String(patch.name).trim().slice(0, 150);
       if (!name) throw new HttpError(400, 'Name cannot be empty');
@@ -323,6 +324,7 @@ export class Workspace {
       this.db.prepare('UPDATE projects SET compiler = ? WHERE id = ?').run(patch.compiler, projectId);
     }
     if (patch.autoSync !== undefined) this.db.prepare('UPDATE projects SET auto_sync = ? WHERE id = ?').run(patch.autoSync ? 1 : 0, projectId);
+    if (patch.trackAll !== undefined) this.db.prepare('UPDATE projects SET track_all = ? WHERE id = ?').run(patch.trackAll ? 1 : 0, projectId);
     this.events.emit(projectId, { type: 'settings' });
   }
 

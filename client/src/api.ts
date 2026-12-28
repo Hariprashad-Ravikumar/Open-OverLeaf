@@ -64,20 +64,23 @@ export interface TreeEntry {
   text: boolean;
 }
 
+export type Role = 'owner' | 'editor' | 'reviewer' | 'viewer';
+
 export interface Member {
   id: string;
   username: string;
   name: string;
-  role: 'owner' | 'editor' | 'viewer';
+  role: Role;
   color: string;
 }
 
 export interface ProjectInfo {
   id: string;
   name: string;
-  role: 'owner' | 'editor' | 'viewer';
+  role: Role;
   mainFile: string;
   compiler: string;
+  trackAll: boolean;
   remote: string | null;
   branch: string | null;
   tree: TreeEntry[];

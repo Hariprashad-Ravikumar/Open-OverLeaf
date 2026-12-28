@@ -69,7 +69,7 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
           ws.close(CLOSE_DOC_REPLACED, 'Reopen the file');
           return;
         }
-        core.docs.attach(doc, ws, { id: user.id, name: user.name, canWrite: role !== 'viewer' });
+        core.docs.attach(doc, ws, { id: user.id, name: user.name, canWrite: role === 'owner' || role === 'editor', canSuggest: role === 'reviewer' });
         return;
       }
       ws.close(1008, 'Unknown channel');

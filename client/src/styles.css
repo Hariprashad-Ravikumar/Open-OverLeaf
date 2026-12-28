@@ -1820,3 +1820,71 @@ details summary {
   padding: 8px;
   border-top: 1px solid var(--border);
 }
+
+/* ------------------------------------------------------------------ suggestions */
+.review-tabs {
+  display: flex;
+  gap: 2px;
+}
+.review-tabs button {
+  border: none;
+  background: none;
+  padding: 4px 8px;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-radius: 6px;
+}
+.review-tabs button.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.review-tabs .count {
+  margin-left: 6px;
+}
+.review-all {
+  margin-bottom: 10px;
+}
+.change-card .comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.change-text {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.change-text del {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  margin-right: 5px;
+}
+.change-text ins {
+  color: var(--ok);
+  background: var(--ok-bg);
+  text-decoration: none;
+}
+.change-card .row {
+  margin: 8px 0 0;
+}
+.other-files {
+  padding: 4px 6px;
+}
+.other-files button {
+  display: block;
+  padding: 3px 0;
+}
+.mode-select {
+  width: auto;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.mode-select.suggesting {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  font-weight: 600;
+}

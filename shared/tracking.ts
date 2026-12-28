@@ -1,0 +1,356 @@
+import * as Y from 'yjs';
+
+/**
+ * Tracked changes on a shared document.
+ *
+ * The text people see and compile always has every suggestion applied. Suggested insertions
+ * are ordinary text carrying an `ins` formatting mark, so Yjs keeps the mark attached while
+ * others type around it. Suggested deletions are taken out of the text and kept in a Y.Map,
+ * with a position that follows the text, so they can be shown struck through or put back.
+ */
+export interface Mark {
+  id: string;
+  /** User id. */
+  u: string;
+  /** Name at the time, for people who later leave the project. */
+  n: string;
+  t: number;
+}
+
+export interface Run {
+  s: string;
+  ins?: Mark;
+}
+
+export interface Deletion extends Mark {
+  pos: unknown;
+  runs: Run[];
+  /** Other people's suggested deletions that sat inside this one: [id, offset in the removed text]. */
+  inner?: [string, number][];
+}
+
+export interface TrackedUser {
+  id: string;
+  name: string;
+}
+
+export interface Change {
+  /** The insertion and deletion ids this entry covers. */
+  ids: string[];
+  kind: 'insert' | 'delete' | 'replace';
+  from: number;
+  to: number;
+  inserted: string;
+  deleted: string;
+  user: string;
+  name: string;
+  time: number;
+}
+
+export interface Edit {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+const content = (doc: Y.Doc) => doc.getText('content');
+export const deletionMap = (doc: Y.Doc) => doc.getMap<Deletion>('deletions');
+
+const newMarkId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+function push(runs: Run[], s: string, ins?: Mark) {
+  if (!s) return;
+  const last = runs[runs.length - 1];
+  if (last && last.ins?.id === ins?.id && last.ins?.u === ins?.u) last.s += s;
+  else runs.push(ins ? { s, ins } : { s });
+}
+
+/** The text as runs that share the same insertion mark. */
+export function readRuns(doc: Y.Doc): Run[] {
+  const runs: Run[] = [];
+  for (const d of content(doc).toDelta() as { insert: unknown; attributes?: { ins?: Mark } }[]) {
+    if (typeof d.insert === 'string') push(runs, d.insert, d.attributes?.ins ?? undefined);
+  }
+  return runs;
+}
+
+export function hasInsertions(doc: Y.Doc): boolean {
+  return readRuns(doc).some((r) => r.ins);
+}
+
+/** Suggested deletions with their current place in the text, in reading order. */
+export function readDeletions(doc: Y.Doc): { id: string; index: number; del: Deletion }[] {
+  const out: { id: string; index: number; del: Deletion }[] = [];
+  deletionMap(doc).forEach((del, id) => {
+    if (!del || !Array.isArray(del.runs)) return;
+    out.push({ id, index: positionOf(doc, del.pos), del });
+  });
+  return out.sort((a, b) => a.index - b.index || (a.id < b.id ? -1 : 1));
+}
+
+function positionOf(doc: Y.Doc, pos: unknown): number {
+  try {
+    const abs = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(pos), doc);
+    return abs ? Math.min(abs.index, content(doc).length) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Sticks to the character on the left, so a replacement typed here lands after the struck text. */
+const anchorAt = (doc: Y.Doc, index: number) => Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(content(doc), index, -1));
+
+function sliceRuns(runs: Run[], from: number, to: number): Run[] {
+  const out: Run[] = [];
+  let i = 0;
+  for (const r of runs) {
+    const a = Math.max(from, i);
+    const b = Math.min(to, i + r.s.length);
+    if (a < b) push(out, r.s.slice(a - i, b - i), r.ins);
+    i += r.s.length;
+    if (i >= to) break;
+  }
+  return out;
+}
+
+const markAt = (runs: Run[], index: number) => (index < 0 ? undefined : sliceRuns(runs, index, index + 1)[0]?.ins);
+
+/** Inserts text with exactly the given mark. Without attributes Yjs would copy the neighbour's. */
+const put = (text: Y.Text, index: number, s: string, ins?: Mark) => text.insert(index, s, ins ? { ins } : {});
+
+/** Applies plain edits. Typing inside someone's insertion stays part of that insertion. */
+export function applyPlain(doc: Y.Doc, edits: Edit[], marked: boolean): void {
+  const text = content(doc);
+  let adj = 0;
+  for (const e of edits) {
+    const at = e.from + adj;
+    if (e.to > e.from) text.delete(at, e.to - e.from);
+    if (e.insert) {
+      let ins: Mark | undefined;
+      if (marked) {
+        const runs = readRuns(doc);
+        const left = markAt(runs, at - 1);
+        if (left && left.id === markAt(runs, at)?.id) ins = left;
+      }
+      put(text, at, e.insert, ins);
+    }
+    adj += e.insert.length - (e.to - e.from);
+  }
+}
+
+/** Applies edits as suggestions by `user`. */
+export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now = Date.now()): void {
+  const text = content(doc);
+  const map = deletionMap(doc);
+  let adj = 0;
+  for (const e of edits) {
+    const from = e.from + adj;
+    const to = e.to + adj;
+    if (to > from) {
+      const runs = readRuns(doc);
+      const removed = sliceRuns(runs, from, to);
+      if (removed.some((r) => r.ins?.u !== user.id)) {
+        // Neighbouring deletions by the same person become one, in reading order.
+        const near = readDeletions(doc).filter((d) => d.index >= from && d.index <= to);
+        // One that sits inside someone else's struck text can't be merged; it stays its own entry.
+        const nested = new Set(near.flatMap((d) => (d.del.u === user.id ? [] : (d.del.inner ?? []).map(([id]) => id))));
+        const mine = near.filter((d) => d.del.u === user.id && !nested.has(d.id));
+        const held = new Set(mine.flatMap((d) => (d.del.inner ?? []).map(([id]) => id)));
+        const kept: Run[] = [];
+        const inner: [string, number][] = [];
+        const size = () => kept.reduce((n, r) => n + r.s.length, 0);
+        let i = from;
+        const takeUpTo = (end: number) => {
+          // Someone's own suggested text just goes away.
+          for (const r of sliceRuns(runs, i, end)) if (r.ins?.u !== user.id) push(kept, r.s, r.ins);
+          i = Math.max(i, end);
+        };
+        // At one position the person's own struck text comes first, then what others struck later.
+        for (const d of [...near].sort((a, b) => a.index - b.index || Number(b.del.u === user.id) - Number(a.del.u === user.id))) {
+          if (nested.has(d.id)) continue;
+          takeUpTo(d.index);
+          if (d.del.u === user.id) {
+            const start = size();
+            for (const [id, off] of d.del.inner ?? []) inner.push([id, start + off]);
+            for (const r of d.del.runs) push(kept, r.s, r.ins);
+          } else if (!held.has(d.id)) inner.push([d.id, size()]);
+        }
+        takeUpTo(to);
+        text.delete(from, to - from);
+        const id = mine[0]?.id ?? newMarkId();
+        for (const d of mine.slice(1)) map.delete(d.id);
+        map.set(id, { id, u: user.id, n: user.name, t: now, pos: anchorAt(doc, from), runs: kept, ...(inner.length ? { inner } : {}) });
+      } else {
+        text.delete(from, to - from);
+      }
+    }
+    if (e.insert) {
+      const runs = readRuns(doc);
+      const left = markAt(runs, from - 1);
+      const right = markAt(runs, from);
+      const own = left?.u === user.id ? left : right?.u === user.id ? right : null;
+      put(text, from, e.insert, own ?? { id: newMarkId(), u: user.id, n: user.name, t: now });
+    }
+    adj += e.insert.length - (e.to - e.from);
+  }
+}
+
+const joinRuns = (runs: Run[]) => runs.map((r) => r.s).join('');
+
+/** Every suggestion in reading order. A deletion with the same person's text right after it reads as one replacement. */
+export function listChanges(doc: Y.Doc): Change[] {
+  const inserts = new Map<string, Change>();
+  let i = 0;
+  for (const r of readRuns(doc)) {
+    if (r.ins) {
+      const c = inserts.get(r.ins.id);
+      if (c) {
+        c.to = i + r.s.length;
+        c.inserted += r.s;
+      } else
+        inserts.set(r.ins.id, {
+          ids: [r.ins.id],
+          kind: 'insert',
+          from: i,
+          to: i + r.s.length,
+          inserted: r.s,
+          deleted: '',
+          user: r.ins.u,
+          name: r.ins.n,
+          time: r.ins.t,
+        });
+    }
+    i += r.s.length;
+  }
+  const out: Change[] = [];
+  for (const { id, index, del } of readDeletions(doc)) {
+    const next = [...inserts.values()].find((c) => c.kind === 'insert' && c.from === index && c.user === del.u);
+    if (next) {
+      next.kind = 'replace';
+      next.ids.unshift(id);
+      next.deleted = joinRuns(del.runs);
+      next.time = Math.max(next.time, del.t);
+    } else out.push({ ids: [id], kind: 'delete', from: index, to: index, inserted: '', deleted: joinRuns(del.runs), user: del.u, name: del.n, time: del.t });
+  }
+  return [...out, ...inserts.values()].sort((a, b) => a.from - b.from);
+}
+
+/** Accepts or rejects suggestions. Pass null for all of them. */
+export function settle(doc: Y.Doc, ids: string[] | null, accept: boolean): void {
+  const text = content(doc);
+  const map = deletionMap(doc);
+  const want = ids && new Set(ids);
+  // Work from the end, so earlier positions stay valid.
+  const spans: { from: number; to: number }[] = [];
+  let i = 0;
+  for (const r of readRuns(doc)) {
+    if (r.ins && (!want || want.has(r.ins.id))) spans.push({ from: i, to: i + r.s.length });
+    i += r.s.length;
+  }
+  const dels = readDeletions(doc).filter((d) => !want || want.has(d.id));
+  if (accept) {
+    for (const s of spans) text.format(s.from, s.to - s.from, { ins: null });
+    for (const d of dels) map.delete(d.id);
+    return;
+  }
+  for (const s of spans.reverse()) text.delete(s.from, s.to - s.from);
+  const todo = new Set(dels.map((d) => d.id));
+  while (todo.size) {
+    const left = readDeletions(doc).filter((d) => todo.has(d.id));
+    // A deletion made around another one goes back first, so the inner one finds its place again.
+    const inside = new Set(left.flatMap((d) => (d.del.inner ?? []).map(([id]) => id)));
+    const d = left.find((x) => !inside.has(x.id)) ?? left[0];
+    if (!d) break;
+    todo.delete(d.id);
+    map.delete(d.id);
+    // Still struck by someone else around it: the text goes back into their deletion, in its place.
+    const outer = readDeletions(doc).find((x) => x.del.inner?.some(([id]) => id === d.id));
+    if (outer) {
+      const spot = outer.del.inner!.find(([id]) => id === d.id)![1];
+      const back = d.del.runs.filter((r) => !(r.ins && (!want || want.has(r.ins.id))));
+      const size = joinRuns(back).length;
+      const joined: Run[] = [];
+      for (const r of [...sliceRuns(outer.del.runs, 0, spot), ...back, ...sliceRuns(outer.del.runs, spot, Infinity)]) push(joined, r.s, r.ins);
+      const inner: [string, number][] = [];
+      let passed = false;
+      for (const [id, off] of outer.del.inner!) {
+        if (id === d.id) {
+          passed = true;
+          for (const [i2, o2] of d.del.inner ?? []) inner.push([i2, spot + Math.min(o2, size)]);
+        } else inner.push([id, passed ? off + size : off]);
+      }
+      map.set(outer.id, { ...outer.del, runs: joined, inner });
+      continue;
+    }
+    let at = d.index;
+    let offset = 0;
+    const moved: { offset: number; at: number }[] = [];
+    for (const r of d.del.runs) {
+      moved.push({ offset, at });
+      offset += r.s.length;
+      // Rejecting both the deletion and the insertion it removed leaves nothing to put back.
+      if (r.ins && (!want || want.has(r.ins.id))) continue;
+      put(text, at, r.s, r.ins);
+      at += r.s.length;
+      moved[moved.length - 1].at = at - r.s.length;
+    }
+    moved.push({ offset, at });
+    for (const [id, off] of d.del.inner ?? []) {
+      const other = map.get(id);
+      if (!other) continue;
+      const k = moved.findLastIndex((m) => m.offset <= off);
+      const target = Math.min(moved[k].at + (off - moved[k].offset), moved[k + 1]?.at ?? at);
+      if (positionOf(doc, other.pos) !== target) map.set(id, { ...other, pos: anchorAt(doc, target) });
+    }
+  }
+}
+
+/**
+ * The document as it would read without this user's own suggestions. A reviewer's edits must
+ * leave this unchanged; the server compares it before and after each of their updates.
+ */
+export function viewWithout(doc: Y.Doc, userId: string): string {
+  const raw = content(doc).toDelta() as { insert: unknown; attributes?: { ins?: Mark } }[];
+  if (raw.some((d) => typeof d.insert !== 'string')) return 'embedded object';
+  const runs = readRuns(doc);
+  const all = readDeletions(doc);
+  const out: Run[] = [];
+  let length = 0;
+  const add = (rs: Run[]) => {
+    for (const r of rs) {
+      if (r.ins?.u === userId) continue;
+      push(out, r.s, r.ins);
+      length += r.s.length;
+    }
+  };
+  const held = new Map<string, number>();
+  const others: [string, number, unknown][] = [];
+  const byId = new Map(all.map((d) => [d.id, d.del]));
+  // Own deletions that sit inside someone else's, which in turn sits inside an own one.
+  const nestedIn = (otherId: string) => (byId.get(otherId)?.inner ?? []).filter(([id]) => byId.get(id)?.u === userId).map(([id]) => id);
+  const nested = new Set(all.flatMap((d) => (d.del.u === userId ? (d.del.inner ?? []).flatMap(([id]) => nestedIn(id)) : [])));
+  const restore = (del: Deletion) => {
+    let done = 0;
+    for (const [id, off] of del.inner ?? []) {
+      add(sliceRuns(del.runs, done, off));
+      done = off;
+      held.set(id, length);
+      for (const k of nestedIn(id)) restore(byId.get(k)!);
+    }
+    add(sliceRuns(del.runs, done, Infinity));
+  };
+  let i = 0;
+  for (const d of [...all].sort((a, b) => a.index - b.index || Number(b.del.u === userId) - Number(a.del.u === userId))) {
+    if (nested.has(d.id)) continue;
+    add(sliceRuns(runs, i, d.index));
+    i = d.index;
+    if (d.del.u === userId) restore(d.del);
+    else {
+      const { pos: _pos, inner: _inner, ...rest } = d.del;
+      others.push([d.id, held.get(d.id) ?? length, rest]);
+    }
+  }
+  add(sliceRuns(runs, i, Infinity));
+  others.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  return JSON.stringify([out, others, [...doc.share.keys()].filter((k) => k !== 'content' && k !== 'deletions')]);
+}
