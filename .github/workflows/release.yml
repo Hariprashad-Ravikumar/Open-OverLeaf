@@ -31,6 +31,8 @@ jobs:
   image:
     needs: version
     strategy:
+      # One at a time. Two first pushes to a new package at the same moment can be refused.
+      max-parallel: 1
       matrix:
         include:
           - { arch: amd64, runner: ubuntu-latest }
@@ -110,3 +112,7 @@ jobs:
           gh release view "v$VERSION" > /dev/null 2>&1 || gh release create "v$VERSION" --verify-tag --notes ""
           gh release edit "v$VERSION" --title "Open-OverLeaf $VERSION" --notes-file "docs/releases/$VERSION.md"
           gh release upload "v$VERSION" open-overleaf-*.tgz --clobber
+
+  check:
+    needs: publish
+    uses: ./.github/workflows/install-check.yml

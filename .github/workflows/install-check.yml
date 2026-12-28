@@ -1,0 +1,21 @@
+name: Install check
+
+# Installs the published release the way the README says, without signing in, and compiles three templates.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the published image
+        run: docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data ghcr.io/hariprashad-ravikumar/open-overleaf
+      - run: node scripts/smoke.mjs http://127.0.0.1:3210

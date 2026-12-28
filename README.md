@@ -10,15 +10,19 @@ It is free and open source under the MIT license. Nothing is paid or locked.
 
 ## Try it
 
-With Docker, which brings its own TeX Live:
+With Docker, which brings its own TeX Live (the image is about 3 GB):
 
 ```bash
-git clone https://github.com/Hariprashad-Ravikumar/Open-OverLeaf.git
-cd Open-OverLeaf
-docker compose up -d
+docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data ghcr.io/hariprashad-ravikumar/open-overleaf
 ```
 
-Then open <http://localhost:3210> and create the first account. The first build takes several minutes, because the image holds about 3 GB of mostly TeX packages. If you already have Node.js and TeX on your computer, [running it from source](#from-source) is quicker.
+Then open <http://localhost:3210> and create the first account.
+
+Or, if you already have Node.js 22.13 or newer and TeX on your computer, start it with one command and no account:
+
+```bash
+npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.1.0/open-overleaf-0.1.0.tgz --single-user --open
+```
 
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
 
@@ -95,7 +99,7 @@ Choose Overleaf if you want the established project or a hosted service. Open-Ov
 
 ### Docker (recommended)
 
-The image includes TeX Live, so nothing else needs installing.
+The [published image](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/pkgs/container/open-overleaf) runs on Intel, AMD and 64-bit ARM machines, including Macs with Apple silicon. The command under [Try it](#try-it) is all you need. To build the image yourself:
 
 ```bash
 git clone https://github.com/Hariprashad-Ravikumar/Open-OverLeaf.git
@@ -103,7 +107,7 @@ cd Open-OverLeaf
 docker compose up -d
 ```
 
-Open <http://localhost:3210> and create the first account. It becomes the admin.
+Open <http://localhost:3210> and create the first account. It becomes the admin. To update, pull the new image and start a new container with the same `ool-data` volume.
 
 Without Compose:
 
