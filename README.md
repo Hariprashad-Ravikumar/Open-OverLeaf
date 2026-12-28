@@ -227,7 +227,7 @@ Set `OPEN_OVERLEAF_SYNC_DIR` to a folder on the server, for example one inside D
 With Docker, mount the folder first:
 
 ```bash
-docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data \\
+docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data \
   -v ~/Dropbox/Papers:/sync -e OPEN_OVERLEAF_SYNC_DIR=/sync ghcr.io/hariprashad-ravikumar/open-overleaf
 ```
 
