@@ -1119,6 +1119,10 @@ label.check input,
   position: relative;
   background: var(--editor-bg);
 }
+.code-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
 .code-editor .cm-editor {
   height: 100%;
 }

@@ -23,6 +23,11 @@
   "bin": {
     "open-overleaf": "bin/open-overleaf.js"
   },
+  "files": [
+    "bin",
+    "dist",
+    "templates"
+  ],
   "engines": {
     "node": ">=22.13"
   },

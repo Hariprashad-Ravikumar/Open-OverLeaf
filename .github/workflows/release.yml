@@ -1,0 +1,109 @@
+name: Release
+
+# Pushing a tag like v0.1.0 publishes the container image and a GitHub release.
+# Running it by hand from the Actions tab builds and tests everything and publishes nothing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/hariprashad-ravikumar/open-overleaf
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $version in package.json" && exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.version.outputs.version }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: |
+          docker build -t "$IMAGE:$TAG" \
+            --label org.opencontainers.image.source=https://github.com/Hariprashad-Ravikumar/Open-OverLeaf \
+            --label org.opencontainers.image.description="Self-hosted LaTeX editor with live PDF preview, real-time co-editing and GitHub sync" \
+            --label org.opencontainers.image.licenses=MIT \
+            --label org.opencontainers.image.version="${{ needs.version.outputs.version }}" .
+          docker image ls "$IMAGE"
+      - name: Start it and compile three templates
+        run: |
+          docker run -d --name open-overleaf -p 3210:3210 "$IMAGE:$TAG"
+          node scripts/smoke.mjs http://127.0.0.1:3210
+      - if: failure()
+        run: docker logs open-overleaf
+      - name: Push the image
+        if: github.ref_type == 'tag'
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$TAG"
+
+  package:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build && npm pack
+      - name: Run the package the way the README says
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 &
+          cd "$RUNNER_TEMP"
+          npx --yes "http://127.0.0.1:8000/open-overleaf-${{ needs.version.outputs.version }}.tgz" --single-user &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:3210/api/status && break; sleep 1; done
+          curl -sf http://127.0.0.1:3210/ | grep -q '<div id="root">'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: open-overleaf-*.tgz
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [version, image, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+      - name: Join the two images under one tag
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+      - name: Create the release
+        run: gh release create "v$VERSION" open-overleaf-*.tgz --title "Open-OverLeaf $VERSION" --notes-file "docs/releases/$VERSION.md"

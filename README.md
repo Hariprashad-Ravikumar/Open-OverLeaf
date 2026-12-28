@@ -6,7 +6,21 @@ It is free and open source under the MIT license. Nothing is paid or locked.
 
 > Open-OverLeaf is an independent project. It is not affiliated with or endorsed by Overleaf. Overleaf is a trademark of its owner, and the name is used here only to say what this project is an alternative to. Open-OverLeaf shares no code with Overleaf.
 
-![The Open-OverLeaf editor: LaTeX source on the left, the compiled PDF on the right](docs/screenshots/editor-light.png)
+![Two people edit the same LaTeX paper in Open-OverLeaf, then compile it and the PDF updates](docs/screenshots/demo.gif)
+
+## Try it
+
+With Docker, which brings its own TeX Live:
+
+```bash
+git clone https://github.com/Hariprashad-Ravikumar/Open-OverLeaf.git
+cd Open-OverLeaf
+docker compose up -d
+```
+
+Then open <http://localhost:3210> and create the first account. The first build downloads about 2 GB of TeX packages. If you already have Node.js and TeX on your computer, [running it from source](#from-source) is quicker.
+
+To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
 
 ## Features
 
@@ -60,6 +74,22 @@ Every Open-OverLeaf project is a git repository on the server. The sync button r
 Live editors stay open during a sync. Before git touches the folder, Open-OverLeaf writes every open document to disk and pauses further writes. Afterwards it replays the file changes into the live documents as a Yjs update made from the state at the pause, so whatever people typed while the sync ran is merged in, not lost.
 
 The automatic history snapshots are stored on their own git ref (`refs/open-overleaf/snapshots`), so they never appear in the branch you push. Your co-authors only see the commits you make on purpose.
+
+## How it compares to Overleaf Community Edition
+
+Overleaf has an open-source edition too, public [since 2014](https://www.overleaf.com/blog/sharelatex-is-now-open-source-2014-02-21). According to [Overleaf's own comparison](https://docs.overleaf.com/on-premises/welcome/server-pro-vs.-community-edition), Community Edition does not include comments, track changes or git integration. Those are in the paid Server Pro.
+
+|                      | Open-OverLeaf | Overleaf Community Edition |
+| -------------------- | ------------- | -------------------------- |
+| Real-time co-editing | Yes           | Yes                        |
+| Project history      | Yes           | Yes                        |
+| Comments             | Yes           | No                         |
+| Git and GitHub sync  | Yes           | No                         |
+| Track changes        | No            | No                         |
+| License              | MIT           | AGPL-3.0                   |
+| Open source since    | December 2026 | 2014                       |
+
+Choose Overleaf if you want the established project or a hosted service. Open-OverLeaf fits best when you and your co-authors already keep papers in git.
 
 ## Install
 
@@ -179,10 +209,12 @@ Data layout under `OPEN_OVERLEAF_DATA_DIR`:
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 36 tests: compile, SyncTeX, co-editing, restarts, history, two-machine GitHub sync, the browser app
+npm test           # 37 tests: compile, SyncTeX, co-editing, restarts, history, two-machine GitHub sync, the browser app
 npm run typecheck
 npm run format
 ```
+
+`scripts/screenshots.mjs` and `scripts/demo.mjs` make the pictures in this README from a running server.
 
 The tests need TeX Live with latexmk and git on the PATH. The sync tests run two separate Open-OverLeaf servers against one bare repository, the way two co-authors would. The UI tests run the real browser bundle in jsdom against a live server.
 
