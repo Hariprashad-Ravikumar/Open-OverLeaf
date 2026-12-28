@@ -96,6 +96,8 @@ sub ool_index {
   my ($name, $dir) = fileparse($base);
   my $back = getcwd();
   chdir $dir or return 1;
+  # makeindex refuses its own installed style files in paranoid mode. The names here are fixed, so this is safe.
+  local $ENV{openin_any} = 'r';
   my $code = system('makeindex', '-s', $style eq '' ? "$name.ist" : $style, '-t', "$name.$log", '-o', "$name.$to", "$name.$from");
   chdir $back;
   return $code ? 1 : 0;
