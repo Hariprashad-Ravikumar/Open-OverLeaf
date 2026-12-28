@@ -309,6 +309,10 @@ export class Workspace {
     for (const e of walk(this.dir(projectId)))
       if (e.type === 'file') writeFileAtomic(path.join(dir, e.path), fs.readFileSync(path.join(this.dir(projectId), e.path)));
     this.db.prepare('UPDATE projects SET compiler = ? WHERE id = ?').run(src.compiler, copy.id);
+    // Keeps suggestions as suggestions. Without this the copy would read as if all were accepted.
+    for (const d of this.docs.loadedDocs(projectId)) d.persist();
+    const live = path.join(this.stateDir(projectId), 'ydocs');
+    if (fs.existsSync(live)) fs.cpSync(live, path.join(this.stateDir(copy.id), 'ydocs'), { recursive: true });
     await G.commitAll(dir, `Copy of ${src.name}`, this.authorFor(user));
     return this.project(copy.id);
   }
@@ -599,8 +603,9 @@ export class Workspace {
     return [...list, ...(await G.entriesFor(this.dir(projectId), missing))].map((e) => ({ ...e, name: names.get(e.sha) ?? null }));
   }
 
-  nameVersion(projectId: string, user: UserRow, sha: string, name: string) {
-    if (!/^[0-9a-f]{40}$/.test(sha)) throw new HttpError(400, 'Bad version id');
+  async nameVersion(projectId: string, user: UserRow, sha: string, name: string) {
+    const known = /^[0-9a-f]{40}$/.test(sha) && (await G.git(this.dir(projectId), ['cat-file', '-e', `${sha}^{commit}`], { check: false })).code === 0;
+    if (!known) throw new HttpError(400, 'There is no such version');
     const clean = name.trim().slice(0, 100);
     if (!clean) this.db.prepare('DELETE FROM version_names WHERE project_id = ? AND sha = ?').run(projectId, sha);
     else
@@ -624,8 +629,10 @@ export class Workspace {
       const dir = this.dir(projectId);
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A GitHub merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
       const names = this.activity.get(projectId)?.users;
+      // Whoever typed is the author, not whoever happens to clone.
+      const author = this.user([...(names?.keys() ?? [])][0] ?? '') ?? this.user(this.project(projectId).owner_id) ?? user;
       const by = names?.size ? ` by ${[...names.values()].join(', ')}` : '';
-      if (await G.commitAll(dir, `Edits in Open-OverLeaf${by}`, this.authorFor(user))) this.events.emit(projectId, { type: 'history' });
+      if (await G.commitAll(dir, `Edits in Open-OverLeaf${by}`, this.authorFor(author))) this.events.emit(projectId, { type: 'history' });
     });
   }
 

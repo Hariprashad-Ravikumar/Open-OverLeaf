@@ -106,4 +106,21 @@ test('a version can be named and stays in the list', async () => {
   await ada.call('PUT', `/api/projects/${id}/history/name`, { sha: old.sha, name: 'First draft' });
   const now = await ada.call('GET', `/api/projects/${id}/history?limit=1`);
   assert.equal(now.find((e: any) => e.name)?.name, 'First draft');
+  await assert.rejects(ada.call('PUT', `/api/projects/${id}/history/name`, { sha: 'a'.repeat(40), name: 'x' }), /no such version/);
+});
+
+test('single-user mode needs no token, but refuses other host names', async () => {
+  const one = await startServer({ singleUser: true });
+  const http = await import('node:http');
+  const status = (host: string) =>
+    new Promise<number>((resolve) =>
+      http.get({ port: one.port, host: '127.0.0.1', path: '/api/me', headers: { host } }, (r) => (r.resume(), resolve(r.statusCode!))),
+    );
+  assert.equal(await status(`localhost:${one.port}`), 200);
+  assert.equal(await status('192.168.1.5:3210'), 200);
+  assert.equal(await status('evil.example:3210'), 403);
+  const p = await client(one.base).call('POST', '/api/projects', { name: 'Mine', template: 'blank' });
+  await git(work, 'clone', '-q', `${one.base}/git/${p.id}`, 'mine');
+  assert.ok(fs.existsSync(path.join(work, 'mine/main.tex')));
+  await one.stop();
 });

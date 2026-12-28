@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
 
 jobs:
@@ -20,12 +20,29 @@ jobs:
       - name: Install TeX Live
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex latexmk lmodern
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers latexmk lmodern
       - run: npm ci
       - run: npm run typecheck
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install TeX Live
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk lmodern
+      - run: npm ci && npm run build
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - name: Several people in real browsers
+        run: node scripts/e2e.mjs
 
   docker:
     runs-on: ubuntu-latest
@@ -33,9 +50,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker build -t open-overleaf .
-      - name: Start it and compile three templates
+      - name: Start it, check that compiles are isolated, and compile every template
         run: |
           docker run -d --name open-overleaf -p 3210:3210 open-overleaf
-          node scripts/smoke.mjs http://127.0.0.1:3210
+          EXPECT_SANDBOX=1 node scripts/smoke.mjs http://127.0.0.1:3210
       - if: failure()
         run: docker logs open-overleaf

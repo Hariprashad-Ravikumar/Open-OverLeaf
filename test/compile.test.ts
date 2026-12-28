@@ -126,3 +126,11 @@ test('documents cannot read files outside the project', async () => {
   const text = await (await c.fetchRaw(`/api/projects/${sid}/output.log`)).text();
   assert.ok(!text.includes('SQLite format'), 'database was not read');
 });
+
+test('the journal, conference and CV templates compile without errors', async () => {
+  for (const template of ['revtex', 'ieee', 'cv']) {
+    const { id } = await c.call('POST', '/api/projects', { name: `Test & ${template}`, template });
+    const r = await c.call('POST', `/api/projects/${id}/compile`);
+    assert.equal(r.status, 'success', `${template}: ${JSON.stringify(r.entries.filter((e: any) => e.severity === 'error'))}`);
+  }
+});

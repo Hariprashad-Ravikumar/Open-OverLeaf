@@ -27,11 +27,19 @@ for (let i = 0; i < 60; i++) {
 const status = await call('GET', '/api/status');
 console.log('TeX:', status.tex.version, status.tex.engines);
 if (!status.tex.latexmk) throw new Error('latexmk missing');
+console.log('Compiles isolated:', status.sandboxed);
+if (!status.sandboxed && process.env.EXPECT_SANDBOX) throw new Error('The sandbox does not work here');
 if (status.needsSetup) await call('POST', '/api/setup', { username: 'smoke', password: 'smoke-test-password' });
-for (const template of ['article', 'thesis', 'beamer']) {
+for (const { id: template } of await call('GET', '/api/templates')) {
   const { id } = await call('POST', '/api/projects', { name: `Smoke ${template}`, template });
   const r = await call('POST', `/api/projects/${id}/compile`, {});
   console.log(template, r.status, `${r.pages} pages`, `${r.durationMs} ms`);
   if (r.status !== 'success') throw new Error(`${template} did not compile: ${JSON.stringify(r.entries.slice(0, 3))}`);
 }
+// LuaLaTeX needs the sandbox and its own font list.
+const { id } = await call('POST', '/api/projects', { name: 'Smoke lua', template: 'blank' });
+await call('PATCH', `/api/projects/${id}`, { compiler: 'lualatex' });
+const lua = await call('POST', `/api/projects/${id}/compile`, {});
+console.log('lualatex', lua.status, `${lua.durationMs} ms`);
+if (lua.status !== 'success') throw new Error(`LuaLaTeX failed: ${JSON.stringify(lua.entries.slice(0, 3))}`);
 console.log('Smoke test passed');

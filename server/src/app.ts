@@ -25,6 +25,21 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const sendOptions = { dotfiles: 'allow' as const };
 export const VERSION = '0.1.0';
 
+/** Only our own scripts run, so text in a document can never become one. */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  "connect-src 'self' ws: wss: data: blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
 type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
 
 /** Wraps a handler so thrown errors become JSON responses. */
@@ -47,6 +62,15 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
+
+  if (config.singleUser)
+    app.use((req, res, next) => {
+      // Without a sign-in, a web page could point its own domain at this machine and act as you.
+      const host = req.hostname ?? '';
+      const own = host === 'localhost' || host.endsWith('.localhost') || /^[\d.]+$|^\[?[\da-f:]+\]?$/i.test(host) || config.hosts.includes(host.toLowerCase());
+      if (own) return next();
+      res.status(403).type('text/plain').send(`Single-user mode answers only on localhost or an IP address. To use ${host}, add it to OPEN_OVERLEAF_HOSTS.\n`);
+    });
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -698,9 +722,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.put(
     '/history/name',
     json,
-    h((req) => {
+    h(async (req) => {
       write(req);
-      core.nameVersion(pid(req), req.user!, str(req.body?.sha, 'sha'), String(req.body?.name ?? ''));
+      await core.nameVersion(pid(req), req.user!, str(req.body?.sha, 'sha'), String(req.body?.name ?? ''));
       return { ok: true };
     }),
   );
@@ -998,6 +1022,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     app.use(express.static(clientDir, { index: false, maxAge: '1h' }));
     app.get(/^(?!\/api\/|\/ws\/).*/, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Content-Security-Policy', CSP);
       res.sendFile(path.join(clientDir, 'index.html'), sendOptions);
     });
   }

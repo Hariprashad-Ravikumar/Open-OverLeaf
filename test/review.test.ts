@@ -117,3 +117,12 @@ test('suggestions survive a file being closed and an upload of a new version', a
   const again = await connect(ada);
   assert.equal(listChanges(again.doc)[0].inserted, '% later\n');
 });
+
+test('a copy of a project keeps its suggestions open', async () => {
+  const a = await connect(ada);
+  a.doc.transact(() => applyTracked(a.doc, [{ from: 0, to: 0, insert: '% copy me\n' }], { id: 'ada', name: 'Ada' }));
+  await sleep(50);
+  const n = (await ada.call('GET', `/api/projects/${id}/changes`))[0].count;
+  const copy = await ada.call('POST', `/api/projects/${id}/copy`, { name: 'Copy' });
+  assert.deepEqual(await ada.call('GET', `/api/projects/${copy.id}/changes`), [{ path: 'main.tex', count: n }]);
+});

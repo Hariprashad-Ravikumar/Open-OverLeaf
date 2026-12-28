@@ -227,7 +227,7 @@ export async function history(dir: string, limit = 200): Promise<HistoryEntry[]>
 /** History entries for specific versions, wherever they are. */
 export async function entriesFor(dir: string, shas: string[]): Promise<HistoryEntry[]> {
   const out: HistoryEntry[] = [];
-  for (const s of shas) out.push(...(await logEntries(dir, s, 'snapshot', 1)));
+  for (const s of shas) out.push(...(await logEntries(dir, s, 'snapshot', 1).catch(() => [])));
   return out;
 }
 

@@ -115,7 +115,7 @@ test('first visit asks to create the admin account, then shows projects', async 
   type(labelInput(/^Password/), 'a good password');
   form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
   await until(() => byText('h1', 'All projects'), 'dashboard');
-  assert.match($('.empty').textContent, /No projects yet/);
+  await until(() => /No projects yet/.test($('.empty')?.textContent ?? ''), 'empty project list');
 });
 
 test('a project from a template opens in the editor and compiles by itself', async () => {
