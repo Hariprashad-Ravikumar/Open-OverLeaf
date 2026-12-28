@@ -354,3 +354,39 @@ export function viewWithout(doc: Y.Doc, userId: string): string {
   others.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return JSON.stringify([out, others, [...doc.share.keys()].filter((k) => k !== 'content' && k !== 'deletions')]);
 }
+
+/** Edits that turn one passage into another, word by word, so a rewrite shows as small suggestions. */
+export function wordEdits(from: string, to: string, offset = 0): Edit[] {
+  const split = (s: string) => s.match(/\\[A-Za-z]+|[\p{L}\p{N}]+|\s+|[^\p{L}\p{N}\s]/gu) ?? [];
+  const a = split(from);
+  const b = split(to);
+  if (a.length * b.length > 4_000_000) return [{ from: offset, to: offset + from.length, insert: to }];
+  const w = b.length + 1;
+  const best = new Uint32Array((a.length + 1) * w);
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      best[i * w + j] = a[i] === b[j] ? best[(i + 1) * w + j + 1] + 1 : Math.max(best[(i + 1) * w + j], best[i * w + j + 1]);
+  const edits: Edit[] = [];
+  let pos = offset;
+  let open: Edit | null = null;
+  const change = (del: number, ins: string) => {
+    if (!open) edits.push((open = { from: pos, to: pos, insert: '' }));
+    open.to += del;
+    open.insert += ins;
+    pos += del;
+  };
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      // A lone space between two changed words belongs to one change.
+      if (open && /^\s+$/.test(a[i]) && i + 1 < a.length && j + 1 < b.length && a[i + 1] !== b[j + 1]) change(a[i].length, b[j]);
+      else {
+        pos += a[i].length;
+        open = null;
+      }
+      i++;
+      j++;
+    } else if (j >= b.length || (i < a.length && best[(i + 1) * w + j] >= best[i * w + j + 1])) change(a[i++].length, '');
+    else change(0, b[j++]);
+  }
+  return edits;
+}

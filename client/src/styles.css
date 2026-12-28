@@ -1888,3 +1888,340 @@ details summary {
   border-color: var(--ok);
   font-weight: 600;
 }
+
+/* ------------------------------------------------------------------ format bar and symbols */
+.format-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  flex-shrink: 0;
+}
+.format-bar .seg {
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+.modal .search {
+  width: 100%;
+  max-width: none;
+}
+.format-bar button.small {
+  min-height: 26px;
+}
+.serif {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+.editor-pane {
+  container-type: inline-size;
+}
+@container (max-width: 560px) {
+  .wide-only {
+    display: none;
+  }
+}
+.symbol-palette {
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  flex-shrink: 0;
+}
+.symbol-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.symbol-head .search {
+  margin: 0;
+  width: 170px;
+  flex-shrink: 0;
+}
+.symbol-tabs {
+  display: flex;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.symbol-tabs button {
+  border: none;
+  background: none;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.symbol-tabs button.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+.symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 3px;
+  padding: 0 8px 8px;
+  height: 132px;
+  overflow: auto;
+  align-content: start;
+}
+.symbol-grid button {
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+  font-size: 17px;
+  font-family: 'STIX Two Math', 'Cambria Math', 'Latin Modern Math', Georgia, serif;
+  background: var(--panel-2);
+  border-color: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.symbol-grid button:hover {
+  border-color: var(--accent);
+}
+.symbol-grid .muted {
+  grid-column: 1 / -1;
+}
+
+/* ------------------------------------------------------------------ references, access, writing help */
+.ref-tabs {
+  margin-bottom: 12px;
+}
+.ref-list {
+  max-height: 46vh;
+  overflow: auto;
+}
+.ref-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  padding: 9px 6px;
+  white-space: normal;
+}
+.ref-list button:hover {
+  background: var(--accent-soft);
+}
+.ref-list b,
+.ref-list span {
+  display: block;
+}
+.ref-list code {
+  margin-left: 6px;
+}
+.ref-found {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+label.inline {
+  display: flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.danger-text {
+  color: var(--danger);
+}
+code.token {
+  overflow-wrap: anywhere;
+}
+.assist-text {
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.explain {
+  white-space: pre-wrap;
+}
+.version-name {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ visual editor */
+.cm-visual .cm-scroller {
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Source Serif 4', Georgia, serif;
+  line-height: 1.7;
+}
+.cm-visual .cm-content {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: 18px 26px 40vh;
+  font-size: 1.12em;
+}
+.cm-visual .cm-gutters {
+  display: none !important;
+}
+.cm-visual .cm-line span {
+  color: inherit;
+}
+.cm-visual .cm-line .v-comment,
+.cm-visual .cm-line .v-comment span {
+  color: var(--text-faint);
+  font-style: italic;
+}
+.cm-visual .v-code {
+  font-family: var(--mono);
+  font-size: 0.82em;
+}
+.cm-visual .v-h {
+  font-weight: 700;
+  line-height: 1.35;
+  padding-top: 0.7em;
+}
+.v-h1 {
+  font-size: 1.6em;
+}
+.v-h2 {
+  font-size: 1.38em;
+}
+.v-h3 {
+  font-size: 1.18em;
+}
+.v-h4 {
+  font-size: 1.05em;
+}
+.cm-visual .v-b {
+  font-weight: 700;
+}
+.cm-visual .v-i {
+  font-style: italic;
+}
+.v-u {
+  text-decoration: underline;
+}
+.v-tt {
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+.v-sc {
+  font-variant: small-caps;
+}
+.v-chip {
+  background: var(--accent-soft);
+  color: var(--accent) !important;
+  border-radius: 5px;
+  padding: 0 5px;
+  font-family: var(--sans);
+  font-size: 0.78em;
+  white-space: nowrap;
+}
+.v-chip.v-ref {
+  background: var(--panel-2);
+  color: var(--text-muted) !important;
+}
+.v-chip.v-label {
+  background: none;
+  color: var(--text-faint) !important;
+  border: 1px dashed var(--border-strong);
+}
+.v-chip.v-missing {
+  background: var(--warn-bg);
+  color: var(--warn) !important;
+}
+.v-setup {
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--panel-2);
+  border-radius: 8px;
+  padding: 7px 12px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.v-title {
+  text-align: center;
+  padding: 18px 0 14px;
+}
+.v-title-main {
+  font-size: 1.8em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.v-title-by {
+  color: var(--text-muted);
+  margin-top: 8px;
+}
+.v-env {
+  font-family: var(--sans);
+  font-size: 11px;
+  color: var(--text-faint);
+  min-height: 6px;
+  line-height: 1.6;
+}
+.v-env-end {
+  height: 6px;
+}
+.v-named {
+  font-family: inherit;
+  font-size: 1em;
+  font-weight: 700;
+  color: var(--text);
+}
+.v-auto {
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  padding: 4px 10px;
+  margin: 6px 0;
+}
+.v-math-block {
+  padding: 10px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  cursor: text;
+}
+.v-math-block .katex-display {
+  margin: 0;
+}
+.cm-visual .v-li {
+  padding-left: 1.7em;
+  text-indent: -1.1em;
+}
+.cm-visual .v-li2 {
+  padding-left: 3.2em;
+}
+.cm-visual .v-li3,
+.cm-visual .v-li4 {
+  padding-left: 4.7em;
+}
+.v-item {
+  display: inline-block;
+  min-width: 1.1em;
+  text-indent: 0;
+}
+.v-img {
+  max-width: 100%;
+  max-height: 380px;
+  display: block;
+  margin: 8px auto;
+}
+.v-cap {
+  font-weight: 700;
+}
+.v-caption {
+  font-size: 0.93em;
+}
+.v-table-wrap {
+  overflow-x: auto;
+  padding: 8px 0;
+}
+.v-table {
+  border-collapse: collapse;
+  margin: 0 auto;
+  border-top: 2px solid var(--text);
+  border-bottom: 2px solid var(--text);
+}
+.v-table th {
+  border-bottom: 1px solid var(--text);
+}
+.v-table th,
+.v-table td {
+  padding: 3px 14px;
+  text-align: left;
+}

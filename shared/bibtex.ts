@@ -104,6 +104,7 @@ export function plain(tex: string | undefined): string {
       /\\(ss|ae|AE|oe|OE|o|O|l|L|aa|AA)\b\s?/g,
       (_m, c: string) => ({ ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', aa: 'å', AA: 'Å' })[c] ?? c,
     )
+    .replace(/\\((?:La|Xe|Lua|Bib|pdf)?(?:La)?TeX)(?![A-Za-z])\s*/g, '$1')
     .replace(/\\&/g, '&')
     .replace(/\\[A-Za-z]+\s*/g, '')
     .replace(/[{}$]/g, '')

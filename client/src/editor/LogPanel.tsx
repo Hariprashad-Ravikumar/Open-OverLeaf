@@ -7,9 +7,11 @@ interface Props {
   result: CompileResult | null;
   onJump: (file: string, line: number) => void;
   onClearCache: () => void;
+  /** Asks the model about an error; missing when no model is set up. */
+  onExplain?: (e: LogEntry) => void;
 }
 
-export function LogPanel({ projectId, result, onJump, onClearCache }: Props) {
+export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }: Props) {
   const [tab, setTab] = useState<'issues' | 'raw' | 'console'>('issues');
   const [raw, setRaw] = useState<string | null>(null);
   const [showBoxes, setShowBoxes] = useState(false);
@@ -53,7 +55,8 @@ export function LogPanel({ projectId, result, onJump, onClearCache }: Props) {
           <div className={`log-summary ${result.status}`}>
             {result.status === 'success' && (
               <>
-                Compiled in {(result.durationMs / 1000).toFixed(1)} s{result.pages ? `, ${result.pages} page${result.pages === 1 ? '' : 's'}` : ''}. No errors.
+                {result.part ? `Only ${result.part}: compiled` : 'Compiled'} in {(result.durationMs / 1000).toFixed(1)} s
+                {result.pages ? `, ${result.pages} page${result.pages === 1 ? '' : 's'}` : ''}. No errors.
               </>
             )}
             {result.status === 'failure' && (
@@ -67,7 +70,7 @@ export function LogPanel({ projectId, result, onJump, onClearCache }: Props) {
             )}
           </div>
           {[...errors, ...warnings].map((e, i) => (
-            <Entry key={i} e={e} onJump={onJump} />
+            <Entry key={i} e={e} onJump={onJump} onExplain={e.severity === 'error' ? onExplain : undefined} />
           ))}
           {boxes.length > 0 && (
             <button className="ghost small boxes-toggle" onClick={() => setShowBoxes(!showBoxes)}>
@@ -85,7 +88,7 @@ export function LogPanel({ projectId, result, onJump, onClearCache }: Props) {
   );
 }
 
-function Entry({ e, onJump }: { e: LogEntry; onJump: (file: string, line: number) => void }) {
+function Entry({ e, onJump, onExplain }: { e: LogEntry; onJump: (file: string, line: number) => void; onExplain?: (e: LogEntry) => void }) {
   const [open, setOpen] = useState(false);
   const canJump = !!e.file && !!e.line;
   return (
@@ -100,6 +103,11 @@ function Entry({ e, onJump }: { e: LogEntry; onJump: (file: string, line: number
         )}
       </div>
       {e.hint && <div className="log-hint">{e.hint}</div>}
+      {onExplain && canJump && (
+        <button className="small" onClick={() => onExplain(e)}>
+          <Icon name="wand" size={13} /> Explain and fix
+        </button>
+      )}
       {e.context && (
         <>
           <button className="link small" onClick={() => setOpen(!open)}>

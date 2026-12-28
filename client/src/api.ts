@@ -1,3 +1,5 @@
+import type { Citation } from '../../shared/bibtex';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -53,6 +55,7 @@ export interface Status {
   singleUser: boolean;
   allowSignup: boolean;
   signedIn: boolean;
+  sandboxed: boolean;
   tex: { latexmk: boolean; synctex: boolean; engines: Record<string, boolean>; version: string | null };
 }
 
@@ -81,6 +84,8 @@ export interface ProjectInfo {
   mainFile: string;
   compiler: string;
   trackAll: boolean;
+  ai: boolean;
+  folderSync: { available: boolean; folder: string | null };
   remote: string | null;
   branch: string | null;
   tree: TreeEntry[];
@@ -104,6 +109,8 @@ export interface CompileResult {
   durationMs: number;
   pdf: boolean;
   pages?: number;
+  /** The chapter, when only one was set. */
+  part?: string | null;
   entries: LogEntry[];
   output: string;
 }
@@ -117,6 +124,7 @@ export interface HistoryEntry {
   message: string;
   parent: string | null;
   files: { status: string; path: string }[];
+  name?: string | null;
 }
 
 export interface SyncStatus {
@@ -160,7 +168,7 @@ export interface Comment {
 
 export interface Symbols {
   labels: { name: string; file: string; line: number }[];
-  cites: { key: string; title: string; file: string }[];
+  cites: Citation[];
   commands: string[];
   environments: string[];
   files: string[];

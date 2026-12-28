@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { get, post, timeAgo, type HistoryEntry } from '../api';
+import { api, get, post, timeAgo, type HistoryEntry } from '../api';
 import { Icon, Spinner, toast, toastError } from '../components/ui';
 
 interface Props {
@@ -89,7 +89,7 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
           </button>
         </div>
         <p className="muted small pad">
-          Open-OverLeaf saves a version every few minutes while people edit. Commits come from GitHub syncs. Everything is kept.
+          Open-OverLeaf saves a version every few minutes while people edit. Commits come from GitHub syncs and git pushes. Everything is kept.
         </p>
         {!entries && <Spinner />}
         {groups.map(([label, list]) => (
@@ -108,6 +108,7 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
                   <span className={`kind ${e.kind}`}>{e.kind === 'commit' ? 'commit' : 'saved'}</span>
                   <span className="time">{new Date(e.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
                 </div>
+                {e.name && <div className="version-name">{e.name}</div>}
                 <div className="history-msg">{e.message}</div>
                 <div className="muted small">
                   {e.author} · {e.files.length} file{e.files.length === 1 ? '' : 's'}
@@ -132,6 +133,17 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
               <div className="spacer" />
               {!readOnly && (
                 <>
+                  <button
+                    onClick={async () => {
+                      const name = prompt('Name this version, for example "Sent to the journal". Leave empty to remove the name.', sel.name ?? '');
+                      if (name === null) return;
+                      await api('PUT', `/api/projects/${projectId}/history/name`, { sha: sel.sha, name }).catch(toastError);
+                      setSel({ ...sel, name: name.trim() || null });
+                      load();
+                    }}
+                  >
+                    <Icon name="edit" /> {sel.name ? 'Rename' : 'Name it'}
+                  </button>
                   {file && (
                     <button onClick={() => restore(false)}>
                       <Icon name="restore" /> Restore this file

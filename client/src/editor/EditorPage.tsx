@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { del, get, patch, post, type Comment, type CompileResult, type Member, type ProjectInfo, type Symbols, type SyncStatus, type TreeEntry } from '../api';
+import {
+  del,
+  get,
+  patch,
+  post,
+  type Comment,
+  type CompileResult,
+  type LogEntry,
+  type Member,
+  type ProjectInfo,
+  type Symbols,
+  type SyncStatus,
+  type TreeEntry,
+} from '../api';
 import { Link, navigate } from '../router';
 import { Avatar, Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
 import { CodeEditor, type CodeEditorHandle, type EditorPrefs } from './CodeEditor';
@@ -11,6 +24,12 @@ import { SyncDialog } from './SyncDialog';
 import { ShareDialog } from './ShareDialog';
 import { CommentsPanel } from './CommentsPanel';
 import { ChangesList } from './ChangesList';
+import { FormatBar } from './FormatBar';
+import { SymbolPalette } from './SymbolPalette';
+import { ReferencesDialog } from './ReferencesDialog';
+import { AccessDialog } from './AccessDialog';
+import { AssistDialog } from './AssistDialog';
+import { ExplainDialog } from './ExplainDialog';
 import type { Change } from '../../../shared/tracking';
 import { ChatPanel } from './ChatPanel';
 import { parseOutline } from './latex';
@@ -64,7 +83,13 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 14, vim: false, wrap: true });
   const [autoCompile, setAutoCompile] = usePersisted('ool.autoCompile', true);
   const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
-  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'settings' | 'words'>(null);
+  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'settings' | 'words' | 'refs' | 'access'>(null);
+  const [visual, setVisual] = usePersisted('ool.visual', false);
+  const [palette, setPalette] = usePersisted('ool.palette', false);
+  const [onlyChapter, setOnlyChapter] = usePersisted(`ool.only.${projectId}`, false);
+  const [pdfPart, setPdfPart] = useState(false);
+  const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
+  const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [reviewTab, setReviewTab] = useState<'changes' | 'comments'>('changes');
@@ -207,12 +232,23 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             setChatVersion((v) => v + 1);
             if (!showChatRef.current && ev.from !== meRef.current) setUnread((n) => n + 1);
             break;
+          case 'notice':
+            toast(ev.text, 'info', 9000);
+            break;
+          case 'pushed':
+            toast(`${ev.by} pushed changes with git`);
+            break;
           case 'compile':
-            if (ev.state === 'running') setCompileState('running');
+            // Someone's one-chapter preview is theirs alone.
+            if (ev.part) break;
+            if (ev.state === 'partial') {
+              setPdfPart(false);
+              setPdfBuild(ev.buildId);
+            } else if (ev.state === 'running') setCompileState('running');
             else {
               setCompileState('idle');
               // Someone else's compile also refreshes our preview.
-              if (!compiling.current)
+              if (!compiling.current && !onlyRef.current)
                 get<CompileResult>(`/api/projects/${projectId}/compile`).then((r) => r && (setResult(r), r.pdf && setPdfBuild(r.buildId)));
             }
             break;
@@ -257,8 +293,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     textChangedSinceCompile.current = false;
     setCompileState('running');
     try {
-      const r = await post<CompileResult>(`/api/projects/${projectId}/compile`, { stopOnError });
+      const only = onlyRef.current && fileRef.current && /\.(tex|ltx)$/i.test(fileRef.current) ? fileRef.current : undefined;
+      const r = await post<CompileResult>(`/api/projects/${projectId}/compile`, { stopOnError, only });
       setResult(r);
+      lastDuration.current = r.durationMs;
+      setPdfPart(!!r.part);
       if (r.pdf) setPdfBuild(r.buildId);
       const errors = r.entries.filter((e) => e.severity === 'error').length;
       if (r.status === 'error' || r.status === 'timeout') setRightTab('logs');
@@ -272,6 +311,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     }
   }, [projectId, stopOnError, rightTab]);
 
+  const onlyRef = useRef(onlyChapter);
+  onlyRef.current = onlyChapter;
+  const fileRef = useRef(file);
+  fileRef.current = file;
+  const lastDuration = useRef(0);
   const compileRef = useRef(compile);
   compileRef.current = compile;
   const autoCompileRef = useRef(autoCompile);
@@ -279,10 +323,12 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
   const scheduleAuto = () => {
     if (autoTimer.current) clearTimeout(autoTimer.current);
+    // A document that compiles quickly can follow the typing more closely.
+    const wait = lastDuration.current && lastDuration.current < 2500 ? 700 : 1500;
     autoTimer.current = window.setTimeout(() => {
-      if (Date.now() - lastEdit.current >= 1400) compileRef.current();
+      if (Date.now() - lastEdit.current >= wait - 100) compileRef.current();
       else scheduleAuto();
-    }, 1500);
+    }, wait);
   };
 
   const onText = useCallback((t: string, initial: boolean) => {
@@ -333,7 +379,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     if (!file) return;
     try {
       const boxes = await get<PdfBox[]>(
-        `/api/projects/${projectId}/synctex/forward?file=${encodeURIComponent(file)}&line=${cursor.line}&column=${cursor.column}`,
+        `/api/projects/${projectId}/synctex/forward?file=${encodeURIComponent(file)}&line=${cursor.line}&column=${cursor.column}${pdfPart ? '&part=1' : ''}`,
       );
       if (!boxes.length) return toast('That line is not in the PDF. Compile first, or move to a line with text.');
       setRightTab('pdf');
@@ -346,7 +392,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
   const backwardSearch = async (page: number, x: number, y: number) => {
     try {
-      const r = await get<{ file: string; line: number } | null>(`/api/projects/${projectId}/synctex/backward?page=${page}&x=${x}&y=${y}`);
+      const r = await get<{ file: string; line: number } | null>(
+        `/api/projects/${projectId}/synctex/backward?page=${page}&x=${x}&y=${y}${pdfPart ? '&part=1' : ''}`,
+      );
       if (r) {
         if (view === 'pdf') setView('split');
         openFile(r.file, r.line);
@@ -362,6 +410,30 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     setDraft({ file, ...a });
     setReviewTab('comments');
     setShowComments(true);
+  };
+
+  const startAssist = () => {
+    const ed = editor.current;
+    if (ed) setAssist({ text: ed.selection(), ...ed.selectionRange() });
+  };
+
+  const explainError = (entry: LogEntry) => {
+    if (view === 'pdf') setView('split');
+    openFile(entry.file!, entry.line!);
+    setTimeout(
+      () => {
+        const r = editor.current?.lineRange(entry.line! - 8, entry.line! + 8);
+        if (r) setExplain({ entry, ...r });
+      },
+      entry.file === file ? 0 : 900,
+    );
+  };
+
+  const cite = (key: string) => {
+    setDialog(null);
+    const style = /\\usepackage(\[[^\]]*\])?\{[^}]*biblatex/.test(text) ? '\\autocite' : '\\cite';
+    // Inside a \\cite{...} only the key is needed.
+    setTimeout(() => editor.current?.insert(`${style}{${key}}`), 0);
   };
 
   // ------------------------------------------------------------ resizing
@@ -417,7 +489,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       </div>
     );
 
-  const pdfUrl = pdfBuild ? `/api/projects/${projectId}/output.pdf?build=${pdfBuild}` : null;
+  const pdfUrl = pdfBuild ? `/api/projects/${projectId}/output.pdf?build=${pdfBuild}${pdfPart ? '&part=1' : ''}` : null;
   const showEditor = view !== 'pdf';
   const showPdf = view !== 'editor';
 
@@ -467,6 +539,18 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                 </label>
                 <label className="menu-check">
                   <input type="checkbox" checked={stopOnError} onChange={(e) => setStopOnError(e.target.checked)} /> Stop at the first error
+                </label>
+                <label className="menu-check" title="For documents split with \\include. Keeps page numbers, references and citations.">
+                  <input
+                    type="checkbox"
+                    checked={onlyChapter}
+                    onChange={(e) => {
+                      setOnlyChapter(e.target.checked);
+                      onlyRef.current = e.target.checked;
+                      void compileRef.current();
+                    }}
+                  />{' '}
+                  Only the chapter I have open
                 </label>
                 <button onClick={() => post(`/api/projects/${projectId}/compile/stop`)}>Stop compiling</button>
                 <button
@@ -536,6 +620,12 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             <>
               <button onClick={() => (close(), setDialog('settings'))}>
                 <Icon name="settings" /> Settings
+              </button>
+              <button onClick={() => (close(), setDialog('refs'))}>
+                <Icon name="book" /> References
+              </button>
+              <button onClick={() => (close(), setDialog('access'))}>
+                <Icon name="terminal" /> Git clone and folder sync
               </button>
               <button onClick={() => (close(), setDialog('words'))}>
                 <Icon name="list" /> Word count
@@ -660,6 +750,18 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                       </>
                     )}
                   </div>
+                  {fileEntry?.text && !readOnly && /\.(tex|ltx)$/i.test(file ?? '') && (
+                    <FormatBar
+                      visual={visual}
+                      palette={palette}
+                      ai={project.ai}
+                      onVisual={setVisual}
+                      onWrap={(a, b) => editor.current?.wrap(a, b)}
+                      onPalette={() => setPalette(!palette)}
+                      onReferences={() => setDialog('refs')}
+                      onAssist={startAssist}
+                    />
+                  )}
                   <div className="editor-main">
                     {file && fileEntry?.text ? (
                       <CodeEditor
@@ -673,6 +775,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                         colorOf={(id) => members.find((m) => m.id === id)?.color ?? '#64748b'}
                         onChanges={setChanges}
                         prefs={prefs}
+                        visual={visual && /\.(tex|ltx)$/i.test(file)}
+                        files={() => tree.map((e) => e.path)}
                         symbols={{ get: () => symbolsRef.current }}
                         entries={result?.entries ?? []}
                         comments={comments}
@@ -734,6 +838,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                     )}
                     {showChat && <ChatPanel projectId={projectId} version={chatVersion} meId={project.me.id} onClose={() => setShowChat(false)} />}
                   </div>
+                  {palette && fileEntry?.text && !readOnly && (
+                    <SymbolPalette onInsert={(t) => editor.current?.insertMath(t)} onClose={() => setPalette(false)} />
+                  )}
                 </div>
               )}
               {showEditor && showPdf && <div className="resizer vertical" onMouseDown={dragSplit} />}
@@ -752,7 +859,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                     {result && compileState === 'idle' && (
                       <span className={`compile-status ${result.status}`}>
                         {result.status === 'success'
-                          ? 'Up to date'
+                          ? result.part
+                            ? 'This chapter only'
+                            : 'Up to date'
                           : result.status === 'failure'
                             ? 'Compiled with errors'
                             : result.status === 'timeout'
@@ -775,6 +884,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                       <LogPanel
                         projectId={projectId}
                         result={result}
+                        onExplain={project.ai && !readOnly ? explainError : undefined}
                         onJump={(f, l) => {
                           if (view === 'pdf') setView('split');
                           openFile(f, l);
@@ -834,6 +944,44 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           onClose={() => setDialog(null)}
           onSaved={loadProject}
           session={session}
+        />
+      )}
+      {dialog === 'refs' && (
+        <ReferencesDialog
+          projectId={projectId}
+          symbols={symbolsRef.current}
+          bibFiles={tree.filter((e) => /\.bib$/i.test(e.path)).map((e) => e.path)}
+          readOnly={locked}
+          onCite={cite}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
+      {assist && (
+        <AssistDialog
+          projectId={projectId}
+          selected={assist.text}
+          onApply={(t) => {
+            editor.current?.suggest(assist.from, assist.to, t);
+            setAssist(null);
+            setReviewTab('changes');
+            setShowComments(true);
+          }}
+          onClose={() => setAssist(null)}
+        />
+      )}
+      {explain && (
+        <ExplainDialog
+          projectId={projectId}
+          entry={explain.entry}
+          lines={explain.text}
+          onApply={(t) => {
+            editor.current?.suggest(explain.from, explain.to, t);
+            setExplain(null);
+            setReviewTab('changes');
+            setShowComments(true);
+          }}
+          onClose={() => setExplain(null)}
         />
       )}
       {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}

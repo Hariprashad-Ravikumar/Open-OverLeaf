@@ -4,6 +4,7 @@ import { snippetCompletion, type Completion, type CompletionContext, type Comple
 import { EditorSelection, type Extension } from '@codemirror/state';
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view';
 import type { Symbols } from '../api';
+import { searchCitations } from '../../../shared/bibtex';
 
 export const latexLanguage = StreamLanguage.define({
   ...stex,
@@ -336,7 +337,17 @@ export function latexCompletions(symbols: SymbolSource) {
       if (/^(ref|eqref|cref|Cref|autoref|pageref|vref|nameref)$/.test(cmd)) {
         options = (sym?.labels ?? []).map((l) => ({ label: l.name, detail: `${l.file}:${l.line}`, type: 'variable' }));
       } else if (/cite|^(nocite)$/i.test(cmd)) {
-        options = (sym?.cites ?? []).map((c) => ({ label: c.key, detail: c.title.slice(0, 60), info: c.title, type: 'constant' }));
+        // Search authors, titles and years too, not only keys. The search ranks, so CodeMirror must not filter again.
+        const query = typed.slice(lastComma + 1);
+        options = searchCitations(sym?.cites ?? [], query, 60).map((c, i) => ({
+          label: c.key,
+          detail: [c.authors, c.year].filter(Boolean).join(' '),
+          info: c.title ? `${c.title}${c.venue ? `. ${c.venue}` : ''}` : undefined,
+          type: 'constant',
+          boost: 60 - i,
+        }));
+        const lead = /^\s*/.exec(query)![0].length;
+        return { from: from + lead, options, filter: false };
       } else if (cmd === 'begin' || cmd === 'end') {
         if (cmd === 'begin') {
           const envs = [...new Set([...ENVIRONMENTS, ...(sym?.environments ?? [])])];

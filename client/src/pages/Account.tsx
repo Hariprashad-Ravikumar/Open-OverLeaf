@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, del, get, patch, post, type User } from '../api';
-import { Icon, Spinner, toast, toastError } from '../components/ui';
+import { api, del, get, patch, post, timeAgo, type User } from '../api';
+import { copyText, Icon, Spinner, toast, toastError } from '../components/ui';
 import { AppHeader } from './Dashboard';
 import type { Session } from '../main';
 
@@ -163,6 +163,8 @@ export function AccountPage({ session }: { session: Session }) {
           </section>
         )}
 
+        <TokenSection />
+        {user.isAdmin && <AiSection />}
         {user.isAdmin && !session.status.singleUser && <AdminSection session={session} />}
 
         <section className="card">
@@ -176,11 +178,122 @@ export function AccountPage({ session }: { session: Session }) {
             .
           </p>
           <p className="muted small">
+            {session.status.sandboxed
+              ? 'Each compile is confined to its own project: a document cannot read other projects, server files or the network.'
+              : 'Compiles are not confined on this system, so share this server only with people you trust.'}
+          </p>
+          <p className="muted small">
             Open-OverLeaf is an open-source project and is not affiliated with or endorsed by Overleaf. Overleaf is a trademark of its owner.
           </p>
         </section>
       </main>
     </div>
+  );
+}
+
+interface Token {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsed: number | null;
+}
+
+function TokenSection() {
+  const [list, setList] = useState<Token[]>([]);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const load = () => get<Token[]>('/api/me/tokens').then(setList).catch(toastError);
+  useEffect(() => void load(), []);
+  return (
+    <section className="card">
+      <h2>
+        <Icon name="terminal" /> Git access tokens
+      </h2>
+      <p className="muted">
+        Clone, pull and push any of your projects with git. Use your username and a token as the password. The address is in the project's menu, under "Git
+        clone and folder sync".
+      </p>
+      {fresh && (
+        <div className="banner ok inline">
+          <div>
+            Copy it now; it is not shown again.
+            <div className="row">
+              <code className="token">{fresh}</code>
+              <button className="icon-btn" title="Copy" onClick={() => copyText(fresh)}>
+                <Icon name="copy" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {list.map((t) => (
+        <div key={t.id} className="member-row">
+          <div>
+            <b>{t.name}</b>
+            <div className="muted small">
+              Made {timeAgo(t.createdAt)}, {t.lastUsed ? `used ${timeAgo(t.lastUsed)}` : 'never used'}
+            </div>
+          </div>
+          <div className="spacer" />
+          <button className="small" onClick={() => del(`/api/me/tokens/${t.id}`).then(load, toastError)}>
+            Delete
+          </button>
+        </div>
+      ))}
+      <div className="row end">
+        <button onClick={() => post<{ token: string }>('/api/me/tokens', { name: 'Access token' }).then((r) => (setFresh(r.token), load()), toastError)}>
+          <Icon name="plus" /> Make a token
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function AiSection() {
+  const [s, setS] = useState<{ url: string; model: string; hasKey: boolean; enabled: boolean } | null>(null);
+  const [key, setKey] = useState('');
+  useEffect(() => {
+    get('/api/admin/ai').then(setS).catch(toastError);
+  }, []);
+  if (!s) return null;
+  const save = async (body: Record<string, string>) => {
+    try {
+      setS(await api('PUT', '/api/admin/ai', body));
+      setKey('');
+      toast('Saved', 'success');
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  return (
+    <section className="card">
+      <h2>
+        <Icon name="wand" /> Writing help {s.enabled ? <span className="tag live">on</span> : <span className="tag">off</span>}
+      </h2>
+      <p className="muted">
+        Optional. Explains errors and rewrites passages with a model you choose: one running on your own machine, such as Ollama, or a service with your own
+        key. Text is sent only when someone presses a button, and only to this address. The answers arrive as suggestions.
+      </p>
+      <div className="grid2">
+        <label>
+          Address
+          <input value={s.url} onChange={(e) => setS({ ...s, url: e.target.value })} placeholder="http://localhost:11434/v1" />
+        </label>
+        <label>
+          Model
+          <input value={s.model} onChange={(e) => setS({ ...s, model: e.target.value })} placeholder="qwen3:8b" />
+        </label>
+      </div>
+      <label>
+        Key {s.hasKey && <span className="muted small">(one is saved)</span>}
+        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Not needed for Ollama" autoComplete="off" />
+      </label>
+      <div className="row end">
+        {s.enabled && <button onClick={() => save({ url: '', model: '', key: '' })}>Turn off</button>}
+        <button className="primary" onClick={() => save({ url: s.url, model: s.model, ...(key ? { key } : {}) })}>
+          Save
+        </button>
+      </div>
+    </section>
   );
 }
 

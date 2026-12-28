@@ -28,7 +28,7 @@ import { tags as t } from '@lezer/highlight';
 import { vim } from '@replit/codemirror-vim';
 import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from './latex';
 import { collab, REVIEW_ORIGIN } from './tracked';
-import { deletionMap, settle, type Change } from '../../../shared/tracking';
+import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
 import { get, type Comment, type LogEntry } from '../api';
 import { Spinner, toast } from '../components/ui';
 
@@ -47,6 +47,15 @@ export interface CodeEditorHandle {
   text(): string;
   focus(): void;
   insert(text: string): void;
+  /** Puts a symbol at the cursor, inside $ $ when the cursor is not in math. */
+  insertMath(tex: string): void;
+  /** Puts LaTeX around the selection, or a snippet at the cursor. `|` marks where the selection or cursor goes. */
+  wrap(before: string, after: string): void;
+  selection(): string;
+  /** Changes a passage word by word, as suggestions by this person. */
+  suggest(from: number, to: number, text: string): void;
+  selectionRange(): { from: number; to: number };
+  lineRange(first: number, last: number): { from: number; to: number; text: string } | null;
   /** Accepts or rejects suggestions; null means all of them. */
   settle(ids: string[] | null, accept: boolean): void;
 }
@@ -61,6 +70,9 @@ interface Props {
   colorOf: (userId: string) => string;
   onChanges: (list: Change[]) => void;
   prefs: EditorPrefs;
+  /** Show the text formatted instead of as source. */
+  visual: boolean;
+  files: () => string[];
   symbols: SymbolSource;
   entries: LogEntry[];
   comments: Comment[];
@@ -110,6 +122,20 @@ const baseTheme = EditorView.theme({
   '.cm-comment-mark': { backgroundColor: 'var(--comment-bg)', borderBottom: '2px solid var(--comment-line)' },
 });
 
+/** Whether the text up to the cursor leaves a formula open. */
+function inMath(before: string): boolean {
+  const text = before.slice(before.search(/\n\s*\n[^]*$/) + 1).replace(/\\[\\$%]/g, '');
+  const env = /\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}(?![^]*\\end\{\1)/.test(before);
+  const last = Math.max(text.lastIndexOf('\\('), text.lastIndexOf('\\['));
+  const open = last >= 0 && last > Math.max(text.lastIndexOf('\\)'), text.lastIndexOf('\\]'));
+  return env || open || (text.match(/\$/g) ?? []).length % 2 === 1;
+}
+
+function firstText(doc: string, from: number): number {
+  const m = /\n[ \t]*(?=[^\s\\%])/.exec(doc.slice(from));
+  return m ? from + m.index + m[0].length : Math.min(doc.length, from + 1);
+}
+
 const setComments = StateEffect.define<{ from: number; to: number }[]>();
 const commentField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -153,7 +179,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   const yref = useRef<{ ydoc: Y.Doc; ytext: Y.Text; provider: WebsocketProvider } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
-  const compartments = useRef({ font: new Compartment(), vim: new Compartment(), ro: new Compartment(), wrap: new Compartment() });
+  const compartments = useRef({ font: new Compartment(), vim: new Compartment(), ro: new Compartment(), wrap: new Compartment(), visual: new Compartment() });
   const [loading, setLoading] = useState(true);
   const [reopen, setReopen] = useState(0);
 
@@ -193,6 +219,54 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (!view) return;
       view.dispatch(view.state.replaceSelection(text));
       view.focus();
+    },
+    insertMath(tex) {
+      const view = viewRef.current;
+      if (!view) return;
+      const { from, to } = view.state.selection.main;
+      const insert = inMath(view.state.sliceDoc(Math.max(0, from - 6000), from)) ? tex : `$${tex}$`;
+      const spaced = /[A-Za-z]$/.test(insert) && /[A-Za-z]/.test(view.state.sliceDoc(to, to + 1)) ? `${insert} ` : insert;
+      view.dispatch({
+        changes: { from, to, insert: spaced },
+        selection: { anchor: from + spaced.length - (insert.endsWith('$') ? 1 : 0) },
+        userEvent: 'input',
+      });
+      view.focus();
+    },
+    wrap(before, after) {
+      const view = viewRef.current;
+      if (!view) return;
+      const { from, to } = view.state.selection.main;
+      const text = view.state.sliceDoc(from, to);
+      view.dispatch({
+        changes: { from, to, insert: before + text + after },
+        selection: { anchor: from + before.length, head: from + before.length + text.length },
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+      view.focus();
+    },
+    selection() {
+      const s = viewRef.current?.state;
+      return s ? s.sliceDoc(s.selection.main.from, s.selection.main.to) : '';
+    },
+    selectionRange() {
+      const m = viewRef.current?.state.selection.main;
+      return { from: m?.from ?? 0, to: m?.to ?? 0 };
+    },
+    lineRange(first, last) {
+      const doc = viewRef.current?.state.doc;
+      if (!doc) return null;
+      const from = doc.line(Math.max(1, Math.min(first, doc.lines))).from;
+      const to = doc.line(Math.max(1, Math.min(last, doc.lines))).to;
+      return { from, to, text: doc.sliceString(from, to) };
+    },
+    suggest(from, to, text) {
+      const y = yref.current;
+      if (!y) return;
+      const edits = wordEdits(y.ytext.toString().slice(from, to), text, from);
+      const { id, name } = propsRef.current.user;
+      y.ydoc.transact(() => applyTracked(y.ydoc, edits, { id, name }), REVIEW_ORIGIN);
     },
     settle(ids, accept) {
       const y = yref.current;
@@ -299,6 +373,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           color: (id) => propsRef.current.colorOf(id),
           onChanges: (list) => !disposed && propsRef.current.onChanges(list),
         }),
+        c.visual.of([]),
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
@@ -353,6 +428,30 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       ],
     });
   }, [props.prefs.fontSize, props.prefs.vim, props.prefs.wrap, props.readOnly, loading]);
+
+  // The visual editor and its math renderer load only when someone turns them on.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const c = compartments.current.visual;
+    if (!props.visual) return void view.dispatch({ effects: c.reconfigure([]) });
+    let off = false;
+    void import('./visual').then(({ visualMode }) => {
+      if (off || viewRef.current !== view) return;
+      const s = view.state;
+      const start = s.doc.toString().indexOf('\\begin{document}');
+      view.dispatch({
+        effects: c.reconfigure(
+          visualMode({ projectId: props.projectId, files: () => propsRef.current.files(), symbols: () => propsRef.current.symbols.get() }),
+        ),
+        // The cursor starts in the first line of text, below the folded setup.
+        ...(start >= 0 && s.selection.main.head < start + 16 ? { selection: { anchor: firstText(s.doc.toString(), start + 16) } } : {}),
+      });
+    });
+    return () => {
+      off = true;
+    };
+  }, [props.visual, loading, props.projectId]);
 
   // Compile errors and warnings for this file, shown in the gutter.
   useEffect(() => {
