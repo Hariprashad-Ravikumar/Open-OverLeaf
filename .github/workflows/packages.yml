@@ -1,0 +1,56 @@
+name: Store packages
+
+# Starts the published image the way each home-server store does, and uses it before and after a restart.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, next]
+    paths: [packaging/**, .github/workflows/packages.yml]
+  pull_request:
+    paths: [packaging/**, .github/workflows/packages.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [unraid, umbrel, casaos]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install as Unraid does
+        if: matrix.store == 'unraid'
+        run: |
+          # Unraid makes the folder for its own user and group, 99 and 100.
+          sudo install -d -o 99 -g 100 /mnt/user/appdata/open-overleaf
+          command="$(python3 packaging/unraid-run.py /mnt/user/appdata/open-overleaf)"
+          echo "$command"
+          eval "$command"
+          npx tsx packaging/check.mts http://127.0.0.1:3210 "docker restart open-overleaf"
+      - name: Install as Umbrel does
+        if: matrix.store == 'umbrel'
+        run: |
+          # umbrelOS copies the package, gives it to user 1000 and removes the .gitkeep files.
+          export APP_DATA_DIR="$RUNNER_TEMP/open-overleaf-editor"
+          cp -r packaging/umbrel "$APP_DATA_DIR"
+          find "$APP_DATA_DIR" -name .gitkeep -delete
+          sudo chown -R 1000:1000 "$APP_DATA_DIR"
+          compose="docker compose -p open-overleaf-editor -f $APP_DATA_DIR/docker-compose.yml -f $APP_DATA_DIR/check.override.yml"
+          $compose up -d
+          npx tsx packaging/check.mts http://127.0.0.1:3210 "$compose restart server"
+      - name: Install as CasaOS does
+        if: matrix.store == 'casaos'
+        run: |
+          docker compose -f packaging/casaos/docker-compose.yml up -d
+          npx tsx packaging/check.mts http://127.0.0.1:3210 "docker compose -f packaging/casaos/docker-compose.yml restart"
+      - if: failure()
+        run: docker ps -a && docker logs open-overleaf || docker logs open-overleaf-editor-server-1
