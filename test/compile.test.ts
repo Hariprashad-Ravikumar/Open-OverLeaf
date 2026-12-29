@@ -134,3 +134,33 @@ test('the journal, conference and CV templates compile without errors', async ()
     assert.equal(r.status, 'success', `${template}: ${JSON.stringify(r.entries.filter((e: any) => e.severity === 'error'))}`);
   }
 });
+
+test('a main document in a subfolder finds its files next to it, and from the top folder', async () => {
+  const { id: sid } = await c.call('POST', '/api/projects', { name: 'Subfolder', template: 'blank' });
+  const put = (p: string, s: string) => c.call('PUT', `/api/projects/${sid}/upload?path=${p}`, Buffer.from(s), true);
+  await put('paper/own.sty', '\\newcommand\\hello{Hello}');
+  await put('paper/refs.bib', '@book{knuth, author={Knuth, Donald}, title={The TeXbook}, year={1984}, publisher={Addison}}');
+  await put('paper/parts/one.tex', '\\section{One}\\hello{} \\cite{knuth} \\input{parts/deep}');
+  await put('paper/parts/deep.tex', 'Deep text.\n\nMore of it.\n');
+  await put('shared/top.tex', 'From the top.');
+  await put(
+    'paper/paper.tex',
+    '\\documentclass{article}\n\\usepackage{own}\n\\begin{document}\n\\include{parts/one}\n\\input{shared/top}\n\\bibliographystyle{plain}\\bibliography{refs}\n\\end{document}\n',
+  );
+  await c.call('PATCH', `/api/projects/${sid}`, { mainFile: 'paper/paper.tex' });
+  const r = await c.call('POST', `/api/projects/${sid}/compile`, {});
+  assert.equal(r.status, 'success', JSON.stringify(r.entries));
+  assert.ok(!r.entries.some((e: any) => /Citation .* undefined/.test(e.message)), JSON.stringify(r.entries));
+  const [box] = await c.call('GET', `/api/projects/${sid}/synctex/forward?file=paper/parts/deep.tex&line=1&column=0`);
+  assert.ok(box, 'forward search found a box');
+  const back = await c.call('GET', `/api/projects/${sid}/synctex/backward?page=${box.page}&x=${box.h + 2}&y=${box.v - 2}`);
+  assert.equal(back.file, 'paper/parts/deep.tex');
+  const count = await c.call('GET', `/api/projects/${sid}/wordcount`);
+  assert.deepEqual(count.files.sort(), ['paper/paper.tex', 'paper/parts/deep.tex', 'paper/parts/one.tex', 'shared/top.tex']);
+  const part = await c.call('POST', `/api/projects/${sid}/compile`, { only: 'paper/parts/deep.tex' });
+  assert.equal(part.part, 'parts/one', JSON.stringify(part.entries));
+  await put('paper/parts/deep.tex', '\\oops');
+  const bad = await c.call('POST', `/api/projects/${sid}/compile`, {});
+  const err = bad.entries.find((e: any) => /Undefined control sequence/.test(e.message));
+  assert.equal(err.file, 'paper/parts/deep.tex');
+});

@@ -119,6 +119,27 @@ function rcFile(buildDir: string): string {
 
 const AUX = /\.(aux|toc|lof|lot|loa|lol|out|bbl|ind|gls|acr|nlo|nls|thm)$/;
 
+/**
+ * TeX runs in the project's top folder. When the main document sits in a subfolder, its \input, figures, classes and
+ * bibliographies are looked up next to it first, as they are when someone compiles in that folder, and then from the top.
+ */
+function searchPaths(projectDir: string, mainFile: string): Record<string, string> {
+  const dir = path.posix.dirname(mainFile);
+  if (dir === '.') return {};
+  const list = (name: string, dirs: string[]) => [...dirs, process.env[name] ?? ''].join(path.delimiter);
+  // Relative, because paranoid mode refuses absolute paths. BibTeX and Biber can run from the build folder, so they get both.
+  const tex = [dir, '.'];
+  const bib = [...tex, path.join(projectDir, dir), projectDir];
+  return { TEXINPUTS: list('TEXINPUTS', tex), BIBINPUTS: list('BIBINPUTS', bib), BSTINPUTS: list('BSTINPUTS', bib) };
+}
+
+/** The project file that `name` means in an \input: next to the main document first, then from the top folder, like searchPaths. */
+export function resolveInput(projectDir: string, mainFile: string, name: string): string {
+  const rel = /\.\w+$/.test(name) ? name : `${name}.tex`;
+  const beside = path.posix.join(path.posix.dirname(mainFile), rel);
+  return !beside.startsWith('../') && fs.existsSync(path.join(projectDir, beside)) ? beside : path.posix.normalize(rel);
+}
+
 /** The \include'd file that holds `file`, directly or through \input. */
 export function chapterOf(projectDir: string, mainFile: string, file: string): string | null {
   const read = (rel: string) => {
@@ -129,10 +150,10 @@ export function chapterOf(projectDir: string, mainFile: string, file: string): s
     }
   };
   const targets = (src: string, cmd: RegExp) => [...src.matchAll(cmd)].map((m) => m[1].trim());
-  const tex = (t: string) => (/\.\w+$/.test(t) ? t : `${t}.tex`);
   const holds = (rel: string, depth: number): boolean =>
-    rel === file || (depth < 6 && targets(read(rel), /\\(?:input|subfile)\s*\{([^}]+)\}/g).some((t) => holds(path.posix.normalize(tex(t)), depth + 1)));
-  return targets(read(mainFile), /\\include\s*\{([^}]+)\}/g).find((t) => /^[\w./ -]+$/.test(t) && holds(path.posix.normalize(tex(t)), 0)) ?? null;
+    rel === file ||
+    (depth < 6 && targets(read(rel), /\\(?:input|subfile)\s*\{([^}]+)\}/g).some((t) => holds(resolveInput(projectDir, mainFile, t), depth + 1)));
+  return targets(read(mainFile), /\\include\s*\{([^}]+)\}/g).find((t) => /^[\w./ -]+$/.test(t) && holds(resolveInput(projectDir, mainFile, t), 0)) ?? null;
 }
 
 function problem(message: string, hint: string): CompileResult {
@@ -165,7 +186,12 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   const outDir = opts.only ? opts.only.dir : opts.buildDir;
   fs.mkdirSync(outDir, { recursive: true });
   // \include{chapters/x} writes chapters/x.aux into the output folder; make the folders exist.
-  for (const e of walk(opts.projectDir)) if (e.type === 'dir') fs.mkdirSync(path.join(outDir, e.path), { recursive: true });
+  const mainDir = path.posix.dirname(opts.mainFile);
+  for (const e of walk(opts.projectDir)) {
+    if (e.type !== 'dir') continue;
+    fs.mkdirSync(path.join(outDir, e.path), { recursive: true });
+    if (e.path.startsWith(`${mainDir}/`)) fs.mkdirSync(path.join(outDir, e.path.slice(mainDir.length + 1)), { recursive: true });
+  }
   const tmp = path.join(outDir, 'tmp');
   fs.mkdirSync(tmp, { recursive: true });
 
@@ -180,6 +206,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     TEXMFOUTPUT: outDir,
     TMPDIR: tmp,
     ...formatEnv(opts.buildDir),
+    ...searchPaths(opts.projectDir, opts.mainFile),
     ...(sandboxed() ? { TEXMFVAR: path.join(opts.buildDir, 'texmf-var'), TEXMFCACHE: path.join(opts.buildDir, 'texmf-var') } : {}),
   });
   const rc = rcFile(opts.buildDir);

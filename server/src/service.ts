@@ -12,7 +12,7 @@ import { newId, SecretBox } from './security.js';
 import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import * as G from './git.js';
-import { compile, ENGINES, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
+import { compile, ENGINES, outputBase, resolveInput, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { parseBib, toCitation, type Citation } from '../../shared/bibtex.js';
@@ -965,10 +965,9 @@ export class Workspace {
       headers += r.headers;
       math += r.math;
       for (const m of body.matchAll(/\\(?:input|include|subfile)\{([^}]+)\}/g)) {
-        let target = m[1].trim();
-        if (!/\.\w+$/.test(target)) target += '.tex';
+        let target: string;
         try {
-          target = cleanRelPath(target);
+          target = cleanRelPath(resolveInput(dir, p.main_file, m[1].trim()));
         } catch {
           continue;
         }
