@@ -19,3 +19,8 @@ jobs:
       - name: Run the published image
         run: docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data ghcr.io/hariprashad-ravikumar/open-overleaf
       - run: node scripts/smoke.mjs http://127.0.0.1:3210
+      - name: The same with the Compose file
+        run: |
+          docker rm -f open-overleaf
+          docker compose up -d
+          node scripts/smoke.mjs http://127.0.0.1:3210

@@ -1,7 +1,6 @@
 services:
   open-overleaf:
-    build: .
-    image: open-overleaf
+    image: ghcr.io/hariprashad-ravikumar/open-overleaf
     restart: unless-stopped
     ports:
       - '127.0.0.1:3210:3210'
