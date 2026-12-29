@@ -2,7 +2,7 @@ name: open-overleaf
 services:
   open-overleaf:
     container_name: open-overleaf
-    image: ghcr.io/hariprashad-ravikumar/open-overleaf:0.2.0
+    image: ghcr.io/hariprashad-ravikumar/open-overleaf:0.2.1
     # CasaOS makes the data folder as root, and the image's own user could not write to it.
     user: '0:0'
     restart: unless-stopped
@@ -40,7 +40,7 @@ x-casaos:
   category: Productivity
   author: Hariprashad Ravikumar
   developer: Hariprashad Ravikumar
-  version: '0.2.0'
+  version: '0.2.1'
   icon: https://raw.githubusercontent.com/Hariprashad-Ravikumar/Open-OverLeaf/main/packaging/casaos/icon.png
   thumbnail: https://raw.githubusercontent.com/Hariprashad-Ravikumar/Open-OverLeaf/main/packaging/casaos/thumbnail.png
   screenshot_link:
