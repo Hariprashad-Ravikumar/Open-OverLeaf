@@ -1,10 +1,11 @@
 // Fills a data volume with one published image, starts another one on the same volume, and checks that
-// nothing was lost. Usage: npx tsx scripts/upgrade-check.mts 0.1.0 0.2.0
+// nothing was lost. Usage: npx tsx scripts/upgrade-check.mts 0.2.0 0.2.1
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
+import { applyTracked, listChanges } from '../shared/tracking.js';
 
 const [from, to] = process.argv.slice(2);
 const port = 3210;
@@ -80,8 +81,22 @@ const anchor = JSON.stringify({ from: place(at), to: place(at + 7, -1) });
 await ada.call('POST', `/api/projects/${id}/comments`, { body: 'look', file: 'main.tex', anchor, quote: 'chapter' });
 await bob.call('POST', `/api/projects/${id}/chat`, { body: 'hi' });
 await ada.call('POST', `/api/projects/${id}/compile`, {});
+// Tracked changes and named versions came with 0.2.0. Its compiles did not look next to a main document in a subfolder.
+const newer = from !== '0.1.0';
+let paper = '';
+if (newer) {
+  applyTracked(old.doc, [{ from: 0, to: 0, insert: '% suggested\n' }], { id: 'x', name: 'Ada' });
+  const [first] = (await ada.call('GET', `/api/projects/${id}/history`)).slice(-1);
+  await ada.call('PUT', `/api/projects/${id}/history/name`, { sha: first.sha, name: 'First draft' });
+  ({ id: paper } = await ada.call('POST', '/api/projects', { name: 'Subfolder', template: 'blank' }));
+  const put = (file: string, tex: string) => ada.call('PUT', `/api/projects/${paper}/upload?path=${file}`, tex, true);
+  await put('paper/part.tex', 'Next to the main document.');
+  await put('paper/paper.tex', String.raw`\documentclass{article}\begin{document}\input{part}\end{document}`);
+  await ada.call('PATCH', `/api/projects/${paper}`, { mainFile: 'paper/paper.tex' });
+  if (from === '0.2.0') assert.equal((await ada.call('POST', `/api/projects/${paper}/compile`, {})).status, 'error');
+}
 const paths = async () => (await ada.call('GET', `/api/projects/${id}/tree`)).map((e: any) => e.path);
-const versions = async () => (await ada.call('GET', `/api/projects/${id}/history`)).map((e: any) => e.sha);
+const versions = async () => (await ada.call('GET', `/api/projects/${id}/history`)).map((e: any) => [e.sha, e.name ?? null]);
 const before = { text: old.text.toString(), paths: await paths(), versions: await versions(), key: key() };
 await new Promise((r) => setTimeout(r, 2500));
 old.provider.destroy();
@@ -93,13 +108,22 @@ assert.equal(now.docId, old.docId);
 assert.equal(now.text.toString(), before.text);
 const [comment] = await ada.call('GET', `/api/projects/${id}/comments`);
 const found = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(JSON.parse(comment.anchor).from), now.doc);
-assert.equal(found?.index, at);
+assert.equal(found?.index, at + (newer ? '% suggested\n'.length : 0));
 assert.equal((await bob.call('GET', `/api/projects/${id}`)).role, 'viewer');
 assert.equal((await ada.call('GET', `/api/projects/${id}/chat`)).length, 1);
 assert.deepEqual(await paths(), before.paths);
 assert.deepEqual(await versions(), before.versions);
 assert.equal(key(), before.key);
 assert.equal((await ada.call('POST', `/api/projects/${id}/compile`, {})).status, 'success');
+if (newer) {
+  assert.deepEqual(
+    listChanges(now.doc).map((c) => c.inserted),
+    ['% suggested\n'],
+  );
+  assert.ok(before.versions.some(([, name]: any) => name === 'First draft'));
+  assert.equal((await ada.call('POST', `/api/projects/${paper}/compile`, {})).status, 'success');
+  console.log(`${to}: the suggestion and the named version are still there, and a paper in a subfolder compiles`);
+}
 now.provider.destroy();
 console.log(`${from} to ${to}: text, comment and its place, chat, roles, files, ${before.versions.length} versions and the key are all there, and it compiles`);
 

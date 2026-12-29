@@ -1,17 +1,22 @@
 name: Upgrade check
 
-# Moves a data volume from one published image to a newer one and checks that nothing is lost.
+# Moves a data volume from one version to a newer one and checks that nothing is lost.
+# A newer version that isn't published yet is built from this branch.
 on:
   workflow_dispatch:
     inputs:
-      from: { description: Older version, default: 0.1.0 }
-      to: { description: Newer version, default: 0.2.0 }
+      from: { description: Older version, default: 0.2.0 }
+      to: { description: Newer version, default: 0.2.1 }
   push:
     branches: [next]
-    paths: [.github/workflows/upgrade-check.yml, scripts/upgrade-check.mts]
+    paths: [.github/workflows/upgrade-check.yml, scripts/upgrade-check.mts, package.json]
 
 permissions:
   contents: read
+
+env:
+  FROM: ${{ inputs.from || '0.2.0' }}
+  TO: ${{ inputs.to || '0.2.1' }}
 
 jobs:
   docker:
@@ -19,6 +24,7 @@ jobs:
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,7 +32,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Get the newer image, or build it
+        run: |
+          image=ghcr.io/hariprashad-ravikumar/open-overleaf:$TO
+          docker pull "$image" || docker build -t "$image" .
       - run: npx tsx scripts/upgrade-check.mts "$FROM" "$TO"
-        env:
-          FROM: ${{ inputs.from || '0.1.0' }}
-          TO: ${{ inputs.to || '0.2.0' }}

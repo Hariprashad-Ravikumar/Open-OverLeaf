@@ -26,7 +26,7 @@ Then open <http://localhost:3210> and create the first account.
 Or, if you already have Node.js 22.13 or newer and TeX on your computer, start it with one command and no account:
 
 ```bash
-npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.2.0/open-overleaf-0.2.0.tgz --single-user --open
+npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.2.1/open-overleaf-0.2.1.tgz --single-user --open
 ```
 
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
@@ -279,7 +279,7 @@ Open-OverLeaf is built for people who trust each other enough to share a server,
 - .bib addresses can't point at the server itself or its network unless you allow it.
 - Passwords are hashed with scrypt, access tokens with SHA-256, and login attempts are rate limited. GitHub tokens, Zotero keys and the AI key are encrypted.
 
-Version 0.1.0 had none of the compile sandbox: a LuaLaTeX document could read any file the server could. If you share a server, update to 0.2.0.
+Version 0.1.0 had none of the compile sandbox: a LuaLaTeX document could read any file the server could. If you share a server, update to 0.2.0 or newer.
 
 TeX itself is still a large program. If you let strangers sign up, run Open-OverLeaf in Docker (or another container) so a TeX bug can't reach the host.
 
@@ -319,7 +319,7 @@ I built this with a lot of help from Claude, and AI-assisted pull requests are f
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 82 tests against real servers, TeX and git
+npm test           # 83 tests against real servers, TeX and git
 node scripts/e2e.mjs   # several people in real browsers (needs Playwright)
 npm run typecheck
 npm run format

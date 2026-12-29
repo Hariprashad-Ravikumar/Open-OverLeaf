@@ -185,3 +185,56 @@ test('a wrong remote gives a readable error', async () => {
   await assert.rejects(ada.call('POST', `/api/projects/${id}/sync`, { message: 'x' }), (e: any) => e.status === 502 && typeof e.data.error === 'string');
   await assert.rejects(ada.call('POST', `/api/projects/${id}/sync/link`, { remote: 'https://user:secret@github.com/a/b.git' }), (e: any) => e.status >= 400);
 });
+
+test('a paper in a subfolder of a repository compiles after an import, and after a co-author pushes to it', async () => {
+  const bare = path.join(await tempDir('ool-remote-'), 'study.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const work = await tempDir('ool-work-');
+  execFileSync('git', ['clone', '-q', bare, work], { stdio: 'ignore' });
+  const put = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(work, rel)), { recursive: true });
+    fs.writeFileSync(path.join(work, rel), text);
+  };
+  const push = (message: string) => {
+    gitOut(work, 'add', '-A');
+    gitOut(work, '-c', 'user.name=Cy', '-c', 'user.email=cy@example.com', 'commit', '-qm', message);
+    gitOut(work, 'push', '-q', 'origin', 'HEAD:main');
+  };
+  put('README.md', '# Study\n');
+  put('code/run.py', 'print(1)\n');
+  put('paper/refs.bib', '@book{knuth, author={Knuth, Donald}, title={The TeXbook}, year={1984}, publisher={Addison}}\n');
+  put('paper/sections/intro.tex', '\\section{Intro}\nAs in \\cite{knuth}.\n');
+  put(
+    'paper/main.tex',
+    '\\documentclass{article}\n\\begin{document}\n\\input{sections/intro}\n\\bibliographystyle{plain}\\bibliography{refs}\n\\end{document}\n',
+  );
+  push('Paper');
+
+  const { id } = await bob.call('POST', '/api/projects/import-git', { url: bare });
+  assert.equal((await bob.call('GET', `/api/projects/${id}`)).mainFile, 'paper/main.tex');
+  const clean = async () => {
+    const r = await bob.call('POST', `/api/projects/${id}/compile`, {});
+    assert.equal(r.status, 'success', JSON.stringify(r.entries));
+    assert.ok(!r.entries.some((e: any) => /undefined/i.test(e.message)), JSON.stringify(r.entries));
+  };
+  await clean();
+
+  put('paper/sections/method.tex', '\\section{Method}\nCy wrote this.\n');
+  put('paper/sections/intro.tex', '\\section{Intro}\nAs in \\cite{knuth}.\n\\input{sections/method}\n');
+  push('Method');
+  await write(bob, id, 'paper/refs.bib', (await readFile(bob, id, 'paper/refs.bib')) + '% checked by Bob\n');
+  const r = await bob.call('POST', `/api/projects/${id}/sync`, { message: 'Check the references' });
+  assert.deepEqual([r.state, r.pulled, r.pushed], ['ok', 1, true]);
+  await clean();
+  gitOut(work, 'pull', '-q', 'origin', 'main');
+  assert.match(fs.readFileSync(path.join(work, 'paper/refs.bib'), 'utf8'), /checked by Bob/);
+  // Nothing from the compile ends up in the repository.
+  assert.deepEqual(gitOut(work, 'ls-files').split('\n').sort(), [
+    'README.md',
+    'code/run.py',
+    'paper/main.tex',
+    'paper/refs.bib',
+    'paper/sections/intro.tex',
+    'paper/sections/method.tex',
+  ]);
+});
