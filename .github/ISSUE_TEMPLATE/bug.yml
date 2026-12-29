@@ -1,0 +1,37 @@
+name: Something doesn't work
+description: A bug in the editor, a paper that won't compile, or a sync that goes wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected and what you got. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: A small example
+      description: If a document is involved, paste the shortest LaTeX that shows the problem. Leave out anything private.
+      render: latex
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: For compile problems, copy the lines around the error from the Raw log tab.
+      render: text
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run Open-OverLeaf?
+      options: [Docker, npx, From source]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version, operating system and browser
+      placeholder: 0.2.0, Ubuntu 24.04, Firefox
+    validations:
+      required: true

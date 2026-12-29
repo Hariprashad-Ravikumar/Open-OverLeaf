@@ -1,5 +1,10 @@
 # Open-OverLeaf
 
+[![CI](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Hariprashad-Ravikumar/Open-OverLeaf)](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Pull requests welcome](https://img.shields.io/badge/pull_requests-welcome-brightgreen)](CONTRIBUTING.md)
+
 Open-OverLeaf is an open-source alternative to Overleaf™: a LaTeX editor that you run yourself. People pay Overleaf for more co-authors, tracked changes, the full history, longer compiles and git or GitHub sync. Open-OverLeaf has all of these for free. The price is that you host it: on your laptop, on a lab server or on a small rented machine.
 
 It is open source under the MIT license. Nothing is paid or locked.
@@ -25,6 +30,8 @@ npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/downlo
 ```
 
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
+
+If it breaks on your paper, [open an issue](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/issues/new/choose). If it works for you, a star helps other people find it.
 
 ## Next to Overleaf's plans
 
@@ -160,17 +167,11 @@ Community Edition is the established project, with years of use behind it. Open-
 
 ### Docker (recommended)
 
-The [published image](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/pkgs/container/open-overleaf) runs on Intel, AMD and 64-bit ARM machines, including Macs with Apple silicon. The command under [Try it](#try-it) is all you need. To build the image yourself:
+The [published image](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/pkgs/container/open-overleaf) runs on Intel, AMD and 64-bit ARM machines, including Macs with Apple silicon. The command under [Try it](#try-it) is all you need. Open <http://localhost:3210> and create the first account. It becomes the admin. To update, pull the new image and start a new container with the same `ool-data` volume.
 
-```bash
-git clone https://github.com/Hariprashad-Ravikumar/Open-OverLeaf.git
-cd Open-OverLeaf
-docker compose up -d
-```
+With Compose, download [docker-compose.yml](docker-compose.yml) and run `docker compose up -d` next to it. To update, run `docker compose pull` and then `docker compose up -d`.
 
-Open <http://localhost:3210> and create the first account. It becomes the admin. To update, pull the new image and start a new container with the same `ool-data` volume.
-
-Without Compose:
+To build the image yourself, clone the repository and run:
 
 ```bash
 docker build -t open-overleaf .
@@ -305,12 +306,18 @@ Data layout under `OPEN_OVERLEAF_DATA_DIR`:
 - `ool.db` accounts, membership, share links, comments, chat, access tokens
 - `secret.key` the key that encrypts stored tokens and keys
 
+## Contributing
+
+Open-OverLeaf is new, and the most useful thing you can do right now is try it on your own paper and report what breaks. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set it up, run the tests and add a template. The [good first issues](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) each name the files to change and how to tell when it's done.
+
+I built this with a lot of help from Claude, and AI-assisted pull requests are fine if you have run and read the code yourself.
+
 ## Development
 
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 81 tests against real servers, TeX and git
+npm test           # 82 tests against real servers, TeX and git
 node scripts/e2e.mjs   # several people in real browsers (needs Playwright)
 npm run typecheck
 npm run format
@@ -318,13 +325,14 @@ npm run format
 
 `scripts/screenshots.mjs` and `scripts/demo.mjs` make the pictures in this README from a running server.
 
-The tests need TeX Live with latexmk and git on the PATH. The sync tests run two separate Open-OverLeaf servers against one bare repository, the way two co-authors would. The UI tests run the real browser bundle in jsdom against a live server.
+The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#set-up) lists the packages. The sync tests run two separate Open-OverLeaf servers against one bare repository, the way two co-authors would. The UI tests run the real browser bundle in jsdom against a live server.
 
 ## Limitations
 
 - You run it yourself. There is no hosted version.
 - Single sign-on, audit logs and managed accounts are not built in.
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.
+- A main document in a subfolder can use files beside it and files named from the top folder, but not `../` paths. Version 0.2.0 and older only find files named from the top folder.
 - Offline typing is kept only while the tab stays open.
 - Lookups by DOI and arXiv number and the Zotero link were tested against stand-in servers, not yet against the live services.
 - One TeX installation serves every project on a server, so per-project TeX Live versions are not possible. The Docker image has TeX Live 2025.

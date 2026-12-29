@@ -1,0 +1,22 @@
+name: Suggest a feature
+description: Something you miss when you write papers in Open-OverLeaf
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Describe the moment in your writing where you got stuck or had to use another tool.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: If another editor does this well, say which one.
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Would you like to build it?
+      options:
+        - label: Yes, with some pointers on where to start
