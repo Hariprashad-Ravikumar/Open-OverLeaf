@@ -171,6 +171,8 @@ The [published image](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/pkg
 
 With Compose, download [docker-compose.yml](docker-compose.yml) and run `docker compose up -d` next to it. To update, run `docker compose pull` and then `docker compose up -d`.
 
+For Unraid, Umbrel, CasaOS and ZimaOS, there are ready-made files in [packaging](packaging).
+
 To build the image yourself, clone the repository and run:
 
 ```bash
