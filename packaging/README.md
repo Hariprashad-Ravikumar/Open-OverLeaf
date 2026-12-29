@@ -10,6 +10,10 @@ Open-OverLeaf is one Docker image, so any system that runs containers can run it
 
 On all three, open the page right after you install it. The first account becomes the admin.
 
+## Umbrel
+
+In the Umbrel App Store, open the menu in the top right, choose **Community App Stores** and add `https://github.com/Hariprashad-Ravikumar/open-overleaf-apps`. Then open the new store and install Open-OverLeaf.
+
 ## Install without a store
 
 - **CasaOS and ZimaOS:** choose to install a custom app, import `casaos/docker-compose.yml` and install it.
