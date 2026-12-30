@@ -159,8 +159,11 @@ export function ImportGit({ session, onClose }: { session: Session; onClose: () 
         {error}
       </p>
       <label>
-        Branch <span className="muted">(leave empty for the default branch)</span>
-        <input value={branch} onChange={(e) => setBranch(e.target.value)} onKeyDown={onEnter} placeholder="main" />
+        Branch
+        <input value={branch} onChange={(e) => setBranch(e.target.value)} onKeyDown={onEnter} aria-describedby="import-branch" />
+        <span className="muted" id="import-branch">
+          Leave empty for the default one.
+        </span>
       </label>
       {!session.user?.hasGithubToken && (
         <p className="note">

@@ -561,6 +561,21 @@ test('the check before submitting measures and hides names here too', async () =
   assert.doesNotMatch(main, /Ada/);
 });
 
+test('the package keeps the bytes of an old list of references, and an EPS picture that is not in the PDF is an error', async () => {
+  const s = await start();
+  const p = await make(s, 'blank');
+  await s.call('PUT', `${p}/upload?path=main.tex`, strToU8('\\documentclass{article}\n\\begin{document}\n\\includegraphics{pic.eps}\n\\end{document}'));
+  await s.call('PUT', `${p}/upload?path=pic.eps`, strToU8('%!PS'));
+  const bbl = Uint8Array.from('\\bibitem{a} Poincar\xe9', (c) => c.charCodeAt(0));
+  s.tex.answer = { read: ['main.tex', 'pic.eps'], aux: new Map([['main.bbl', bbl]]) };
+  for (const how of ['', '?blind=1'])
+    assert.deepEqual(unzipSync((await s.call<FileAnswer>('GET', `${p}/submission.zip${how}`)).data as Uint8Array)['main.bbl'], bbl);
+  const r = await s.call('POST', `${p}/compile`, {});
+  assert.deepEqual([r.status, r.entries[0].file, r.entries[0].line], ['failure', 'main.tex', 3]);
+  assert.equal(r.entries[0].message, 'The picture pic.eps is not in the PDF, because TeX in the browser cannot read EPS files.');
+  assert.equal((await s.call('POST', `${p}/compile`, { draft: true })).status, 'success');
+});
+
 test('answers to reviewers are kept in the browser, linked to changes and written as a letter', async () => {
   const s = await start();
   const p = await make(s);
@@ -607,6 +622,9 @@ test('the projects page knows words, pages, the last compile and what waits, aft
   assert.deepEqual([now.words, now.pages, now.suggestions, now.remarks, now.visitedAt > 0], [4, 2, 1, 1, true]);
   await again.call('POST', `${p}/comments/${threadId}/resolve`, {});
   assert.equal((await row(again)).remarks, 0);
+  await again.call('POST', `${p}/comments`, { body: 'Not quite', threadId });
+  assert.equal((await row(again)).remarks, 1, 'an answer opens it again');
+  await again.call('POST', `${p}/comments/${threadId}/resolve`, {});
   again.tex.answer = { pdf: null, log: '! Undefined control sequence.\nl.1 \\x\n' };
   await again.call('POST', `${p}/compile`, {});
   now = await row(again);

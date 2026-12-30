@@ -1,6 +1,6 @@
 // Takes the pictures in docs/screenshots with a real browser. Needs Playwright:
 //   npm i --no-save playwright && npx playwright install chromium
-//   OPEN_OVERLEAF_ALLOW_SIGNUP=true OPEN_OVERLEAF_DATA_DIR=/tmp/shots node dist/server/index.js &
+//   OPEN_OVERLEAF_LOCAL_GIT=1 OPEN_OVERLEAF_ALLOW_SIGNUP=true OPEN_OVERLEAF_DATA_DIR=/tmp/shots node dist/server/index.js &
 //   node scripts/screenshots.mjs http://127.0.0.1:3210 docs/screenshots
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -127,7 +127,7 @@ await ada.shot('review');
 await emmy.select('Clock makers');
 await emmy.click('.format-bar button[aria-label="Comment"]');
 await emmy.fill('.note-card.new textarea', 'Which clock makers? A reference would help here.');
-await emmy.click('.note-card.new button:has-text("Add comment")');
+await emmy.click('.note-card.new button:has-text("Comment")');
 await ada.click('[data-mode=read]');
 await ada.locator('.page-notes .note-card.comment').click();
 await ada.waitForSelector('.page-mark.comment');

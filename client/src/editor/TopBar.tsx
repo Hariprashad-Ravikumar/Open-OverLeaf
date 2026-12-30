@@ -34,7 +34,8 @@ interface Props {
   onMode: (m: Mode) => void;
   onPalette: () => void;
   onShare?: () => void;
-  onFollow: (p: Presence) => void;
+  /** Goes to where someone writes. Missing for people who only read. */
+  onFollow?: (p: Presence) => void;
 }
 
 const here = (o: Presence) => (o.file ? `${o.name} is in ${o.file}` : `${o.name} is here`);
@@ -118,11 +119,17 @@ export function TopBar(p: Props) {
         </button>
         {others.length > 0 && (
           <div className="presence">
-            {others.slice(0, 4).map((o) => (
-              <button key={o.id} className="avatar-btn" onClick={() => p.onFollow(o)} title={here(o)} aria-label={here(o)}>
-                <Avatar name={o.name} color={o.color} size={26} />
-              </button>
-            ))}
+            {others.slice(0, 4).map((o) =>
+              p.onFollow ? (
+                <button key={o.id} className="avatar-btn" onClick={() => p.onFollow!(o)} title={here(o)} aria-label={here(o)}>
+                  <Avatar name={o.name} color={o.color} size={26} />
+                </button>
+              ) : (
+                <span key={o.id} className="avatar-btn" role="img" title={`${o.name} is here`} aria-label={`${o.name} is here`}>
+                  <Avatar name={o.name} color={o.color} size={26} />
+                </span>
+              ),
+            )}
             {others.length > 4 && <span className="presence-more">+{others.length - 4}</span>}
           </div>
         )}

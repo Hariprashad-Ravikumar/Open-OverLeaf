@@ -174,6 +174,8 @@ export const sourceToPdf = (sync: Sync, file: string, line: number): PdfBox[] =>
 
 /** The page that a line of a file is on. */
 export const pageOfLine = (sync: Sync, file: string, line: number): number | null => nearLine(sync, file, line)[0]?.page ?? null;
+/** Every page that has something of a line. TeX finishes the page before while it reads a chapter's heading, and puts that line's name on it. */
+export const pagesOfLine = (sync: Sync, file: string, line: number): number[] => [...new Set(nearLine(sync, file, line).map((b) => b.page))];
 
 /** The line of text that a box is part of, for a fraction or a letter in a formula. */
 function wholeLine(b: Box): Box {

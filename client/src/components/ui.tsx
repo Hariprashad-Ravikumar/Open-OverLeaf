@@ -111,6 +111,9 @@ export function Logo({ size = 28 }: { size?: number }) {
   );
 }
 
+/** For a button that works for a while. `disabled` would take the focus from it, so it stays and only ignores another press. */
+export const unlessBusy = (busy: boolean, run: () => void) => ({ 'aria-disabled': busy || undefined, onClick: () => void (busy || run()) });
+
 // ---------------------------------------------------------------- dialogs
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -146,6 +149,12 @@ export function Modal({
       if (e.key === 'Escape' && !e.defaultPrevented) {
         e.stopPropagation();
         close.current();
+      } else if (e.key === 'F6') {
+        // A message that came up meanwhile lies outside, and F6 goes there and back.
+        const there = document.querySelector<HTMLElement>('.toasts button');
+        if (!there && box.contains(document.activeElement)) return;
+        e.preventDefault();
+        (box.contains(document.activeElement) ? there! : (box.querySelector<HTMLElement>('.modal-body')?.querySelector<HTMLElement>(FOCUSABLE) ?? box)).focus();
       } else if (e.key === 'Tab') {
         const list = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
         if (!list.length) return;
@@ -284,9 +293,9 @@ const holdToasts = (on: boolean) => {
   setToasts([...toasts]);
 };
 
-/** Says what happened. An error, or a message with something to press, stays until someone closes it. */
+/** Says what happened. A message with something to press stays until someone closes it, and an error long enough to read it twice. */
 export function toast(text: string, kind: Toast['kind'] = 'info', ms = 4500, action?: Act) {
-  const t: Toast = { id: ++toastId, text, kind, action, until: action || kind === 'error' ? Infinity : Date.now() + ms };
+  const t: Toast = { id: ++toastId, text, kind, action, until: action ? Infinity : Date.now() + (kind === 'error' ? Math.max(ms, 20_000) : ms) };
   // The same message twice in a row is one message, and only the last thing done can be taken back.
   setToasts([...toasts.filter((x) => x.text !== text && !(action && x.action?.label === action.label)), t].slice(-4));
 }
@@ -316,6 +325,12 @@ export function Toasts() {
       className="toasts"
       role="status"
       aria-live="polite"
+      // Only the new message is read, and not once more what is still there.
+      aria-atomic="false"
+      aria-label="Messages"
+      // F6 leads here while there is something.
+      data-region={list.length ? 'messages' : undefined}
+      tabIndex={-1}
       ref={box}
       onMouseEnter={() => holdToasts(true)}
       onMouseLeave={() => holdToasts(box.current!.contains(document.activeElement))}
@@ -334,7 +349,7 @@ export function Toasts() {
               {t.action.label}
             </button>
           )}
-          {t.until === Infinity && (
+          {(t.action || t.kind === 'error') && (
             <button className="icon-btn tiny" onClick={() => closeToast(t.id)} aria-label="Close this message">
               <Icon name="close" size={14} />
             </button>

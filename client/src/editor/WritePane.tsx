@@ -6,6 +6,7 @@ import { CodeEditor, type CodeEditorHandle, type EditorPrefs } from './CodeEdito
 import { FormatBar } from './FormatBar';
 import type { WritingHost } from './host';
 import { LinkedBar, type Links } from './LinkedFiles';
+import type { OutlineEntry } from './outline';
 import type { NoteMargin } from './notes/margin';
 import { FilePreview } from './shell/FilePreview';
 import { SymbolPalette } from './SymbolPalette';
@@ -43,6 +44,7 @@ interface Props {
   prefs: EditorPrefs;
   symbols: () => Symbols | null;
   entries: LogEntry[];
+  outline: OutlineEntry[];
   comments: Comment[];
   draft: string | null;
   notes: (margin: NoteMargin) => ReactNode;
@@ -138,6 +140,7 @@ export function WritePane(p: Props) {
             files={() => p.tree.map((e) => e.path)}
             symbols={{ get: p.symbols }}
             entries={p.entries}
+            outline={p.outline}
             comments={p.comments}
             draft={p.draft}
             notes={p.notes}

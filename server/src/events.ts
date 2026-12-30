@@ -1,7 +1,5 @@
 import type { WebSocket } from 'ws';
 
-export { colorFor } from '../../shared/colors.js';
-
 export interface PresenceUser {
   id: string;
   name: string;

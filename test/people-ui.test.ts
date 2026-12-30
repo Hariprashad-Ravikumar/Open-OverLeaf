@@ -216,7 +216,7 @@ test('a mention in a comment leads to its thread', async () => {
 
 test('a remark on the whole paper is among all notes, under the heading of the paper itself', async () => {
   const { note } = await emmy.call('POST', `/api/projects/${id}/notes`, { body: 'A fine paper' });
-  await owner.press('button.all-notes', 'All notes');
+  await owner.press('.editor-foot [data-rail=review]', /note/i);
   const thread = await owner.until(() => owner.$(`.all-notes-list [data-note="${note.id}"]`), 'the remark');
   assert.match(thread.textContent, /The whole paper/);
   await emmy.call('DELETE', `/api/projects/${id}/comments/${note.id}`);
@@ -242,12 +242,28 @@ test('a guest has a page of their own, and turns into an account there', async (
   const p = open('/', guest.cookie);
   await p.until(() => p.byText('.guest-projects a', 'Shared paper'), 'the project');
   assert.ok(!p.$('.new-btn'));
+  // Six papers fill the screen, so what happened stands above them, and with each one.
+  const emmy = client(srv.base, guest.cookie);
+  const { note } = await emmy.call('POST', `/api/projects/${id}/notes`, { body: 'Is that so?' });
+  await emmy.call('POST', `/api/projects/${id}/finished`, {});
+  await ada.call('POST', `/api/projects/${id}/comments`, { threadId: note.id, body: 'It is.' });
+  const news = open('/', guest.cookie);
+  const own = await news.until(() => news.byText('.guest-projects li', /You finished on \d+ \w+ ?2 answers for you/), 'the news of the paper');
+  assert.ok(news.$('.waiting').compareDocumentPosition(own) & 4, 'the list of news comes first');
   const [username, password] = await p.until(() => p.$$('.grid2 input').length === 2 && p.$$('.grid2 input'), 'the form');
-  await p.type(username, 'emmy');
+  const send = () =>
+    p
+      .$('.grid2')
+      .closest('form')
+      .dispatchEvent(new p.w.Event('submit', { bubbles: true, cancelable: true }));
+  await p.type(username, 'ada');
   await p.type(password, 'correct horse');
-  p.$('.grid2')
-    .closest('form')
-    .dispatchEvent(new p.w.Event('submit', { bubbles: true, cancelable: true }));
+  send();
+  await p.until(() => username.getAttribute('aria-invalid') === 'true', 'the name that is taken');
+  assert.match(p.text(p.w.document.getElementById(username.getAttribute('aria-describedby'))), /taken|already|exists/i);
+  assert.equal(password.getAttribute('aria-invalid'), 'false');
+  await p.type(username, 'emmy');
+  send();
   await p.until(() => p.$('.page.desk'), 'the projects page of an account');
   assert.equal((await client(srv.base, p.cookie).call('GET', '/api/me')).user.name, 'Emmy');
 });

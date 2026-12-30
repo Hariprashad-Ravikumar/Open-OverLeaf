@@ -38,7 +38,7 @@ test('paths and values that somebody made up do not get through', () => {
   assert.deepEqual(paths(m), ['c etc/passwd', 'd ok.tex']);
   const c = m.doc.getMap<Y.Map<unknown>>('comments');
   c.set('x', new Y.Map(Object.entries({ threadId: 'x', body: { toString: 'no' } })));
-  c.set('y', new Y.Map(Object.entries({ threadId: 'y', body: 'Fine', userName: ['a'], createdAt: 'z', anchor: 3 })));
+  c.set('y', new Y.Map(Object.entries({ threadId: 'y', body: 'Fine', userName: ['a'], createdAt: 'z', anchor: 3, spot: '{x' })));
   c.set('z', new Y.Map(Object.entries({ threadId: 'gone', body: 'An answer to nothing' })));
   assert.deepEqual(
     m.comments().map((x) => [x.id, x.userName, x.createdAt, x.anchor]),

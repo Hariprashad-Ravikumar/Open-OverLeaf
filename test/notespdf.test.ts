@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { markNote } from '../shared/notelist.js';
 import type { Note, NotesAnswer } from '../shared/notes.js';
 import { client, signedIn, startServer, type Client } from './helpers.js';
 import { dragged, wordsOf, type Word } from './paper.js';
@@ -125,7 +126,7 @@ test('remarks and suggestions are highlights on their words, with names and text
   const says = (part: string) => first.notes.find((a) => a.contentsObj.str.includes(part))!;
   assert.equal(first.notes.length, 5);
   assert.ok(
-    first.notes.every((a) => a.titleObj.str === 'Émilie 陈 (guest)'),
+    first.notes.every((a) => a.titleObj.str === 'Émilie 陈'),
     first.notes[0].titleObj.str,
   );
   const one = says('Which one?');
@@ -291,11 +292,90 @@ test('each mark has its number beside it in the margin, in two columns too', asy
   assert.ok(['1', '2', '3', '4'].every((n) => list.some((w) => w.text === n)));
 });
 
+test('the list says the number that is printed on a page, a chapter prints alone, and a figure gets a dot', async () => {
+  const p = await project({
+    'main.tex': `\\documentclass{report}
+\\usepackage{tikz}
+\\begin{document}
+\\maketitle
+\\begin{titlepage}A cover\\end{titlepage}
+\\chapter{One}
+Early words stand here.
+\\begin{figure}[h]\\centering
+\\begin{tikzpicture}\\draw (0,0) -- (5,4);\\end{tikzpicture}
+\\caption{The velocity of it.}
+\\end{figure}
+\\chapter{Two}
+The equation of cooling is
+\\[ \\frac{dT}{dt} = -k (T - T_0) \\]
+and nothing else.
+\\end{document}
+`,
+  });
+  const page = await p.compile();
+  const last = Math.max(...page.map((w) => w.page));
+  const caption = page.find((w) => w.text === 'velocity')!;
+  const { note } = await emmy.call('POST', p.url('/notes'), { page: caption.page, x: 300, y: caption.y - 60, body: 'The axis has no label.' });
+  assert.deepEqual([note.spot.page, Math.abs(note.spot.x - 300) < 1, Math.abs(note.spot.y - caption.y + 60) < 1], [caption.page, true, true]);
+  assert.equal((await p.remark(page, 'Which T?', 'dT')).words, 'dT');
+  const printed = page.filter((w) => w.page === last).at(-1)!.text;
+  assert.ok(Number(printed) < last, 'the cover has no number');
+  const look2 = async (q: string) => look(Buffer.from(await (await ada.fetchRaw(p.url(`/notes.pdf${q}`))).arrayBuffer()));
+  const all = await look2('');
+  const list = all.pages
+    .slice(last)
+    .map((x) => x.text)
+    .join(' ');
+  assert.match(list, new RegExp(`Page ${printed}, sheet ${last} of ${last}`));
+  assert.ok(!/guest/.test(list), list);
+  const dot = all.pages[caption.page - 1].notes[0];
+  assert.ok(Math.abs((dot.rect[0] + dot.rect[2]) / 2 - 300) < 1 && dot.rect[2] - dot.rect[0] < 12, `${dot.rect}`);
+  assert.deepEqual(
+    [last, (await ada.call<any[]>('GET', p.url('/outline'))).map((o) => [o.title, o.page, o.folio])],
+    [
+      last,
+      [
+        ['One', 3, '1'],
+        ['The velocity of it.', 3, '1'],
+        ['Two', 4, '2'],
+      ],
+    ],
+  );
+  const on = all.pages[last - 1];
+  assert.equal(on.at(on.notes[0]), 'dT');
+  const one = await look2(`?pages=${last}-${last}&inline=1`);
+  assert.equal(one.pages.length, 2, 'the chapter and its list');
+  assert.match(one.pages[1].text, /Which T\?/);
+  assert.ok(!/axis/.test(one.pages[1].text));
+  assert.deepEqual(
+    one.marks.map((m: any) => m.title),
+    ['2 Two'],
+  );
+  assert.equal((await look2('?pages=1-1')).pages.length, 1, 'pages without notes have no list');
+});
+
 test('nobody without a role gets either', async () => {
   const p = await project({ 'main.tex': main });
   for (const f of ['/notes.pdf', '/notes.md']) assert.equal((await client(srv.base).fetchRaw(p.url(f))).status, 401);
   await ada.call('POST', '/api/admin/users', { username: 'bob', name: 'Bob', password: 'correct horse' });
   const bob = await signedIn(srv.base, 'bob', false);
-  for (const f of ['/notes', '/notes.pdf', '/notes.md', '/paragraph?file=main.tex&line=5', '/finished', '/outline'])
+  for (const f of [
+    '/notes',
+    '/notes.pdf',
+    '/notes.md',
+    '/paragraph?file=main.tex&line=5',
+    '/finished',
+    '/outline',
+    '/pages',
+    '/place?file=main.tex&quote=energy',
+    '/since?at=1',
+  ])
     assert.equal((await bob.fetchRaw(p.url(f))).status, 404, f);
+});
+
+test('where nothing can read the words of a page, a note marks its whole lines and not the words beside it', () => {
+  const note = { kind: 'comment', words: 'statistical error', boxes: [] } as unknown as Note;
+  const line = { page: 1, h: 100, v: 200, width: 300, height: 10 };
+  const { quads } = markNote(note, [], [line], [{ ...line, h: 180, width: 60 }]);
+  assert.deepEqual(quads, [{ page: 1, x0: 100, y0: 190, x1: 400, y1: 200 }]);
 });

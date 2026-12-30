@@ -1,6 +1,7 @@
 /** What the app says when a program that a paper needs is not on the server. */
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { verdict } from '../shared/moving.js';
@@ -29,8 +30,21 @@ const paper = async (files: Record<string, string>) => {
 const cites = Array.from({ length: 30 }, (_, i) => `\\cite{key${i}}`).join('\n\n');
 const bib = Array.from({ length: 30 }, (_, i) => `@book{key${i}, title={Title}, author={Author}, publisher={AW}, year=1984}`).join('\n');
 
+/** Distributions keep biblatex in a package of its own. Where it is not installed, this says and writes what it does when Biber never ran. */
+const biblatex: Record<string, string> = spawnSync('kpsewhich', ['biblatex.sty']).status
+  ? {
+      'biblatex.sty': String.raw`\ProvidesPackage{biblatex}
+\newcommand\addbibresource[1]{}
+\newcommand\printbibliography{\PackageWarningNoLine{biblatex}{Empty bibliography}}
+\newwrite\bcf
+\AtBeginDocument{\immediate\openout\bcf=\jobname.bcf \immediate\write\bcf{<bcf/>}\immediate\closeout\bcf}
+\AtEndDocument{\PackageWarningNoLine{biblatex}{Please (re)run Biber on the file:\MessageBreak \jobname\MessageBreak and rerun LaTeX afterwards}}
+`,
+    }
+  : {};
+
 before(async () => {
-  process.env.PATH = await without('biber', 'bibtex', 'latexdiff');
+  process.env.PATH = await without('biber', 'bibtex', 'latexdiff', 'gs');
   srv = await startServer({ sandbox: 'off' });
   ada = await signedIn(srv.base);
 });
@@ -45,8 +59,8 @@ test('without Biber or BibTeX there is one error that says so, and not a warning
     BibTeX: `\\documentclass{article}\\begin{document}\n${cites}\n\\bibliographystyle{plain}\\bibliography{refs}\\end{document}`,
   };
   for (const [name, text] of Object.entries(sources)) {
-    const r = await paper({ 'main.tex': text, 'refs.bib': bib });
-    assert.equal(r.pdf, true);
+    const r = await paper({ 'main.tex': text, 'refs.bib': bib, ...(name === 'Biber' ? biblatex : {}) });
+    assert.equal(r.pdf, true, JSON.stringify(r.entries.slice(0, 5)));
     assert.equal(r.status, 'failure', 'not a paper that is done');
     assert.equal(r.entries[0].message, `${name} is not installed on this server, so the list of references is missing.`);
     assert.match(r.entries[0].hint, /^Ask whoever runs the server to install/);
@@ -69,7 +83,7 @@ test('the status names what is missing and what it is for, to people who are sig
   const { missing } = (await ada.call('GET', '/api/status')).tex;
   assert.deepEqual(
     missing.map((m: any) => m.name),
-    ['biber', 'bibtex', 'latexdiff'],
+    ['biber', 'bibtex', 'latexdiff', 'gs'],
   );
   assert.ok(missing.every((m: any) => m.for));
   assert.equal((await (await fetch(`${srv.base}/api/status`)).json()).tex.missing, undefined);
@@ -124,5 +138,32 @@ test('code listings may run latexminted inside the sandbox, and nothing else', a
     process.env.PATH = before.PATH;
     if (before.TEXMFHOME === undefined) delete process.env.TEXMFHOME;
     else process.env.TEXMFHOME = before.TEXMFHOME;
+  }
+});
+
+const real = { skip: PATH.split(path.delimiter).some((d) => fs.existsSync(path.join(d, 'latexminted'))) ? false : 'latexminted is not installed' };
+test('a slide with a listing in minted compiles, with its colors', real, async (t) => {
+  const mine = process.env.PATH;
+  process.env.PATH = PATH;
+  const other = await startServer();
+  try {
+    if (!other.core.sandboxed) return t.skip('there is no sandbox here');
+    const c = await signedIn(other.base);
+    const { id } = await c.call('POST', '/api/projects', { name: 'Slide', template: 'blank' });
+    const code = '\\begin{minted}{python}\ndef kestrel(x):\n    return x + 1\n\\end{minted}';
+    const text = `\\documentclass{beamer}\n\\usepackage{minted}\n\\begin{document}\n\\begin{frame}[fragile]{Code}\n${code}\n\\end{frame}\n\\end{document}\n`;
+    await c.call('PUT', `/api/projects/${id}/upload?path=main.tex`, Buffer.from(text), true);
+    const r = await c.call('POST', `/api/projects/${id}/compile`, {});
+    const log = String(await c.call('GET', `/api/projects/${id}/output.log`));
+    assert.equal(r.status, 'success', JSON.stringify([r.entries, log.slice(-4000)]));
+    assert.equal(r.pages, 1);
+    const files = fs.readdirSync(other.core.buildDir(id), { recursive: true, encoding: 'utf8' });
+    assert.ok(
+      files.some((f) => /\.minted$/.test(f)),
+      files.join(),
+    );
+  } finally {
+    await other.stop();
+    process.env.PATH = mine;
   }
 });

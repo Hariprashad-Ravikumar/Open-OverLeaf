@@ -1,3 +1,5 @@
+import { closeOf } from './latex.js';
+
 /**
  * Looks over a finished paper before it is sent off: what arXiv turns submissions away for,
  * and what a screen reader needs from the PDF. Works on text alone, so the browser edition uses it too.
@@ -125,12 +127,32 @@ export function codeOnly(src: string): string {
 
 const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** The same text without what commands are defined as. */
+function withoutDefinitions(code: string): string {
+  let out = '';
+  let at = 0;
+  for (const m of code.matchAll(
+    /\\(?:(?:(?:re)?new|provide)command|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand)\*?\s*(?:\{\s*\\[A-Za-z@]+\s*\}|\\[A-Za-z@]+)\s*(?:\[[^\]\n]*\]\s*){0,2}|\\[egx]?def\s*\\[A-Za-z@]+[^{}\n]{0,40}/g,
+  )) {
+    if (m.index < at) continue;
+    let end = m.index + m[0].length;
+    if (code[end] !== '{') continue;
+    // One that says what arguments it takes has two groups.
+    for (let n = m[0].includes('DocumentCommand') ? 2 : 1; n && end > 0; n--) end = closeOf(code, end + /^\s*/.exec(code.slice(end, end + 200))![0].length);
+    if (end < 0) continue;
+    out += code.slice(at, m.index) + code.slice(m.index, end).replace(/[^\n]/g, ' ');
+    at = end;
+  }
+  return out + code.slice(at);
+}
+
 /** Notes that authors leave for each other and that TeX prints. */
 function leftNotes(texts: { path: string; code: string }[]): { file: string; line: number }[] {
   // The option that hides them all.
   if (texts.some((t) => /\\usepackage\s*\[[^\]]*\b(?:disable|final)\b[^\]]*\]\s*\{(?:todonotes|fixme|changes)\}/.test(t.code))) return [];
   const out: { file: string; line: number }[] = [];
-  for (const { path, code } of texts) {
+  for (const { path, code: whole } of texts) {
+    const code = withoutDefinitions(whole);
     const lines = new Set<number>();
     for (const m of code.matchAll(
       /\\(?:todo|TODO|fixme|FIXME|missingfigure|listoftodos|fx(?:note|warning|error|fatal))\b|(?<![\\\w])(?:TODO|FIXME|XXX)(?!\w)/g,

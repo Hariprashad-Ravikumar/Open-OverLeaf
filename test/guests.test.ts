@@ -328,7 +328,7 @@ const EDITOR_GUEST = {
     GET /refs  GET /refs/files  GET /refs/check  GET /refs/online  GET /refs/zotero  GET /links  GET /reply  GET /reply/changes  GET /reply/passages
     GET /reply/letter.md  GET /reply/letter.pdf  GET /notes  GET /notes.md  GET /notes.pdf  GET /paragraph  GET /finished  GET /outcome  GET /outline
     GET /compile  GET /output.pdf  GET /output.log  GET /synctex/forward  GET /synctex/backward  GET /symbols  GET /wordcount  GET /history  GET /history/changed
-    GET /history/version.zip  GET /history/file  GET /history/diff  GET /history/marked.pdf  GET /comments  GET /chat  GET /members`,
+    GET /history/version.zip  GET /history/file  GET /history/diff  GET /history/marked.pdf  GET /comments  GET /chat  GET /members  GET /pages  GET /place  GET /since`,
   not: `DELETE /  POST /copy  PUT /thumb  POST /refs/online  DELETE /refs/online  POST /refs/zotero  POST /refs  POST /refs/:refId/refresh  DELETE /refs/:refId
     POST /links  POST /links/:linkId/refresh  DELETE /links/:linkId  POST /reply  DELETE /reply  POST /reply/restore  POST /reply/export  PATCH /reply/:pointId
     POST /reply/:pointId/split  POST /reply/:pointId/merge  DELETE /reply/:pointId  PUT /folder-sync  POST /assist  DELETE /cache  PUT /history/name

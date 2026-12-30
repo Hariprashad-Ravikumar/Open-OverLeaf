@@ -15,20 +15,27 @@ interface Props {
   /** Decides on every suggestion in the open file. Missing when no text is open, or for people who can't. */
   onSettleAll?: (accept: boolean) => void;
   readOnly: boolean;
-  /** Starts with the resolved ones in the list. */
-  resolved?: boolean;
+  /** Starts with the resolved ones in the list. With `mine` it starts with this person's own, and those come first that something happened to. */
+  resolved?: boolean | 'mine';
+  /** Says where a note is, for people who know the pages and not the files. */
+  where?: (n: Note) => string;
   onShow: (n: Note) => void;
   onOpenFile: (path: string) => void;
   onBack: () => void;
 }
 
 /** Every comment and suggestion of the project in one list. */
-export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, readOnly, resolved = false, onShow, onOpenFile, onBack }: Props) {
-  const [filter, setFilter] = useState<NoteFilter>({ kind: 'all', user: '', file: null, resolved });
+export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, readOnly, resolved = false, where, onShow, onOpenFile, onBack }: Props) {
+  const [filter, setFilter] = useState<NoteFilter>({ kind: 'all', user: resolved === 'mine' ? tools.meId : '', file: null, resolved: !!resolved });
   const set = (f: Partial<NoteFilter>) => setFilter((was) => ({ ...was, ...f }));
-  const shown = useMemo(() => filterNotes(notes, filter), [notes, filter]);
+  const shown = useMemo(() => {
+    const list = filterNotes(notes, filter);
+    const news = (n: Note) => !!n.resolved || !!n.replies?.some((r) => r.user.id !== tools.meId);
+    return resolved === 'mine' && filter.user === tools.meId ? [...list.filter(news), ...list.filter((n) => !news(n))] : list;
+  }, [notes, filter]);
   const files = [...new Set(notes.flatMap((n) => (n.file ? [n.file] : [])))].sort();
-  const people = [...new Map(notes.flatMap((n) => [n.user, ...(n.replies ?? []).map((r) => r.user)]).map((u) => [u.id, u])).values()];
+  const me = tools.members.filter((m) => m.id === tools.meId);
+  const people = [...new Map([...notes.flatMap((n) => [n.user, ...(n.replies ?? []).map((r) => r.user)]), ...me].map((u) => [u.id, u])).values()];
   const found = !!active && shown.some((n) => n.id === active);
   useEffect(() => {
     if (found) document.querySelector(`.all-notes-list [data-note="${CSS.escape(active!)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -56,12 +63,14 @@ export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, r
             </option>
           ))}
         </select>
-        <select className="small" aria-label="File" value={filter.file ?? ''} onChange={(e) => set({ file: e.target.value || null })}>
-          <option value="">All files</option>
-          {files.map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </select>
+        {!where && (
+          <select className="small" aria-label="File" value={filter.file ?? ''} onChange={(e) => set({ file: e.target.value || null })}>
+            <option value="">All files</option>
+            {files.map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
+        )}
         <label className="check small">
           <input type="checkbox" checked={filter.resolved} onChange={(e) => set({ resolved: e.target.checked })} /> Resolved
         </label>
@@ -97,7 +106,7 @@ export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, r
             tools={tools}
             active={n.id === active}
             quoted
-            place={n.file ? `${n.file}${n.line ? `, line ${n.line}` : ''}` : 'The whole paper'}
+            place={where ? where(n) : n.file ? `${n.file}${n.line ? `, line ${n.line}` : ''}` : 'The whole paper'}
             onShow={() => onShow(n)}
           />
         ))}

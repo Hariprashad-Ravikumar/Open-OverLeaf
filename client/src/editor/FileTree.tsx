@@ -207,6 +207,15 @@ export function FileTree({
     wanted.current = null;
     row.focus();
   });
+  const [, setFollowed] = useState(0);
+  /** A file has its new name or place, and takes the focus along, unless someone went somewhere else meanwhile. */
+  const follow = (from: string, to: string) => {
+    const now = document.activeElement as HTMLElement | null;
+    const on = body.current?.contains(now) ? now!.closest<HTMLElement>('[role="treeitem"]')?.dataset.path : now === document.body ? from : null;
+    if (on !== from && (on === null || rows().some((r) => r.dataset.path === from))) return;
+    wanted.current = to;
+    setFollowed((n) => n + 1);
+  };
   const onArrow = (e: React.KeyboardEvent, n: Node) => {
     if (e.target !== e.currentTarget) return;
     const list = rows();
@@ -272,12 +281,13 @@ export function FileTree({
     const base = from.includes('/') ? from.slice(0, from.lastIndexOf('/') + 1) : '';
     const to = base + name.trim();
     const same = !name.trim() || to === from;
-    if (byKey) wanted.current = same ? from : to;
+    // Until the server has said yes, `to` may be the name of another file.
+    if (byKey) wanted.current = from;
     if (same) return;
     try {
       await post(`/api/projects/${projectId}/rename`, { from, to });
+      if (byKey) follow(from, to);
     } catch (e) {
-      wanted.current = null;
       toastError(e);
     }
   };
@@ -286,12 +296,13 @@ export function FileTree({
     const name = from.split('/').pop()!;
     const to = (folder ? folder + '/' : '') + name;
     if (to === from || folder === from || folder.startsWith(from + '/')) return;
-    if (moving !== null) wanted.current = to;
+    const byKey = moving !== null;
+    if (byKey) wanted.current = from;
     try {
       await post(`/api/projects/${projectId}/rename`, { from, to });
+      if (byKey) follow(from, to);
       if (folder) setOpen((s) => new Set(s).add(folder));
     } catch (e) {
-      wanted.current = null;
       toastError(e);
     }
   };
@@ -373,7 +384,7 @@ export function FileTree({
             )}
             {link && links && <LinkMark link={link} links={links} readOnly={readOnly} />}
             {dirtyPaths?.has(n.path) && (
-              <span className="dirty-dot" title="Changed since the last sync">
+              <span className="dirty-dot" title="Changed since the last sync with GitHub">
                 <span className="visually-hidden">changed since the last sync</span>
               </span>
             )}
@@ -389,6 +400,7 @@ export function FileTree({
                 >
                   {(close) => (
                     <>
+                      {dirtyPaths?.has(n.path) && <p className="menu-says">Changed since the last sync with GitHub</p>}
                       {n.type === 'dir' && (
                         <>
                           <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'file' }))}>

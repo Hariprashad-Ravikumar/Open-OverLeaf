@@ -41,6 +41,10 @@ export interface Config {
   syncDir: string | null;
   /** Let bibliography addresses point at this machine or the local network. */
   privateUrls: boolean;
+  /** Let a folder on this machine be a repository to import from and sync with. */
+  localGit: boolean;
+  /** Git servers on the local network that projects may sync with, each as a name or an address, with a port or without. */
+  gitHosts: string[];
   /** Address, model and key of an OpenAI-style chat server for writing help. An admin can also set these in the app. */
   aiUrl: string;
   aiModel: string;
@@ -52,8 +56,15 @@ export interface Config {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const maxUpload = int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024;
+  const host = env.OPEN_OVERLEAF_HOST ?? '127.0.0.1';
+  const singleUser = bool(env.OPEN_OVERLEAF_SINGLE_USER, false);
+  const list = (v: string | undefined) =>
+    (v ?? '')
+      .toLowerCase()
+      .split(/[\s,]+/)
+      .filter(Boolean);
   return {
-    host: env.OPEN_OVERLEAF_HOST ?? '127.0.0.1',
+    host,
     port: int(env.OPEN_OVERLEAF_PORT ?? env.PORT, 3210),
     dataDir: path.resolve(env.OPEN_OVERLEAF_DATA_DIR ?? path.join(os.homedir(), '.open-overleaf')),
     allowSignup: bool(env.OPEN_OVERLEAF_ALLOW_SIGNUP, false),
@@ -65,14 +76,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     snapshotMinutes: int(env.OPEN_OVERLEAF_SNAPSHOT_MINUTES, 5),
     shellEscape: bool(env.OPEN_OVERLEAF_SHELL_ESCAPE, false),
     secureCookies: bool(env.OPEN_OVERLEAF_SECURE_COOKIES, false),
-    singleUser: bool(env.OPEN_OVERLEAF_SINGLE_USER, false),
-    hosts: (env.OPEN_OVERLEAF_HOSTS ?? '')
-      .toLowerCase()
-      .split(/[\s,]+/)
-      .filter(Boolean),
+    singleUser,
+    hosts: list(env.OPEN_OVERLEAF_HOSTS),
     sandbox: env.OPEN_OVERLEAF_SANDBOX === 'off' ? 'off' : 'auto',
     syncDir: env.OPEN_OVERLEAF_SYNC_DIR ? path.resolve(env.OPEN_OVERLEAF_SYNC_DIR) : null,
-    privateUrls: bool(env.OPEN_OVERLEAF_PRIVATE_URLS, bool(env.OPEN_OVERLEAF_SINGLE_USER, false)),
+    privateUrls: bool(env.OPEN_OVERLEAF_PRIVATE_URLS, singleUser),
+    // One person at their own computer can read these folders anyway.
+    localGit: bool(env.OPEN_OVERLEAF_LOCAL_GIT, singleUser && ['127.0.0.1', 'localhost', '::1'].includes(host)),
+    gitHosts: list(env.OPEN_OVERLEAF_GIT_HOSTS),
     aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),
     aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',
     aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',

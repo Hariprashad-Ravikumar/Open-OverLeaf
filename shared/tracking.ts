@@ -81,9 +81,10 @@ export function hasInsertions(doc: Y.Doc): boolean {
 /** Suggested deletions with their current place in the text, in reading order. */
 export function readDeletions(doc: Y.Doc): { id: string; index: number; del: Deletion }[] {
   const out: { id: string; index: number; del: Deletion }[] = [];
+  const place = deletionMap(doc).size > 3 ? placer(doc) : (pos: unknown) => placeOf(doc, pos);
   deletionMap(doc).forEach((del, id) => {
     if (!del || !Array.isArray(del.runs)) return;
-    out.push({ id, index: placeOf(doc, del.pos), del });
+    out.push({ id, index: place(del.pos), del });
   });
   return out.sort((a, b) => a.index - b.index || (a.id < b.id ? -1 : 1));
 }
@@ -96,6 +97,53 @@ export function placeOf(doc: Y.Doc, pos: unknown): number {
   } catch {
     return 0;
   }
+}
+
+/** The same for many positions, with a single walk through the text. Good until the text changes. */
+function placer(doc: Y.Doc): (pos: unknown) => number {
+  const starts = new Map<Y.Item, number>();
+  let at = 0;
+  for (let item = content(doc)._start; item; item = item.right) {
+    starts.set(item, at);
+    if (!item.deleted && item.countable) at += item.length;
+  }
+  return (pos) => {
+    let id = (pos as { item?: { client: number; clock: number } } | null)?.item;
+    if (!id || Y.getState(doc.store, id.client) <= id.clock) return placeOf(doc, pos);
+    for (;;) {
+      const item: Y.Item | Y.GC = Y.getItem(doc.store, Y.createID(id.client, id.clock));
+      const start = item instanceof Y.Item ? starts.get(item) : undefined;
+      if (start === undefined) return placeOf(doc, pos);
+      const off: number = id.clock - item.id.clock;
+      // Words that an undo brought back are other letters, and the old ones say which.
+      const again = (item as Y.Item).redone;
+      if (again) id = { client: again.client, clock: again.clock + off };
+      else return Math.min(at, start + (item.deleted || !(item as Y.Item).countable ? 0 : off + ((pos as { assoc?: number }).assoc! < 0 ? 1 : 0)));
+    }
+  };
+}
+
+/** Makes positions that follow the text, many of them with a single walk through it. */
+export function pinner(doc: Y.Doc): (index: number, assoc: number) => Y.RelativePosition {
+  const items: { start: number; item: Y.Item }[] = [];
+  let at = 0;
+  for (let item = content(doc)._start; item; item = item.right) {
+    if (item.deleted || !item.countable) continue;
+    items.push({ start: at, item });
+    at += item.length;
+  }
+  return (index, assoc) => {
+    const i = assoc < 0 ? index - 1 : index;
+    if (i < 0 || i >= at) return Y.createRelativePositionFromTypeIndex(content(doc), index, assoc);
+    let [lo, hi] = [0, items.length - 1];
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (items[mid].start <= i) lo = mid;
+      else hi = mid - 1;
+    }
+    const { client, clock } = items[lo].item.id;
+    return Y.createRelativePositionFromJSON({ tname: 'content', item: { client, clock: clock + i - items[lo].start }, assoc });
+  };
 }
 
 /** Sticks to the character on the left, so a replacement typed here lands after the struck text. */
@@ -112,6 +160,20 @@ function sliceRuns(runs: Run[], from: number, to: number): Run[] {
     if (i >= to) break;
   }
   return out;
+}
+
+/** The same from the front to the back, piece by piece, without starting over for each. */
+function slicer(runs: Run[]): (from: number, to: number) => Run[] {
+  let [k, at] = [0, 0];
+  return (from, to) => {
+    for (; k < runs.length && at + runs[k].s.length <= from; k++) at += runs[k].s.length;
+    const out: Run[] = [];
+    for (let [j, i] = [k, at]; j < runs.length && i < to; i += runs[j++].s.length) {
+      const r = runs[j];
+      push(out, r.s.slice(Math.max(0, from - i), to - i), r.ins);
+    }
+    return out;
+  };
 }
 
 const markAt = (runs: Run[], index: number) => (index < 0 ? undefined : sliceRuns(runs, index, index + 1)[0]?.ins);
@@ -280,8 +342,10 @@ export function listChanges(doc: Y.Doc): Change[] {
     i += r.s.length;
   }
   const out: Change[] = [];
+  const startsAt = new Map<number, Change[]>();
+  for (const c of inserts.values()) startsAt.set(c.from, [...(startsAt.get(c.from) ?? []), c]);
   for (const { id, index, del } of readDeletions(doc)) {
-    const next = [...inserts.values()].find((c) => c.kind === 'insert' && c.from === index && c.user === del.u);
+    const next = startsAt.get(index)?.find((c) => c.kind === 'insert' && c.user === del.u);
     if (next) {
       next.kind = 'replace';
       next.ids.unshift(id);
@@ -413,7 +477,7 @@ export function namesOf(doc: Y.Doc, userId: string): string[] {
 export function viewWithout(doc: Y.Doc, userId: string): string {
   const raw = content(doc).toDelta() as { insert: unknown; attributes?: { ins?: Mark } }[];
   if (raw.some((d) => typeof d.insert !== 'string')) return 'embedded object';
-  const runs = readRuns(doc);
+  const slice = slicer(readRuns(doc));
   const all = readDeletions(doc);
   const out: Run[] = [];
   let length = 0;
@@ -443,7 +507,7 @@ export function viewWithout(doc: Y.Doc, userId: string): string {
   let i = 0;
   for (const d of [...all].sort((a, b) => a.index - b.index || Number(b.del.u === userId) - Number(a.del.u === userId))) {
     if (nested.has(d.id)) continue;
-    add(sliceRuns(runs, i, d.index));
+    add(slice(i, d.index));
     i = d.index;
     if (d.del.u === userId) restore(d.del);
     else {
@@ -451,7 +515,7 @@ export function viewWithout(doc: Y.Doc, userId: string): string {
       others.push([d.id, held.get(d.id) ?? length, rest]);
     }
   }
-  add(sliceRuns(runs, i, Infinity));
+  add(slice(i, Infinity));
   others.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return JSON.stringify([out, others, [...doc.share.keys()].filter((k) => k !== 'content' && k !== 'deletions')]);
 }

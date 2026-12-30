@@ -118,6 +118,7 @@ export class Facts {
       ),
     );
     const visits = byProject(all<{ project_id: string; at: number }>('SELECT project_id, at FROM visits WHERE user_id = ?'));
+    const finished = byProject(all<{ project_id: string; at: number }>('SELECT project_id, at FROM finished WHERE user_id = ?'));
     return (id: string) => {
       const f = facts.get(id);
       return {
@@ -127,6 +128,7 @@ export class Facts {
         suggestions: suggestions.get(id)?.n ?? 0,
         remarks: remarks.get(id)?.n ?? 0,
         visitedAt: visits.get(id)?.at ?? null,
+        finishedAt: finished.get(id)?.at ?? null,
       };
     };
   }

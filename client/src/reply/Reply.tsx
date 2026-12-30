@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, post, saveFile, type User } from '../api';
 import { textsOf } from '../keep';
-import { askFirst, askText, copyText, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
+import { askFirst, askText, copyText, Icon, Menu, Modal, Spinner, toast, toastError, unlessBusy } from '../components/ui';
 import { pointName, splitLetter, type NewPoint, type PointLink, type PointState, type ReplyPoint } from '../../../shared/reply';
 import { isAnswered, progress, ReplyDesk, reviewersOf, sameLink, type Drawer } from './desk';
 import { LinkPicker } from './LinkPicker';
@@ -222,7 +222,7 @@ export function Reply({ projectId, version, readOnly, me, onOpen }: Props) {
           <Menu
             align="right"
             trigger={(toggle, on) => (
-              <button className="small primary" onClick={toggle} disabled={writing} aria-haspopup="menu" aria-expanded={on}>
+              <button className="small primary" {...unlessBusy(writing, toggle)} aria-haspopup="menu" aria-expanded={on}>
                 {writing && <Spinner size={12} />} Write the letter <Icon name="chevronDown" size={12} />
               </button>
             )}
@@ -375,7 +375,7 @@ function PasteLetter({ onUse }: { onUse: (points: NewPoint[]) => Promise<unknown
             {refused}
           </p>
         )}
-        <button className="primary" disabled={!points.length || busy} onClick={use}>
+        <button className="primary" disabled={!points.length} {...unlessBusy(busy, use)}>
           {busy && <Spinner size={13} />} {points.length ? `Use ${points.length === 1 ? 'this point' : `these ${points.length} points`}` : 'Use the points'}
         </button>
       </div>

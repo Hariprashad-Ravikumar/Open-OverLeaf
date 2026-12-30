@@ -104,11 +104,13 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
           });
     }
     const good = out.filter((h) => h.score >= (q.trim() ? 8 : 1));
-    if (!q.trim()) return good.sort((a, b) => Number(b.group === 'Files') - Number(a.group === 'Files')).slice(0, 60);
+    // The whole menu of a phone: what is cut off here, nobody would find.
+    const most = only ? Infinity : 60;
+    if (!q.trim()) return good.sort((a, b) => Number(b.group === 'Files') - Number(a.group === 'Files')).slice(0, most);
     // Groups stay together, the one with the best match first.
     const best = new Map<string, number>();
     for (const h of good) best.set(h.group, Math.max(best.get(h.group) ?? 0, h.score));
-    return good.sort((a, b) => best.get(b.group)! - best.get(a.group)! || a.group.localeCompare(b.group) || b.score - a.score).slice(0, 60);
+    return good.sort((a, b) => best.get(b.group)! - best.get(a.group)! || a.group.localeCompare(b.group) || b.score - a.score).slice(0, most);
   }, [query, commands, files, outline]);
 
   useEffect(() => setAt(0), [query]);
@@ -131,6 +133,9 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
   useEffect(() => {
     // On a phone this is a menu first, and the keyboard would cover half of it.
     (only ? list : field).current?.focus();
+    const opener = before.current;
+    // The keys that open it close it too.
+    return () => void (document.activeElement === document.body && opener?.isConnected && opener.focus());
   }, []);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const on = e.target as HTMLElement;
@@ -161,7 +166,7 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
             ref={field}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Open a file, find a heading or run a command"
+            placeholder="File, heading or command"
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"

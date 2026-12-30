@@ -125,7 +125,7 @@ export function cause(e: Pick<LogEntry, 'message'>, files: string[] = []): { tex
         todo: `Journals and universities hand these out. Download it from them and upload ${name} to the project.`,
       };
     const eps = files.find((f) => new RegExp(`(^|/)${(ext ? stem : name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.e?ps$`, 'i').test(f));
-    if (eps) return { text: `The picture ${eps} does not open with this compiler`, todo: `Save ${eps} as PDF and upload that, or choose XeLaTeX in Settings.` };
+    if (eps) return { text: `The picture ${eps} does not open with this compiler`, todo: `Save ${eps} as PDF and upload that.` };
     return { text: `The file ${name} is missing`, todo: 'Check its name in the text, capital letters too, or upload it to the project.' };
   }
   r = /^BibTeX: I couldn't open style file (\S+?)(\.bst)?$/.exec(m);

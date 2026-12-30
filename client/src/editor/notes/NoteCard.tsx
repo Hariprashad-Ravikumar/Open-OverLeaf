@@ -13,6 +13,7 @@ export interface NoteTools {
   isOwner: boolean;
   /** Editors decide on suggestions. Reviewers can take back their own. */
   canDecide: boolean;
+  /** Whoever wrote a comment can open it again in any role. */
   canResolve: boolean;
   /** This person can only look: there is nothing to answer, correct or delete. */
   silent?: boolean;
@@ -221,6 +222,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             sendOn="enter"
             onSend={() => void send()}
           />
+          {note.resolved && <p className="muted small">Your reply opens this comment again.</p>}
         </div>
       )}
       <div className="note-actions" hidden={tools.silent || (note.kind === 'suggestion' && !tools.canDecide && !mine)}>
@@ -255,7 +257,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             <button className="small ghost" aria-label={`Reply to ${note.user.name}`} onClick={() => (onOpen?.(), setAnswering(true))}>
               {noWords(text) ? 'Reply' : 'Go on with your reply'}
             </button>
-            {tools.canResolve && (
+            {(tools.canResolve || (mine && note.resolved)) && (
               <button
                 className="small ghost"
                 aria-label={`${note.resolved ? 'Reopen' : 'Resolve'} ${first(note.user.name)}'s comment`}
@@ -320,7 +322,7 @@ export function NewNote({
       />
       <div className="note-actions">
         <button className="small" disabled={busy || !text.text.trim()} onClick={send}>
-          Add comment
+          Comment
         </button>
         <button className="small ghost" onClick={() => (setText(NO_DRAFT), onCancel())}>
           Cancel

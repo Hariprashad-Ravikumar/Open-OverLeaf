@@ -3,6 +3,7 @@ import { bareName } from '../../../shared/people';
 import { del, get, patch, post, timeAgo, type Member, type ProjectInfo, type Role } from '../api';
 import { askFirst, Avatar, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
 import { CopyField } from './CopyField';
+import type { Presence } from './TopBar';
 
 const ROLE: Record<Role, string> = { owner: 'Owner', editor: 'Can edit', reviewer: 'Can suggest', viewer: 'Can view' };
 const INVITE = ['editor', 'reviewer', 'viewer'] as const;
@@ -39,13 +40,26 @@ interface AccessRequest {
 }
 const WANTS = { editor: 'edit', reviewer: 'suggest changes' };
 
-export function ShareDialog({ project, members, onClose, onSaved }: { project: ProjectInfo; members: Member[]; onClose: () => void; onSaved: () => void }) {
+interface Props {
+  project: ProjectInfo;
+  members: Member[];
+  /** Who has the project open now, and in which file. */
+  present: Presence[];
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export function ShareDialog({ project, members, present, onClose, onSaved }: Props) {
   const isOwner = project.role === 'owner';
   const url = `/api/projects/${project.id}`;
   const [list, setList] = useState(members);
   const [username, setUsername] = useState('');
   const [role, setRole] = useState<(typeof INVITE)[number]>('editor');
   const [requests, setRequests] = useState<AccessRequest[]>([]);
+  /** What is wrong with the name someone typed, and what went wrong with anything else here. */
+  const [unknown, setUnknown] = useState('');
+  const [error, setError] = useState('');
+  const failed = (e: unknown) => setError((e as Error).message);
 
   useEffect(() => {
     setList(members);
@@ -56,13 +70,19 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
         .catch(() => {});
   }, [members, isOwner]);
 
-  const change = (act: Promise<Member[]>) => act.then(setList, toastError);
+  const change = (act: Promise<Member[]>) => act.then((l) => (setList(l), setError('')), failed);
+  const add = () =>
+    post<Member[]>(`${url}/members`, { username, role }).then(
+      (l) => (setList(l), setUsername(''), setUnknown('')),
+      (e: Error) => setUnknown(e.message),
+    );
 
   const answer = (r: AccessRequest, accept: boolean) =>
     post<{ requests: AccessRequest[]; members: Member[] }>(`${url}/access-requests/${r.id}`, { accept }).then((a) => {
       setRequests(a.requests);
       setList(a.members);
-    }, toastError);
+      setError('');
+    }, failed);
 
   const remove = async (m: Member) => {
     const ok = await askFirst({
@@ -72,6 +92,10 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
       danger: true,
     });
     if (ok) await change(del(`${url}/members/${m.id}`));
+  };
+  const whereIs = (m: Member) => {
+    const p = m.id !== project.me.id && present.find((x) => x.id === m.id);
+    return p && (p.file ? `Has ${p.file} open now` : 'Is here now');
   };
   /** A guest who gave the same name on a laptop and a tablet stands here twice. */
   const twin = (m: Member) => (isOwner && m.guest ? list.find((x) => x.guest && x.id !== m.id && bareName(x.name) === bareName(m.name)) : undefined);
@@ -96,7 +120,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
       toast(`${m.name} owns this project now`, 'success');
       onSaved();
     } catch (e) {
-      toastError(e);
+      failed(e);
     }
   };
 
@@ -130,11 +154,18 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
           className="share-add"
           onSubmit={(e) => {
             e.preventDefault();
-            if (username.trim()) void change(post<Member[]>(`${url}/members`, { username, role }).then((l) => (setUsername(''), l)));
+            if (username.trim()) void add();
           }}
         >
           <div className="row">
-            <input placeholder="Their username on this server" value={username} onChange={(e) => setUsername(e.target.value)} aria-label="Username" />
+            <input
+              placeholder="Their username on this server"
+              value={username}
+              onChange={(e) => (setUsername(e.target.value), setUnknown(''))}
+              aria-label="Username"
+              aria-invalid={!!unknown}
+              aria-describedby="share-unknown"
+            />
             <select value={role} onChange={(e) => setRole(e.target.value as typeof role)} aria-label="What they can do">
               {roleOptions}
             </select>
@@ -142,8 +173,16 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
               Add
             </button>
           </div>
+          <p id="share-unknown" className={unknown ? 'field-error' : 'visually-hidden'} role="alert">
+            {unknown}
+          </p>
           <p className="muted small">{MAY[role]}</p>
         </form>
+      )}
+      {error && (
+        <div className="banner error inline" role="alert">
+          <Icon name="alert" /> <span>{error}</span>
+        </div>
       )}
       <div className="member-list">
         {list.map((m) => (
@@ -158,6 +197,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
                   {m.guest ? `Came through a link, without an account${twin(m) ? '. There are two with this name' : ''}` : `@${m.username}`}
                 </span>
               )}
+              {whereIs(m) && <span className="muted small">{whereIs(m)}</span>}
             </div>
             {m.role === 'owner' || !isOwner ? (
               <span className="muted small">{ROLE[m.role]}</span>

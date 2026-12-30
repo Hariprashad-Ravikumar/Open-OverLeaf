@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '../api';
-import { Icon, Spinner } from '../components/ui';
+import { Icon, Spinner, toast } from '../components/ui';
 import { PdfPages } from './PdfPages';
 import { changeRows, folded, type Row } from './versions';
 
@@ -145,6 +145,8 @@ export function PageDiff({ projectId, pair }: { projectId: string; pair: Pair })
         const r = await fetch(markedUrl(projectId, pair));
         if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'The server gave no PDF.');
         const blob = await r.blob();
+        const unmarked = r.headers.get('x-unmarked');
+        if (unmarked && !off) toast(`These files could not be compared and show no marks: ${decodeURIComponent(unmarked)}`);
         if (pair.to !== 'WORKTREE') {
           made.set(key, blob);
           if (made.size > 6) made.delete(made.keys().next().value!);

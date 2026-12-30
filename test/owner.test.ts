@@ -14,7 +14,7 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=Emmy', '-c', 'user.email=emmy@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({ localGit: true });
   ada = await signedIn(srv.base, 'ada');
 });
 after(async () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { chapterAt } from '../../../../shared/folios';
 import { post, type Role } from '../../api';
 import { Icon, keys, Menu, toast, toastError } from '../../components/ui';
 import { LogPanel } from '../LogPanel';
@@ -10,12 +11,15 @@ import { Stack } from '../notes/Placed';
 import { PagesMenu, useCompileText } from '../PdfPane';
 import { PdfViewer, type PageSide, type PdfBox, type PdfViewerHandle } from '../PdfViewer';
 import { Sheet } from '../shell/Sheet';
+import type { OutlineEntry } from '../outline';
 import type { Compiling } from '../shell/useCompile';
+import { NO_OUTCOME } from '../../../../shared/outcome';
+import { useAge, useSince } from './age';
 import { foundOn } from './find';
-import { boxTop, columnFor, keepOn } from './geometry';
+import { boxTop, columnFor, keepOn, noteBox } from './geometry';
 import { selectedWords, type PageWords } from './layer';
 import type { Laid, Met } from './Page';
-import { PageMarks } from './PageMarks';
+import { PageMarks, type Chosen } from './PageMarks';
 import { Present, usePresent } from './Present';
 import { printKeys, printPdf } from './print';
 import { Finished, OutcomeLine, useOutcome, useReaders, WhoRead } from './Reading';
@@ -42,8 +46,12 @@ interface Props {
   highlight: { boxes: PdfBox[]; nonce: number } | null;
   /** Asks for the notes again. */
   reload: () => void;
-  /** Opens the list of all notes, for when they have no room beside the page. */
-  onNotes: (resolved: boolean) => void;
+  /** The contents, which know the printed numbers of the pages. */
+  outline: OutlineEntry[];
+  /** Opens the list of all notes, or only of this person's own, with those first that something happened to. */
+  onNotes: (mine: boolean) => void;
+  /** Shows what changed since a version. */
+  onChanges: (version: string) => void;
   /** Goes up when someone comes to see what became of their notes. */
   settled: number;
   /** Goes up when somebody has read the paper. */
@@ -96,6 +104,8 @@ export function ReadView(p: Props) {
   const [hint, setHint] = usePersisted('ool.readHint', true);
   const [showing, setShowing] = useState<Pdf | null>(null);
   const pdf = useRef<Pdf | null>(null);
+  /** The same one, for what has to wait until the pages are there. */
+  const [opened, setOpened] = useState<Pdf | null>(null);
   const laid = useRef(new Map<number, Laid>());
   const says = useCompileText(c);
   /** A phone has no other place for the log. */
@@ -107,11 +117,15 @@ export function ReadView(p: Props) {
   const shown = notes.filter((n) => !n.resolved || resolved || n.id === active);
   const done = notes.length - open.length;
   /** Before the first layout there is no width to go by. */
-  const column = phone ? 0 : columnFor(width || Infinity);
+  const room = phone ? 0 : columnFor(width || Infinity);
+  const [beside, setBeside] = usePersisted('ool.notesBeside', true);
+  const column = beside ? room : 0;
   const narrow = !column;
   const owner = tools.members.find((m) => m.role === 'owner')?.name ?? 'the owner';
   const outcome = useOutcome(projectId, notes);
   const { readers, reload: askReaders } = useReaders(projectId, p.finished);
+  const age = useAge(projectId, c);
+  const since = useSince(projectId, !mayEdit && !__BROWSER_EDITION__, `${p.finished} ${c.pdf?.build} ${readers?.length}`);
   const makingNow = useRef(making);
   makingNow.current = making;
 
@@ -160,17 +174,21 @@ export function ReadView(p: Props) {
     getSelection()?.removeAllRanges();
   };
   const comment = (at: At | null) => start({ what: 'comment', at, from: p.viewer.current?.here() ?? { page: 1, y: 0 } });
-  /** Shows the notes that are dealt with: beside the page, or in the list. */
+  /** Shows this person's notes in the list, those first that something happened to. Resolved ones stand beside the page as well. */
   const showSettled = (on: boolean) => {
     setResolved(on);
-    if (on && narrow) p.onNotes(true);
+    if (on) p.onNotes(true);
   };
   useEffect(() => {
     if (p.settled && width) showSettled(true);
   }, [p.settled, !!width]);
 
-  const print = (withNotes: boolean) =>
-    void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}${c.pdf?.mine ? '&part=1' : ''}`);
+  const print = (withNotes: boolean, range?: { from: number; to: number }) =>
+    void printPdf(
+      withNotes
+        ? `${base}/notes.pdf?inline=1${range ? `&pages=${range.from}-${range.to}` : ''}`
+        : `${base}/output.pdf?build=${c.pdf?.build}${c.pdf?.mine ? '&part=1' : ''}`,
+    );
   const printNow = useRef<(() => void) | null>(null);
   printNow.current = c.pdf ? () => print(false) : null;
   useEffect(() => {
@@ -206,7 +224,7 @@ export function ReadView(p: Props) {
   // A note without a place on the page stands where someone was reading when they opened it.
   const now = shown.find((n) => n.id === active);
   const [stand, setStand] = useState<{ id: string; page: number; y: number } | null>(null);
-  const placeless = !!now && !now.boxes?.length;
+  const placeless = !!now && !noteBox(now);
   useLayoutEffect(() => setStand(placeless ? { id: now!.id, ...(p.viewer.current?.here() ?? { page: 1, y: 0 }) } : null), [now?.id, placeless]);
 
   const makingCard = making && (
@@ -247,7 +265,7 @@ export function ReadView(p: Props) {
     const down = (at: { page: number; y: number }) => (tops[at.page - 1] ?? 0) + Math.max(0, at.y - 8) * scale;
     const items: { id: string; want: number; note: Note | null }[] = shown.map((n) => ({
       id: n.id,
-      want: boxTop(n.boxes, tops, scale) ?? (stand?.id === n.id ? down(stand) : 0),
+      want: boxTop([noteBox(n)!].filter(Boolean), tops, scale) ?? (stand?.id === n.id ? down(stand) : 0),
       note: n,
     }));
     if (making) items.push({ id: 'making', want: down(making.at ?? (making.what === 'comment' ? making.from : making.at)), note: null });
@@ -284,6 +302,8 @@ export function ReadView(p: Props) {
       {mayEdit && !p.suggesting && tool('Edit', () => start({ what: 'source', at, suggest: false }))}
     </>
   );
+  /** What someone writes about stays marked while they write. */
+  const chosen = (page: number): Chosen | null => (making?.at?.page === page ? { ...making.at, kind: making.what === 'comment' ? 'comment' : 'insert' } : null);
   const over = (page: number, scale: number, l: Laid | null) => {
     const wide = (pdf.current?.sizes[page - 1]?.width ?? 612) * scale;
     const low = phone || touch;
@@ -293,13 +313,13 @@ export function ReadView(p: Props) {
         {body}
       </div>
     );
-    const beside = narrow && !phone;
-    const note = beside && now && !making && (now.boxes?.length ? now.boxes[0].page === page : stand?.id === now.id && stand.page === page) ? now : null;
-    const makes = beside && making ? (making.at ?? (making.what === 'comment' ? making.from : null)) : null;
+    const floats = narrow && !phone;
+    const note = floats && now && !making && (noteBox(now) ? noteBox(now)!.page === page : stand?.id === now.id && stand.page === page) ? now : null;
+    const makes = floats && making ? (making.at ?? (making.what === 'comment' ? making.from : null)) : null;
     const pencil = mayEdit && !p.suggesting ? 'Edit this paragraph' : 'Suggest a change to this paragraph';
     return (
       <>
-        <PageMarks page={page} scale={scale} laid={l} notes={shown} active={active} onActive={(id) => onActive(id, true)} />
+        <PageMarks page={page} scale={scale} laid={l} notes={shown} active={active} onActive={(id) => onActive(id, true)} draft={chosen(page)} />
         {words?.page === page && !making && (
           <PageBar label="The selected words" low={low} at={{ x: words.x * scale, y: words.bottom * scale + 6 }} width={wide}>
             {wordTools(words)}
@@ -321,24 +341,27 @@ export function ReadView(p: Props) {
             <Icon name="edit" size={15} />
           </button>
         )}
-        {note && pop((note.boxes?.length ? note.boxes[0].v : stand!.y) * scale + 8, card(note))}
+        {note && pop((noteBox(note)?.v ?? stand!.y) * scale + 8, card(note))}
         {makes?.page === page && pop((making!.at ? (making!.at.bottom ?? making!.at.y + 12) : makes.y) * scale + 8, makingCard)}
       </>
     );
   };
 
-  // Choosing a note, in the list or with the keyboard, brings its words into view.
+  // Choosing a note, in the list, with the keyboard or from the news, brings its words into view. For the news, the pages and
+  // the places of the notes have to arrive first.
   const seen = useRef<string | null>(null);
+  const place = now && noteBox(now);
+  const known = !!now?.boxes;
   useEffect(() => {
-    if (!active || seen.current === active) return void (seen.current = active);
+    if (!active) return void (seen.current = null);
+    if (seen.current === active || !opened || !known || !box.current) return;
     seen.current = active;
-    const b = now?.boxes?.[0];
-    if (!b || !box.current) return;
-    const page = box.current.querySelector<HTMLElement>(`[data-page="${b.page}"]`)?.getBoundingClientRect();
+    if (!place) return;
+    const page = box.current.querySelector<HTMLElement>(`[data-page="${place.page}"]`)?.getBoundingClientRect();
     const frame = box.current.querySelector('.pdf-scroll')!.getBoundingClientRect();
-    const y = page ? page.top + (b.v / (pdf.current?.sizes[b.page - 1]?.height ?? 1)) * page.height : -1;
-    if (y < frame.top + 40 || y > frame.bottom - 80) p.viewer.current?.goTo(b.page, b.v - b.height);
-  }, [active, now]);
+    const y = page ? page.top + (place.v / (opened.sizes[place.page - 1]?.height ?? 1)) * page.height : -1;
+    if (y < frame.top + 40 || y > frame.bottom - 80) p.viewer.current?.goTo(place.page, place.v - place.height);
+  }, [active, known, !!place, opened]);
 
   const activeNow = useRef(active);
   activeNow.current = active;
@@ -374,9 +397,11 @@ export function ReadView(p: Props) {
         highlight={p.highlight}
         dark={p.dark}
         busy={c.running}
+        outline={p.outline}
+        remember={projectId}
         maxWidth={phone ? undefined : 900}
         onFirstPage={p.onFirstPage}
-        onPdf={(next) => ((pdf.current = next), present())}
+        onPdf={(next) => ((pdf.current = next), setOpened(next), present())}
         onPage={p.onCurrentPage}
         onLaid={(n, l) => (l ? laid.current.set(n, l) : laid.current.delete(n))}
         onPoint={onPoint}
@@ -404,8 +429,30 @@ export function ReadView(p: Props) {
         above={
           <>
             <p className="print-hint">To print every page of the paper, use Print in the menu above the pages.</p>
+            <div role="status">
+              {age && (
+                <p className="read-age">
+                  {age}{' '}
+                  {!c.running && (
+                    <button className="link" onClick={() => void c.whole(true)}>
+                      Make new pages
+                    </button>
+                  )}
+                </p>
+              )}
+            </div>
             {/* Whoever writes here sees it happen, unless they come to look. */}
-            {outcome && (outcome.since || !mayEdit || resolved) && <OutcomeLine projectId={projectId} outcome={outcome} open={resolved} onOpen={showSettled} />}
+            {(outcome ? outcome.since || !mayEdit || resolved : since) && (
+              <OutcomeLine
+                projectId={projectId}
+                outcome={outcome ?? NO_OUTCOME}
+                open={resolved}
+                onOpen={showSettled}
+                onShow={(page, y) => p.viewer.current?.goTo(page, y)}
+                since={since?.at ?? null}
+                onChanges={() => p.onChanges(since!.version)}
+              />
+            )}
             {hint && mayComment && open.length > 0 && (
               // In the middle of the pages, which have the notes beside them.
               <p className="read-hint" style={{ marginRight: narrow ? 0 : column }}>
@@ -418,35 +465,68 @@ export function ReadView(p: Props) {
           </>
         }
         tools={
-          <a className="icon-btn" href={`${base}/output.pdf?download=1`} title="Download the PDF" aria-label="Download the PDF">
-            <Icon name="download" />
-          </a>
+          undecided ? (
+            // The pages show suggestions as if they were accepted. Whoever takes them along says whether that is right.
+            <Menu
+              trigger={(show, isOpen) => (
+                <button className="icon-btn" onClick={show} title="Download the PDF" aria-label="Download the PDF" aria-haspopup="menu" aria-expanded={isOpen}>
+                  <Icon name="download" />
+                </button>
+              )}
+            >
+              {(close) => (
+                <>
+                  <a href={`${base}/output.pdf?download=1`} onClick={close}>
+                    <Icon name="download" /> With the {undecided === 1 ? 'undecided suggestion' : `${undecided} undecided suggestions`}
+                  </a>
+                  <a href={`${base}/output.pdf?clean=1&download=1`} onClick={close}>
+                    <Icon name="download" /> Without {undecided === 1 ? 'it' : 'them'}
+                  </a>
+                </>
+              )}
+            </Menu>
+          ) : (
+            <a className="icon-btn" href={`${base}/output.pdf?download=1`} title="Download the PDF" aria-label="Download the PDF">
+              <Icon name="download" />
+            </a>
+          )
         }
-        more={(close, doc) => (
-          <PagesMenu
-            projectId={projectId}
-            build={c.pdf}
-            withNotes={p.onPage && !__BROWSER_EDITION__}
-            undecided={undecided}
-            follows={role !== 'viewer' && p.writes}
-            onPrint={print}
-            close={close}
-            onPresent={() => setShowing(doc)}
-          />
-        )}
+        more={(close, doc) => {
+          const chapter = chapterAt(p.outline, p.viewer.current?.current() ?? 1, doc.sizes.length);
+          return (
+            <>
+              {room > 0 && (
+                <button onClick={() => (close(), setBeside(!beside))}>
+                  <Icon name="comment" /> {beside ? 'Hide the notes beside the page' : 'Show the notes beside the page'}
+                </button>
+              )}
+              <PagesMenu
+                projectId={projectId}
+                build={c.pdf}
+                withNotes={p.onPage && !__BROWSER_EDITION__}
+                undecided={undecided}
+                follows={role !== 'viewer' && p.writes}
+                onPrint={print}
+                chapter={chapter}
+                close={close}
+                onPresent={() => setShowing(doc)}
+              />
+            </>
+          );
+        }}
         end={
           <>
             {c.running ? (
               <span className="compile-status running">{says.text}</span>
             ) : (
               says.kind === 'error' &&
-              role !== 'viewer' && (
+              p.writes && (
                 <button className="compile-status error" onClick={p.onProblems} title="List the problems">
                   {says.text}
                 </button>
               )
             )}
-            {narrow && !phone && (
+            {!phone && (
               <button className="small ghost" onClick={() => p.onNotes(false)}>
                 {open.length ? `Notes (${open.length})` : 'Notes'}
               </button>

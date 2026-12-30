@@ -44,6 +44,7 @@ export interface SharedComment {
   userId: string;
   userName: string;
   source?: string;
+  spot?: string;
 }
 
 const ID = /^[\w-]{1,64}$/;
@@ -98,6 +99,7 @@ const COMMENT: (keyof SharedComment)[] = [
   'userId',
   'userName',
   'source',
+  'spot',
 ];
 
 export class Manifest {
@@ -182,6 +184,7 @@ export class Manifest {
         userId: str(c.get('userId'), 64),
         userName: str(c.get('userName'), 80).trim() || 'Somebody',
         ...(typeof c.get('source') === 'string' && { source: str(c.get('source'), 20_000) }),
+        ...(/^\[-?\d{1,6},-?\d{1,6}\]$/.test(str(c.get('spot'), 30)) && { spot: str(c.get('spot'), 30) }),
       });
     }
     // An answer whose thread was deleted meanwhile goes with it.

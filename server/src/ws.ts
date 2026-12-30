@@ -4,7 +4,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { Auth } from './auth.js';
 import type { Workspace } from './service.js';
 import { CLOSE_DOC_REPLACED, CLOSE_FORBIDDEN, rights } from './collab.js';
-import { colorFor } from './events.js';
+import { colorIn } from './colors.js';
 import type { RelayServer } from './relay.js';
 
 /** Refuses websocket connections started by other sites (cross-site websocket hijacking). */
@@ -63,7 +63,7 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth, re
       }
       if (parts[1] === 'events') {
         ws.on('close', () => core.left(projectId, user.id));
-        core.events.join(projectId, ws, { id: user.id, name: user.name || user.username, color: colorFor(user.id) });
+        core.events.join(projectId, ws, { id: user.id, name: user.name || user.username, color: colorIn(core.db, projectId, user.id) });
         return;
       }
       if (parts[1] === 'doc' && parts[3]) {

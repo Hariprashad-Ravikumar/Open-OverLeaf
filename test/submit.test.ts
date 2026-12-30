@@ -95,6 +95,10 @@ test('notes to co-authors that are printed are named, and definitions and hidden
   );
   assert.equal(has('\\usepackage[disable]{todonotes}\n\\todo{x}'), undefined);
   assert.equal(has('\\label{TODO} \\input{todo/list} The TODOs.'), undefined);
+  // What a command prints is said once, where it is used.
+  const own =
+    '\\newcommand{\\todo}[1]{\\textcolor{red}{TODO #1}}\n\\def\\later#1{XXX #1}\n\\NewDocumentCommand{\\fix}{o m}{\\textbf{FIXME}: #2}\nA\\todo{Hans: check}';
+  assert.deepEqual(has(own), [4]);
   assert.equal(check('A\\todo{x}').arxiv.find((f) => /to yourselves/.test(f.title))!.level, 'problem');
 });
 
@@ -219,6 +223,9 @@ Text of the first page.\newpage Second page.\newpage
   const built = { status: 'success', entries: [], pages: 1, pdf: true, log: '', toc: '' };
   assert.deepEqual(anonymousReport(named, { ...built, texts: ['The Engine of Ada\nLovelace', 'Ada'] }).names, ['Ada Lovelace']);
   assert.deepEqual(anonymousReport(named, { ...built, texts: ['The Engine', 'Ada Lovelace'] }).names, []);
+  // Someone who works on the paper may stand on the page without being in any author block that is known here.
+  const page = { ...built, texts: ['The Engine. Charles Babbage, London, with Mary'] };
+  assert.deepEqual(anonymousReport(named, page, ['Charles Babbage', 'Mary', 'Ada']).names, ['Charles Babbage']);
 
   await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('Second page', '\\undefinedthing \\input{nowhere}'), true);
   const broken = await ada.call('GET', `${p}/submission?blind=1`);
@@ -235,6 +242,22 @@ test('files in an old encoding and style files go into the package as they are',
   const zip = unzipSync(new Uint8Array(await (await ada.fetchRaw(`${p}/submission.zip`)).arrayBuffer()));
   assert.deepEqual(Buffer.from(zip['main.tex']), old);
   assert.equal(Buffer.from(zip['mine.sty']).toString(), sty);
+});
+
+test('the list of references of an old paper is packed as the bytes TeX read, in the anonymous package too', async () => {
+  const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Old list', template: 'blank' })).id}`;
+  const main =
+    '\\documentclass{article}\\usepackage[latin1]{inputenc}\\author{Ada Lovelace}\\title{T}\\begin{document}\\maketitle Schr\xf6dinger \\cite{a}\\bibliographystyle{plain}\\bibliography{refs}\\end{document}\n';
+  await ada.call('PUT', `${p}/upload?path=main.tex`, Buffer.from(main, 'latin1'), true);
+  const bib = '@article{a, title={M\xe9thodes}, author={Poincar\xe9, Henri}, year=1892, journal={J}, file={/home/ada/a.pdf}}\n';
+  await ada.call('PUT', `${p}/upload?path=refs.bib`, Buffer.from(bib, 'latin1'), true);
+  for (const blind of ['', '?blind=1']) {
+    const zip = unzipSync(new Uint8Array(await (await ada.fetchRaw(`${p}/submission.zip${blind}`)).arrayBuffer()));
+    assert.match(Buffer.from(zip['main.bbl']).toString('latin1'), /Poincar\xe9.*\s.*M\xe9thodes/, blind);
+    const refs = Buffer.from(zip['refs.bib']).toString('latin1');
+    assert.match(refs, /M\xe9thodes/);
+    assert.equal(/home/.test(refs), !blind);
+  }
 });
 
 test('pages, abstract, pictures and lines are measured in the finished PDF', async () => {
