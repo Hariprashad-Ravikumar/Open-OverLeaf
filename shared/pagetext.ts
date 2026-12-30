@@ -709,6 +709,10 @@ export function locate(ix: Index, want: Wanted): Match | null {
       from = Math.min(from, flow.from[at[k]]);
       to = Math.max(to, flow.to[at[k]]);
     }
+    // A bracket in front and the signs behind the last word are part of what was selected.
+    const [open, shut] = [/^[\p{P}\p{S}]+/u.exec(want.quote.trim())?.[0] ?? '', /[\p{P}\p{S}]+$/u.exec(want.quote.trim())?.[0] ?? ''];
+    if (key[a] === quote[0]) for (let i = at[a] - 1, k = open.length - 1; k >= 0 && flow.text[i] === open[k]; i--, k--) from = Math.min(from, flow.from[i]);
+    if (key[b - 1] === quote.at(-1)) for (let i = at[b - 1] + 1, k = 0; k < shut.length && flow.text[i] === shut[k]; i++, k++) to = Math.max(to, flow.to[i]);
     // A number at either end belongs to what TeX made it from.
     const [first, last] = [ix.gap[a], ix.gap[b]];
     if (first && key[a] !== quote[0] && from - first[0] < 300) from = Math.min(from, first[0]);

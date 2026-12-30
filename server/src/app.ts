@@ -858,6 +858,26 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h((req) => (contribute(req), notes.add(pid(req), req.user!, req.body ?? {}))),
   );
   P.get(
+    '/notes.md',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const text = await notes.markdown(project.id);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-remarks.md`);
+      res.type('text/markdown').send(text);
+    }),
+  );
+  P.get(
+    '/notes.pdf',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const data = await notes.pdf(project.id);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-remarks.pdf`);
+      res.end(data);
+    }),
+  );
+  P.get(
     '/paragraph',
     h((req) => (read(req), notes.paragraph(pid(req), req.query))),
   );

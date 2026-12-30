@@ -121,7 +121,7 @@ test('two columns, a long line of source and words broken at the end of a line',
     const r = find(p, `${n}`, 'number');
     assert.equal(r.text, `${n} is done. ${lorem}number`, r.quote);
   }
-  assert.equal(find(p, 'over.').text, 'over');
+  assert.equal(find(p, 'over.').text, 'over.');
   // Without its neighbors one of sixty is found by where it stands.
   let right = 0;
   for (let n = 1; n <= 60; n++) {
@@ -149,12 +149,12 @@ l'\\oe uvre de No\\"ether. \\og Tr\\\`es bien \\fg{}, dit-elle.
 `,
     'ch/deux.tex': `\\chapter{Résultats}\n\\section{Où l'été revient}\nL'été dernier, nous avons mesuré la même énergie que le flux efficace.\n`,
   });
-  assert.deepEqual(find(p, 'conserv', 'centrale').text, "conserv\\'ee} : c'est l'hypoth\\`ese centrale");
+  assert.deepEqual(find(p, 'conserv', 'centrale').text, "conserv\\'ee} : c'est l'hypoth\\`ese centrale,");
   assert.equal(find(p, 'champ', 'jauge').text, '\\champ{jauge}');
-  assert.equal(find(p, 'uvre', 'ther.').text, `l'\\oe uvre de No\\"ether`);
+  assert.equal(find(p, 'uvre', 'ther.').text, `l'\\oe uvre de No\\"ether.`);
   assert.equal(find(p, 'bien', 'dit').text?.startsWith('bien \\fg{}, dit'), true);
   const r = find(p, 'mesur', 'efficace');
-  assert.deepEqual([r.file, r.text], ['ch/deux.tex', 'mesuré la même énergie que le flux efficace']);
+  assert.deepEqual([r.file, r.text], ['ch/deux.tex', 'mesuré la même énergie que le flux efficace.']);
   // Chapter titles are in the contents too. The one of the chapter is the second.
   assert.equal(find(p, 'ésentation', 'ésentation', 2).text, "Pr\\'esentation");
 });

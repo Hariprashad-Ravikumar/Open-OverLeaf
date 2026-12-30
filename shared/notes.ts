@@ -351,6 +351,13 @@ export interface Message {
   names?: Record<string, string>;
 }
 
+/** A note with its place in the file as it is now. */
+export interface Placed {
+  note: Note;
+  from: number;
+  to: number;
+}
+
 /** Threads and suggestions as notes, in the order someone reads the paper in. */
 export function notesOf(input: {
   paper: Paper;
@@ -362,9 +369,9 @@ export function notesOf(input: {
   /** When the person who asks last said they had read the paper. */
   since: number | null;
   order: string[];
-}): Note[] {
+}): Placed[] {
   const { paper, since } = input;
-  const out: { note: Note; pos: number }[] = [];
+  const out: Placed[] = [];
   const nobody = { line: null, column: null, boxes: [], words: '' };
   const fresh = (at: number) => (since === null ? {} : { since: at > since });
   const threads = new Map<string, Message[]>();
@@ -374,7 +381,8 @@ export function notesOf(input: {
     const at = root.file ? input.anchor(id) : null;
     const p = at && root.file ? paper.place(root.file, at.from, at.to) : null;
     out.push({
-      pos: at?.from ?? -1,
+      from: at?.from ?? -1,
+      to: at?.to ?? -1,
       note: {
         ...{ id, kind: 'comment', file: root.file || null, ...nobody },
         ...(p && { line: p.line, column: p.column, boxes: p.boxes, words: p.words }),
@@ -389,7 +397,8 @@ export function notesOf(input: {
     for (const c of list) {
       const p = paper.place(file, c.from, c.to);
       out.push({
-        pos: c.from,
+        from: c.from,
+        to: c.to,
         note: {
           ...{ id: c.ids.join(), kind: 'suggestion', file, line: p.line, column: p.column },
           ...{ user: { id: c.user, name: c.name, color: input.color(c.user) }, at: c.time, quote: p.quote || p.words, resolved: false },
@@ -398,9 +407,9 @@ export function notesOf(input: {
       });
     }
   const rank = (f: string | null) => (f === null ? -1 : (input.order.indexOf(f) + input.order.length + 1) % (input.order.length + 1));
-  return out
-    .sort((a, b) => rank(a.note.file) - rank(b.note.file) || (a.note.file ?? '').localeCompare(b.note.file ?? '') || a.pos - b.pos || a.note.at - b.note.at)
-    .map((x) => x.note);
+  return out.sort(
+    (a, b) => rank(a.note.file) - rank(b.note.file) || (a.note.file ?? '').localeCompare(b.note.file ?? '') || a.from - b.from || a.note.at - b.note.at,
+  );
 }
 
 /** Someone who said they have read the paper. */

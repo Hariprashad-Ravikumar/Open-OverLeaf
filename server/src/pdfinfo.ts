@@ -1,13 +1,14 @@
 import { parseFonts, parseImages, type FontInfo, type ImageInfo } from '../../shared/limits.js';
+import type { PageShape, PageWord } from '../../shared/notelist.js';
 import { spawnTex, texEnv } from './sandbox.js';
 
 /** Runs one of poppler's tools on a finished PDF, in the sandbox, since pictures in it come from anywhere. Null when it is not there or fails. */
-function poppler(cmd: string, args: string[], dir: string): Promise<string | null> {
+function poppler(cmd: string, args: string[], dir: string, most = 20e6): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawnTex(cmd, args, { read: [dir], write: [] }, { cwd: dir, env: texEnv({}) });
     const parts: Buffer[] = [];
     let size = 0;
-    child.stdout!.on('data', (d: Buffer) => (size += d.length) < 20e6 && parts.push(d));
+    child.stdout!.on('data', (d: Buffer) => (size += d.length) < most && parts.push(d));
     child.stderr!.resume();
     const timer = setTimeout(() => {
       try {
@@ -36,4 +37,32 @@ export async function lookInside(dir: string, pdf: string): Promise<{ fonts?: Fo
     images: images === null ? undefined : parseImages(images),
     texts: text === null ? undefined : text.replace(/\f$/, '').split('\f'),
   };
+}
+
+/** The size of every page and how far viewers turn it. Null when that can't be read. */
+export async function pageShapes(dir: string, pdf: string): Promise<PageShape[] | null> {
+  const out = await poppler('pdfinfo', ['-f', '1', '-l', '100000', pdf], dir);
+  if (!out) return null;
+  const shapes: PageShape[] = [];
+  for (const m of out.matchAll(/^Page\s+(\d+) (size|rot):\s+(.*)$/gm)) {
+    const s = (shapes[Number(m[1]) - 1] ??= { width: 0, height: 0, turn: 0 });
+    if (m[2] === 'rot') s.turn = ((Number(m[3]) % 360) + 360) % 360;
+    else [s.width, s.height] = m[3].split(' x ').map(parseFloat);
+  }
+  return shapes.length ? shapes : null;
+}
+
+/** The words of some pages with their boxes, the page turned the way it is shown. */
+export async function pageWords(dir: string, pdf: string, first: number, last: number): Promise<PageWord[]> {
+  const out = await poppler('pdftotext', ['-bbox', '-enc', 'UTF-8', '-f', String(first), '-l', String(last), pdf, '-'], dir, 150e6);
+  const words: PageWord[] = [];
+  let page = first - 1;
+  for (const m of (out ?? '').matchAll(/<page |<word xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)">([^<]*)</g)) {
+    if (m[1] === undefined) page++;
+    else {
+      const text = m[5].replace(/&(amp|lt|gt|quot|apos);/g, (_, n: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[n]!);
+      words.push({ page, text, x0: Number(m[1]), y0: Number(m[2]), x1: Number(m[3]), y1: Number(m[4]) });
+    }
+  }
+  return words;
 }

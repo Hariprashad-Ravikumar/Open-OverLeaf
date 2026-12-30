@@ -139,7 +139,8 @@ export function passageAt(src: string, pos: number): Passage | null {
   let least = Infinity;
   for (const p of pieces) {
     // On the same distance the one before wins, since TeX sets a paragraph when it ends.
-    const far = pos < p.from ? p.from - pos : pos > p.to ? pos - p.to - 1 : 0;
+    if (pos >= p.from && pos < p.to) return p;
+    const far = pos < p.from ? p.from - pos : pos - p.to;
     if (far < least) [best, least] = [p, far];
   }
   return best;

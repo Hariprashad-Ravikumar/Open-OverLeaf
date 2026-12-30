@@ -78,6 +78,8 @@ test('a paragraph, a heading, an item, a caption or a formula, and never half of
   assert.equal(at('raw two'), '\\begin{verbatim}\nraw\n\nraw two\n\\end{verbatim}');
   assert.equal(at('Last words'), 'Last words');
   assert.equal(at('On Waves'), '\\title{On Waves}');
+  assert.equal(at('After the list', 0), 'After the list.');
+  assert.equal(at('Text with an', 0), whole);
   // Between two pieces it is the one before, since TeX sets a paragraph when it ends.
   assert.equal(at('two lines.\n\n', 11), 'Straight after the title,\ntwo lines.');
   assert.equal(at('\\maketitle'), 'Straight after the title,\ntwo lines.');

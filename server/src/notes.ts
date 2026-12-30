@@ -1,10 +1,23 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import { anchorAt, readAnchor } from '../../shared/anchor.js';
 import { HttpError } from '../../shared/errors.js';
-import { lineAt, notesOf, Paper, type Finished, type Message, type Note, type NotesAnswer, type PaperBuild, type Pointed } from '../../shared/notes.js';
+import {
+  lineAt,
+  notesOf,
+  Paper,
+  type Finished,
+  type Message,
+  type Note,
+  type NotesAnswer,
+  type PaperBuild,
+  type Placed,
+  type Pointed,
+} from '../../shared/notes.js';
+import { notesMarkdown } from '../../shared/notelist.js';
 import { filesInOrder, type OutlineEntry } from '../../shared/outline.js';
 import { closest } from '../../shared/passage.js';
 import { mentionedIn, keepMentions } from '../../shared/people.js';
@@ -12,6 +25,9 @@ import { reading, type Sync } from '../../shared/synctex.js';
 import { listChanges, wordEdits, type Change } from '../../shared/tracking.js';
 import { madeFile, type Made } from './compile.js';
 import type { DB, Role, UserRow } from './db.js';
+import { rmrf } from './fsutil.js';
+import { annotate } from './notespdf.js';
+import { newId } from './security.js';
 import { colorFor } from './events.js';
 import { cleanRelPath, isTextPath } from './paths.js';
 import type { Workspace } from './service.js';
@@ -158,7 +174,7 @@ export class Notes {
     return out;
   }
 
-  private notesIn(id: string, paper: Paper, messages: Message[], changes: { file: string; list: Change[] }[], since: number | null): Note[] {
+  private notesIn(id: string, paper: Paper, messages: Message[], changes: { file: string; list: Change[] }[], since: number | null): Placed[] {
     const anchors = this.db.prepare('SELECT file, anchor FROM comments WHERE project_id = ? AND id = ?');
     return notesOf({
       paper,
@@ -181,7 +197,7 @@ export class Notes {
   async list(id: string, user: UserRow, all = false): Promise<NotesAnswer> {
     const paper = await this.paper(id);
     const last = this.db.prepare('SELECT at FROM finished WHERE project_id = ? AND user_id = ?').get(id, user.id) as { at: number } | undefined;
-    return { build: paper.build?.id ?? null, notes: this.notesIn(id, paper, this.messages(id, all), this.changes(id), last?.at ?? null) };
+    return { build: paper.build?.id ?? null, notes: this.notesIn(id, paper, this.messages(id, all), this.changes(id), last?.at ?? null).map((n) => n.note) };
   }
 
   // ---------------------------------------------------------------- a new remark
@@ -202,7 +218,7 @@ export class Notes {
       ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, quote }, true));
     }
     paper = await this.paper(id);
-    return { note: this.notesIn(id, paper, this.messages(id, true, thread), [], null)[0], exact: found?.exact ?? !at };
+    return { note: this.notesIn(id, paper, this.messages(id, true, thread), [], null)[0].note, exact: found?.exact ?? !at };
   }
 
   // ---------------------------------------------------------------- the source of a paragraph
@@ -283,6 +299,37 @@ export class Notes {
   // ---------------------------------------------------------------- contents
   async outline(id: string): Promise<OutlineEntry[]> {
     return (await this.paper(id)).outline(this.core.project(id).main_file);
+  }
+
+  // ---------------------------------------------------------------- to take along
+  async markdown(id: string): Promise<string> {
+    const paper = await this.paper(id);
+    const { name, main_file } = this.core.project(id);
+    return notesMarkdown(
+      name,
+      this.notesIn(id, paper, this.messages(id, false), this.changes(id), null).map((n) => n.note),
+      paper.outline(main_file),
+    );
+  }
+
+  /** The finished PDF with every open remark and suggestion as a highlight, and a list of them behind the last page. */
+  async pdf(id: string): Promise<Buffer> {
+    const paper = await this.paper(id);
+    const { name, main_file } = this.core.project(id);
+    const file = this.core.pdfPath(id);
+    if (!fs.existsSync(file)) throw new HttpError(404, 'There is no PDF yet. Compile first.');
+    const data = fs.readFileSync(file);
+    const placed = this.notesIn(id, paper, this.messages(id, false), this.changes(id), null);
+    if (!placed.length) return data;
+    // Everything that depends on the text as it is now comes before the first wait.
+    const notes = placed.map(({ note, from, to }) => ({ note, guess: note.file && note.boxes.length ? paper.boxes(note.file, from, to, true) : [] }));
+    const input = { name, notes, outline: paper.outline(main_file), pages: Math.max(0, ...(paper.build?.sync?.pages.keys() ?? [])) };
+    const work = path.join(this.core.config.dataDir, 'builds', `${id}-notes-${newId(6)}`);
+    try {
+      return await this.core.compileSlot(() => annotate(work, data, input, this.core.config.compileTimeout));
+    } finally {
+      rmrf(work);
+    }
   }
 
   forget(id: string) {
