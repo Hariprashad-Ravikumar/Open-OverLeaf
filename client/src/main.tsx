@@ -9,6 +9,7 @@ import { Dashboard } from './pages/Dashboard';
 import { AccountPage } from './pages/Account';
 import { GuestPage } from './pages/Guest';
 import { JoinPage } from './pages/Join';
+import { OpenSharedPage } from './pages/OpenShared';
 import { SamePage } from './pages/Device';
 import { ThisBrowserPage } from './pages/ThisBrowser';
 
@@ -79,6 +80,7 @@ function App() {
         <EditorPage key={m[1]} projectId={m[1]} session={session} />
       </Suspense>
     );
+  else if (__BROWSER_EDITION__ && /^\/shared(\/|$)/.test(path)) page = <OpenSharedPage key={path} path={path} session={session} />;
   else if (invited) page = <JoinPage key={invited[1]} token={invited[1]} session={session} />;
   else if (same) page = <SamePage key={same[1]} token={same[1]} session={session} />;
   else if (session.user?.guest) page = <GuestPage session={session} />;

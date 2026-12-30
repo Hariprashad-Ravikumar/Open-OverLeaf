@@ -77,7 +77,7 @@ type Making = { what: 'comment'; at: At | null; from: { page: number; y: number 
 export function ReadView(p: Props) {
   const { projectId, role, compiling: c, notes, tools, active, onActive, phone } = p;
   const base = `/api/projects/${projectId}`;
-  const mayComment = p.onPage;
+  const mayComment = p.onPage && !tools.silent;
   const maySuggest = p.onPage && role !== 'viewer';
   const mayEdit = p.onPage && (role === 'owner' || role === 'editor');
   const box = useRef<HTMLElement>(null);

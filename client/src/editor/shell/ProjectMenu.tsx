@@ -11,6 +11,7 @@ interface Props {
   onRename?: () => void;
   onCopy?: () => void;
   onShare?: () => void;
+  onChat?: () => void;
   /** Whether this person can invite others. */
   shares: boolean;
   /** Came to read, without an account. */
@@ -50,7 +51,7 @@ export function ProjectMenu(p: Props) {
       {p.modes.map((m) => item(...MODE[m], () => p.onMode(m)))}
       {p.phone && (
         <>
-          {item('chat', 'Chat', p.onShare && (() => p.onPanel('chat')))}
+          {item('chat', 'Chat', p.onChat)}
           {item('book', 'References', () => p.onPanel('refs'))}
           {item('search', 'Search in all files', () => p.onPanel('search'))}
           {item('github', 'GitHub sync', p.onSync)}

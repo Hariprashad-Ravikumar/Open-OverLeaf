@@ -15,7 +15,11 @@ interface Props {
   readOnly: boolean;
   /** Others only look who is in it, or ask for more. */
   canShare: boolean;
+  /** The person can't leave comments either. */
+  silent?: boolean;
   connected: boolean;
+  /** How the sharing between browsers goes, for a project that is shared in that way. */
+  sharing?: { says: string; bad: boolean };
   others: Presence[];
   modes: Mode[];
   mode: Mode;
@@ -68,7 +72,12 @@ export function TopBar(p: Props) {
         >
           {p.menu}
         </Menu>
-        {p.readOnly && <span className="tag">Read and comment</span>}
+        {p.readOnly && <span className="tag">{p.silent ? 'Read only' : 'Read and comment'}</span>}
+        {p.sharing && (
+          <button className={`conn share-state ${p.sharing.bad ? 'down' : ''}`} onClick={p.onShare} title="How this project is shared">
+            <span role="status">{p.sharing.says}</span>
+          </button>
+        )}
         {!p.connected && (
           <span className="conn down" role="status">
             <Spinner size={11} /> Offline

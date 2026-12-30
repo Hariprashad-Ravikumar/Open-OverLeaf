@@ -14,6 +14,8 @@ export interface NoteTools {
   /** Editors decide on suggestions. Reviewers can take back their own. */
   canDecide: boolean;
   canResolve: boolean;
+  /** This person can only look: there is nothing to answer, correct or delete. */
+  silent?: boolean;
   settle: (n: Note, accept: boolean) => void;
   /** Answers whether it was sent. */
   reply: (n: Note, body: string) => Promise<boolean>;
@@ -91,7 +93,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
   const { members, meId } = tools;
   const mine = note.user.id === meId;
   const change = note.kind === 'suggestion' ? changeName(note) : '';
-  const mayDrop = (user: string) => user === meId || tools.isOwner;
+  const mayDrop = (user: string) => !tools.silent && (user === meId || tools.isOwner);
   useEffect(() => {
     if (focus) card.current?.focus({ preventScroll: true });
   }, [focus, note.id]);
@@ -127,7 +129,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
           {m.edited && ', edited'}
         </span>
         {m.id === note.id && fresh}
-        {m.user.id === meId && tools.edit && editing !== m.id && (
+        {m.user.id === meId && !tools.silent && tools.edit && editing !== m.id && (
           <button className="icon-btn tiny note-edit" onClick={() => setEditing(m.id)} title="Edit" aria-label="Edit what you wrote">
             <Icon name="edit" size={13} />
           </button>
@@ -221,7 +223,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
           />
         </div>
       )}
-      <div className="note-actions" hidden={note.kind === 'suggestion' && !tools.canDecide && !mine}>
+      <div className="note-actions" hidden={tools.silent || (note.kind === 'suggestion' && !tools.canDecide && !mine)}>
         {note.kind === 'suggestion' ? (
           <>
             {tools.canDecide && (

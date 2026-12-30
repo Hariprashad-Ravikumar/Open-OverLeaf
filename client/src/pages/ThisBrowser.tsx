@@ -29,7 +29,10 @@ export function ThisBrowserPage({ session }: { session: Session }) {
       <main className="narrow">
         <h1>This browser</h1>
 
-        <Part title="Your projects" lead="They are kept in this browser, on this device, and nowhere else. Nothing is sent to a server.">
+        <Part
+          title="Your projects"
+          lead="They are kept in this browser, on this device, and nowhere else. One that you share also goes to your relay, encrypted."
+        >
           {!here.keeps && (
             <div className="banner warn inline" role="alert">
               <Icon name="alert" /> This browser refuses to keep anything for this site. Projects are gone when you close the tab.
@@ -74,7 +77,7 @@ export function ThisBrowserPage({ session }: { session: Session }) {
           </form>
         </Part>
 
-        <Part title="What needs a server" lead="Writing with other people, GitHub sync, XeLaTeX, LuaLaTeX and Biber.">
+        <Part title="What needs a server" lead="Co-authors who only suggest or comment, chat, GitHub sync, XeLaTeX, LuaLaTeX and Biber.">
           <p>An Open-OverLeaf server is free. You run it on your own computer or on a server of your own.</p>
           <div className="row">
             <a className="button" href="https://github.com/Hariprashad-Ravikumar/Open-OverLeaf#install" target="_blank" rel="noreferrer">
