@@ -18,51 +18,38 @@
 }
 .refs-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
   flex-shrink: 0;
-  padding: 2px 12px 8px;
+  gap: 24px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--line);
 }
-.refs-tabs button {
-  min-height: 30px;
-  padding: 3px 10px;
-  border: none;
-  border-radius: var(--r-s);
-  background: none;
-  color: var(--ink-2);
-  font-size: 13px;
-  font-weight: 500;
-}
-.refs-tabs button:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.refs-tabs button[aria-selected='true'] {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+.refs-tabs [role='tab'] {
+  min-height: 40px;
 }
 .refs-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px 14px 20px;
+  padding: 12px 16px 24px;
 }
-.refs-window .refs-tabs {
-  padding-inline: 16px;
-}
+.refs-window .refs-tabs,
 .refs-window .refs-body {
-  padding-inline: 20px;
+  padding-inline: 24px;
 }
-.refs-body > p {
-  margin: 10px 0;
+.refs-body > p,
+.refs-body > .seg {
+  margin: 8px 0;
+}
+.refs-body h3 {
+  margin: 24px 0 8px;
+  font-size: 14px;
 }
 .refs-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  min-height: 30px;
+  gap: 4px 12px;
+  min-height: 28px;
   margin: 8px 0;
 }
 .refs-wait {
@@ -102,7 +89,7 @@
   display: block;
   flex: 1;
   min-width: 0;
-  padding: 8px;
+  padding: 8px 0;
   overflow-wrap: anywhere;
 }
 button.refs-main {
@@ -110,13 +97,15 @@ button.refs-main {
   background: none;
   text-align: left;
   white-space: normal;
-  font-weight: 400;
+  font-size: 14px;
+  font-weight: 450;
 }
-button.refs-main:hover {
-  background: var(--hover);
+button.refs-main:hover,
+button.refs-main:active:not(:disabled) {
+  background: none;
 }
-button.refs-main:focus-visible {
-  outline-offset: -2px;
+button.refs-main:hover b {
+  color: var(--accent-ink);
 }
 .refs-main b,
 .refs-main > span {
@@ -126,7 +115,7 @@ button.refs-main:focus-visible {
   font-weight: 600;
 }
 .refs code {
-  color: var(--accent-ink);
+  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 .refs-gone {
@@ -138,16 +127,16 @@ button.refs-main:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 10px;
+  gap: 8px;
+  padding: 0 0 12px;
 }
 
 /* ------------------------------------------------------------------ forms */
+/* A form that opened in the panel stands between two lines until it is done. */
 .refs-form {
-  margin: 10px 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-l);
+  margin: 8px 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
 }
 .refs-form.plain {
   margin: 0;
@@ -158,7 +147,7 @@ button.refs-main:focus-visible {
   margin-bottom: 8px;
 }
 .refs-form textarea {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .refs-find {
   display: flex;
@@ -176,11 +165,11 @@ button.refs-main:focus-visible {
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 32px;
   margin: 0;
   padding: 5px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-m);
+  border-radius: var(--r-s);
   cursor: pointer;
 }
 .refs label.button-like:hover {
@@ -191,23 +180,20 @@ button.refs-main:focus-visible {
   outline-offset: 1px;
 }
 .refs-one {
-  margin-top: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-l);
+  margin-top: 16px;
 }
 .refs-one .refs-actions {
   padding: 0;
 }
 .refs-code {
   max-height: 200px;
-  margin: 10px 0;
-  padding: 10px 12px;
+  margin: 8px 0 12px;
+  padding: 8px 12px;
   overflow: auto;
   border-radius: var(--r-m);
   background: var(--surface-2);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -215,8 +201,8 @@ button.refs-main:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  padding: 9px 0;
+  gap: 8px 12px;
+  padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
 .refs-source > div:not(.spacer) {
@@ -238,13 +224,11 @@ button.refs-main:focus-visible {
   display: block;
 }
 .refs-online {
-  margin: 10px 0 14px;
-  padding: 12px;
-  border-radius: var(--r-l);
-  background: var(--surface-2);
+  margin: 12px 0 16px;
 }
 .refs-online p {
-  margin: 0 0 10px;
+  max-width: 68ch;
+  margin: 0 0 8px;
 }
 .refs-online .refs-bar {
   margin: 6px 0 0;
@@ -295,8 +279,8 @@ button.refs-main:focus-visible {
 }
 .refs-finding {
   display: flex;
-  gap: 9px;
-  padding: 9px 0;
+  gap: 8px;
+  padding: 8px 0;
 }
 .refs-finding + .refs-finding {
   border-top: 1px solid var(--line);
@@ -317,10 +301,11 @@ button.refs-main:focus-visible {
   overflow-wrap: anywhere;
 }
 .refs-finding p {
-  margin: 3px 0 0;
+  max-width: 68ch;
+  margin: 2px 0 0;
 }
 .refs-finding p + button {
-  margin-top: 7px;
+  margin-top: 8px;
   white-space: normal;
   text-align: left;
 }
@@ -330,21 +315,32 @@ button.refs-main:focus-visible {
   align-items: baseline;
   gap: 2px 10px;
 }
+/* Beside the text the panel can be 300px wide, with all tabs in one line. */
 @container refs (max-width: 420px) {
   .refs-tabs {
-    padding: 2px 8px 6px;
-  }
-  .refs-tabs button {
-    padding: 3px 8px;
-    font-size: 12.5px;
+    justify-content: space-between;
+    gap: 8px;
+    padding-inline: 12px;
   }
   .refs-body {
-    padding: 10px 10px 18px;
+    padding: 12px 12px 24px;
+  }
+  .refs-find .seg {
+    flex: 1 1 auto;
+  }
+  .refs-find .seg button {
+    flex: 1;
+  }
+}
+@media (max-width: 720px) {
+  .refs-window .refs-tabs,
+  .refs-window .refs-body {
+    padding-inline: 16px;
   }
 }
 @media (pointer: coarse) {
-  .refs-tabs button,
+  .refs-tabs [role='tab'],
   .refs-group summary {
-    min-height: 40px;
+    min-height: 44px;
   }
 }

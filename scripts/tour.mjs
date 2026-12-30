@@ -226,7 +226,7 @@ try {
   await p.shot('18-chat');
   await p.click('[data-rail=refs]');
   await p.shot('19-references');
-  for (const [i, t] of ['Your library', 'Find papers', 'Check', 'Zotero and links'].entries()) {
+  for (const [i, t] of ['Library', 'Find', 'Check', 'Zotero'].entries()) {
     await p.click(`.refs-tabs button:has-text("${t}")`);
     await p.shot(`19-references-${i + 2}`);
   }

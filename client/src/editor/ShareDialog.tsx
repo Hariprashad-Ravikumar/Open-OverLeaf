@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react';
 import { del, get, patch, post, timeAgo, type Member, type ProjectInfo, type Role } from '../api';
-import { askFirst, Avatar, Icon, Menu, Modal, copyText, toast, toastError } from '../components/ui';
+import { askFirst, Avatar, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
 import { navigate } from '../router';
+import { CopyField } from './CopyField';
 
 const ROLE: Record<Role, string> = { owner: 'Owner', editor: 'Can edit', reviewer: 'Can suggest', viewer: 'Can view' };
 const INVITE = ['editor', 'reviewer', 'viewer'] as const;
-const LINK = { editor: 'Edit link', reviewer: 'Suggest link', viewer: 'View link' };
+const LINK = {
+  editor: { to: 'To edit', lets: 'Whoever opens it can change the text and the files.' },
+  reviewer: { to: 'To suggest', lets: 'Whoever opens it can comment and propose edits. The text changes when someone who can edit accepts them.' },
+  viewer: { to: 'To read', lets: 'Whoever opens it can read the paper and leave comments.' },
+};
+/** What someone may do once they are added. */
+const MAY = {
+  editor: 'They can change the text and the files, and you see each other type.',
+  reviewer: 'They can comment and propose edits. The text changes when someone who can edit accepts them.',
+  viewer: 'They can read the paper and leave comments.',
+};
 const roleOptions = (guest: boolean) =>
   INVITE.filter((r) => !guest || r !== 'editor').map((r) => (
     <option key={r} value={r}>
@@ -32,7 +43,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
   const url = `/api/projects/${project.id}`;
   const [list, setList] = useState(members);
   const [username, setUsername] = useState('');
-  const [role, setRole] = useState<Role>('editor');
+  const [role, setRole] = useState<(typeof INVITE)[number]>('editor');
   const [requests, setRequests] = useState<AccessRequest[]>([]);
 
   useEffect(() => {
@@ -79,57 +90,59 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
 
   return (
     <Modal title="Share" onClose={onClose}>
-      <p className="muted small">
-        People with an account on this Open-OverLeaf server can edit with you live. Co-authors on their own Open-OverLeaf, or using git, work through GitHub
-        sync instead. "Can suggest" lets someone comment and propose edits that an editor accepts or rejects.
-      </p>
-      {!isOwner && <AskForMore project={project} onSaved={onSaved} />}
       {requests.length > 0 && (
         <section className="requests" aria-label="Requests for more access">
           {requests.map((r) => (
             <div key={r.id} className="member-row">
               <Avatar name={r.name} color={r.color} />
-              <div>
-                <b>{r.name}</b> asks to {WANTS[r.role]}
-                <div className="muted small">{timeAgo(r.at)}</div>
+              <div className="member-name">
+                <span>
+                  <b>{r.name}</b> asks to {WANTS[r.role]}
+                </span>
+                <span className="muted small">{timeAgo(r.at)}</span>
               </div>
-              <div className="spacer" />
-              <button className="primary small" onClick={() => answer(r, true)} aria-label={`Accept the request of ${r.name}`}>
+              <button className="small" onClick={() => answer(r, true)} aria-label={`Accept the request of ${r.name}`}>
                 Accept
               </button>
-              <button className="small" onClick={() => answer(r, false)} aria-label={`Decline the request of ${r.name}`}>
+              <button className="small ghost" onClick={() => answer(r, false)} aria-label={`Decline the request of ${r.name}`}>
                 Decline
               </button>
             </div>
           ))}
         </section>
       )}
+      <h3>Who can get in</h3>
+      {!isOwner && <AskForMore project={project} onSaved={onSaved} />}
       {isOwner && (
-        <div className="row share-add">
-          <input placeholder="Their username on this server" value={username} onChange={(e) => setUsername(e.target.value)} aria-label="Username" />
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Role">
-            {roleOptions(false)}
-          </select>
-          <button
-            className="primary"
-            disabled={!username.trim()}
-            onClick={() => change(post<Member[]>(`${url}/members`, { username, role }).then((l) => (setUsername(''), l)))}
-          >
-            Add
-          </button>
-        </div>
+        <form
+          className="share-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (username.trim()) void change(post<Member[]>(`${url}/members`, { username, role }).then((l) => (setUsername(''), l)));
+          }}
+        >
+          <div className="row">
+            <input placeholder="Their username on this server" value={username} onChange={(e) => setUsername(e.target.value)} aria-label="Username" />
+            <select value={role} onChange={(e) => setRole(e.target.value as typeof role)} aria-label="What they can do">
+              {roleOptions(false)}
+            </select>
+            <button className="primary" disabled={!username.trim()}>
+              Add
+            </button>
+          </div>
+          <p className="muted small">{MAY[role]}</p>
+        </form>
       )}
       <div className="member-list">
         {list.map((m) => (
           <div key={m.id} className="member-row">
             <Avatar name={m.name} color={m.color} />
-            <div>
-              <div>
+            <div className="member-name">
+              <span>
                 {m.name} {m.id === project.me.id && <span className="muted">(you)</span>}
-              </div>
-              {(m.guest || m.username) && <div className="muted small">{m.guest ? 'Came through a link, without an account' : `@${m.username}`}</div>}
+              </span>
+              {(m.guest || m.username) && <span className="muted small">{m.guest ? 'Came through a link, without an account' : `@${m.username}`}</span>}
             </div>
-            <div className="spacer" />
             {m.role === 'owner' || !isOwner ? (
               <span className="muted small">{ROLE[m.role]}</span>
             ) : (
@@ -159,7 +172,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
                         </button>
                       )}
                       <button className="danger" onClick={() => (close(), void remove(m))}>
-                        <Icon name="close" /> Remove from the project
+                        <Icon name="trash" /> Remove from the project
                       </button>
                     </>
                   )}
@@ -170,6 +183,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
         ))}
       </div>
       {isOwner && <Links url={url} guestLinks={project.guestLinks} hasGuests={list.some((m) => m.guest)} />}
+      <p className="muted small share-more">Co-authors who use git, or have an Open-OverLeaf of their own, work with you through GitHub sync.</p>
     </Modal>
   );
 }
@@ -186,16 +200,14 @@ function AskForMore({ project, onSaved }: { project: ProjectInfo; onSaved: () =>
       <div className="member-row">
         {asked ? (
           <>
-            <span>You asked to {WANTS[asked]}. The owner has not answered yet.</span>
-            <div className="spacer" />
+            <span className="member-name">You asked to {WANTS[asked]}. The owner has not answered yet.</span>
             <button className="small" onClick={() => act(del(url), 'Request taken back')}>
               Take it back
             </button>
           </>
         ) : (
           <>
-            <span>{role === 'viewer' ? 'You can read this project and comment.' : 'Your edits here are suggestions.'}</span>
-            <div className="spacer" />
+            <span className="member-name">{role === 'viewer' ? 'You can read this project and comment.' : 'Your edits here are suggestions.'}</span>
             {role === 'viewer' && (
               <button className="small" onClick={() => ask('reviewer')}>
                 Ask to suggest
@@ -219,50 +231,64 @@ function AskForMore({ project, onSaved }: { project: ProjectInfo; onSaved: () =>
 
 function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolean; hasGuests: boolean }) {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
-  useEffect(() => {
-    get<ShareLink[]>(`${url}/share-links`).then(setLinks, toastError);
-  }, [url]);
-  const linkUrl = (t: string) => `${location.origin}/join/${t}`;
+  const [error, setError] = useState('');
+  const load = () => {
+    setError('');
+    get<ShareLink[]>(`${url}/share-links`).then(setLinks, (e) => setError((e as Error).message));
+  };
+  useEffect(load, [url]);
   const put = (l: ShareLink) => setLinks((all) => [...(all ?? []).filter((x) => x.role !== l.role), l]);
   /** Guests go with the link they came through, so say so before it happens. */
   const sure = async (l: ShareLink, title: string, action: string) =>
     !l.guests || !hasGuests || (await askFirst({ title, body: 'Guests who came through it lose access at once. Their comments stay.', action, danger: true }));
+  const turnOff = async (l: ShareLink) => {
+    if (await sure(l, 'Turn off this link?', 'Turn it off'))
+      await del(`${url}/share-links/${l.token}`).then(() => setLinks((all) => (all ?? []).filter((x) => x.token !== l.token)), toastError);
+  };
 
   return (
     <>
-      <h3>Invite links</h3>
+      <h3>Links</h3>
       <p className="muted small">Anyone who opens a link joins the project. They need an account here, unless you say otherwise.</p>
+      {error && (
+        <div className="banner error inline" role="alert">
+          <Icon name="alert" /> <span>{error}</span>
+          <button className="small" onClick={load}>
+            Try again
+          </button>
+        </div>
+      )}
+      {!links && !error && (
+        <p className="muted small" role="status">
+          <Spinner size={12} /> Looking for links
+        </p>
+      )}
       {links &&
         INVITE.map((r) => {
           const l = links.find((x) => x.role === r);
+          const { to, lets } = LINK[r];
           return (
             <div key={r} className="invite-link">
-              <div className="row">
-                <span className="link-label">{LINK[r]}</span>
+              <div className="member-row">
+                <div className="member-name">
+                  <b>{to}</b>
+                  <span className="muted small">{lets}</span>
+                </div>
                 {l ? (
-                  <>
-                    <input readOnly value={linkUrl(l.token)} onFocus={(e) => e.target.select()} aria-label={LINK[r]} />
-                    <button className="icon-btn" title="Copy" aria-label={`Copy the ${LINK[r].toLowerCase()}`} onClick={() => copyText(linkUrl(l.token))}>
-                      <Icon name="copy" />
-                    </button>
-                    <button
-                      className="icon-btn danger"
-                      title="Turn off this link"
-                      aria-label={`Turn off the ${LINK[r].toLowerCase()}`}
-                      onClick={async () => {
-                        if (await sure(l, 'Turn off this link?', 'Turn it off'))
-                          await del(`${url}/share-links/${l.token}`).then(() => setLinks(links.filter((x) => x.token !== l.token)), toastError);
-                      }}
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  </>
+                  <button className="small danger-outline" onClick={() => void turnOff(l)} aria-label={`Turn off the link ${to.toLowerCase()}`}>
+                    Turn off
+                  </button>
                 ) : (
-                  <button onClick={() => post<ShareLink>(`${url}/share-links`, { role: r }).then(put, toastError)}>
-                    <Icon name="link" /> Make link
+                  <button
+                    className="small"
+                    onClick={() => post<ShareLink>(`${url}/share-links`, { role: r }).then(put, toastError)}
+                    aria-label={`Make a link ${to.toLowerCase()}`}
+                  >
+                    Make a link
                   </button>
                 )}
               </div>
+              {l && <CopyField label={`Link ${to.toLowerCase()}`} value={`${location.origin}/join/${l.token}`} />}
               {l && r !== 'editor' && guestLinks && (
                 <label className="check small">
                   <input

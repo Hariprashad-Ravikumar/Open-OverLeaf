@@ -187,11 +187,12 @@ test('GitHub panel links a repository and pushes', async () => {
   await sleep(30);
   await press('.modal button', /Link repository/);
   await until(() => byText('.modal button', /Commit, pull and push/), 'sync view');
-  type(labelInput(/Commit message/), 'First draft from the UI');
+  type(labelInput(/What changed/), 'First draft from the UI');
   await sleep(30);
   await press('.modal button', /Commit, pull and push/);
   await until(() => $('.banner.ok'), 'sync result', 20000);
   assert.match($('.banner.ok').textContent, /committed your changes.*pushed to main/i);
+  await until(() => byText('.sync-same', /are the same/), 'nothing left to sync');
   const log = execFileSync('git', ['log', '--format=%an|%s', 'main'], { cwd: remote, encoding: 'utf8' });
   assert.match(log, /Hari R\|First draft from the UI/);
   click($('.modal header .icon-btn'));
@@ -336,7 +337,7 @@ test('a citation goes where it can, and Copy works without a clipboard', async (
   w.document.execCommand = () => ((copied = w.document.activeElement.value), true);
   click($('.project-title'));
   await press('.menu button', /Work in your own/);
-  click(await until(() => $('.modal [aria-label="Copy the address for assistants"]'), 'the copy button'));
+  click(await until(() => $('.modal [aria-label="Copy: Address for assistants"]'), 'the copy button'));
   assert.match(copied, /\/mcp$/);
   click($('.modal header .icon-btn'));
   await until(() => !$('.modal'), 'the dialog to close');
@@ -375,11 +376,11 @@ test('references: paste, check, fix, keep in the library, and cite from there', 
   const tabs = $('.refs-tabs');
   tabs.querySelector('[aria-selected=true]').focus();
   w.document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-  assert.equal(w.document.activeElement.textContent, 'In this paper');
+  assert.equal(w.document.activeElement.textContent, 'This paper');
   await until(() => w.document.activeElement.getAttribute('aria-selected') === 'true', 'the first tab');
-  await tab('Zotero and links');
+  await tab('Zotero');
   await until(() => byText('.refs b', 'No library is linked'), 'the empty list');
-  await tab('Your library');
+  await tab('Library');
   await until(() => byText('.refs-row b', /A Lonely Paper on QCD/), 'the library');
   click($('.modal header .icon-btn'));
   await until(() => !$('.modal'), 'the window to close');
@@ -401,7 +402,7 @@ test('references: paste, check, fix, keep in the library, and cite from there', 
 
 test('share links and word count work', async () => {
   await press('.topbar button', /Share/);
-  await press('.modal button', /Make link/);
+  await press('.modal button', /Make a link/);
   await until(() => $$('.modal input').some((i: any) => /\/join\//.test(i.value)), 'invite link');
   click($('.modal header .icon-btn'));
   click($('.project-title'));

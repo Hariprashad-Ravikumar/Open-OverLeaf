@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { plain, type CompileResult, type LogEntry } from '../api';
 import { Icon } from '../components/ui';
+import { tabKeys } from './hooks';
 
 interface Props {
   projectId: string;
@@ -12,8 +13,15 @@ interface Props {
   onExplain?: (e: LogEntry) => void;
 }
 
+type Tab = 'issues' | 'raw' | 'console';
+const TABS: [Tab, string][] = [
+  ['issues', 'Issues'],
+  ['raw', 'Raw log'],
+  ['console', 'Compile output'],
+];
+
 export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onExplain }: Props) {
-  const [tab, setTab] = useState<'issues' | 'raw' | 'console'>('issues');
+  const [tab, setTab] = useState<Tab>('issues');
   const [raw, setRaw] = useState<string | null>(null);
   const [showBoxes, setShowBoxes] = useState(false);
 
@@ -23,16 +31,17 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onE
   useEffect(() => {
     if (tab === 'raw' && raw === null)
       fetch(`/api/projects/${projectId}/output.log`)
-        .then((r) => r.text())
-        .then(setRaw);
+        .then(async (r) => (r.ok ? r.text() : 'There is no log. Compile the paper to get one.'))
+        .then(setRaw, () => setRaw('The log could not be read. Check your connection and open it again.'));
   }, [tab, raw, projectId]);
 
   if (!result)
     return (
       <div className="log-panel">
         <div className="empty">
-          <Icon name="log" size={30} />
+          <Icon name="log" size={28} />
           <b>Nothing compiled yet</b>
+          <p>Press Compile, and what TeX says shows up here.</p>
         </div>
       </div>
     );
@@ -42,18 +51,16 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onE
 
   return (
     <div className="log-panel">
-      <div className="log-tabs" role="tablist" aria-label="Log">
-        <button role="tab" aria-selected={tab === 'issues'} className={tab === 'issues' ? 'active' : ''} onClick={() => setTab('issues')}>
-          Issues
-          {errors.length > 0 && <span className="count error">{errors.length}</span>}
-          {warnings.length > 0 && <span className="count warning">{warnings.length}</span>}
-        </button>
-        <button role="tab" aria-selected={tab === 'raw'} className={tab === 'raw' ? 'active' : ''} onClick={() => setTab('raw')}>
-          Raw log
-        </button>
-        <button role="tab" aria-selected={tab === 'console'} className={tab === 'console' ? 'active' : ''} onClick={() => setTab('console')}>
-          Compile output
-        </button>
+      <div className="log-tabs">
+        <div role="tablist" aria-label="Log" onKeyDown={tabKeys}>
+          {TABS.map(([id, label]) => (
+            <button key={id} role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>
+              {label}
+              {id === 'issues' && errors.length > 0 && <span className="count error">{errors.length}</span>}
+              {id === 'issues' && warnings.length > 0 && <span className="count warning">{warnings.length}</span>}
+            </button>
+          ))}
+        </div>
         <div className="spacer" />
         <button className="ghost small" onClick={onClearCache} title="Delete build files and compile from scratch">
           <Icon name="restore" size={14} /> <span className="wide-only">Compile from scratch</span>
@@ -85,7 +92,7 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onE
             <Entry key={i} e={e} onJump={onJump} onExplain={e.severity === 'error' ? onExplain : undefined} />
           ))}
           {boxes.length > 0 && (
-            <button className="ghost small boxes-toggle" onClick={() => setShowBoxes(!showBoxes)}>
+            <button className="ghost small boxes-toggle" aria-expanded={showBoxes} onClick={() => setShowBoxes(!showBoxes)}>
               <Icon name={showBoxes ? 'chevronDown' : 'chevronRight'} size={12} /> {boxes.length} layout warning{boxes.length === 1 ? '' : 's'} (overfull or
               underfull boxes)
             </button>
@@ -94,8 +101,8 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onE
           {errors.length === 0 && warnings.length === 0 && boxes.length === 0 && <p className="muted small pad">Nothing to report.</p>}
         </div>
       )}
-      {tab === 'raw' && <pre className="raw-log">{raw ?? 'Loading...'}</pre>}
-      {tab === 'console' && <pre className="raw-log">{result.output || '(empty)'}</pre>}
+      {tab === 'raw' && <pre className="raw-log">{raw ?? 'Reading the log'}</pre>}
+      {tab === 'console' && <pre className="raw-log">{result.output || 'The compile wrote nothing here.'}</pre>}
     </div>
   );
 }
@@ -122,8 +129,8 @@ function Entry({ e, onJump, onExplain }: { e: LogEntry; onJump: (file: string, l
       )}
       {e.context && (
         <>
-          <button className="link small" onClick={() => setOpen(!open)}>
-            {open ? 'Hide' : 'Show'} log context
+          <button className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : 'Show'} what TeX wrote
           </button>
           {open && <pre className="log-context">{e.context}</pre>}
         </>

@@ -60,42 +60,29 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
     });
 
   return (
-    <Modal
-      title={
-        <>
-          <Icon name="github" /> GitHub sync
-        </>
-      }
-      onClose={onClose}
-      wide
-    >
+    <Modal title="GitHub sync" onClose={onClose} wide>
       {!st ? (
-        <div className="center-pad">
-          <Spinner /> Checking the repository...
-        </div>
+        <p className="muted" role="status">
+          <Spinner /> Checking the repository
+        </p>
       ) : !st.linked ? (
         <LinkForm projectId={projectId} projectName={projectName} hasToken={st.hasToken} readOnly={readOnly} onLinked={(s) => apply(s)} />
       ) : st.merging ? (
         <ConflictView projectId={projectId} st={st} busy={busy} run={run} onOpenFile={onOpenFile} onDone={(r) => setResult(r)} />
       ) : (
         <div className="sync-view">
-          <div className="sync-remote">
-            <div>
-              <div className="muted small">Linked to</div>
-              <div className="remote-line">
-                <Icon name="github" />{' '}
-                {st.web ? (
-                  <a href={st.web} target="_blank" rel="noreferrer">
-                    {st.web.replace('https://github.com/', '')}
-                  </a>
-                ) : (
-                  <code>{st.remote}</code>
-                )}
-                <span className="tag">{st.branch}</span>
-              </div>
-            </div>
-            <div className="muted small right">{st.lastSyncAt ? `Last synced ${timeAgo(st.lastSyncAt)}` : 'Not synced yet'}</div>
-          </div>
+          <p className="sync-remote">
+            {st.web ? (
+              <a href={st.web} target="_blank" rel="noreferrer">
+                {st.web.replace('https://github.com/', '')}
+              </a>
+            ) : (
+              <code>{st.remote}</code>
+            )}
+            <span className="muted">
+              branch {st.branch}, {st.lastSyncAt ? `last synced ${timeAgo(st.lastSyncAt)}` : 'not synced yet'}
+            </span>
+          </p>
 
           {st.fetchError && (
             <div className="banner warn inline">
@@ -103,30 +90,38 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
             </div>
           )}
 
-          <div className="figures">
-            <div className="figure">
-              <div className="big-num">{st.changes.length}</div>
-              <div>file{st.changes.length === 1 ? '' : 's'} changed here since the last commit</div>
-            </div>
-            <div className="figure">
-              <div className="big-num">{st.behind}</div>
-              <div>commit{st.behind === 1 ? '' : 's'} from co-authors to bring in</div>
-            </div>
-            <div className="figure">
-              <div className="big-num">{st.ahead}</div>
-              <div>commit{st.ahead === 1 ? '' : 's'} here not on GitHub yet</div>
-            </div>
-          </div>
+          {!st.changes.length && !st.behind && !st.ahead ? (
+            <p className="sync-same">
+              <Icon name="check" /> This project and the repository are the same.
+            </p>
+          ) : (
+            <ul className="sync-state">
+              {st.changes.length > 0 && (
+                <li>
+                  <b>{st.changes.length}</b> {st.changes.length === 1 ? 'file' : 'files'} changed here since the last commit
+                </li>
+              )}
+              {st.behind > 0 && (
+                <li>
+                  <b>{st.behind}</b> {st.behind === 1 ? 'commit' : 'commits'} from co-authors to bring in
+                </li>
+              )}
+              {st.ahead > 0 && (
+                <li>
+                  <b>{st.ahead}</b> {st.ahead === 1 ? 'commit' : 'commits'} here that the repository does not have yet
+                </li>
+              )}
+            </ul>
+          )}
 
           {st.changes.length > 0 && (
-            <div className="change-list">
+            <ul className="change-list" aria-label="Changed files" tabIndex={0}>
               {st.changes.map((c) => (
-                <div key={c.path} className="change-row">
-                  <span className={`dot ${c.change}`} /> <span className="mono">{c.path}</span>{' '}
-                  <span className="muted small">{CHANGE_LABEL[c.change] ?? c.change}</span>
-                </div>
+                <li key={c.path}>
+                  <span className="mono">{c.path}</span> <span className="muted small">{CHANGE_LABEL[c.change] ?? c.change}</span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
 
           {result?.state === 'ok' && (
@@ -138,39 +133,40 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
           {!readOnly && (
             <>
               <label>
-                Commit message <span className="muted">(what changed, for your co-authors)</span>
-                <textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={`Update from Open-OverLeaf`} />
+                What changed
+                <textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Update from Open-OverLeaf" />
+                <span className="muted small">Your co-authors read this as the commit message.</span>
               </label>
-              <div className="row end wrap">
-                <button className="ghost" onClick={() => run('fetch', () => load(true))} disabled={!!busy}>
-                  {busy === 'fetch' ? <Spinner /> : <Icon name="sync" />} Check GitHub
+              <div className="row wrap">
+                <button className="primary" onClick={() => sync(true)} disabled={!!busy}>
+                  {busy === 'sync' && <Spinner />} Commit, pull and push
                 </button>
                 <button onClick={() => sync(false)} disabled={!!busy} title="Bring in co-authors' commits without pushing yours">
-                  {busy === 'pull' ? <Spinner /> : <Icon name="arrowDown" />} Pull only
+                  {busy === 'pull' && <Spinner />} Pull only
                 </button>
-                <button className="primary" onClick={() => sync(true)} disabled={!!busy}>
-                  {busy === 'sync' ? <Spinner /> : <Icon name="sync" />} Commit, pull and push
+                <button className="ghost" onClick={() => run('fetch', () => load(true))} disabled={!!busy}>
+                  {busy === 'fetch' && <Spinner />} Check again
                 </button>
               </div>
               <p className="muted small">
-                This commits your edits under your name, merges what co-authors pushed and pushes to <b>{st.branch}</b>. Pull only commits your edits too, so
-                git can merge them.
+                This commits your edits under your name, merges what co-authors pushed and pushes to <b>{st.branch}</b>. "Pull only" commits your edits too, so
+                that git can merge them.
               </p>
-              <details className="small">
-                <summary>Link settings</summary>
-                <div className="row">
-                  <span className="muted">Remote: {st.remote}</span>
-                  <button
-                    className="danger-outline small"
-                    onClick={async () => {
-                      const ok = await askFirst({ title: 'Unlink the repository?', body: 'Nothing is deleted on GitHub or here.', action: 'Unlink' });
-                      if (ok) void run('unlink', () => del(`/api/projects/${projectId}/sync/link`));
-                    }}
-                  >
-                    Unlink
-                  </button>
-                </div>
-              </details>
+              <div className="sync-unlink">
+                <span className="muted small">
+                  Linked to <code>{st.remote}</code>
+                </span>
+                <button
+                  className="danger-outline small"
+                  disabled={!!busy}
+                  onClick={async () => {
+                    const ok = await askFirst({ title: 'Unlink the repository?', body: 'Nothing is deleted on GitHub or here.', action: 'Unlink' });
+                    if (ok) void run('unlink', () => del(`/api/projects/${projectId}/sync/link`));
+                  }}
+                >
+                  Unlink
+                </button>
+              </div>
             </>
           )}
         </div>
@@ -242,12 +238,12 @@ function LinkForm({
   return (
     <div className="link-form">
       <p className="muted">
-        Link this project to a git repository. Each co-author can then work in their own Open-OverLeaf, or in any editor with plain git, and you all meet in the
-        repository. Open-OverLeaf commits under your name, pulls their commits and merges them.
+        Link the project to a git repository, and everyone meets there: co-authors in their own Open-OverLeaf, or in any editor with plain git. Your edits are
+        committed under your name, and theirs are merged in.
       </p>
-      <div className="seg">
+      <div className="seg" role="group" aria-label="Which repository">
         <button className={mode === 'new' ? 'active' : ''} aria-pressed={mode === 'new'} onClick={() => setMode('new')}>
-          Create a new GitHub repository
+          Create a new one on GitHub
         </button>
         <button className={mode === 'existing' ? 'active' : ''} aria-pressed={mode === 'existing'} onClick={() => setMode('existing')}>
           Use an existing repository
@@ -265,13 +261,13 @@ function LinkForm({
             </label>
             <div className="row end">
               <button className="primary" onClick={create} disabled={busy || !name}>
-                {busy ? <Spinner /> : <Icon name="github" />} Create and push
+                {busy && <Spinner />} Create it and push
               </button>
             </div>
           </>
         ) : (
           <p className="note">
-            To create repositories, add a GitHub token in <a href="/account">your account settings</a>. You can also create an empty repository on GitHub
+            To create repositories, add a GitHub token in <Link to="/account">your account settings</Link>. You can also create an empty repository on GitHub
             yourself and link it with the other option.
           </p>
         )
@@ -291,12 +287,13 @@ function LinkForm({
                 <button
                   key={r.fullName}
                   className={remote === r.fullName ? 'active' : ''}
+                  aria-pressed={remote === r.fullName}
                   onClick={() => {
                     setRemote(r.fullName);
                     setBranch(r.defaultBranch);
                   }}
                 >
-                  <Icon name="github" size={13} /> {r.fullName} {r.private && <span className="tag">private</span>}
+                  {r.fullName} {r.private && <span className="muted small">private</span>}
                 </button>
               ))}
             </div>
@@ -313,7 +310,7 @@ function LinkForm({
           </p>
           <div className="row end">
             <button className="primary" onClick={link} disabled={busy || !remote.trim()}>
-              {busy ? <Spinner /> : <Icon name="link" />} Link repository
+              {busy && <Spinner />} Link repository
             </button>
           </div>
         </>
@@ -352,7 +349,6 @@ function ConflictView({
           {st.conflicts.map((f) => (
             <div key={f} className="conflict-row">
               <span className="mono">{f}</span>
-              <div className="spacer" />
               <button className="small" onClick={() => resolve(f, 'ours')} disabled={!!busy}>
                 Keep mine
               </button>
@@ -360,10 +356,10 @@ function ConflictView({
                 Keep theirs
               </button>
               <button className="small" onClick={() => onOpenFile(f)}>
-                <Icon name="edit" size={13} /> Edit
+                Open it
               </button>
               <button
-                className="small primary"
+                className="small"
                 onClick={() => resolve(f, 'edited')}
                 disabled={!!busy}
                 title="Use the file as it is now. Remove the <<<<<<< ======= >>>>>>> markers first."
@@ -374,7 +370,7 @@ function ConflictView({
           ))}
           <p className="muted small">
             When you edit by hand, the file shows both versions between <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> and <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>{' '}
-            markers. Keep what you want, delete the markers, then press Mark fixed.
+            markers. Keep what you want, delete the markers, then press "Mark fixed".
           </p>
         </div>
       ) : (
@@ -393,7 +389,7 @@ function ConflictView({
           }}
           disabled={!!busy}
         >
-          Cancel merge
+          Cancel the merge
         </button>
         <button
           className="primary"
@@ -406,7 +402,7 @@ function ConflictView({
             })
           }
         >
-          {busy === 'finish' ? <Spinner /> : <Icon name="check" />} Finish merge and push
+          {busy === 'finish' && <Spinner />} Finish the merge and push
         </button>
       </div>
     </div>

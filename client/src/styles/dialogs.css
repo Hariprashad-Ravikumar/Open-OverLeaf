@@ -1,51 +1,162 @@
-/* What goes inside dialogs. */
+/* Windows, menus and messages, and what stands in the windows. The parts themselves are in controls.css. */
+
+/* ------------------------------------------------------------------ windows */
+.modal {
+  border-radius: var(--r-l);
+}
+.modal header {
+  padding: 20px 16px 8px 24px;
+}
+.modal header h2 {
+  display: block;
+  min-width: 0;
+  font: 20px/1.3 var(--title);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+[data-theme='dark'] .modal header h2 {
+  font-family: var(--serif);
+  font-weight: 600;
+}
+.modal-body {
+  padding: 8px 24px 24px;
+}
+.modal-body p {
+  margin: 0 0 12px;
+}
+.modal-body h3 {
+  margin: 24px 0 4px;
+  font-size: 14px;
+}
+.modal-body h3:first-child {
+  margin-top: 0;
+}
+.modal-body > :last-child {
+  margin-bottom: 0;
+}
+.modal footer {
+  align-items: center;
+  padding: 12px 24px 20px;
+}
+/* What to know before the button at the end is pressed. */
+.modal-says {
+  flex: 1;
+}
+.modal .spinner,
+.banner .icon {
+  flex-shrink: 0;
+}
+p > .spinner {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+/* ------------------------------------------------------------------ menus and messages */
+.menu {
+  padding: 4px;
+  border-radius: var(--r-m);
+}
+.menu button,
+.menu a,
+.menu .menu-check {
+  padding: 5px 8px;
+  font-size: 14px;
+  font-weight: 450;
+}
+.menu hr {
+  width: calc(100% - 16px);
+  margin: 4px 8px;
+}
+.menu .menu-title {
+  padding: 8px 8px 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.menu .menu-note {
+  font-size: 13px;
+}
+/* A message is the reverse of the sheet under it, in both themes. The icon says what kind it is. */
+.toast,
+[data-theme='dark'] .toast {
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 14px;
+}
+.toast.error .icon,
+.toast.success .icon {
+  color: inherit;
+}
+.toast button {
+  margin: -2px -4px -2px 4px;
+  font-weight: 600;
+  opacity: 1;
+}
+.toast button:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+.toast button:focus-visible {
+  outline-color: currentColor;
+}
+
+/* ------------------------------------------------------------------ settings */
 .settings .modal-body {
-  display: flex;
-  gap: 22px;
-  min-height: 330px;
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 32px;
+  height: min(64vh, 520px);
+  padding: 0 0 0 16px;
+  overflow: hidden;
 }
 .settings-tabs {
+  padding-bottom: 16px;
+}
+.settings-tabs > div {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 146px;
-  flex-shrink: 0;
-  margin-left: -8px;
+}
+.settings-tabs > div + div {
+  margin-top: 24px;
+}
+.settings-who {
+  padding: 4px 8px;
+  color: var(--ink-3);
+  font-size: 13px;
 }
 .settings-tabs button {
+  justify-content: flex-start;
+  padding: 5px 8px;
   border: none;
   background: none;
-  justify-content: flex-start;
   color: var(--ink-2);
-  padding: 5px 10px;
+  font-weight: 450;
 }
 .settings-tabs button:hover:not(:disabled) {
   background: var(--hover);
 }
-.settings-tabs button.active,
-.settings-tabs button.active:hover:not(:disabled) {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+.settings-tabs button[aria-selected='true'],
+.settings-tabs button[aria-selected='true']:hover:not(:disabled) {
+  background: var(--pressed);
+  color: var(--ink);
+  font-weight: 600;
 }
 .settings-body {
-  flex: 1;
-  min-width: 0;
+  overflow: auto;
+  padding: 4px 24px 24px 0;
 }
 .setting {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 13px 0;
+  gap: 24px;
+  min-height: 48px;
+  padding: 8px 0;
 }
 .setting + .setting {
   border-top: 1px solid var(--line);
-}
-.setting:first-child {
-  padding-top: 2px;
-}
-.setting-label {
-  font-weight: 500;
 }
 .setting-control {
   display: flex;
@@ -53,7 +164,7 @@
   max-width: 55%;
 }
 .setting-control select {
-  min-width: 160px;
+  width: 176px;
 }
 .switch {
   width: 36px;
@@ -83,146 +194,232 @@
 .switch.on span {
   transform: translateX(14px);
 }
-.shortcuts + .shortcuts {
-  margin-top: 20px;
-}
 .shortcut {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   padding: 6px 0;
 }
 .shortcut + .shortcut {
   border-top: 1px solid var(--line);
 }
-/* Two or three numbers side by side. */
-.figures {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin: 12px 0;
+.shortcuts:first-child h3 {
+  margin-top: 0;
 }
-.figure {
-  background: var(--surface-2);
-  border-radius: 10px;
-  padding: 12px 14px;
-  color: var(--ink-2);
-  font-size: 13px;
+.shortcuts:not(:first-child) h3 {
+  margin-top: 24px;
 }
-.big-num {
-  font-size: 24px;
-  line-height: 1.2;
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-.sync-remote {
+
+/* ------------------------------------------------------------------ people and links */
+.member-row {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
+  align-items: center;
   gap: 12px;
+  padding: 8px 0;
 }
-.remote-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+.member-list {
+  margin-bottom: 24px;
 }
-.change-list,
-.conflict-list,
-.repo-list {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  max-height: 210px;
-  overflow: auto;
-  margin: 12px 0;
-}
-.conflict-list {
-  max-height: none;
-  padding-bottom: 4px;
-}
-.conflict-list p {
-  padding: 0 12px;
-}
-.change-row,
-.conflict-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-}
-.change-row + .change-row,
-.conflict-row + .conflict-row {
+.member-row + .member-row {
   border-top: 1px solid var(--line);
 }
-.conflict-row {
-  flex-wrap: wrap;
+.member-row select {
+  width: 136px;
+  flex-shrink: 0;
+}
+.member-row button {
+  flex-shrink: 0;
+}
+.member-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+span.member-name {
+  display: block;
+}
+.share-add .row {
+  margin: 8px 0 4px;
+}
+.share-add select {
+  width: 136px;
+  flex-shrink: 0;
+}
+.requests {
+  margin-bottom: 16px;
+  padding: 4px 12px;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+}
+.requests .member-row + .member-row {
+  border-color: var(--accent-line);
+}
+.invite-link + .invite-link {
+  border-top: 1px solid var(--line);
+}
+.invite-link label.check {
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}
+.share-more {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.copy-field {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.copy-field input {
+  flex: 1;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+.copy-field button {
+  min-height: 34px;
+}
+.token-new {
+  margin-top: 12px;
+  padding: 12px 12px 1px;
+  border-radius: var(--r-m);
+  background: var(--green-soft);
+}
+.token-new p {
+  margin-bottom: 4px;
+}
+.token-new input {
+  background: var(--surface);
+}
+
+.token {
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* ------------------------------------------------------------------ GitHub */
+.sync-remote {
+  overflow-wrap: anywhere;
+}
+.sync-remote a {
+  font-weight: 600;
+}
+.sync-same {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sync-same .icon {
+  color: var(--green);
+}
+.sync-state,
+.change-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.sync-state li {
+  padding: 2px 0;
+}
+.sync-state b {
+  display: inline-block;
+  min-width: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.change-list {
+  max-height: 170px;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.change-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.sync-unlink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.sync-unlink button {
+  flex-shrink: 0;
+}
+.link-form input:not([type='checkbox']) {
+  max-width: 480px;
 }
 .repo-list {
-  padding: 4px;
-}
-.repo-list > .small {
-  padding: 4px 8px;
+  max-width: 480px;
+  max-height: 210px;
+  margin: 0 0 16px;
+  overflow: auto;
+  border-block: 1px solid var(--line);
 }
 .repo-list button {
   width: 100%;
   border: none;
   background: none;
   justify-content: flex-start;
-  font-weight: 400;
+  font-weight: 450;
 }
 .repo-list button:hover:not(:disabled) {
   background: var(--hover);
 }
-.repo-list button.active {
+.repo-list button.active,
+.repo-list button.active:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-.share-add select {
-  width: auto;
-  flex-shrink: 0;
+.conflict-list {
+  margin: 16px 0;
 }
-.member-list {
-  margin: 14px 0 4px;
-}
-.member-row {
+.conflict-row {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 9px 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
 }
-.member-row + .member-row {
-  border-top: 1px solid var(--line);
-}
-.member-row select {
-  width: auto;
-}
-.link-label {
-  width: 92px;
-  flex-shrink: 0;
-  font-weight: 500;
-}
-.token {
+.conflict-row .mono {
+  flex: 1 1 200px;
   overflow-wrap: anywhere;
-  user-select: all;
-  background: var(--surface);
-  color: var(--ink);
-  padding: 4px 8px;
-  border-radius: 5px;
 }
+.conflict-list p {
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------------------------ text from TeX or a model */
 .modal .raw-log {
-  background: var(--surface-2);
+  flex: none;
+  max-height: 240px;
+  margin: 0 0 16px;
+  padding: 8px 12px;
   border-radius: var(--r-m);
-  padding: 10px 12px;
-  max-height: 220px;
-  margin: 10px 0;
+  background: var(--surface-2);
+}
+.modal textarea.mono {
+  margin-top: 12px;
+  font-size: 13px;
 }
 .explain {
+  max-width: 68ch;
   white-space: pre-wrap;
 }
+/* ------------------------------------------------------------------ lists and links on any page */
 details summary {
   cursor: pointer;
   color: var(--ink-2);
@@ -268,4 +465,68 @@ a.button:hover {
   border-color: var(--line-strong);
   background: var(--surface);
   color: var(--ink);
+}
+
+@media (max-width: 720px) {
+  .modal header {
+    padding: 16px 12px 8px 16px;
+  }
+  .modal-body {
+    padding: 8px 16px 20px;
+  }
+  .modal footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 12px 16px 16px;
+  }
+  .modal-says {
+    flex-basis: 100%;
+  }
+  .settings .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    height: min(76dvh, 640px);
+    padding: 0;
+  }
+  .settings .settings-tabs {
+    flex-shrink: 0;
+    gap: 4px;
+    margin: 0;
+    padding: 0 12px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-tabs > div {
+    flex-direction: row;
+  }
+  .settings-tabs > div + div {
+    margin: 0;
+  }
+  .settings-who {
+    display: none;
+  }
+  .settings-body {
+    flex: 1;
+    padding: 16px 16px 24px;
+  }
+  .setting {
+    gap: 16px;
+  }
+  .share-add .row {
+    flex-wrap: wrap;
+  }
+  .share-add select {
+    flex: 1;
+  }
+}
+@media (pointer: coarse) {
+  .modal header .icon-btn,
+  .settings-tabs button,
+  .copy-field button,
+  .repo-list button,
+  .toast button {
+    min-height: 40px;
+  }
 }

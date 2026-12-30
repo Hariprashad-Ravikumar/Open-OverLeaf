@@ -4,9 +4,9 @@
   max-width: min(460px, 86vw);
   max-height: 46vh;
   overflow: auto;
-  padding: 10px 14px;
+  padding: 12px 16px;
   color: var(--ink);
-  font: 13px/1.5 var(--sans);
+  font: 14px/1.45 var(--sans);
 }
 .lookup-title {
   font-weight: 600;
@@ -18,15 +18,15 @@
 }
 .lookup-note {
   margin-top: 4px;
-  color: var(--ink-3);
-  font-size: 12px;
+  color: var(--ink-2);
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .lookup-slot {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 8px;
   overflow-x: auto;
 }
 .lookup-slot .lookup-note {
@@ -37,16 +37,15 @@
   display: block;
   max-width: 100%;
   max-height: 260px;
-  border-radius: 4px;
   /* Paper is white in the dark theme too. */
-  background: var(--on-accent);
+  background: #fff;
 }
 .lookup-slot .v-math-block {
   padding: 4px 0;
 }
 .lookup-lines {
   margin: 0;
-  font: 12px/1.5 var(--mono);
+  font: 13px/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -60,13 +59,13 @@
   text-underline-offset: 4px;
 }
 .cm-editor .cm-diagnosticAction {
-  margin: 6px 6px 0 0;
+  margin: 8px 8px 0 0;
   padding: 3px 9px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-s);
   background: var(--surface);
   color: var(--ink);
-  font: 12.5px/1.4 var(--sans);
+  font: 500 13px/1.4 var(--sans);
 }
 .cm-editor .cm-diagnosticAction:hover {
   background: var(--surface-2);
@@ -84,7 +83,7 @@
   text-align: left;
 }
 .text-menu kbd {
-  margin-left: 18px;
+  margin-left: 16px;
 }
 
 /* ------------------------------------------------------------------ word count */
@@ -122,17 +121,18 @@
 }
 .count-table th,
 .count-table td {
-  padding: 6px 8px;
+  padding: 6px 0 6px 12px;
   border-bottom: 1px solid var(--line);
   text-align: right;
-  font-weight: 400;
+  font-weight: 450;
 }
 .count-table thead th {
-  color: var(--ink-3);
-  font-size: 12px;
+  color: var(--ink-2);
+  font-size: 13px;
   vertical-align: bottom;
 }
 .count-table tbody th {
+  padding-left: 0;
   text-align: left;
   white-space: nowrap;
 }
@@ -144,7 +144,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 24px;
 }
 .count-goal label {
   display: flex;
@@ -152,10 +152,10 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-weight: 400;
+  font-weight: 450;
 }
 .count-goal input {
-  width: 7em;
+  width: 88px;
   text-align: right;
 }
 .count-goal select {
@@ -167,20 +167,17 @@
 }
 
 /* ------------------------------------------------------------------ shortcuts for text */
-.abbr h3 {
-  margin: 20px 0 4px;
-  font-size: 13px;
-}
 .abbr-list {
-  margin: 0 0 12px;
+  margin: 0 0 16px;
   padding: 0;
   list-style: none;
 }
 .abbr-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 0;
+  gap: 12px;
+  min-height: 40px;
+  padding: 4px 0;
   border-bottom: 1px solid var(--line);
 }
 .abbr-row > kbd {
@@ -193,17 +190,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink-2);
-  font: 12px/1.5 var(--mono);
+  font: 13px/1.5 var(--mono);
 }
 .abbr-row > .muted {
   white-space: nowrap;
 }
+/* The entry that is being changed stands between two lines. */
 .abbr-form {
-  padding: 12px;
-  margin: 6px 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-m);
-  background: var(--surface-2);
+  margin: 0 0 16px;
+  padding: 16px 0 8px;
+  border-block: 1px solid var(--line-strong);
 }
 .abbr-form input:not([type='checkbox']),
 .abbr-form textarea {
@@ -214,7 +210,7 @@
   flex-direction: row;
   align-items: center;
   gap: 8px;
-  font-weight: 400;
+  font-weight: 450;
 }
 .abbr-wrong {
   margin: 8px 0;

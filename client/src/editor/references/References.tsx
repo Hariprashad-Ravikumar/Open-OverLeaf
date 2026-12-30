@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { get, type Role, type Symbols } from '../../api';
 import type { BibFile } from '../../../../shared/references';
+import { tabKeys } from '../hooks';
 import { Check } from './Check';
 import { FindPapers } from './FindPapers';
 import { InPaper } from './InPaper';
@@ -32,7 +33,6 @@ export function References({ projectId, role, suggesting, symbols: before, versi
   const [bibs, setBibs] = useState<{ files: BibFile[]; pick: string }>({ files: [], pick: 'references.bib' });
   const [chosen, setChosen] = useState('');
   const [round, setRound] = useState(0);
-  const list = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(() => setRound((n) => n + 1), []);
   useEffect(() => {
@@ -58,26 +58,16 @@ export function References({ projectId, role, suggesting, symbols: before, versi
 
   const server = !__BROWSER_EDITION__;
   const tabs: [RefsTab, string][] = [
-    ['paper', 'In this paper'],
-    ['library', 'Your library'],
-    ...(server && role !== 'viewer' ? [['find', 'Find papers'] as [RefsTab, string]] : []),
+    ['paper', 'This paper'],
+    ['library', 'Library'],
+    ...(server && role !== 'viewer' ? [['find', 'Find'] as [RefsTab, string]] : []),
     ['check', 'Check'],
-    ...(server && (role === 'owner' || role === 'editor') ? [['links', 'Zotero and links'] as [RefsTab, string]] : []),
+    ...(server && (role === 'owner' || role === 'editor') ? [['links', 'Zotero'] as [RefsTab, string]] : []),
   ];
-  const onKey = (e: KeyboardEvent) => {
-    const at = tabs.findIndex(([id]) => id === tab);
-    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const next = (to + tabs.length) % tabs.length;
-    setTab(tabs[next][0]);
-    list.current?.querySelectorAll<HTMLElement>('[role=tab]')[next]?.focus();
-  };
-
   return (
     <RefsContext value={context}>
       <div className="refs">
-        <div className="refs-tabs" role="tablist" aria-label="References" ref={list} onKeyDown={onKey}>
+        <div className="refs-tabs" role="tablist" aria-label="References" onKeyDown={tabKeys}>
           {tabs.map(([id, label]) => (
             <button
               key={id}
