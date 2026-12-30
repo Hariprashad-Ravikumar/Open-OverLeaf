@@ -25,6 +25,7 @@ import { NotesMargin } from './notes/NotesMargin';
 import { useNotes } from './notes/useNotes';
 import { headingAt, headingOnPage, trailTo, type OutlineEntry } from './outline';
 import { PageTab } from './page/PageTab';
+import { printPdf } from './page/print';
 import { ReadView } from './page/ReadView';
 import { Palette } from './Palette';
 import { PanelHead } from './PanelHead';
@@ -119,6 +120,11 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [highlight, setHighlight] = useState<{ boxes: PdfBox[]; nonce: number } | null>(null);
   const [page, setPage] = useState(1);
 
+  /** For reading: when someone came to see what became of their notes, and when somebody read the paper. */
+  const [settled, setSettled] = useState(0);
+  const [finished, setFinished] = useState(0);
+  /** Whether the list of all notes starts with the resolved ones in it. */
+  const [withResolved, setWithResolved] = useState(false);
   const [chatVersion, setChatVersion] = useState(0);
   const [unread, setUnread] = useState(0);
   const [replyVersion, setReplyVersion] = useState(0);
@@ -177,6 +183,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         return;
       case 'waiting':
         return heardWaiting(ev.item);
+      case 'finished':
+        return setFinished((n) => n + 1);
       case 'notice':
         return toast(ev.text, 'info', 9000);
       case 'elsewhere':
@@ -215,7 +223,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   useEffect(() => setChanges([]), [file, writes]);
 
   // ------------------------------------------------------------ getting around
-  const openPanel = (p: Panel | null) => {
+  const openPanel = (p: Panel | null, resolved = false) => {
+    setWithResolved(resolved);
     if (mode !== 'write' && mode !== 'read') go('write');
     setFocus(null);
     setPanel(p);
@@ -405,6 +414,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   usePlace(!!project, async (p) => {
     if (p.open === 'share') return setDialog('share');
     if (p.open === 'chat') return openPanel('chat');
+    if (p.open === 'outcome') return setSettled((n) => n + 1);
     if (p.open === 'suggestions') openPanel('notes');
     const thread = p.thread && (await get<Comment[]>(`${base}/comments`).catch(() => [])).find((x) => x.id === p.thread);
     if (thread) {
@@ -566,7 +576,12 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   };
   const withNotes = notes.onPage && !SOLO;
   const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
-  const closed = SOLO ? ['chat', 'share', 'sync', 'clone'] : guest ? ['sync', 'clone'] : [];
+  const closed = [
+    ...(SOLO ? ['chat', 'share', 'sync', 'clone'] : []),
+    // Nobody finds a command that the server would refuse them.
+    ...(locked ? ['clean'] : []),
+    ...(guest ? ['sync', 'clone', 'submit', 'reply', 'm-submit', 'zip', 'problems', 'next-problem', 'jump', 'log'] : []),
+  ];
   const commandList = [
     ...commandsFor({
       phone,
@@ -617,6 +632,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       },
       words: () => setDialog('words'),
       share: () => setDialog('share'),
+      print: (withNotes) => void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}`),
+      device: guest ? () => setDialog('device') : undefined,
       sync: () => setDialog('sync'),
       access: () => setDialog('access'),
       settings: setSettings,
@@ -655,6 +672,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   ];
   const allNotes = (
     <AllNotes
+      key={String(withResolved)}
+      resolved={withResolved}
       notes={notes.all}
       tools={tools}
       file={file}
@@ -878,6 +897,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             highlight={highlight}
             dark={theme === 'dark'}
             withNotes={withNotes}
+            undecided={notes.all.filter((n) => n.kind === 'suggestion').length}
             onFirstPage={(canvas) => void savePicture(canvas)}
             present={presenting}
             onPresenting={() => setPresenting(false)}
@@ -900,6 +920,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <TopBar
           name={project.name}
           readOnly={readOnly}
+          canShare={role === 'owner'}
           connected={connected}
           others={presence.filter((p) => p.id !== project.me.id)}
           modes={modes.header}
@@ -910,7 +931,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onColumn={toggleColumn}
           onMode={chooseMode}
           onPalette={() => setCommands('all')}
-          onShare={SOLO ? undefined : () => setDialog('share')}
+          onShare={SOLO || guest ? undefined : () => setDialog('share')}
           onFollow={(p) => p.file && goTo(p.file)}
           menu={(close) => (
             <ProjectMenu
@@ -921,6 +942,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               onRename={locked ? undefined : () => void rename()}
               onCopy={guest ? undefined : () => void copyProject()}
               onShare={SOLO ? undefined : () => setDialog('share')}
+              shares={role === 'owner'}
+              guest={guest}
               onSync={SOLO || guest ? undefined : () => setDialog('sync')}
               onAccess={SOLO || guest ? undefined : () => setDialog('access')}
               onDevice={guest ? () => setDialog('device') : undefined}
@@ -977,6 +1000,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           <ReadView
             projectId={projectId}
             role={role}
+            writes={modes.header.includes('write')}
+            settled={settled}
+            finished={finished}
+            onNotes={(resolved) => openPanel('notes', resolved)}
             compiling={c}
             notes={notes.all}
             onPage={notes.onPage}

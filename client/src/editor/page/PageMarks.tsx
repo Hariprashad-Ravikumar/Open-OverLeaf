@@ -15,7 +15,7 @@ interface Props {
 const onThis = (n: Note, page: number) => n.boxes!.filter((b) => b.page === page);
 const kindOf = (n: Note) => (n.kind === 'comment' ? 'comment' : n.inserted ? 'insert' : 'delete');
 
-/** The words of each note on one page: green under what was put in, red where something goes, ochre for a remark. */
+/** The words of each note on one page: green under what was put in, red where something goes, ochre for a comment. */
 export function PageMarks({ page, scale, laid, notes, active, onActive }: Props) {
   const mine = useMemo(() => notes.filter((n) => n.boxes?.[0]?.page === page), [notes, page]);
   const marks = useMemo(
@@ -35,9 +35,11 @@ export function PageMarks({ page, scale, laid, notes, active, onActive }: Props)
         return places.map((r, i) => (
           <button
             key={`${note.id}${i}`}
+            data-mark={note.id}
             className={`page-mark ${kindOf(note)} ${found ? '' : 'beside'} ${note.id === active ? 'on' : ''}`}
             style={r}
-            // One stop for each note is enough on the keyboard, and the note itself says who and what.
+            // The pointer goes through to the words, and Page finds the note that was clicked. This button is for the keyboard,
+            // where one stop for each note is enough, and the note itself says who and what.
             tabIndex={i ? -1 : 0}
             aria-hidden={i > 0}
             aria-label={`${noteLabel(note)}. Show it`}

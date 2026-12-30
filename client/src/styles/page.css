@@ -1,4 +1,4 @@
-/* Read: the pages on the desk with their remarks beside them, and what lies over a page. */
+/* Read: the pages on the desk with their notes beside them, and what lies over a page. */
 .page-notes {
   position: relative;
   flex: none;
@@ -26,16 +26,99 @@
   white-space: nowrap;
   min-width: 0;
 }
-.read-short {
-  display: none;
+span.read-by {
+  padding: 0 8px;
 }
-@container pdf (max-width: 640px) {
-  .read-long {
-    display: none;
+/* What became of the notes that someone left. */
+.read-outcome {
+  max-width: 640px;
+  margin: 0 auto 12px;
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--shadow-pane);
+}
+.read-outcome p {
+  margin: 0;
+}
+.read-outcome ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.read-outcome li {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.read-outcome .accepted {
+  color: var(--green);
+  font-weight: 600;
+}
+.read-outcome .rejected {
+  color: var(--red);
+  font-weight: 600;
+}
+.show-resolved {
+  margin-top: 16px;
+}
+.readers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.readers li {
+  padding: 8px 0;
+}
+.readers li + li {
+  border-top: 1px solid var(--line);
+}
+.done-words {
+  display: grid;
+  gap: 4px;
+}
+.menu-says {
+  max-width: 260px;
+  margin: 0;
+  padding: 6px 10px 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.note-moved {
+  margin: 2px 0 6px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.note-message .note-head .note-edit {
+  right: 26px;
+}
+@media (hover: none) {
+  .note-message .note-head .icon-btn {
+    opacity: 1;
   }
-  .read-short {
-    display: inline;
-  }
+}
+/* Marks and links let the pointer through to the words, so that a selection can begin on them. */
+.page-link,
+.page-mark {
+  pointer-events: none;
+}
+.pdf-page.over-link .textLayer,
+.pdf-page.over-link .textLayer span {
+  cursor: pointer;
+}
+.pdf-page > .visually-hidden {
+  user-select: none;
+}
+.print-frame {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border: 0;
+}
+.print-hint {
+  display: none;
 }
 /* A link has no box of its own: the paper decides how it looks. */
 .page-link {
@@ -47,7 +130,7 @@
   border-radius: 2px;
   background: none;
 }
-.page-link:hover:not(:disabled) {
+.page-link:focus-visible {
   background: rgba(29, 86, 184, 0.12);
 }
 .page-mark {
@@ -111,7 +194,10 @@
 .page-tools {
   display: flex;
   padding: 3px;
-  max-width: 100%;
+  max-width: calc(100% - 16px);
+}
+.page-tools button {
+  white-space: nowrap;
 }
 .page-tools button.ghost {
   color: var(--ink);
@@ -119,8 +205,13 @@
 }
 .page-tools.low {
   position: fixed;
-  inset: auto 12px calc(66px + env(safe-area-inset-bottom));
+  z-index: 20;
+  inset: auto 12px calc(16px + env(safe-area-inset-bottom));
+  max-width: none;
   justify-content: center;
+}
+.phone .page-tools.low {
+  bottom: calc(66px + env(safe-area-inset-bottom));
 }
 .page-pop.pencil {
   left: 8px;
@@ -134,6 +225,16 @@
   right: 12px;
   width: min(320px, calc(100% - 24px));
   padding: 12px 12px 8px;
+}
+.source-label {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0;
+  font-size: 13px;
+  font-weight: 450;
+}
+.source-label + p {
+  margin: 4px 0;
 }
 .source-field {
   font: 13px/1.6 var(--mono);
@@ -204,4 +305,52 @@
 /* The list has a way back of its own. */
 .sheet:has(.panel-head) .sheet-close {
   display: none;
+}
+
+/* The browser's own Print gives what is on the page, without the app around it. Print in the menu gives the PDF. */
+@media print {
+  html,
+  body,
+  #root,
+  .ed,
+  .ed-body,
+  .stage,
+  .pane,
+  .pdf-viewer,
+  .pdf-stage,
+  .pdf-scroll,
+  .pdf-row,
+  .pdf-column {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  .topbar,
+  .phone-bar,
+  .left-column,
+  .pdf-toolbar,
+  .pdf-find,
+  .page-notes,
+  .page-pop,
+  .page-mark,
+  .read-hint,
+  .read-outcome,
+  .toasts,
+  .divider,
+  .banner {
+    display: none !important;
+  }
+  .pdf-page {
+    margin: 0 auto !important;
+    box-shadow: none !important;
+    break-after: page;
+  }
+  .print-hint {
+    display: block;
+    margin: 0 0 12px;
+    color: #000;
+  }
 }

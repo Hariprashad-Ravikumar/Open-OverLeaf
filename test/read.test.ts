@@ -26,6 +26,11 @@ const pages: Page[] = [];
 /** What the server will answer about places on the page. Others are building it, so here it is a stand-in. */
 let asked: { method: string; path: string; body: any }[] = [];
 let extra: any[] = [];
+let read: any[] = [{ user: { id: 'e', name: 'Emmy' }, at: Date.now() - 7_200_000 }];
+let outcome: any = null;
+/** Who looks at the page. */
+let me = '';
+let markAt: any = null;
 const box = (page: number, v: number) => [{ page, h: 130, v, width: 200, height: 10 }];
 function answer(method: string, path: string, body: any) {
   asked.push({ method, path, body });
@@ -46,7 +51,11 @@ function answer(method: string, path: string, body: any) {
     return method === 'GET'
       ? { file: 'main.tex', line: 5, from: 0, to: 10, text: 'Clock makers have known for centuries that wide swings run slow.', version: 1 }
       : { ok: true };
-  if (path === '/finished') return method === 'GET' ? [{ user: { id: 'e', name: 'Emmy' }, at: Date.now() - 7_200_000 }] : { ok: true };
+  if (path === '/finished') {
+    if (method === 'POST') read = [{ user: { id: me, name: 'Me' }, at: Date.now() + 1000, remarks: 0, body: body.body ?? '' }, ...read];
+    return method === 'GET' ? read : { ok: true };
+  }
+  if (path === '/outcome') return outcome;
   if (path === '/outline')
     return [
       { kind: 'section', level: 2, number: '1', title: 'Introduction', file: 'main.tex', line: 4, page: 1 },
@@ -85,13 +94,14 @@ const notes = () => [
   },
 ];
 
-function open(path: string, cookie: string, width = 1400) {
+function open(path: string, cookie: string, width = 1400, setUp?: (w: any) => void) {
   const page = openPage(srv.base, code, path, cookie, (w) => {
-    const real = w.fetch;
+    setUp?.(w);
+    const web = w.fetch;
     w.fetch = async (input: any, init: any = {}) => {
-      const m = /\/api\/projects\/[^/]+(\/(?:notes|paragraph|finished|outline)\b.*)$/.exec(String(input));
+      const m = /\/api\/projects\/[^/]+(\/(?:notes|paragraph|finished|outline|outcome)\b.*)$/.exec(String(input));
       const got = m && answer(init.method ?? 'GET', m[1], init.body && JSON.parse(init.body));
-      return got ? new Response(JSON.stringify(got), { headers: { 'content-type': 'application/json' } }) : real(input, init);
+      return got ? new Response(JSON.stringify(got), { headers: { 'content-type': 'application/json' } }) : web(input, init);
     };
     // pdf.js takes these from the browser, and jsdom has none of them.
     Object.assign(w, {
@@ -127,6 +137,13 @@ function open(path: string, cookie: string, width = 1400) {
     w.Range.prototype.getClientRects = function () {
       const r = { left: 40, top: 52, width: 60, height: 12, right: 100, bottom: 64 };
       return Object.assign([r], { item: () => r });
+    };
+    // jsdom has no layout, so the marks lie nowhere until a test says that one is under the pointer.
+    const real = w.HTMLElement.prototype.getBoundingClientRect;
+    w.HTMLElement.prototype.getBoundingClientRect = function () {
+      if (!this.classList.contains('page-mark')) return real.call(this);
+      const here = this === markAt;
+      return { left: here ? -5 : 500, top: here ? -5 : 500, width: 10, height: 10, right: 510, bottom: 510, x: 0, y: 0 };
     };
     w.matchMedia = (q: string) => {
       const [min, max] = [/min-width: (\d+)/, /max-width: (\d+)/].map((re) => Number(re.exec(q)?.[1] ?? NaN));
@@ -175,8 +192,8 @@ test('the paper stands with its contents on one side and its notes on the other'
   await p.until(() => p.$$('.pdf-page').length === 2, 'two pages');
   await p.until(() => p.$$('.page-notes .note-card').length === 2, 'two notes');
   assert.deepEqual(
-    p.$$('.page-notes .note-card').map((n) => n.getAttribute('aria-label')),
-    ['Suggestion by Emmy Noether', 'Remark by Emmy Noether'],
+    p.$$('.page-notes .note-card').map((n) => n.getAttribute('aria-label').replace('Remark', 'Comment')),
+    ['Suggestion by Emmy Noether', 'Comment by Emmy Noether'],
   );
   assert.ok(p.$('[aria-label="Accept Emmy\'s replacement"]'), 'the owner decides');
   assert.deepEqual(
@@ -204,6 +221,20 @@ test('the paper stands with its contents on one side and its notes on the other'
   assert.ok(!p.$('.page-mark.beside'), 'the words were found');
   p.click(p.$('.page-mark.comment'));
   await p.until(() => p.$('.note-card.active')?.dataset.note === 'c1', 'the note of the mark');
+  // A finger or a mouse meets the words under the mark, and the click finds the note.
+  p.click(p.$('[data-page="1"] canvas'));
+  await p.until(() => p.$('.note-card.active')?.dataset.note !== 'c1', 'the note to be put away');
+  markAt = p.$('.page-mark.comment');
+  p.click(p.$('[data-page="2"] .textLayer span'));
+  await p.until(() => p.$('.note-card.active')?.dataset.note === 'c1', 'the note under the click');
+  markAt = null;
+  assert.deepEqual(
+    p.$$('.pdf-page').map((x) => [x.getAttribute('role'), x.getAttribute('aria-label')]),
+    [
+      ['region', 'Page 1 of 2'],
+      ['region', 'Page 2 of 2'],
+    ],
+  );
   assert.deepEqual(p.errors, []);
 });
 
@@ -211,6 +242,11 @@ test('links work, and there is a way back', async () => {
   const p = pages[0];
   const links = await p.until(() => p.$$('.page-link').length >= 2 && p.$$('.page-link'), 'the links');
   const out = links.find((l) => l.tagName === 'A');
+  assert.deepEqual(
+    links.map((l) => l.getAttribute('aria-label')),
+    ['2', 'the web page'],
+    'a link is named by its words',
+  );
   assert.deepEqual([out.href, out.target, out.rel], ['https://example.org/clocks', '_blank', 'noopener noreferrer']);
   p.click(links.find((l) => l.tagName === 'BUTTON'));
   await p.until(() => p.byText('.pdf-return', /Back to page 1/), 'the way back');
@@ -218,14 +254,14 @@ test('links work, and there is a way back', async () => {
   await p.until(() => !p.$('.pdf-return'), 'the place from before');
 });
 
-test('words picked on the page become a remark, or a change to their source', async () => {
+test('words picked on the page become a comment, or a change to their source', async () => {
   const p = pages[0];
   await pick(p, 'known for centuries');
   assert.deepEqual(
     p.$$('.page-tools button').map((b) => p.text(b)),
-    ['Remark', 'Suggest a change', 'Edit'],
+    ['Comment', 'Suggest a change', 'Edit'],
   );
-  await p.press('.page-tools button', 'Remark');
+  await p.press('.page-tools button', 'Comment');
   const field = await p.until(() => p.$('.page-notes .note-card.new textarea'), 'room for the remark');
   assert.equal(p.w.document.activeElement, field);
   await p.type(field, 'By whom?');
@@ -243,11 +279,17 @@ test('words picked on the page become a remark, or a change to their source', as
   await pick(p, 'wide swings');
   await p.press('.page-tools button', 'Edit');
   const source = await p.until(() => p.$('.source-field'), 'the source');
-  assert.match(source.getAttribute('aria-label'), /main\.tex, line 5/);
-  assert.equal(source.value.slice(source.selectionStart, source.selectionEnd), 'wide swings', 'the words are ready to type over');
+  assert.match(p.text(source.closest('label')), /^Replace these words with/);
+  assert.equal(source.value, 'wide swings', 'only the words that were picked');
+  assert.equal(source.value.slice(source.selectionStart, source.selectionEnd), 'wide swings', 'they are ready to type over');
   assert.ok(p.byText('.source-box button', 'Save').disabled, 'nothing to save yet');
-  await p.type(source, 'Clock makers have known for ages that wide swings run slow.');
-  await p.key(source, 'Escape');
+  assert.ok(!p.byText('.source-box p', /belong to LaTeX/), 'there are no signs to explain');
+  await p.type(source, 'large swings');
+  await p.press('.source-box button', 'Show the paragraph');
+  const all = await p.until(() => /The paragraph/.test(p.$('.source-label')?.textContent) && p.$('.source-field'), 'the paragraph');
+  assert.equal(all.value, 'Clock makers have known for centuries that large swings run slow.', 'with the new words in it');
+  await p.type(all, 'Clock makers have known for ages that wide swings run slow.');
+  await p.key(all, 'Escape');
   assert.ok(p.$('.source-box'), 'Escape does not throw work away');
   asked = [];
   await p.press('.source-box button', 'Save');
@@ -255,36 +297,119 @@ test('words picked on the page become a remark, or a change to their source', as
   const change = asked.find((a) => a.path === '/paragraph' && a.method === 'POST')!.body;
   assert.deepEqual(change, {
     file: 'main.tex',
+    line: 5,
     from: 0,
     to: 10,
+    version: 1,
     old: 'Clock makers have known for centuries that wide swings run slow.',
     text: 'Clock makers have known for ages that wide swings run slow.',
     suggest: false,
   });
 });
 
-test('a click on a paragraph offers a pencil, and the whole paper can have a remark', async () => {
+test('a click offers a comment where there are no words, a pencil for a paragraph, and the whole paper has room too', async () => {
   const p = pages[0];
   p.w.getSelection().removeAllRanges();
-  p.click(p.$('[data-page="1"] canvas'));
+  p.click(p.$('[data-page="1"] .textLayer span'));
   const pencil = await p.until(() => p.$('.pencil'), 'the pencil');
   assert.equal(pencil.getAttribute('aria-label'), 'Edit this paragraph');
+  assert.ok(!p.byText('.page-tools button', 'Comment here'), 'words are for selecting');
   p.click(pencil);
   await p.until(() => p.$('.source-box'), 'the source');
+  assert.match(p.text(p.$('.source-label')), /^The paragraph/);
   await p.press('.source-box button', 'Cancel');
-  await p.press('.pdf-toolbar button', /Remark on the whole paper/);
+
+  p.click(p.$('[data-page="2"] canvas'));
+  await p.press('.page-tools button', 'Comment here');
+  await p.type(await p.until(() => p.$('.note-card.new textarea'), 'the field'), 'The axis has no label.');
+  asked = [];
+  await p.press('.note-card.new button', /^Add/);
+  await p.until(() => p.byText('.note-card .comment-body', 'The axis has no label.'), 'the comment');
+  const sent = asked.find((a) => a.method === 'POST')!.body;
+  assert.deepEqual([sent.page, typeof sent.x, typeof sent.y, sent.quote], [2, 'number', 'number', undefined]);
+
+  await p.press('.pdf-toolbar button', /^Comment/);
+  await p.press('.menu button', 'Comment on the whole paper');
   await p.type(await p.until(() => p.$('.note-card.new textarea'), 'the field'), 'Reads well.');
   asked = [];
-  await p.press('.note-card.new button', 'Add remark');
-  await p.until(() => p.byText('.note-card .comment-body', 'Reads well.'), 'the remark');
+  await p.press('.note-card.new button', /^Add/);
+  await p.until(() => p.byText('.note-card .comment-body', 'Reads well.'), 'the comment');
   assert.deepEqual(asked.find((a) => a.method === 'POST')!.body, { body: 'Reads well.' });
   assert.deepEqual(p.errors, []);
+});
+
+test('the keyboard comments on words that the search found', async () => {
+  const p = pages[0];
+  await p.press('.pdf-toolbar button', /^Comment/);
+  await p.press('.menu button', 'Comment on a passage');
+  const find = await p.until(() => p.field('Find in the PDF')?.tagName === 'INPUT' && p.field('Find in the PDF'), 'the search');
+  await p.until(() => p.w.document.activeElement === find, 'the focus in it');
+  await p.type(find, 'swing of any');
+  await p.press('.pdf-find button', 'Comment on this');
+  const field = await p.until(() => p.$('.note-card.new textarea'), 'the field');
+  assert.ok(p.w.document.activeElement === field);
+  assert.equal(p.text(p.$('.note-card.new blockquote')), 'swing of any');
+  await p.type(field, 'Which?');
+  // Neither Escape nor a reload throws the words away.
+  await p.key(field, 'Escape');
+  assert.equal(p.$('.note-card.new textarea')?.value, 'Which?');
+  const again = open(`/project/${id}?mode=read`, ada.cookie, 1400, (w) => {
+    for (const k of Object.keys(p.w.sessionStorage)) w.sessionStorage.setItem(k, p.w.sessionStorage.getItem(k));
+  });
+  await again.until(() => again.$('.note-card.new textarea')?.value === 'Which?', 'the words after a reload');
+  assert.equal(again.text(again.$('.note-card.new blockquote')), 'swing of any');
+  asked = [];
+  await again.press('.note-card.new button', /^Add/);
+  await again.until(() => !again.$('.note-card.new'), 'it to be sent');
+  assert.deepEqual([asked.find((a) => a.method === 'POST')!.body.quote, asked.find((a) => a.method === 'POST')!.body.page], ['swing of any', 2]);
+  assert.ok(!Object.keys(again.w.sessionStorage).some((k) => /new\.|making\./.test(k)), 'nothing is kept once it was sent');
+  await p.press('.note-card.new button', 'Cancel');
+  assert.ok(!p.$('.note-card.new'));
+  p.click(p.$('[aria-label="Close search"]'));
+  assert.deepEqual([...p.errors, ...again.errors], []);
+});
+
+test('what became of the notes stands above the pages, and resolved ones can be shown', async () => {
+  extra = [{ ...notes()[1], id: 'c9', body: 'Add units.', quote: '0.03', words: 'any angle', moved: true, resolved: true, at: 7 }];
+  outcome = {
+    since: Date.now() - 86400_000 * 3,
+    comments: { total: 6, resolved: 2, answered: 1 },
+    suggestions: { accepted: 1, rejected: 0 },
+    decided: [{ id: 'x', file: 'main.tex', inserted: 'large', deleted: 'wide', accepted: true, by: 'Maya', at: Date.now() - 60_000 }],
+  };
+  const p = open(`/project/${id}?open=outcome&mode=read`, ada.cookie);
+  const line = await p.until(() => p.$('.read-outcome'), 'the line');
+  assert.match(p.text(line), /^Since you read it on \d+ \w+: 2 of your 6 comments are dealt with, 1 has an answer, 1 suggestion was accepted\./);
+  // The address asked for it, so the list is open at once.
+  await p.until(() => /Accepted.*wide.*large.*Maya/.test(p.text(p.$('.read-outcome'))), 'the suggestions that were decided');
+  const old = await p.until(() => p.$('.page-notes [data-note="c9"]'), 'the resolved one');
+  assert.match(p.text(old), /The text here has changed\. This was about: “0\.03”/);
+  await p.press('.show-resolved', 'Hide resolved');
+  await p.until(() => !p.$('.page-notes [data-note="c9"]'), 'it to go');
+  await p.press('.show-resolved', 'Show resolved (1)');
+  await p.until(() => p.$('.page-notes [data-note="c9"]'), 'it to come back');
+  extra = [];
+  outcome = null;
+  assert.deepEqual(p.errors, []);
+});
+
+test('printing opens the PDF of the paper, and the menu says what is in it', async () => {
+  const p = pages[0];
+  p.click(p.$('[aria-label="More for the PDF"]'));
+  assert.equal(p.text(await p.until(() => p.$('.menu-says'), 'what it includes')), 'Includes 1 undecided suggestion');
+  await p.press('.menu button', 'Print with the notes');
+  assert.match(p.$('iframe.print-frame').getAttribute('src'), /\/notes\.pdf\?inline=1$/);
+  await p.key(p.w.document.body, 'p', { ctrlKey: true });
+  assert.equal(p.$$('iframe.print-frame').length, 1);
+  assert.match(p.$('iframe.print-frame').getAttribute('src'), /\/output\.pdf\?build=/);
+  const pdf = await ada.fetchRaw(p.$('iframe.print-frame').getAttribute('src'));
+  assert.match(pdf.headers.get('content-disposition')!, /^inline/);
 });
 
 test('the pages fill the screen for a talk', async () => {
   const p = pages[0];
   p.click(p.$('[aria-label="More for the PDF"]'));
-  assert.ok(await p.until(() => p.byText('.menu a', /PDF with the remarks/), 'the PDF with the remarks'));
+  assert.ok(await p.until(() => p.byText('.menu a', /PDF with the (notes|comments)/), 'the PDF with the notes'));
   assert.match(p.byText('.menu a', /tab that follows/).getAttribute('href'), /\?view=pages$/);
   await p.press('.menu button', /Present full screen/);
   const said = () => p.text(p.$('.present [role=status]'));
@@ -298,22 +423,29 @@ test('the pages fill the screen for a talk', async () => {
   await p.until(() => !p.$('.present'), 'the end');
 });
 
-test('a reviewer suggests and finishes, and a viewer reads and remarks', async () => {
+test('a reviewer suggests and finishes, and a viewer reads and comments', async () => {
   const rosa = await person('rosa', 'reviewer');
+  me = (await rosa.call('GET', '/api/me')).user.id;
   const r = open(`/project/${id}`, rosa.cookie);
   await r.until(() => r.$('.read-pane .note-card'), 'a reviewer starts with the pages');
   assert.match(r.w.location.search, /mode=read/);
-  assert.ok(r.byText('.read-hint', /Select any words on the page/));
+  assert.ok(r.byText('.read-hint', /Select words, or click a figure, to leave a comment/));
   assert.ok(!r.$('[aria-label^="Accept"]') && !r.$('[aria-label^="Reject"]'));
   await pick(r, 'swing of any');
   assert.deepEqual(
     r.$$('.page-tools button').map((b) => r.text(b)),
-    ['Remark', 'Suggest a change'],
+    ['Comment', 'Suggest a change'],
   );
   asked = [];
-  await r.press('.pdf-toolbar button', 'I have read it');
-  await r.until(() => r.byText('.pdf-toolbar button', 'Read')?.disabled, 'the thanks');
-  assert.deepEqual(asked[0].path, '/finished');
+  await r.press('.pdf-toolbar button', "Tell ADA I'm done");
+  await r.type(await r.until(() => r.$('.modal textarea'), 'room for a last word'), 'Nearly there.');
+  await r.press('.modal footer button', 'Tell ADA');
+  await r.until(() => r.byText('.pdf-toolbar .read-by', /^You finished on \d+ \w+$/), 'when it was');
+  assert.deepEqual(
+    asked.find((a) => a.method === 'POST'),
+    { method: 'POST', path: '/finished', body: { body: 'Nearly there.' } },
+  );
+  assert.ok(!r.byText('.pdf-toolbar button', /done/), 'there is nothing new to tell');
 
   const vic = await person('vic', 'viewer');
   const v = open(`/project/${id}`, vic.cookie);
@@ -322,15 +454,30 @@ test('a reviewer suggests and finishes, and a viewer reads and remarks', async (
     v.$$('.modes button').map((b) => b.dataset.mode),
     ['read', 'history'],
   );
+  assert.equal(v.text(v.$('.topbar .tag')), 'Read and comment');
   await pick(v, 'swing of any');
   assert.deepEqual(
     v.$$('.page-tools button').map((b) => v.text(b)),
-    ['Remark'],
+    ['Comment'],
   );
+  v.w.getSelection().removeAllRanges();
   v.click(v.$('[data-page="1"] canvas'));
-  await v.sleep(50);
+  await v.until(() => v.byText('.page-tools button', 'Comment here'), 'a comment on a figure');
   assert.ok(!v.$('.pencil'));
   assert.deepEqual([...r.errors, ...v.errors], []);
+});
+
+test('on a tablet the notes have a button, and one without a place still shows', async () => {
+  extra = [{ ...notes()[1], id: 'w1', body: 'A fine paper.', quote: '', words: '', file: null, boxes: [], at: 9 }];
+  const p = open(`/project/${id}?mode=read`, ada.cookie, 770);
+  await p.until(() => p.$('.pdf-page'), 'the pages');
+  assert.ok(!p.$('.page-notes'), 'there is no room beside the page');
+  await p.press('.pdf-toolbar button', 'Notes (3)');
+  const card = await p.until(() => p.$('.all-notes-list [data-note="w1"]'), 'the list');
+  p.click(card.querySelector('.note-place'));
+  await p.until(() => p.$('.page-note [data-note="w1"]'), 'the comment where someone is reading');
+  extra = [];
+  assert.deepEqual(p.errors, []);
 });
 
 test('a phone shows one thing at a time and starts with the pages', async () => {

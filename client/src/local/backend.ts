@@ -1071,10 +1071,10 @@ export class Backend {
       case 'GET /notes.md': {
         const notes = await this.placed(p, paper, false);
         const list = notes.map((n) => n.note);
-        return new FileAnswer(notesMarkdown(p.meta.name, list, paper.outline(p.meta.main)), 'text/markdown', `${safeName(p.meta.name)}-remarks.md`);
+        return new FileAnswer(notesMarkdown(p.meta.name, list, paper.outline(p.meta.main)), 'text/markdown', `${safeName(p.meta.name)}-notes.md`);
       }
       case 'GET /notes.pdf':
-        return new FileAnswer(await this.notesPdf(p, paper), 'application/pdf', `${safeName(p.meta.name)}-remarks.pdf`);
+        return new FileAnswer(await this.notesPdf(p, paper), 'application/pdf', `${safeName(p.meta.name)}-notes.pdf`);
     }
     throw new HttpError(404, 'This part needs an Open-OverLeaf server');
   }

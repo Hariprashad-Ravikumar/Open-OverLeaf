@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { timeAgo, type Member } from '../../api';
 import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../../components/Mentions';
 import { askFirst, Icon } from '../../components/ui';
+import { EditMessage } from './EditMessage';
+import { useKept } from './kept';
 import { changeName, clip, noteLabel, type Note } from './model';
 
 /** What this person may do with notes, and how it is done. */
@@ -15,11 +17,14 @@ export interface NoteTools {
   settle: (n: Note, accept: boolean) => void;
   /** Answers whether it was sent. */
   reply: (n: Note, body: string) => Promise<boolean>;
+  /** Corrects a message of one's own. Answers whether it was saved. */
+  edit?: (messageId: string, body: string) => Promise<boolean>;
   resolve: (n: Note, on: boolean) => void;
   /** Takes one message out, or the whole thread when it is the first. */
   remove: (messageId: string) => void;
 }
 
+const noWords = (d: typeof NO_DRAFT) => !d.text.trim();
 const first = (name: string) => name.trim().split(/\s+/)[0] || 'someone';
 
 /** What a suggestion takes out and puts in. */
@@ -75,7 +80,9 @@ interface Props {
 export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, onClose, focus }: Props) {
   const card = useRef<HTMLElement>(null);
   const [answering, setAnswering] = useState(false);
-  const [text, setText] = useState(NO_DRAFT);
+  const [text, setText] = useKept(`reply.${note.id}`, NO_DRAFT, noWords);
+  /** The message that its author is correcting. */
+  const [editing, setEditing] = useState<string | null>(null);
   const { members, meId } = tools;
   const mine = note.user.id === meId;
   const change = note.kind === 'suggestion' ? changeName(note) : '';
@@ -102,18 +109,41 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
       New
     </span>
   );
-  const message = (m: { id: string; user: Note['user']; at: number; body?: string; names?: Record<string, string> }) => (
+  const message = (m: { id: string; user: Note['user']; at: number; body?: string; names?: Record<string, string>; edited?: boolean }) => (
     <div key={m.id} className="note-message">
       <div className="note-head">
-        <b>{m.user.name}</b> <span className="muted small">{timeAgo(m.at)}</span>
+        <b>{m.user.name}</b>{' '}
+        <span className="muted small">
+          {timeAgo(m.at)}
+          {m.edited && ', edited'}
+        </span>
         {m.id === note.id && fresh}
+        {m.user.id === meId && tools.edit && editing !== m.id && (
+          <button className="icon-btn tiny note-edit" onClick={() => setEditing(m.id)} title="Edit" aria-label="Edit what you wrote">
+            <Icon name="edit" size={13} />
+          </button>
+        )}
         {mayDrop(m.user.id) && (
           <button className="icon-btn tiny" onClick={() => void drop(m.id)} title="Delete" aria-label={`Delete what ${m.user.name} wrote`}>
             <Icon name="trash" size={13} />
           </button>
         )}
       </div>
-      <MessageText body={m.body ?? ''} names={m.names} people={members} meId={meId} />
+      {editing === m.id ? (
+        <EditMessage
+          body={m.body ?? ''}
+          names={m.names}
+          people={members}
+          meId={meId}
+          onSave={(body) => tools.edit!(m.id, body)}
+          onClose={() => {
+            setEditing(null);
+            card.current?.focus({ preventScroll: true });
+          }}
+        />
+      ) : (
+        <MessageText body={m.body ?? ''} names={m.names} people={members} meId={meId} />
+      )}
     </div>
   );
 
@@ -148,7 +178,11 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
         </>
       ) : (
         <>
-          {quoted && note.quote && <blockquote>{note.quote}</blockquote>}
+          {note.moved && note.quote ? (
+            <p className="note-moved">The text here has changed. This was about: “{clip(note.quote)}”</p>
+          ) : (
+            quoted && note.quote && <blockquote>{note.quote}</blockquote>
+          )}
           {message({ ...note, body: note.body })}
           {note.replies?.map(message)}
         </>
@@ -192,14 +226,14 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             <button className="small" disabled={!text.text.trim()} onClick={() => void send()}>
               Send
             </button>
-            <button className="small ghost" onClick={() => setAnswering(false)}>
+            <button className="small ghost" onClick={() => (setText(NO_DRAFT), setAnswering(false))}>
               Cancel
             </button>
           </>
         ) : (
           <>
             <button className="small ghost" aria-label={`Reply to ${note.user.name}`} onClick={() => (onOpen?.(), setAnswering(true))}>
-              Reply
+              {noWords(text) ? 'Reply' : 'Go on with your reply'}
             </button>
             {tools.canResolve && (
               <button
@@ -220,18 +254,21 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
 /** A remark that is being written, beside its words. */
 export function NewNote({
   quote,
+  kept,
   tools,
   busy,
   onSend,
   onCancel,
 }: {
   quote?: string;
+  /** Where the words are kept until they are sent. */
+  kept?: string;
   tools: Pick<NoteTools, 'members' | 'meId'>;
   busy?: boolean;
   onSend: (body: string) => void;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState(NO_DRAFT);
+  const [text, setText] = useKept(kept, NO_DRAFT, noWords);
   const send = () => {
     const body = messageOf(text, tools.members);
     if (body && !busy) onSend(body);
@@ -244,7 +281,8 @@ export function NewNote({
         if (e.key !== 'Escape' || e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();
-        onCancel();
+        // Escape doesn't throw words away. Cancel does.
+        if (noWords(text)) onCancel();
       }}
     >
       {quote && <blockquote>{quote}</blockquote>}
@@ -264,7 +302,7 @@ export function NewNote({
         <button className="small" disabled={busy || !text.text.trim()} onClick={send}>
           Add remark
         </button>
-        <button className="small ghost" onClick={onCancel}>
+        <button className="small ghost" onClick={() => (setText(NO_DRAFT), onCancel())}>
           Cancel
         </button>
       </div>

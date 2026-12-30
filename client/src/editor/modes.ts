@@ -16,7 +16,8 @@ interface Who {
 
 /** What stands in the header, and what only the project menu offers. Someone who came to read should see one thing to do. */
 export function modesFor({ role, guest }: Who): { header: Mode[]; menu: Mode[] } {
-  if (guest) return { header: ['read'], menu: ['write', 'history', 'submit'] };
+  // Submitting is the authors' business. A guest who may suggest can do that in the source too.
+  if (guest) return { header: ['read'], menu: role === 'viewer' ? ['history'] : ['write', 'history'] };
   if (role === 'viewer') return { header: ['read', 'history'], menu: ['write', 'submit'] };
   return { header: ['write', 'read', 'history', 'submit'], menu: [] };
 }

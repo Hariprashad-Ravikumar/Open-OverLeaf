@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ApiError, get, post, timeAgo, type Role } from '../../api';
-import { Icon, toast, toastError } from '../../components/ui';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { post, type Role } from '../../api';
+import { Icon, keys, Menu, toast, toastError } from '../../components/ui';
 import { LogPanel } from '../LogPanel';
-import { usePersisted } from '../hooks';
+import { useMedia, usePersisted } from '../hooks';
+import { keep, readKept, useKept } from '../notes/kept';
 import type { Note } from '../notes/model';
 import { NewNote, NoteCard, type NoteTools } from '../notes/NoteCard';
 import { Stack } from '../notes/Placed';
@@ -10,21 +11,22 @@ import { PagesMenu, useCompileText } from '../PdfPane';
 import { PdfViewer, type PageSide, type PdfBox, type PdfViewerHandle } from '../PdfViewer';
 import { Sheet } from '../shell/Sheet';
 import type { Compiling } from '../shell/useCompile';
-import { boxTop } from './geometry';
+import { foundOn } from './find';
+import { boxTop, columnFor, keepOn } from './geometry';
 import { selectedWords, type PageWords } from './layer';
-import type { Laid } from './Page';
+import type { Laid, Met } from './Page';
 import { PageMarks } from './PageMarks';
 import { Present, usePresent } from './Present';
+import { printKeys, printPdf } from './print';
+import { Finished, OutcomeLine, useOutcome, useReaders, WhoRead } from './Reading';
 import { SourceBox } from './SourceBox';
 import type { Pdf } from './usePdf';
-
-/** Notes stand beside the page when there is room for both. */
-const COLUMN = 324;
-const NARROW = 860;
 
 interface Props {
   projectId: string;
   role: Role;
+  /** Whether Write is one of this person's stages. */
+  writes: boolean;
   compiling: Compiling;
   notes: Note[];
   /** False on a server that knows nothing of places on the page. */
@@ -40,6 +42,12 @@ interface Props {
   highlight: { boxes: PdfBox[]; nonce: number } | null;
   /** Asks for the notes again. */
   reload: () => void;
+  /** Opens the list of all notes, for when they have no room beside the page. */
+  onNotes: (resolved: boolean) => void;
+  /** Goes up when someone comes to see what became of their notes. */
+  settled: number;
+  /** Goes up when somebody has read the paper. */
+  finished: number;
   onOpen: (file: string, line: number) => void;
   /** Lists what TeX complained about, where it can be put right. */
   onProblems: () => void;
@@ -51,20 +59,39 @@ interface Props {
   onPresenting: () => void;
 }
 
-type Making = { what: 'remark'; at: PageWords | null } | { what: 'source'; at: { page: number; x: number; y: number; quote?: string }; suggest: boolean };
+/** A place on a page, with the words there if there are any. */
+interface At {
+  page: number;
+  x: number;
+  y: number;
+  quote?: string;
+  before?: string;
+  after?: string;
+  /** Below the last of the words. */
+  bottom?: number;
+}
+/** What is being written. A comment on the whole paper has no place of its own and stands where it was begun. */
+type Making = { what: 'comment'; at: At | null; from: { page: number; y: number } } | { what: 'source'; at: At; suggest: boolean };
 
-/** The paper to read, with its remarks beside it. */
+/** The paper to read, with its notes beside it. */
 export function ReadView(p: Props) {
   const { projectId, role, compiling: c, notes, tools, active, onActive, phone } = p;
   const base = `/api/projects/${projectId}`;
-  const mayRemark = p.onPage;
+  const mayComment = p.onPage;
   const maySuggest = p.onPage && role !== 'viewer';
   const mayEdit = p.onPage && (role === 'owner' || role === 'editor');
   const box = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
   const [words, setWords] = useState<PageWords | null>(null);
-  const [pencil, setPencil] = useState<{ page: number; x: number; y: number } | null>(null);
-  const [making, setMaking] = useState<Making | null>(null);
+  /** Where someone clicked without selecting anything. */
+  const [spot, setSpot] = useState<(At & { words: boolean }) | null>(null);
+  // Words that nobody sent yet are still there after a reload, in the box they were typed in.
+  const kept = { comment: `new.${projectId}`, source: `source.${projectId}` };
+  const writing = () => !!(readKept(kept.comment) || readKept(kept.source));
+  const [makingKept, setMaking] = useKept<Making | null>(`making.${projectId}`, null, (m) => !m);
+  const [begun] = useState(writing);
+  const [touched, setTouched] = useState(false);
+  const making = touched || begun ? makingKept : null;
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = usePersisted('ool.readHint', true);
   const [showing, setShowing] = useState<Pdf | null>(null);
@@ -73,15 +100,26 @@ export function ReadView(p: Props) {
   const says = useCompileText(c);
   /** A phone has no other place for the log. */
   const log = phone && c.logs && role !== 'viewer';
+  const touch = useMedia('(pointer: coarse)');
+  const [resolved, setResolved] = useState(false);
   const open = notes.filter((n) => !n.resolved);
+  /** The one that is being looked at shows in any case. */
+  const shown = notes.filter((n) => !n.resolved || resolved || n.id === active);
+  const done = notes.length - open.length;
   /** Before the first layout there is no width to go by. */
-  const narrow = phone || (width > 0 && width < NARROW);
+  const column = phone ? 0 : columnFor(width || Infinity);
+  const narrow = !column;
+  const owner = tools.members.find((m) => m.role === 'owner')?.name ?? 'the owner';
+  const outcome = useOutcome(projectId, notes);
+  const { readers, reload: askReaders } = useReaders(projectId, p.finished);
   const makingNow = useRef(making);
   makingNow.current = making;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = box.current!;
-    const watch = new ResizeObserver(() => setWidth(el.clientWidth));
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
@@ -89,7 +127,7 @@ export function ReadView(p: Props) {
 
   // The browser's own selection, so that it works with a finger too.
   useEffect(() => {
-    if (!mayRemark) return;
+    if (!mayComment) return;
     let t = 0;
     const look = () => {
       const s = getSelection();
@@ -99,7 +137,7 @@ export function ReadView(p: Props) {
       const page = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>('.pdf-page');
       const mine = page && box.current?.contains(page) ? laid.current.get(Number(page.dataset.page)) : undefined;
       setWords(mine ? selectedWords(range, mine.text, mine.el, mine.scale) : null);
-      if (mine) setPencil(null);
+      if (mine) setSpot(null);
     };
     const soon = () => {
       clearTimeout(t);
@@ -110,26 +148,52 @@ export function ReadView(p: Props) {
       clearTimeout(t);
       document.removeEventListener('selectionchange', soon);
     };
-  }, [mayRemark]);
+  }, [mayComment]);
 
   const start = (next: Making) => {
+    if (making && writing()) return toast('Send or cancel what you are writing first.');
+    setTouched(true);
     setMaking(next);
-    setPencil(null);
+    setSpot(null);
     setWords(null);
     onActive(null);
     getSelection()?.removeAllRanges();
   };
+  const comment = (at: At | null) => start({ what: 'comment', at, from: p.viewer.current?.here() ?? { page: 1, y: 0 } });
+  /** Shows the notes that are dealt with: beside the page, or in the list. */
+  const showSettled = (on: boolean) => {
+    setResolved(on);
+    if (on && narrow) p.onNotes(true);
+  };
+  useEffect(() => {
+    if (p.settled && width) showSettled(true);
+  }, [p.settled, !!width]);
+
+  const print = (withNotes: boolean) => void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}`);
+  const printNow = useRef<(() => void) | null>(null);
+  printNow.current = c.pdf ? () => print(false) : null;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!printKeys(e) || !printNow.current || document.querySelector('.modal, .present')) return;
+      e.preventDefault();
+      printNow.current();
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
   const send = async (body: string) => {
-    if (making?.what !== 'remark') return;
+    if (making?.what !== 'comment') return;
     setBusy(true);
     try {
       const at = making.at;
       const place = at ? { page: at.page, x: at.x, y: at.y, quote: at.quote, before: at.before, after: at.after } : {};
       const r = await post<{ note?: Note; id?: string; exact?: boolean }>(`${base}/notes`, { ...place, body });
+      keep(kept.comment, null);
       setMaking(null);
-      if (at && r.exact === false) toast('The remark stands at the paragraph. These words are not in the source as they are on the page.');
+      if (at?.quote && r.exact === false) toast('The comment stands at the paragraph, not at the exact words.');
       p.reload();
-      onActive(r.note?.id ?? r.id ?? null);
+      // The new note takes the focus as soon as it is there.
+      onActive(r.note?.id ?? r.id ?? null, true);
     } catch (e) {
       toastError(e);
     } finally {
@@ -137,16 +201,23 @@ export function ReadView(p: Props) {
     }
   };
 
+  // A note without a place on the page stands where someone was reading when they opened it.
+  const now = shown.find((n) => n.id === active);
+  const [stand, setStand] = useState<{ id: string; page: number; y: number } | null>(null);
+  const placeless = !!now && !now.boxes?.length;
+  useLayoutEffect(() => setStand(placeless ? { id: now!.id, ...(p.viewer.current?.here() ?? { page: 1, y: 0 }) } : null), [now?.id, placeless]);
+
   const makingCard = making && (
     <>
-      {making.what === 'remark' ? (
-        <NewNote tools={tools} quote={making.at?.quote} busy={busy} onSend={(b) => void send(b)} onCancel={() => setMaking(null)} />
+      {making.what === 'comment' ? (
+        <NewNote kept={kept.comment} tools={tools} quote={making.at?.quote} busy={busy} onSend={(b) => void send(b)} onCancel={() => setMaking(null)} />
       ) : (
         <SourceBox
           projectId={projectId}
           at={making.at}
           suggest={making.suggest}
-          onOpen={p.onOpen}
+          decides={mayEdit ? undefined : owner}
+          onOpen={p.writes ? p.onOpen : undefined}
           onClose={() => setMaking(null)}
           onSaved={() => {
             setMaking(null);
@@ -171,70 +242,83 @@ export function ReadView(p: Props) {
   );
 
   const draw = ({ tops, scale }: PageSide): ReactNode => {
-    const items: { id: string; want: number; note: Note | null }[] = open.map((n) => ({ id: n.id, want: boxTop(n.boxes, tops, scale) ?? 0, note: n }));
-    if (making) items.push({ id: 'making', want: making.at ? (tops[making.at.page - 1] ?? 0) + Math.max(0, making.at.y - 8) * scale : 0, note: null });
+    const down = (at: { page: number; y: number }) => (tops[at.page - 1] ?? 0) + Math.max(0, at.y - 8) * scale;
+    const items: { id: string; want: number; note: Note | null }[] = shown.map((n) => ({
+      id: n.id,
+      want: boxTop(n.boxes, tops, scale) ?? (stand?.id === n.id ? down(stand) : 0),
+      note: n,
+    }));
+    if (making) items.push({ id: 'making', want: down(making.at ?? (making.what === 'comment' ? making.from : making.at)), note: null });
     items.sort((a, b) => a.want - b.want);
     return (
-      <Stack items={items} active={making ? 'making' : active} gap={20} label="Notes on the paper">
-        {({ note }) => (note ? card(note) : makingCard)}
-      </Stack>
-    );
-  };
-
-  const over = (page: number, scale: number, l: Laid | null) => {
-    const picked = words?.page === page && !making && (
-      <div
-        className={`page-pop page-tools ${phone ? 'low' : ''}`}
-        role="toolbar"
-        aria-label="The selected words"
-        style={phone ? undefined : { left: words.x * scale, top: words.bottom * scale + 6 }}
-      >
-        <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => start({ what: 'remark', at: words })}>
-          Remark
-        </button>
-        {maySuggest && (
-          <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => start({ what: 'source', at: words, suggest: true })}>
-            Suggest a change
-          </button>
-        )}
-        {mayEdit && !p.suggesting && (
-          <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => start({ what: 'source', at: words, suggest: false })}>
-            Edit
-          </button>
-        )}
-      </div>
-    );
-    const here = narrow && !phone && active ? open.find((n) => n.id === active && n.boxes?.[0]?.page === page) : undefined;
-    return (
       <>
-        <PageMarks page={page} scale={scale} laid={l} notes={open} active={active} onActive={(id) => onActive(id, true)} />
-        {picked}
-        {pencil?.page === page && !making && (
-          <button
-            className="page-pop pencil"
-            style={{ top: pencil.y * scale - 14 }}
-            onClick={() => start({ what: 'source', at: pencil, suggest: !mayEdit || p.suggesting })}
-            aria-label={mayEdit && !p.suggesting ? 'Edit this paragraph' : 'Suggest a change to this paragraph'}
-            title={mayEdit && !p.suggesting ? 'Edit this paragraph' : 'Suggest a change to this paragraph'}
-          >
-            <Icon name="edit" size={15} />
+        <Stack items={items} active={making ? 'making' : active} gap={20} label="Notes on the paper">
+          {({ note }) => (note ? card(note) : makingCard)}
+        </Stack>
+        {done > 0 && (
+          <button className="link small show-resolved" aria-expanded={resolved} onClick={() => setResolved(!resolved)}>
+            {resolved ? 'Hide resolved' : `Show resolved (${done})`}
           </button>
-        )}
-        {here && (
-          <div className="page-pop page-note" style={{ top: here.boxes![0].v * scale + 8 }}>
-            {card(here)}
-          </div>
-        )}
-        {narrow && !phone && making && (making.at?.page ?? 1) === page && (
-          <div className="page-pop page-note" style={{ top: making.at ? ('bottom' in making.at ? making.at.bottom : making.at.y + 12) * scale + 8 : 8 }}>
-            {makingCard}
-          </div>
         )}
       </>
     );
   };
 
-  const now = open.find((n) => n.id === active);
+  const tool = (label: string, next: () => void) => (
+    <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={next}>
+      {label}
+    </button>
+  );
+  const wordTools = (at: At) => (
+    <>
+      {tool('Comment', () => comment(at))}
+      {maySuggest && tool('Suggest a change', () => start({ what: 'source', at, suggest: true }))}
+      {mayEdit && !p.suggesting && tool('Edit', () => start({ what: 'source', at, suggest: false }))}
+    </>
+  );
+  const over = (page: number, scale: number, l: Laid | null) => {
+    const wide = (pdf.current?.sizes[page - 1]?.width ?? 612) * scale;
+    const low = phone || touch;
+    const spotHere = spot?.page === page && !making && spot;
+    const pop = (top: number, body: ReactNode) => (
+      <div className="page-pop page-note" style={{ top }}>
+        {body}
+      </div>
+    );
+    const beside = narrow && !phone;
+    const note = beside && now && !making && (now.boxes?.length ? now.boxes[0].page === page : stand?.id === now.id && stand.page === page) ? now : null;
+    const makes = beside && making ? (making.at ?? (making.what === 'comment' ? making.from : null)) : null;
+    const pencil = mayEdit && !p.suggesting ? 'Edit this paragraph' : 'Suggest a change to this paragraph';
+    return (
+      <>
+        <PageMarks page={page} scale={scale} laid={l} notes={shown} active={active} onActive={(id) => onActive(id, true)} />
+        {words?.page === page && !making && (
+          <PageBar label="The selected words" low={low} at={{ x: words.x * scale, y: words.bottom * scale + 6 }} width={wide}>
+            {wordTools(words)}
+          </PageBar>
+        )}
+        {spotHere && !spotHere.words && (
+          <PageBar label="This place on the page" at={{ x: spotHere.x * scale - 40, y: spotHere.y * scale + 10 }} width={wide}>
+            {tool('Comment here', () => comment({ page, x: spotHere.x, y: spotHere.y, bottom: spotHere.y }))}
+          </PageBar>
+        )}
+        {spotHere && maySuggest && (
+          <button
+            className="page-pop pencil"
+            style={{ top: spotHere.y * scale - 14 }}
+            onClick={() => start({ what: 'source', at: { page, x: spotHere.x, y: spotHere.y }, suggest: !mayEdit || p.suggesting })}
+            aria-label={pencil}
+            title={pencil}
+          >
+            <Icon name="edit" size={15} />
+          </button>
+        )}
+        {note && pop((note.boxes?.length ? note.boxes[0].v : stand!.y) * scale + 8, card(note))}
+        {makes?.page === page && pop((making!.at ? (making!.at.bottom ?? making!.at.y + 12) : makes.y) * scale + 8, makingCard)}
+      </>
+    );
+  };
+
   // Choosing a note, in the list or with the keyboard, brings its words into view.
   const seen = useRef<string | null>(null);
   useEffect(() => {
@@ -248,15 +332,31 @@ export function ReadView(p: Props) {
     if (y < frame.top + 40 || y > frame.bottom - 80) p.viewer.current?.goTo(b.page, b.v - b.height);
   }, [active, now]);
 
+  const activeNow = useRef(active);
+  activeNow.current = active;
   const onPoint = useCallback(
-    (page: number, x: number, y: number) => {
-      // The first click only puts an open note away.
+    (page: number, x: number, y: number, met: Met) => {
       if (makingNow.current) return;
-      setPencil(maySuggest ? { page, x, y } : null);
+      if (met.note) {
+        setSpot(null);
+        return onActive(met.note, true);
+      }
+      // The first click only puts an open note away.
+      const away = !!activeNow.current && !met.words;
+      setSpot(mayComment && !away ? { page, x, y, words: met.words } : null);
       onActive(null);
     },
-    [maySuggest, onActive],
+    [mayComment, onActive],
   );
+  /** The words that the search stands at, as if someone had selected them. */
+  const searched = (page: number): At | null => {
+    const l = laid.current.get(page);
+    const range = foundOn(page);
+    const at = l && range ? selectedWords(range, l.text, l.el, l.scale) : null;
+    if (!at) toast('This page is still being drawn. Try again in a moment.');
+    return at;
+  };
+  const undecided = open.filter((n) => n.kind === 'suggestion').length;
 
   return (
     <section className="pane read-pane" aria-label="The paper" data-region="page" ref={box}>
@@ -274,17 +374,37 @@ export function ReadView(p: Props) {
         onPoint={onPoint}
         covered={log}
         cover={log && <LogPanel projectId={projectId} result={c.result} onJump={p.onOpen} onClearCache={c.clean} onClose={() => c.setLogs(false)} />}
-        beside={narrow ? null : { room: COLUMN, draw }}
+        beside={narrow ? null : { room: column, draw }}
+        found={
+          mayComment && !making
+            ? (page) => (
+                <>
+                  <button className="small" onClick={() => ((at) => at && comment(at))(searched(page))}>
+                    Comment on this
+                  </button>
+                  {maySuggest && (
+                    <button className="small ghost" onClick={() => ((at) => at && start({ what: 'source', at, suggest: true }))(searched(page))}>
+                      Suggest a change
+                    </button>
+                  )}
+                </>
+              )
+            : undefined
+        }
         over={over}
         above={
-          hint && mayRemark ? (
-            <p className="read-hint">
-              Select any words on the page to leave a remark.
-              <button className="icon-btn tiny" onClick={() => setHint(false)} aria-label="Hide this hint">
-                <Icon name="close" size={13} />
-              </button>
-            </p>
-          ) : null
+          <>
+            <p className="print-hint">To print every page of the paper, use Print in the menu above the pages.</p>
+            {outcome && <OutcomeLine projectId={projectId} outcome={outcome} open={resolved} onOpen={showSettled} />}
+            {hint && mayComment && (
+              <p className="read-hint">
+                Select words, or click a figure, to leave a comment.
+                <button className="icon-btn tiny" onClick={() => setHint(false)} aria-label="Hide this hint">
+                  <Icon name="close" size={13} />
+                </button>
+              </p>
+            )}
+          </>
         }
         tools={
           <a className="icon-btn" href={`${base}/output.pdf?download=1`} title="Download the PDF" aria-label="Download the PDF">
@@ -292,7 +412,16 @@ export function ReadView(p: Props) {
           </a>
         }
         more={(close, doc) => (
-          <PagesMenu projectId={projectId} build={c.pdf} withNotes={p.onPage && !__BROWSER_EDITION__} close={close} onPresent={() => setShowing(doc)} />
+          <PagesMenu
+            projectId={projectId}
+            build={c.pdf}
+            withNotes={p.onPage && !__BROWSER_EDITION__}
+            undecided={undecided}
+            follows={role !== 'viewer' && p.writes}
+            onPrint={print}
+            close={close}
+            onPresent={() => setShowing(doc)}
+          />
         )}
         end={
           <>
@@ -306,13 +435,51 @@ export function ReadView(p: Props) {
                 </button>
               )
             )}
-            {mayRemark && (
-              <button className="small ghost" onClick={() => start({ what: 'remark', at: null })}>
-                <span className="read-long">Remark on the whole paper</span>
-                <span className="read-short">Remark</span>
+            {narrow && !phone && (
+              <button className="small ghost" onClick={() => p.onNotes(false)}>
+                {open.length ? `Notes (${open.length})` : 'Notes'}
               </button>
             )}
-            {role === 'owner' ? <WhoRead projectId={projectId} /> : <Finished projectId={projectId} />}
+            {mayComment && (
+              <Menu
+                align="right"
+                trigger={(show, isOpen) => (
+                  <button className="small ghost" onClick={show} aria-haspopup="menu" aria-expanded={isOpen}>
+                    Comment <Icon name="chevronDown" size={13} />
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <>
+                    <button
+                      onClick={() => {
+                        close();
+                        p.viewer.current?.find();
+                        toast('Type the words you want to comment on, then press "Comment on this".', 'info', 7000);
+                      }}
+                    >
+                      <Icon name="search" /> Comment on a passage
+                    </button>
+                    <button onClick={() => (close(), comment(null))}>
+                      <Icon name="comment" /> Comment on the whole paper
+                    </button>
+                  </>
+                )}
+              </Menu>
+            )}
+            {readers &&
+              (role === 'owner' ? (
+                <WhoRead readers={readers} tools={tools} />
+              ) : (
+                <Finished
+                  projectId={projectId}
+                  tools={tools}
+                  owner={owner}
+                  notes={notes}
+                  mine={readers.find((x) => x.user?.id === tools.meId)}
+                  onDone={() => (askReaders(), p.reload())}
+                />
+              ))}
           </>
         }
         none={
@@ -341,56 +508,14 @@ export function ReadView(p: Props) {
   );
 }
 
-interface Reader {
-  user?: { name: string };
-  name?: string;
-  at: number;
-}
-const readerName = (r: Reader) => r.user?.name ?? r.name ?? 'Someone';
-
-/** Tells the owner that this person is through. */
-function Finished({ projectId }: { projectId: string }) {
-  const [state, setState] = useState<'none' | 'ready' | 'busy' | 'done'>('ready');
-  if (state === 'none') return null;
+/** A few buttons at a place on the page. It never leaves the page, and on a touch screen it stands at the bottom, out of the way of the fingers. */
+function PageBar({ label, at, width, low, children }: { label: string; at: { x: number; y: number }; width: number; low?: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [left, setLeft] = useState(at.x);
+  useLayoutEffect(() => setLeft(keepOn(at.x, box.current!.offsetWidth, width)), [at.x, width]);
   return (
-    <button
-      className="small"
-      disabled={state !== 'ready'}
-      onClick={() => {
-        setState('busy');
-        post(`/api/projects/${projectId}/finished`).then(
-          () => {
-            setState('done');
-            toast('The owner hears that you have read it.', 'success');
-          },
-          (e) => {
-            setState(e instanceof ApiError && e.status === 404 ? 'none' : 'ready');
-            toastError(e);
-          },
-        );
-      }}
-    >
-      {state === 'done' ? 'Read' : 'I have read it'}
-    </button>
-  );
-}
-
-/** For the owner: who has read the paper, and when. */
-function WhoRead({ projectId }: { projectId: string }) {
-  const [list, setList] = useState<Reader[]>([]);
-  useEffect(() => {
-    get<Reader[]>(`/api/projects/${projectId}/finished`).then(
-      (l) => setList(Array.isArray(l) ? [...l].sort((a, b) => b.at - a.at) : []),
-      () => {},
-    );
-  }, [projectId]);
-  const [last] = list;
-  if (!last) return null;
-  const all = list.map((r) => `${readerName(r)}, ${timeAgo(r.at)}`).join('\n');
-  return (
-    <span className="muted small read-by" title={all}>
-      {readerName(last)} has read it, {timeAgo(last.at)}
-      {list.length > 1 && <span className="visually-hidden">. Also {all}</span>}
-    </span>
+    <div ref={box} className={`page-pop page-tools ${low ? 'low' : ''}`} role="toolbar" aria-label={label} style={low ? undefined : { left, top: at.y }}>
+      {children}
+    </div>
   );
 }

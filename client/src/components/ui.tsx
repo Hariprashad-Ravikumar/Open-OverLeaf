@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 // ---------------------------------------------------------------- icons
 const paths: Record<string, string> = {
+  print: 'M7 8V3h10v5M7 17H4V8h16v9h-3M7 13h10v8H7z',
   play: 'M7 5l12 7-12 7z',
   stop: 'M7 7h10v10H7z',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
