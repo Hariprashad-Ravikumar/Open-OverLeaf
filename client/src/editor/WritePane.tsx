@@ -58,7 +58,7 @@ interface Props {
   onCursor: (line: number, column: number) => void;
   onText: (text: string, initial: boolean) => void;
   onStatus: (connected: boolean) => void;
-  onGone: (reason: string) => void;
+  onGone: (reason: string, offline: boolean) => void;
   onFind: () => void;
   /** The line under the text. */
   status: ReactNode;

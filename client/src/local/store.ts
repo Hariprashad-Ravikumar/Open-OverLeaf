@@ -15,8 +15,8 @@ const done = <T>(r: IDBRequest<T>) =>
     r.onerror = () => reject(r.error);
   });
 
-export async function openStore(): Promise<Store> {
-  const asked = indexedDB.open('open-overleaf', 1);
+export async function openStore(name = 'open-overleaf'): Promise<Store> {
+  const asked = indexedDB.open(name, 1);
   asked.onupgradeneeded = () => asked.result.createObjectStore('all');
   const db = await done(asked);
   const table = () => db.transaction('all').objectStore('all');

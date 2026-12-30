@@ -328,8 +328,11 @@ test('what someone types without a connection survives a look at another file', 
   await until(() => $('.banner.info'), 'the offline note');
   w.__oolView.dispatch({ changes: { from: 0, insert: '% typed on a train\n' } });
   click(byText('.tree-name', 'references.bib'));
-  await sleep(100);
+  await until(() => byText('.toast', /references\.bib was never open on this device/), 'why it stays where it is');
+  assert.match(w.__oolView.state.doc.toString(), /typed on a train/);
   offline = false;
+  await until(() => !$('.banner.info'), 'the connection');
+  click(byText('.tree-name', 'references.bib'));
   await until(() => /@/.test(w.__oolView.state.doc.toString().slice(0, 200)), 'references.bib');
   click(byText('.tree-name', 'main.tex'));
   await until(() => /typed on a train/.test(w.__oolView.state.doc.toString()), 'the text typed offline');

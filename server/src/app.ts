@@ -624,12 +624,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.get(
     '/doc',
     h((req) => {
-      read(req);
-      const rel = cleanRelPath(req.query.path);
+      const { role, project } = read(req);
+      // Someone who comes back with text they typed knows the document, and its file may have another name by now.
+      const known = typeof req.query.doc === 'string' ? core.docs.pathOf(pid(req), req.query.doc) : null;
+      const rel = known ?? cleanRelPath(req.query.path);
       if (!isTextPath(rel)) throw new HttpError(400, 'Only text files open in the editor');
       core.readRaw(pid(req), rel);
       const doc = core.docs.open(pid(req), rel);
-      return { docId: doc.docId, path: rel };
+      return { docId: doc.docId, path: rel, suggest: role === 'reviewer' || !!project.track_all };
     }),
   );
 

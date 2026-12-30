@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { del, get, post, type CompileResult, type ProjectInfo } from '../../api';
+import { del, get, isOffline, post, type CompileResult, type ProjectInfo } from '../../api';
 import { toastError } from '../../components/ui';
 import { usePersisted } from '../hooks';
 import type { News } from './useEvents';
 
 /** Makes the PDF: when someone asks, and by itself after a pause in the typing. */
-export function useCompile(projectId: string, file: string | null) {
+export function useCompile(projectId: string, file: string | null, online = true) {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<CompileResult | null>(null);
   /** The PDF on screen. `mine` is a preview for this person: one chapter, or without pictures. */
@@ -17,46 +17,57 @@ export function useCompile(projectId: string, file: string | null) {
   const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
   const [only, setOnly] = usePersisted(`ool.only.${projectId}`, false);
   const [draft, setDraft] = usePersisted(`ool.draft.${projectId}`, false);
-  const now = useRef({ file, auto, only, draft, stopOnError });
-  now.current = { file, auto, only, draft, stopOnError };
+  const now = useRef({ file, auto, only, draft, stopOnError, online });
+  now.current = { file, auto, only, draft, stopOnError, online };
   const busy = useRef(false);
   const changed = useRef(false);
   const lastEdit = useRef(0);
   const lastDuration = useRef(0);
   const timer = useRef(0);
 
-  const compile = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
-    changed.current = false;
-    setStale(false);
-    setRunning(true);
-    try {
-      const { file, only, draft, stopOnError } = now.current;
-      const chapter = only && file && /\.(tex|ltx)$/i.test(file) ? file : undefined;
-      const r = await post<CompileResult>(`/api/projects/${projectId}/compile`, { stopOnError, only: chapter, draft });
-      setResult(r);
-      lastDuration.current = r.durationMs;
-      if (r.pdf) setPdf({ build: r.buildId, mine: !!r.part || !!r.draft });
-      // With no PDF to show, the log is the useful thing to look at.
-      if (r.status === 'error' || r.status === 'timeout') setLogs(true);
-      else if (r.status === 'success' && !r.entries.some((e) => e.severity === 'error')) setLogs(false);
-    } catch (e) {
-      toastError(e);
-    } finally {
-      busy.current = false;
-      setRunning(false);
-      if (changed.current && now.current.auto) soon();
-    }
-  }, [projectId]);
+  const compile = useCallback(
+    async (byItself = false) => {
+      if (busy.current) return;
+      busy.current = true;
+      changed.current = false;
+      setStale(false);
+      setRunning(true);
+      try {
+        const { file, only, draft, stopOnError } = now.current;
+        const chapter = only && file && /\.(tex|ltx)$/i.test(file) ? file : undefined;
+        const r = await post<CompileResult>(`/api/projects/${projectId}/compile`, { stopOnError, only: chapter, draft });
+        setResult(r);
+        lastDuration.current = r.durationMs;
+        if (r.pdf) setPdf({ build: r.buildId, mine: !!r.part || !!r.draft });
+        // With no PDF to show, the log is the useful thing to look at.
+        if (r.status === 'error' || r.status === 'timeout') setLogs(true);
+        else if (r.status === 'success' && !r.entries.some((e) => e.severity === 'error')) setLogs(false);
+      } catch (e) {
+        // What nobody asked for fails quietly, and is made up for when the connection is back.
+        changed.current ||= isOffline(e);
+        setStale(changed.current);
+        if (!byItself || !isOffline(e)) toastError(e);
+      } finally {
+        busy.current = false;
+        setRunning(false);
+        if (changed.current && now.current.auto) soon();
+      }
+    },
+    [projectId],
+  );
 
   const soon = () => {
     clearTimeout(timer.current);
+    if (!now.current.online) return;
     // A document that compiles quickly can follow the typing more closely.
     const wait = lastDuration.current && lastDuration.current < 2500 ? 700 : 1500;
-    timer.current = window.setTimeout(() => (Date.now() - lastEdit.current >= wait - 100 ? void compile() : soon()), wait);
+    timer.current = window.setTimeout(() => (Date.now() - lastEdit.current >= wait - 100 ? void compile(true) : soon()), wait);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!online) clearTimeout(timer.current);
+    else if (changed.current && now.current.auto && !busy.current) soon();
+  }, [online]);
 
   const edited = useCallback(() => {
     lastEdit.current = Date.now();

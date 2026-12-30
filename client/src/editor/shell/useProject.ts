@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { get, type Comment, type Member, type ProjectInfo, type Symbols, type SyncStatus, type TreeEntry } from '../../api';
+import { get, isOffline, type Comment, type Member, type ProjectInfo, type Symbols, type SyncStatus, type TreeEntry } from '../../api';
 import { usePersisted } from '../hooks';
 
 const quiet = () => {};
@@ -14,6 +14,7 @@ export function useProject(projectId: string) {
   const [members, setMembers] = useState<Member[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [sync, setSync] = useState<SyncStatus | null>(null);
+  const known = useRef(false);
   const symbols = useRef<Symbols | null>(null);
   const [file, setFile] = usePersisted<string | null>(`ool.file.${projectId}`, null);
   const [tabs, setTabs] = usePersisted<string[]>(`ool.tabs.${projectId}`, []);
@@ -22,6 +23,7 @@ export function useProject(projectId: string) {
     try {
       const p = await get<ProjectInfo>(`/api/projects/${projectId}`);
       const has = (path: string | null) => p.tree.some((e) => e.path === path);
+      known.current = true;
       setProject(p);
       setTree(p.tree);
       setMembers(p.members);
@@ -29,6 +31,8 @@ export function useProject(projectId: string) {
       setFile((f) => (has(f) ? f : has(p.mainFile) ? p.mainFile : (p.tree.find((e) => e.text)?.path ?? null)));
       return p;
     } catch (e) {
+      // Without a connection, what is on the screen stays there.
+      if (isOffline(e) && known.current) return null;
       setLoadError((e as Error).message);
       return null;
     }

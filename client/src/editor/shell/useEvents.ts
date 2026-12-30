@@ -6,6 +6,8 @@ export type News = { type: string } & Record<string, any>;
 
 interface Ears {
   onNews: (ev: News) => void;
+  /** The connection broke, and is tried again. */
+  onLost: () => void;
   /** The connection was gone, so anything may have happened. */
   onBack: () => void;
   /** This person's rights changed. */
@@ -38,6 +40,7 @@ export function useEvents(projectId: string, ready: boolean, file: string | null
       ws.onclose = (e) => {
         if (closed) return;
         if (e.code === 4403) return now.current.onRefused();
+        if (!dropped) now.current.onLost();
         dropped = true;
         setTimeout(open, Math.min(10_000, 500 * 2 ** retry++));
       };

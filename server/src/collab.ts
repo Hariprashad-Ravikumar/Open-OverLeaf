@@ -18,6 +18,8 @@ import { applyPlain, applyTracked, hasInsertions, listChanges, namesOf, viewWith
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 const MSG_QUERY_AWARENESS = 3;
+/** A client asks when everything it sent is on disk. The answer is its number, or 0 when its changes were not taken. */
+const MSG_STORED = 4;
 
 /** Close codes the client understands. */
 export const CLOSE_DOC_GONE = 4404;
@@ -42,6 +44,8 @@ interface Conn {
   ws: WebSocket;
   user: ConnUser;
   awarenessIds: Set<number>;
+  /** An update of theirs was turned away. */
+  refused?: boolean;
 }
 
 export interface DocHooks {
@@ -55,6 +59,14 @@ export interface DocHooks {
   writesPaused(projectId: string): boolean;
   /** True for a file that is a copy from elsewhere and only changes when it is fetched again. */
   locked(projectId: string, relPath: string): boolean;
+}
+
+function sayStored(ws: WebSocket, n: number) {
+  if (ws.readyState !== ws.OPEN) return;
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, MSG_STORED);
+  encoding.writeVarUint(enc, n);
+  ws.send(encoding.toUint8Array(enc), { binary: true });
 }
 
 class SharedDoc {
@@ -75,6 +87,8 @@ class SharedDoc {
   closed = false;
   /** Copy of the doc where a reviewer's update is tried before it is let in. */
   private trial: Y.Doc | null = null;
+  /** Who wants to know when the text so far is on disk, and the number to answer with. */
+  private waiting = new Map<WebSocket, number>();
 
   constructor(
     readonly manager: DocManager,
@@ -211,7 +225,17 @@ class SharedDoc {
 
   persist() {
     if (this.closed) return;
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = null;
     writeFileAtomic(this.manager.statePath(this.projectId, this.docId), Y.encodeStateAsUpdate(this.ydoc));
+    for (const [ws, n] of this.waiting) sayStored(ws, n);
+    this.waiting.clear();
+  }
+
+  /** Tells a client that all it sent up to now is on disk, at once or after the next write. */
+  whenStored(ws: WebSocket, n: number) {
+    if (this.persistTimer) this.waiting.set(ws, n);
+    else sayStored(ws, n);
   }
 
   /**
@@ -327,6 +351,11 @@ export class DocManager {
     this.docs.set(this.key(projectId, doc.docId), doc);
     this.byPath.set(`${projectId}\0${relPath}`, doc.docId);
     return doc;
+  }
+
+  /** The file that a document belongs to now, for someone who knew it under an older name. */
+  pathOf(projectId: string, docId: string): string | null {
+    return Object.entries(this.readIndex(projectId)).find(([, id]) => id === docId)?.[0] ?? null;
   }
 
   get(projectId: string, docId: string): SharedDoc | undefined {
@@ -543,7 +572,10 @@ export class DocManager {
         if (!conn.user.canSuggest) return;
         decoding.readVarUint(dec);
         const update = decoding.readVarUint8Array(dec);
-        if (update.length > 2 && !doc.suggest(update, conn)) conn.ws.close(CLOSE_SUGGEST_ONLY, 'Reviewers can only suggest changes');
+        if (update.length > 2 && !doc.suggest(update, conn)) {
+          conn.refused = true;
+          conn.ws.close(CLOSE_SUGGEST_ONLY, 'Reviewers can only suggest changes');
+        }
         return;
       }
       syncProtocol.readSyncMessage(dec, enc, doc.ydoc, conn.ws);
@@ -559,6 +591,10 @@ export class DocManager {
       encoding.writeVarUint(enc, MSG_AWARENESS);
       encoding.writeVarUint8Array(enc, awarenessProtocol.encodeAwarenessUpdate(doc.awareness, [...doc.awareness.getStates().keys()]));
       conn.ws.send(encoding.toUint8Array(enc), { binary: true });
+    } else if (type === MSG_STORED) {
+      const n = decoding.readVarUint(dec);
+      const taken = (conn.user.canWrite || conn.user.canSuggest) && !this.hooks.locked(doc.projectId, doc.relPath);
+      if (!conn.refused) doc.whenStored(conn.ws, taken ? n : 0);
     }
   }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, get, patch, post, saveFile, type Comment, type LogEntry } from '../api';
 import { pictureOf, sendPicture } from '../firstpage';
+import { textsOf } from '../keep';
 import { useHere } from '../live';
 import { navigate, useLocation } from '../router';
 import { heardWaiting } from '../components/WaitingList';
@@ -72,13 +73,16 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 /** A paper through its stages: Write, Read, History and Submit. */
 function Project({ projectId, session }: { projectId: string; session: Session }) {
   const paper = useProject(projectId);
-  const { project, tree, treeVersion, members, comments, sync, symbols, file, setFile, tabs } = paper;
+  const { project, tree, treeVersion, members, comments, sync, symbols, file, tabs } = paper;
   const phone = usePhone();
   const tablet = useTablet();
   const [mode, go] = useMode(project, projectId, phone);
-  const c = useCompile(projectId, file);
   const [presence, setPresence] = useState<Presence[]>([]);
-  const [connected, setConnected] = useState(true);
+  /** The connection of the open text, and the one for news about the project. */
+  const [textUp, setTextUp] = useState(true);
+  const [newsUp, setNewsUp] = useState(true);
+  const connected = textUp && newsUp;
+  const c = useCompile(projectId, file, connected);
 
   // ------------------------------------------------------------ what is on screen
   const [wideColumn, setWideColumn] = usePersisted('ool.column', true);
@@ -196,7 +200,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   };
   useEvents(projectId, !!project, file, {
     onNews,
+    onLost: () => setNewsUp(false),
     onBack: () => {
+      setNewsUp(true);
       // Catch up with what happened while the connection was gone.
       void paper.loadProject();
       void paper.loadTree();
@@ -208,10 +214,24 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     },
     onRefused: () => {
       toast('Your access changed. Open the project again.', 'error');
+      if (me) void textsOf(me).then((t) => t.forget(projectId));
       navigate('/');
     },
   });
   useEffect(() => setChanges([]), [file, writes]);
+  const me = project?.me;
+  const [keeps, setKeeps] = useState(true);
+  useEffect(() => void (me && textsOf(me).then((t) => setKeeps(t.lasts))), [me?.id]);
+  /** The last file that opened, to go back to when another one can't. */
+  const lastText = useRef<string | null>(null);
+  /** Opens a file. Without a connection, one that was never open here would only take the place of one that is. */
+  const setFile = (path: string | null) => {
+    if (connected || !path || path === file || !me) return paper.setFile(path);
+    void textsOf(me).then(async (t) => {
+      if (await t.knows(projectId, path)) paper.setFile(path);
+      else toast(`${path} was never open on this device, so it needs the server. Open it again when the connection is back.`, 'info', 8000);
+    });
+  };
 
   // ------------------------------------------------------------ getting around
   const openPanel = (p: Panel | null) => {
@@ -830,12 +850,14 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onCursor={(line, col) => setCursor({ line, column: col })}
           onText={(t, initial) => {
             setText(t);
-            if (!initial) c.edited();
+            if (initial) lastText.current = file;
+            else c.edited();
           }}
-          onStatus={setConnected}
-          onGone={(reason) => {
-            toast(reason);
-            setFile(project.mainFile);
+          onStatus={setTextUp}
+          onGone={(reason, offline) => {
+            toast(reason, 'info', 8000);
+            // Without a connection, the file from before is still here.
+            setFile(offline ? (lastText.current === file ? null : lastText.current) : project.mainFile);
           }}
           onFind={() => setCommands('all')}
           status={
@@ -957,7 +979,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       )}
       {!connected && (
         <div className="banner info" role="status">
-          <Spinner /> Reconnecting. Your typing is kept and will sync when the connection is back.
+          <Spinner /> No connection to the server.{' '}
+          {keeps
+            ? 'What you type is kept on this device, and sent when the connection is back.'
+            : 'Keep this tab open: this browser lets nothing be stored, so what you type is only in this tab until the connection is back.'}
         </div>
       )}
 

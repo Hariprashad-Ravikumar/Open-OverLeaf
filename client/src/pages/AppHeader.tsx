@@ -51,7 +51,7 @@ export function AppHeader({ session, children }: { session: Session; children?: 
                       body: 'You can use the link again, but as a new guest. To keep your remarks as yours, make an account first.',
                       action: 'Sign out',
                     }));
-                  if (!ok) return;
+                  if (!ok || !(await (await import('../keep')).clearForSignOut(user))) return;
                   await post('/api/logout');
                   location.href = '/login';
                 }}
