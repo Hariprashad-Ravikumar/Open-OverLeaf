@@ -48,6 +48,7 @@ export async function install(version: string) {
     version,
     channel ? { tell: (id) => channel.postMessage(id), hear: (fn) => channel.addEventListener('message', (e) => fn(String(e.data))) } : undefined,
   );
+  backend.readPages = async (pdf, pages) => (await import('./pagewords')).pageWords(pdf, pages);
   backend.onSaveError = (e) => tell({ problem: e.message });
   backend.onSaved = () => here.problem && tell({ problem: null });
   const leave = () => backend.flushNow();

@@ -6,6 +6,10 @@ import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logpars
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
+import { anchorAt, readAnchor } from '../../../shared/anchor';
+import { annotatedTex, markWords, notesMarkdown, turned, type PageShape, type PageWord } from '../../../shared/notelist';
+import { lineAt, notesOf, Paper, placeOld, pointed, type NotesAnswer, type Placed } from '../../../shared/notes';
+import { filesInOrder, joinAux } from '../../../shared/outline';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
 import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
@@ -15,7 +19,7 @@ import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../../s
 import { fullReport, packFiles } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
-import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
+import { applyPlain, applyTracked, hasInsertions, listChanges, wordEdits } from '../../../shared/tracking';
 import { zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
@@ -37,6 +41,8 @@ export interface Compiler {
   stop(): void;
 }
 export class Stopped extends Error {}
+/** Reads the words of some pages of a PDF, for marks that stand on them exactly. */
+export type PageReader = (pdf: Uint8Array, pages: number[]) => Promise<{ words: PageWord[]; shapes: PageShape[] }>;
 
 /** An answer that is a file and not JSON. */
 export class FileAnswer {
@@ -92,6 +98,8 @@ interface Build {
   synctex: Uint8Array | null;
   aux: Files;
   read: string[];
+  /** The source that the PDF was made from. Compiles from before 0.3 don't have it. */
+  texts?: Record<string, string>;
 }
 /** A file copied from another project here. */
 interface Copied {
@@ -113,6 +121,7 @@ interface Open {
   build: Build | null;
   part: Build | null;
   sync: { of: Uint8Array; data: Sync } | null;
+  paper: Paper | null;
   /** Whether something changed since the last saved version. */
   edited: number;
   snapshotAt: number;
@@ -141,6 +150,15 @@ function asText(data: Uint8Array): string | Uint8Array {
   } catch {
     return data;
   }
+}
+function textsOf(files: Files): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [f, data] of files) {
+    if (!/\.(tex|ltx)$/i.test(f)) continue;
+    const text = asText(data);
+    out[f] = typeof text === 'string' ? text : legacy(text);
+  }
+  return out;
 }
 /** Old LaTeX files are nearly always in this encoding. */
 const legacy = (data: Uint8Array) => new TextDecoder('windows-1252').decode(data);
@@ -187,6 +205,8 @@ export class Backend {
   /** Told when a save fails, since the edit that caused it is long done. */
   onSaveError: (e: Error) => void = () => {};
   onSaved: () => void = () => {};
+  /** Without one, marks on the pages go by where TeX says the words are. */
+  readPages: PageReader | null = null;
 
   private constructor(
     private store: Store,
@@ -356,6 +376,7 @@ export class Backend {
       build: build ?? null,
       part: null,
       sync: null,
+      paper: null,
       edited: 0,
       snapshotAt: Date.now(),
     };
@@ -728,7 +749,7 @@ export class Backend {
       const job = { files, main: p.meta.main, aux: p.build?.aux ?? new Map(), stopOnError: opts.stopOnError, only: opts.only };
       const built = await this.compiler.compile(job, (b) => {
         if (opts.only || !b.pdf) return;
-        p.build = this.toBuild(p, b, started);
+        p.build = this.toBuild(p, b, started, files);
         event('partial', { buildId: p.build.result.buildId });
       });
       if (opts.only && !built.part)
@@ -737,7 +758,7 @@ export class Backend {
           `${opts.only} is not a chapter of ${p.meta.main}.`,
           'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
         );
-      build = this.toBuild(p, built, started);
+      build = this.toBuild(p, built, started, files);
     } catch (e) {
       if (e instanceof Stopped) return this.problem(p, 'The compile was stopped.', 'Press Compile to run it again.');
       throw e;
@@ -757,7 +778,7 @@ export class Backend {
     return { status: 'error', buildId: Date.now().toString(36), durationMs: 0, pdf: false, entries, output: '' };
   }
 
-  private toBuild(p: Open, b: Built, started: number): Build {
+  private toBuild(p: Open, b: Built, started: number, files?: Files): Build {
     const entries = parseTexLog(b.log, '/work');
     if (b.blg) entries.push(...parseBibLog(b.blg, 'bibtex'));
     if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')) && !b.blg)
@@ -799,6 +820,7 @@ export class Backend {
       synctex: b.pdf ? b.synctex : (old?.synctex ?? null),
       aux: b.aux,
       read: b.read,
+      texts: b.pdf ? files && textsOf(files) : old?.texts,
     };
   }
 
@@ -839,6 +861,167 @@ export class Backend {
     });
     const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
+  }
+
+  // ---------------------------------------------------------------- remarks and changes on the page
+  private async paper(p: Open): Promise<Paper> {
+    p.paper ??= new Paper(
+      (rel) => (isTextPath(rel) ? this.text(p, rel) : null),
+      () => [...p.files.keys()].filter((f) => isTextPath(f)).sort(),
+    );
+    const b = p.build;
+    const base = p.meta.main
+      .split('/')
+      .pop()!
+      .replace(/\.(tex|ltx)$/i, '');
+    if (!b?.texts) p.paper.use(null);
+    else if (p.paper.build?.id !== b.result.buildId) {
+      const aux = joinAux(`${base}.aux`, (name) => (b.aux.has(name) ? new TextDecoder().decode(b.aux.get(name)) : null));
+      p.paper.use({ id: b.result.buildId, sync: await this.syncOf(p, false), texts: b.texts, aux: [aux] });
+    }
+    p.paper.refresh();
+    return p.paper;
+  }
+
+  private async placed(p: Open, paper: Paper, all: boolean): Promise<Placed[]> {
+    const messages = p.comments.filter((c) => all || !c.resolved);
+    const docs = new Map<string, Y.Doc>();
+    for (const f of new Set(messages.map((c) => c.file))) if (p.files.has(f)) docs.set(f, await this.doc(p.meta.id, f));
+    const changes = [];
+    for (const { path } of (await this.handle('GET', `/api/projects/${p.meta.id}/changes`)) as { path: string }[])
+      changes.push({ file: path, list: listChanges(await this.doc(p.meta.id, path)) });
+    return notesOf({
+      paper,
+      messages,
+      changes,
+      since: null,
+      color: () => COLOR,
+      order: filesInOrder(p.meta.main, (rel) => this.text(p, rel)),
+      anchor: (thread) => {
+        const c = messages.find((x) => x.id === thread);
+        const doc = c && docs.get(c.file);
+        return doc ? readAnchor(doc, c.anchor) : null;
+      },
+    });
+  }
+
+  private async notes(p: Open, method: string, rest: string, q: URLSearchParams, json: Record<string, unknown>): Promise<unknown> {
+    const id = p.meta.id;
+    const paper = await this.paper(p);
+    const version = (file: string) => blobName(this.text(p, file) ?? '');
+    switch (`${method} ${rest}`) {
+      case 'GET /outline':
+        return paper.outline(p.meta.main);
+      case 'GET /notes': {
+        const notes = await this.placed(p, paper, q.get('all') === '1');
+        return { build: paper.build?.id ?? null, notes: notes.map((n) => n.note) } satisfies NotesAnswer;
+      }
+      case 'POST /notes': {
+        if (!String(json.body ?? '').trim()) throw new HttpError(400, 'Write a remark first');
+        const at = pointed(json);
+        const found = at && paper.find(at);
+        if (!found && at?.file !== undefined) throw new HttpError(404, `There is no ${at.file} in this project`);
+        const quote = at?.quote?.replace(/\s+/g, ' ').trim() ?? '';
+        const place = found && {
+          file: found.file,
+          anchor: anchorAt(await this.doc(id, found.file), found.from, found.to),
+          quote: quote || paper.place(found.file, found.from, found.to).quote,
+        };
+        const { id: thread } = await this.comment(p, { body: json.body, ...(place ?? { quote }) }, !place);
+        const notes = await this.placed(p, await this.paper(p), true);
+        return { note: notes.find((n) => n.note.id === thread)!.note, exact: found?.exact ?? !at };
+      }
+      case 'GET /paragraph': {
+        const at = pointed(Object.fromEntries(q));
+        if (!at) throw new HttpError(400, 'Say which place: a page with x and y, or a file with a line');
+        const passage = paper.passage(at);
+        if (!passage) throw new HttpError(404, 'The source of this place was not found. Compile again, or open the text in Write.');
+        return { ...passage, version: version(passage.file) };
+      }
+      case 'POST /paragraph': {
+        const file = cleanRelPath(json.file);
+        const find = () => placeOld(isTextPath(file) ? this.text(p, file) : null, file, json);
+        if (p.links.some((l) => l.path === file)) throw new HttpError(409, COPY_NOTE);
+        let at = find();
+        const suggested = p.meta.trackAll || !!json.suggest;
+        const { old, text } = json as { old: string; text: string };
+        if (text !== old) {
+          if (!suggested) await this.snapshot(p, `Before a change in ${file}`);
+          await this.doc(id, file);
+          at = find();
+          await this.change(p, file, wordEdits(old, text, at), suggested);
+          this.emit(id, { type: 'tree' });
+        }
+        return { file, line: lineAt(this.text(p, file) ?? '', at), from: at, to: at + text.length, text, version: version(file), suggested };
+      }
+      // Nobody else reads a paper that stays in this browser.
+      case 'GET /finished':
+        return [];
+      case 'GET /notes.md': {
+        const notes = await this.placed(p, paper, false);
+        const list = notes.map((n) => n.note);
+        return new FileAnswer(notesMarkdown(p.meta.name, list, paper.outline(p.meta.main)), 'text/markdown', `${safeName(p.meta.name)}-remarks.md`);
+      }
+      case 'GET /notes.pdf':
+        return new FileAnswer(await this.notesPdf(p, paper), 'application/pdf', `${safeName(p.meta.name)}-remarks.pdf`);
+    }
+    throw new HttpError(404, 'This part needs an Open-OverLeaf server');
+  }
+
+  /** The finished PDF with the notes as highlights. TeX makes it, as on a server. */
+  private async notesPdf(p: Open, paper: Paper): Promise<Uint8Array> {
+    const pdf = p.build?.pdf;
+    if (!pdf) throw new HttpError(404, 'There is no PDF yet. Compile first.');
+    const outline = paper.outline(p.meta.main);
+    const placed = await this.placed(p, paper, false);
+    if (!placed.length) return pdf;
+    const notes = placed.map(({ note, from, to }) => ({ note, guess: note.file && note.boxes.length ? paper.boxes(note.file, from, to, true) : [] }));
+    const on = [...new Set(notes.flatMap((n) => n.note.boxes.map((b) => b.page)))];
+    const seen = await this.readPages?.(pdf, on).catch(() => null);
+    const marked = notes.map(({ note, guess }) => {
+      const [boxes, near] = [note.boxes, guess].map((list) => list.map((b) => turned(b, seen?.shapes[b.page - 1])));
+      const pages = new Set(boxes.map((b) => b.page));
+      return { note, quads: boxes.length ? markWords(seen?.words.filter((w) => pages.has(w.page)) ?? [], boxes, note.words, near) : [] };
+    });
+    const pages = seen?.shapes.length || p.build!.result.pages || Math.max(1, ...(paper.build?.sync?.pages.keys() ?? []));
+    const text = annotatedTex({ name: p.meta.name, pdf: 'paper.pdf', pages, a4: (seen?.shapes[0]?.height ?? 842) > 800, marked, outline, at: Date.now() });
+    const files: Files = new Map([
+      ['paper.pdf', pdf],
+      ['remarks.tex', strToU8(text)],
+    ]);
+    const made = await this.compiler.compile({ files, main: 'remarks.tex', aux: new Map() });
+    if (!made.pdf) throw new HttpError(400, 'The PDF with the remarks could not be made. Save the remarks as Markdown instead.');
+    return made.pdf;
+  }
+
+  /** Starts a thread or answers one. With `whole` it is about the whole paper, and its file is an empty name. */
+  private async comment(p: Open, json: Record<string, unknown>, whole = false): Promise<{ id: string; threadId: string }> {
+    const id = p.meta.id;
+    const text = String(json.body ?? '')
+      .trim()
+      .slice(0, 5000);
+    if (!text) throw new HttpError(400, 'Write a comment first');
+    const cid = newId();
+    const root = json.threadId ? p.comments.find((c) => c.id === json.threadId) : null;
+    if (json.threadId && !root) throw new HttpError(404, 'Thread not found');
+    if (!root && !whole && typeof json.anchor !== 'string') throw new HttpError(400, 'anchor is missing');
+    p.comments.push({
+      id: cid,
+      threadId: root?.id ?? cid,
+      file: root?.file ?? (whole ? '' : cleanRelPath(json.file)),
+      anchor: root?.anchor ?? (whole ? '' : String(json.anchor)),
+      quote: root?.quote ?? String(json.quote ?? '').slice(0, 500),
+      body: text,
+      createdAt: Date.now(),
+      resolved: 0,
+      userId: ME,
+      userName: this.person.name,
+    });
+    // The place a comment points to is a place in this very document, so the document is kept too.
+    const at = p.comments.at(-1)!.file;
+    await this.save({ [`comments/${id}`]: p.comments, ...(p.files.has(at) ? { [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(await this.doc(id, at)) } : {}) });
+    this.emit(id, { type: 'comments' });
+    return { id: cid, threadId: root?.id ?? cid };
   }
 
   // ---------------------------------------------------------------- answers to reviewers
@@ -1104,6 +1287,7 @@ export class Backend {
     }
     if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
     if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
+    if (/^\/(notes|notes\.pdf|notes\.md|paragraph|finished|outline)$/.test(rest)) return this.notes(p, method, rest, q, json);
     switch (`${method} ${rest}`) {
       case 'GET ': {
         const info: ProjectInfo = {
@@ -1255,30 +1439,8 @@ export class Backend {
       }
       case 'GET /comments':
         return p.comments;
-      case 'POST /comments': {
-        const text = str(json.body, 'body').trim().slice(0, 5000);
-        if (!text) throw new HttpError(400, 'Write a comment first');
-        const cid = newId();
-        const root = json.threadId ? p.comments.find((c) => c.id === json.threadId) : null;
-        if (json.threadId && !root) throw new HttpError(404, 'Thread not found');
-        p.comments.push({
-          id: cid,
-          threadId: root?.id ?? cid,
-          file: root?.file ?? cleanRelPath(json.file),
-          anchor: root?.anchor ?? str(json.anchor, 'anchor'),
-          quote: root?.quote ?? String(json.quote ?? '').slice(0, 500),
-          body: text,
-          createdAt: Date.now(),
-          resolved: 0,
-          userId: ME,
-          userName: this.person.name,
-        });
-        // The place a comment points to is a place in this very document, so the document is kept too.
-        const at = p.comments.at(-1)!.file;
-        await this.save({ [`comments/${id}`]: p.comments, ...(p.files.has(at) ? { [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(await this.doc(id, at)) } : {}) });
-        this.emit(id, { type: 'comments' });
-        return { id: cid, threadId: root?.id ?? cid };
-      }
+      case 'POST /comments':
+        return this.comment(p, json);
       case 'GET /refs':
         return [];
       case 'GET /refs/files':

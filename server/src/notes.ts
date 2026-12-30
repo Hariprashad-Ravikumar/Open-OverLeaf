@@ -6,6 +6,8 @@ import { gunzip } from 'node:zlib';
 import { anchorAt, readAnchor } from '../../shared/anchor.js';
 import { HttpError } from '../../shared/errors.js';
 import {
+  placeOld,
+  pointed,
   lineAt,
   notesOf,
   Paper,
@@ -19,7 +21,6 @@ import {
 } from '../../shared/notes.js';
 import { notesMarkdown } from '../../shared/notelist.js';
 import { filesInOrder, type OutlineEntry } from '../../shared/outline.js';
-import { closest } from '../../shared/passage.js';
 import { mentionedIn, keepMentions } from '../../shared/people.js';
 import { reading, type Sync } from '../../shared/synctex.js';
 import { listChanges, wordEdits, type Change } from '../../shared/tracking.js';
@@ -35,7 +36,6 @@ import type { Workspace } from './service.js';
 /** How many projects keep their pages in memory, and for how long nobody may look. */
 const KEEP = 6;
 const IDLE = 20 * 60_000;
-const LONGEST = 200_000;
 
 interface Held {
   paper: Paper;
@@ -47,23 +47,6 @@ interface Held {
 }
 
 const version = (text: string) => crypto.createHash('sha1').update(text).digest('hex').slice(0, 16);
-const number = (v: unknown): number | undefined => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : undefined);
-const words = (v: unknown, most: number) => (typeof v === 'string' ? v.slice(0, most) : undefined);
-
-/** What someone points at, as a request says it. Null when it names no place. */
-function pointed(q: Record<string, unknown>): Pointed | null {
-  const said = { quote: words(q.quote, 20_000), before: words(q.before, 500), after: words(q.after, 500) };
-  if (typeof q.file === 'string' && q.file) {
-    const line = number(q.line) ?? 1;
-    if (!Number.isInteger(line) || line < 1) throw new HttpError(400, 'The line has to be a number');
-    return { file: cleanRelPath(q.file), line, ...said };
-  }
-  if (q.page === undefined || q.page === null || q.page === '') return null;
-  const [page, x, y] = [number(q.page), number(q.x), number(q.y)];
-  if (![page, x, y].every((n) => Number.isFinite(n))) throw new HttpError(400, 'The place on the page has to be numbers');
-  return { page, x, y, ...said };
-}
-
 /** Remarks and suggested changes on the page: where each one is in the PDF, and where a place in the PDF is in the source. */
 export class Notes {
   private held = new Map<string, Held>();
@@ -234,20 +217,10 @@ export class Notes {
   /** Puts another text in place of a paragraph: a few words at a time, and as suggestions for whoever may only suggest. */
   async rewrite(id: string, user: UserRow, role: Role, body: Record<string, unknown>) {
     const file = cleanRelPath(body.file);
-    const { old, text } = body;
-    if (typeof old !== 'string' || !old || typeof text !== 'string') throw new HttpError(400, 'The old or the new text is missing');
-    if (old.length > LONGEST || text.length > LONGEST) throw new HttpError(413, 'That is too long for one paragraph. Change it in Write.');
-    const near = number(body.from);
-    const find = () => {
-      const now = isTextPath(file) ? this.core.docs.readText(id, file) : null;
-      if (now === null) throw new HttpError(404, `There is no ${file} in this project any more`);
-      const at = closest(now, old, Number.isFinite(near) ? near! : 0);
-      if (at < 0)
-        throw new HttpError(409, 'Someone changed this paragraph while you were writing. Copy your text, open the paragraph again and put your change in.');
-      return at;
-    };
+    const find = () => placeOld(isTextPath(file) ? this.core.docs.readText(id, file) : null, file, body);
     let at = find();
     let suggested = role === 'reviewer' || !!this.core.project(id).track_all || !!body.suggest;
+    const { old, text } = body as { old: string; text: string };
     if (text !== old) {
       if (!suggested) {
         await this.core.takeSnapshot(id, `Before a change in ${file}`);
