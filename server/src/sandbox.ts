@@ -111,8 +111,17 @@ export interface Access {
   write: string[];
 }
 
-/** Starts a program with limits on file size and memory, and inside the sandbox when there is one. */
-export function spawnTex(cmd: string, args: string[], access: Access, opts: { cwd: string; env: NodeJS.ProcessEnv }): ChildProcess {
+/** Ends a program and all that it started. */
+export function endTree(child: ChildProcess, how: NodeJS.Signals = 'SIGKILL') {
+  try {
+    if (child.pid) process.kill(-child.pid, how);
+  } catch {
+    // It is gone already.
+  }
+}
+
+/** Starts a program with limits on file size and memory, and inside the sandbox when there is one. It ends when `signal` says so. */
+export function spawnTex(cmd: string, args: string[], access: Access, opts: { cwd: string; env: NodeJS.ProcessEnv; signal?: AbortSignal }): ChildProcess {
   let full = [cmd, ...args];
   if (state)
     full = [
@@ -126,5 +135,10 @@ export function spawnTex(cmd: string, args: string[], access: Access, opts: { cw
     ];
   // A runaway document can't fill the disk or the memory.
   if (process.platform !== 'win32') full = ['/bin/sh', '-c', 'ulimit -f 2097152 2>/dev/null; ulimit -v 8388608 2>/dev/null; exec "$@"', 'sh', ...full];
-  return spawn(full[0], full.slice(1), { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(full[0], full.slice(1), { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const end = () => endTree(child);
+  opts.signal?.addEventListener('abort', end, { once: true });
+  child.on('close', () => opts.signal?.removeEventListener('abort', end));
+  if (opts.signal?.aborted) end();
+  return child;
 }

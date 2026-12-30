@@ -78,3 +78,34 @@ test('a document that reads files outside the project gets nothing from them', o
   assert.doesNotMatch(out, /TOPSECRET/);
   assert.match(out, /Still/);
 });
+
+test('a chapter of 3000 words, as people really write them', opts, async () => {
+  const words = 'tea cools slowly while milk waits beside a warm window and nobody counts minutes until evening'.split(' ');
+  const chapter = (changed: string) =>
+    Array.from({ length: 50 }, (_, p) => Array.from({ length: 60 }, (_, i) => (i === 30 ? changed : words[(i * 7 + p) % words.length])).join(' ')).join('\n\n');
+  await put('part.tex', chapter('before'));
+  const from = (await ada.call('GET', `${p}/history`))[0].sha;
+  await put('part.tex', chapter('afterwards'));
+  const out = await text(`${p}/history/marked.pdf?from=${from}&to=WORKTREE`);
+  assert.ok(out.includes('before') && out.includes('afterwards'));
+});
+
+test('when latexdiff gives up, its own words are in the error', opts, async () => {
+  await put('part.tex', 'Fine.\n');
+  const from = (await ada.call('GET', `${p}/history`))[0].sha;
+  await put('part.tex', '\\begin{document}\nTwo of them.\n');
+  const bin = await tempDir();
+  fs.writeFileSync(path.join(bin, 'latexdiff'), '#!/bin/sh\necho "Cannot read the moon" >&2\nexit 3\n', { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}:${PATH}`;
+  const other = await startServer({ sandbox: 'off', dataDir: srv.dataDir });
+  try {
+    const c = client(other.base, ada.cookie);
+    const res = await c.fetchRaw(`${p}/history/marked.pdf?from=${from}&to=WORKTREE`);
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /^latexdiff could not compare main\.tex\. Cannot read the moon$/);
+  } finally {
+    process.env.PATH = PATH;
+    await other.stop();
+  }
+});

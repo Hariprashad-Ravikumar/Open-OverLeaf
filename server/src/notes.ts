@@ -307,7 +307,7 @@ export class Notes {
     const input = { name, notes, outline: paper.outline(main_file), pages: Math.max(0, ...(paper.build?.sync?.pages.keys() ?? [])) };
     const work = path.join(this.core.config.dataDir, 'builds', `${id}-notes-${newId(6)}`);
     try {
-      return await this.core.compileSlot(() => annotate(work, data, input, this.core.config.compileTimeout));
+      return await this.core.compileSlot((signal) => annotate(work, data, input, this.core.config.compileTimeout, signal), id);
     } finally {
       rmrf(work);
     }

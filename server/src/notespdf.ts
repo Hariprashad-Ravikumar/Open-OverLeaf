@@ -31,12 +31,12 @@ function grouped<T, K>(list: T[], key: (x: T) => K): Map<K, T[]> {
 }
 
 /** Puts notes on the pages of a finished PDF. pdfTeX does it whatever made the paper, in the sandbox like any compile. */
-export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, timeoutSec: number): Promise<Buffer> {
+export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, timeoutSec: number, signal?: AbortSignal): Promise<Buffer> {
   const src = path.join(work, 'src');
   writeFileAtomic(path.join(src, 'paper.pdf'), pdf);
-  const shapes = await pageShapes(src, 'paper.pdf');
+  const shapes = await pageShapes(src, 'paper.pdf', signal);
   const on = input.notes.flatMap((n) => n.note.boxes.map((b) => b.page));
-  const words = on.length ? await pageWords(src, 'paper.pdf', Math.min(...on), Math.max(...on)) : [];
+  const words = on.length ? await pageWords(src, 'paper.pdf', Math.min(...on), Math.max(...on), signal) : [];
   const byPage = grouped(words, (w) => w.page);
   const marked: Marked[] = input.notes.map(({ note, guess }) => {
     const place = (list: PdfBox[]) => list.map((b) => turned(b, shapes?.[b.page - 1]));
@@ -57,7 +57,7 @@ export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, 
   const run = async (name: string, text: string, engine: Engine) => {
     writeFileAtomic(path.join(src, `${name}.tex`), text);
     const buildDir = path.join(work, name);
-    const r = await compile({ projectDir: src, buildDir, mainFile: `${name}.tex`, engine, timeoutSec, shellEscape: false, once: true });
+    const r = await compile({ projectDir: src, buildDir, mainFile: `${name}.tex`, engine, timeoutSec, shellEscape: false, once: true }, signal);
     const file = path.join(servedDir(buildDir), `${name}.pdf`);
     return { file: r.pdf && fs.existsSync(file) ? file : null, pages: r.pages ?? 0, error: r.entries.find((e) => e.severity === 'error')?.message };
   };

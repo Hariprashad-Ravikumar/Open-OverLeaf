@@ -6,7 +6,7 @@ import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.
 import { joinAux } from '../../shared/outline.js';
 import { chapterOf, NO_PICTURES } from '../../shared/project.js';
 import { rmrf, walk, writeFileAtomic } from './fsutil.js';
-import { sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
+import { endTree, sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
 import { dropFormat, FROM_FORMAT, formatEnv, prepareFormat, readyFormat } from './preamble.js';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
@@ -301,7 +301,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   const run = (cmd: string, args: string[], onOut?: (s: string) => void) =>
     new Promise<{ code: number; out: string }>((resolve) => {
       if (stopped || timedOut || signal?.aborted) return resolve({ code: 1, out: '' });
-      const child = spawnTex(cmd, args, access, { cwd: opts.projectDir, env });
+      const child = spawnTex(cmd, args, access, { cwd: opts.projectDir, env, signal });
       let buf = '';
       const add = (d: Buffer) => {
         if (buf.length < 400_000) buf += d.toString('utf8');
@@ -309,21 +309,11 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       };
       child.stdout!.on('data', add);
       child.stderr!.on('data', add);
-      const kill = () => {
-        try {
-          if (child.pid) process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          /* already gone */
-        }
-      };
-      const onAbort = () => {
-        stopped = true;
-        kill();
-      };
+      const onAbort = () => void (stopped = true);
       const timer = setTimeout(
         () => {
           timedOut = true;
-          kill();
+          endTree(child);
         },
         Math.max(1, deadline - Date.now()),
       );
@@ -373,7 +363,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       if (!/Rerun to get/.test(text)) break;
     }
   } else {
-    if (opts.engine === 'lualatex' && sandboxed()) await seedLuaCache(opts, env);
+    if (opts.engine === 'lualatex' && sandboxed()) await seedLuaCache(opts, env, signal);
     // A frozen preamble has loaded graphicx already, and with it the pictures.
     const format = opts.engine === 'pdflatex' && !opts.shellEscape && !opts.draft && readyFormat(opts.projectDir, opts.buildDir, opts.mainFile);
     const latexmk = async (frozen: boolean) => {
@@ -519,7 +509,7 @@ export function readLog(dir: string, base: string): string {
  * LuaLaTeX first builds a list of all fonts, which takes a while. It is made once with a document
  * of our own and copied into each project, so one project can't leave anything for another to load.
  */
-async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv) {
+async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv, signal?: AbortSignal) {
   const own = path.join(opts.buildDir, 'texmf-var');
   if (fs.existsSync(own)) return;
   const shared = path.join(path.dirname(opts.buildDir), '.lua-fonts');
@@ -534,6 +524,7 @@ async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv) {
         { read: [], write: [shared] },
         {
           cwd: dir,
+          signal,
           env: { ...env, TEXMFVAR: shared, TEXMFCACHE: shared, TEXMFOUTPUT: dir, TMPDIR: dir },
         },
       );
@@ -542,6 +533,7 @@ async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv) {
       child.on('error', () => resolve()).on('close', () => resolve());
     });
     rmrf(dir);
+    if (signal?.aborted) return;
     fs.writeFileSync(path.join(shared, 'done'), '');
   }
   fs.cpSync(shared, own, { recursive: true });
@@ -553,7 +545,7 @@ function runSynctex(args: string[], cwd: string, buildDir: string): Promise<stri
     let out = '';
     child.stdout!.on('data', (d) => (out += d));
     child.stderr!.resume();
-    const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    const timer = setTimeout(() => endTree(child), 10_000);
     child.on('error', () => resolve(null));
     child.on('close', (code) => {
       clearTimeout(timer);

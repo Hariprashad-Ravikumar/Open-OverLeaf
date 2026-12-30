@@ -145,6 +145,7 @@ export class Workspace {
       locked: (id, rel) => this.copies(id).has(rel),
     });
     this.sandboxed = setupSandbox(config.dataDir, config.sandbox === 'off');
+    this.clearLeftovers();
     this.folders = new FolderSync(config.syncDir, db, this);
     this.timers.push(setInterval(() => void this.snapshotTick(), 30_000));
     this.timers.push(setInterval(() => this.docs.sweep(), 10 * 60_000));
@@ -160,8 +161,9 @@ export class Workspace {
     this.closing = true;
     for (const t of this.timers) clearInterval(t);
     for (const [id, t] of this.touches) (clearTimeout(t), this.touch(id));
-    for (const c of this.compiles.values()) c.controller.abort();
+    for (const c of this.lives.values()) c.abort();
     this.folders.stop();
+    await Promise.race([Promise.allSettled(this.working.keys()), new Promise((r) => setTimeout(r, 5000).unref())]);
     for (const id of this.activity.keys()) await this.takeSnapshot(id, 'Edits before shutdown').catch(() => {});
     this.docs.shutdown();
   }
@@ -410,7 +412,7 @@ export class Workspace {
   async importDocument(owner: UserRow, file: string, data: Uint8Array): Promise<ProjectRow> {
     const work = path.join(this.config.dataDir, 'builds', `convert-${newId(9)}`);
     try {
-      return await this.projectOf(owner, file.replace(/\.\w+$/, ''), await importDocument(file, data, work));
+      return await this.projectOf(owner, file.replace(/\.\w+$/, ''), await this.during('', (life) => importDocument(file, data, work, life)));
     } finally {
       rmrf(work);
     }
@@ -420,7 +422,7 @@ export class Workspace {
     this.docs.flushProject(projectId, true);
     const work = path.join(this.config.dataDir, 'builds', `convert-${newId(9)}`);
     try {
-      return await exportAs(this.dir(projectId), this.project(projectId).main_file, to, work);
+      return await this.during(projectId, (life) => exportAs(this.dir(projectId), this.project(projectId).main_file, to, work, life));
     } finally {
       rmrf(work);
     }
@@ -435,7 +437,7 @@ export class Workspace {
       fs.mkdirSync(path.dirname(dir), { recursive: true });
       // core.symlinks=false: a symlink committed by someone else becomes a plain file, so it can't point TeX at server files.
       const args = ['-c', 'core.symlinks=false', 'clone', '--quiet', ...(branch ? ['--branch', branch] : []), url, dir];
-      await G.git(path.dirname(dir), args, { env: G.tokenAuthEnv(url, token), timeoutMs: 5 * 60_000 });
+      await G.git(path.dirname(dir), args, { env: G.tokenAuthEnv(url, token), timeoutMs: 5 * 60_000, signal: this.life(project.id) });
     } catch (e) {
       this.db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
       rmrf(dir);
@@ -484,9 +486,14 @@ export class Workspace {
   }
 
   async deleteProject(projectId: string) {
-    this.compiles.get(projectId)?.controller.abort();
+    this.life(projectId);
+    this.lives.get(projectId)!.abort();
+    await Promise.allSettled([...this.working].flatMap(([w, id]) => (id === projectId ? [w] : [])));
     await this.lastCompile.get(projectId)?.after;
-    this.lastCompile.delete(projectId);
+    // What git does to the folder comes to its end first.
+    await this.locks.get(projectId).run(async () => {});
+    this.lives.delete(projectId);
+    for (const key of this.lastCompile.keys()) if (key.split(':')[0] === projectId) this.lastCompile.delete(key);
     this.submissions.delete(projectId);
     this.docs.closeProject(projectId);
     this.events.kick(projectId);
@@ -726,18 +733,66 @@ export class Workspace {
     return { id, threadId };
   }
 
-  // ---------------------------------------------------------------- compile
-  async compileSlot<T>(fn: () => Promise<T>): Promise<T> {
-    while (this.compileActive >= this.compileSlots) await new Promise<void>((r) => this.compileWaiters.push(r));
+  // ---------------------------------------------------------------- what runs for a project
+  private lives = new Map<string, AbortController>();
+  private working = new Map<Promise<unknown>, string>();
+
+  /** Ends when the project is deleted or the server stops, and with it every program that runs for the project. */
+  life(projectId: string): AbortSignal {
+    let life = this.lives.get(projectId);
+    if (!life) this.lives.set(projectId, (life = new AbortController()));
+    if (this.closing) life.abort();
+    return life.signal;
+  }
+
+  /** Runs something that starts programs. Whoever ends the project waits until it has tidied up. */
+  async during<T>(projectId: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const work = fn(this.life(projectId));
+    this.working.set(work, projectId);
+    try {
+      return await work;
+    } finally {
+      this.working.delete(work);
+    }
+  }
+
+  /** The same, as soon as there is room for another TeX. */
+  async compileSlot<T>(fn: (signal: AbortSignal) => Promise<T>, projectId = ''): Promise<T> {
+    const life = this.life(projectId);
+    while (this.compileActive >= this.compileSlots && !life.aborted)
+      await new Promise<void>((go) => {
+        const leave = () => {
+          this.compileWaiters = this.compileWaiters.filter((w) => w !== turn);
+          go();
+        };
+        const turn = () => (life.removeEventListener('abort', leave), go());
+        this.compileWaiters.push(turn);
+        life.addEventListener('abort', leave, { once: true });
+      });
+    if (life.aborted) throw new HttpError(409, 'This was stopped, because the project was deleted or the server is restarting.');
     this.compileActive++;
     try {
-      return await fn();
+      return await this.during(projectId, fn);
     } finally {
       this.compileActive--;
       this.compileWaiters.shift()?.();
     }
   }
 
+  /** Takes away what a server that was cut off left in the build folder: finished work is copied from there at once. */
+  private clearLeftovers() {
+    const builds = path.join(this.config.dataDir, 'builds');
+    if (!fs.existsSync(builds)) return;
+    const known = new Set((this.db.prepare('SELECT id FROM projects').all() as { id: string }[]).map((p) => p.id));
+    for (const name of fs.readdirSync(builds)) {
+      if (name.startsWith('.')) continue;
+      const dir = path.join(builds, name);
+      if (!known.has(name)) rmrf(dir);
+      else for (const part of fs.readdirSync(dir)) if (part.startsWith('part-')) rmrf(path.join(dir, part));
+    }
+  }
+
+  // ---------------------------------------------------------------- compile
   /** Compiles the document. With `only` it is just the chapter that file is in, with `draft` it has no pictures, and both are for that one person. */
   async compile(
     projectId: string,
@@ -757,7 +812,7 @@ export class Workspace {
     }
     const controller = new AbortController();
     const entry = { running: null as unknown as Promise<CompileResult>, again: false, controller, file: opts.only?.file ?? null, draft: !!opts.draft };
-    const run = async (): Promise<CompileResult> => {
+    const run = async (life: AbortSignal): Promise<CompileResult> => {
       let result: CompileResult;
       do {
         entry.again = false;
@@ -787,34 +842,36 @@ export class Workspace {
             output: '',
           };
         } else {
-          result = await this.compileSlot(() =>
-            compile(
-              {
-                projectDir: this.dir(projectId),
-                buildDir: this.buildDir(projectId),
-                mainFile: p.main_file,
-                engine: p.compiler as Engine,
-                timeoutSec: this.config.compileTimeout,
-                shellEscape: this.config.shellEscape,
-                stopOnError: opts.stopOnError,
-                only: mine && entry.file ? { file: entry.file, dir: this.partDir(projectId, mine) } : undefined,
-                draft: mine && entry.draft ? { dir: this.partDir(projectId, mine) } : undefined,
-                allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
-                onPartial: (buildId) => this.events.emit(projectId, { type: 'compile', state: 'partial', buildId }),
-              },
-              controller.signal,
-            ),
+          result = await this.compileSlot(
+            () =>
+              compile(
+                {
+                  projectDir: this.dir(projectId),
+                  buildDir: this.buildDir(projectId),
+                  mainFile: p.main_file,
+                  engine: p.compiler as Engine,
+                  timeoutSec: this.config.compileTimeout,
+                  shellEscape: this.config.shellEscape,
+                  stopOnError: opts.stopOnError,
+                  only: mine && entry.file ? { file: entry.file, dir: this.partDir(projectId, mine) } : undefined,
+                  draft: mine && entry.draft ? { dir: this.partDir(projectId, mine) } : undefined,
+                  allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+                  onPartial: (buildId) => this.events.emit(projectId, { type: 'compile', state: 'partial', buildId }),
+                },
+                AbortSignal.any([controller.signal, life]),
+              ),
+            projectId,
           );
         }
         this.lastCompile.set(key, result);
         // A compile that someone stopped says nothing about the paper.
-        if (!part && !controller.signal.aborted)
+        if (!part && !controller.signal.aborted && !life.aborted)
           this.facts.compiled(projectId, result.status, result.entries.filter((e) => e.severity === 'error').length, result.pages);
         this.events.emit(projectId, { type: 'compile', state: 'done', status: result.status, buildId: result.buildId, part });
-      } while (entry.again);
+      } while (entry.again && !life.aborted);
       return result;
     };
-    entry.running = run().finally(() => this.compiles.delete(key));
+    entry.running = this.during(projectId, run).finally(() => this.compiles.delete(key));
     this.compiles.set(key, entry);
     return entry.running;
   }
@@ -1018,14 +1075,14 @@ export class Workspace {
     this.docs.flushProject(projectId, true);
     const older = await this.filesAt(projectId, from, (rel) => /\.(tex|ltx)$/i.test(rel));
     const newer = await this.filesAt(projectId, to);
-    return this.compileSlot(() =>
-      markedPdf(path.join(this.config.dataDir, 'builds', `${projectId}-marked-${newId(6)}`), older, newer, {
-        mainFile: p.main_file,
-        engine: p.compiler as Engine,
-        timeoutSec: this.config.compileTimeout,
-        allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
-      }),
-    );
+    const opts = {
+      mainFile: p.main_file,
+      engine: p.compiler as Engine,
+      timeoutSec: this.config.compileTimeout,
+      allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+    };
+    const work = path.join(this.config.dataDir, 'builds', `${projectId}-marked-${newId(6)}`);
+    return this.compileSlot((life) => markedPdf(work, older, newer, opts, life), projectId);
   }
 
   /** Restores one file, or the whole project when rel is omitted, to an older version. */
@@ -1101,7 +1158,12 @@ export class Workspace {
     this.docs.flushProject(projectId, true);
     let fetchError: string | null = null;
     if (fetchFirst && p.remote_url) {
-      const r = await G.git(dir, ['fetch', '--quiet', 'origin', p.remote_branch ?? 'main'], { env: this.remoteEnv(p, user), check: false, timeoutMs: 120_000 });
+      const r = await G.git(dir, ['fetch', '--quiet', 'origin', p.remote_branch ?? 'main'], {
+        env: this.remoteEnv(p, user),
+        check: false,
+        timeoutMs: 120_000,
+        signal: this.life(projectId),
+      });
       if (r.code !== 0) fetchError = friendlyGitError(r.stderr, p.remote_url, !!this.githubToken(user));
     }
     const changes = (await G.status(dir)).map((s) => ({ path: s.path, change: describeStatus(s) }));
@@ -1160,7 +1222,7 @@ export class Workspace {
       let pulled = 0;
       let pushed = false;
       for (let attempt = 0; attempt < 3; attempt++) {
-        const f = await G.git(dir, ['fetch', '--quiet', 'origin', branch], { env, check: false, timeoutMs: 120_000 });
+        const f = await G.git(dir, ['fetch', '--quiet', 'origin', branch], { env, check: false, timeoutMs: 120_000, signal: this.life(projectId) });
         const remoteRef = `refs/remotes/origin/${branch}`;
         const missingBranch = f.code !== 0 && /couldn't find remote ref/i.test(f.stderr);
         if (f.code !== 0 && !missingBranch) throw new HttpError(502, friendlyGitError(f.stderr, p.remote_url!, hasToken));
@@ -1196,10 +1258,15 @@ export class Workspace {
         if (!push) break;
         const ahead = remoteSha ? Number((await G.git(dir, ['rev-list', '--count', `${remoteRef}..HEAD`])).stdout.trim() || '0') : 1;
         if (ahead === 0) break;
-        const pr = await G.git(dir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], { env, check: false, timeoutMs: 180_000 });
+        const pr = await G.git(dir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], {
+          env,
+          check: false,
+          timeoutMs: 180_000,
+          signal: this.life(projectId),
+        });
         if (pr.code === 0) {
           pushed = true;
-          await G.git(dir, ['fetch', '--quiet', 'origin', branch], { env, check: false, timeoutMs: 60_000 });
+          await G.git(dir, ['fetch', '--quiet', 'origin', branch], { env, check: false, timeoutMs: 60_000, signal: this.life(projectId) });
           break;
         }
         // Someone pushed between our fetch and push: fetch, merge and try again.
@@ -1274,12 +1341,12 @@ export class Workspace {
     // Two people asking at once get the same answer, and don't build over each other.
     const running = this.checks.get(projectId);
     if (running) return running;
-    const mine = this.check(projectId).finally(() => this.checks.delete(projectId));
+    const mine = this.during(projectId, (life) => this.check(projectId, life)).finally(() => this.checks.delete(projectId));
     this.checks.set(projectId, mine);
     return mine;
   }
 
-  private async check(projectId: string) {
+  private async check(projectId: string, life: AbortSignal) {
     this.docs.flushProject(projectId, true);
     const p = this.project(projectId);
     const dir = this.dir(projectId);
@@ -1291,18 +1358,18 @@ export class Workspace {
     const buildDir = path.join(this.config.dataDir, 'builds', `${projectId}-check`);
     rmrf(buildDir);
     try {
-      const r = await this.compileSlot(() =>
-        compile({
-          projectDir: dir,
-          buildDir,
-          mainFile: p.main_file,
-          engine: p.compiler as Engine,
-          timeoutSec: this.config.compileTimeout,
-          shellEscape: false,
-          once: true,
-          allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
-        }),
-      );
+      const opts = {
+        projectDir: dir,
+        buildDir,
+        mainFile: p.main_file,
+        engine: p.compiler as Engine,
+        timeoutSec: this.config.compileTimeout,
+        shellEscape: false,
+        once: true,
+        allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+      };
+      const r = await this.compileSlot(() => compile(opts, life), projectId);
+      if (life.aborted) throw new HttpError(409, 'The check was stopped, because the project was deleted or the server is restarting.');
       const bblFile = path.join(buildDir, `${outputBase(p.main_file)}.bbl`);
       const bbl = fs.existsSync(bblFile) ? fs.readFileSync(bblFile, 'utf8') : null;
       const base = outputBase(p.main_file);
@@ -1317,7 +1384,7 @@ export class Workspace {
         toc: readHead(path.join(buildDir, `${base}.toc`), 200_000),
         pages: r.pages,
         data: (rel) => fs.readFileSync(resolveInside(dir, rel)),
-        pdf: r.pages ? await lookInside(buildDir, `${base}.pdf`) : undefined,
+        pdf: r.pages ? await lookInside(buildDir, `${base}.pdf`, life) : undefined,
         bbl,
         undecided,
         latex: latexDate(readHead(path.join(buildDir, `${outputBase(p.main_file)}.log`))),
