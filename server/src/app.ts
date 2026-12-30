@@ -7,7 +7,7 @@ import mime from 'mime-types';
 import type { DB, UserRow } from './db.js';
 import { setSetting } from './db.js';
 import type { Config } from './config.js';
-import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
+import { Auth, holdsKey, publicUser, requireAdmin, requireUser } from './auth.js';
 import { fileName as safeName, HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { textOf } from '../../shared/encoding.js';
@@ -99,6 +99,10 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   // Git has its own sign-in (access tokens), so it comes before cookies and the header check.
   app.use('/git', gitRouter(config, db, core, auth));
   app.use('/mcp', mcpRouter(config, db, core, auth, VERSION));
+  app.use((req, res, next) => {
+    if (holdsKey(config, req.headers.cookie)) return next();
+    res.status(403).type('text/plain').send('This address belongs to the Open-OverLeaf app on this computer. Open the app to see your projects.\n');
+  });
   app.use(auth.middleware);
   const refs = new References(config, db, core);
   const library = new Library(db);
@@ -141,6 +145,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       tex: { ...(await tex()), latexdiff: hasLatexdiff(), pandoc: hasPandoc(), ...(!req.user && { missing: undefined }) },
       sandboxed: core.sandboxed,
       limits,
+      ...(config.key !== null && { desktop: true, newer: config.newer?.() ?? undefined }),
     })),
   );
 

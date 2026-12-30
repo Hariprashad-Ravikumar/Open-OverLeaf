@@ -69,7 +69,8 @@ export function gitRouter(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   /** Checks the caller and answers the project id, or sends the refusal itself. */
   const enter = (req: Request, res: Response, service: Service): { id: string; user: UserRow } | null => {
-    const user = config.singleUser ? auth.singleUser() : userFromBasic(db, req.headers.authorization);
+    // The desktop app has no sign-in either, but other programs on the computer still need a token.
+    const user = config.singleUser && config.key === null ? auth.singleUser() : userFromBasic(db, req.headers.authorization);
     if (!user) {
       res.setHeader('WWW-Authenticate', 'Basic realm="Open-OverLeaf: use an access token as the password"');
       plain(res, 401, 'Use your username and an access token from your Open-OverLeaf account page.');

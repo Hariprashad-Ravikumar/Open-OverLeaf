@@ -1,0 +1,22 @@
+{
+  "name": "open-overleaf-desktop",
+  "productName": "Open-OverLeaf",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Open-OverLeaf as an app for macOS, Windows and Linux.",
+  "license": "MIT",
+  "author": "Hariprashad Ravikumar <Hariprashad-Ravikumar@users.noreply.github.com>",
+  "homepage": "https://github.com/Hariprashad-Ravikumar/Open-OverLeaf",
+  "main": "build/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pack": "node build.mjs && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "dugite": "3.3.4",
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  }
+}

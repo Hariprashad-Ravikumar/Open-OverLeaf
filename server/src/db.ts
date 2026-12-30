@@ -290,6 +290,39 @@ CREATE TABLE IF NOT EXISTS settings (
 
 export type DB = DatabaseSync;
 
+/**
+ * Marks a data folder as in use for as long as this server runs, even when it ends without a word. Two servers on one folder
+ * would write over each other. The desktop app takes any free port, so unlike two servers on the same port they would not
+ * notice. The app never shares a folder. Servers without the app go on as they always did.
+ */
+export function holdFolder(dataDir: string, app: boolean): () => void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const held: DatabaseSync[] = [];
+  const letGo = () => held.splice(0).forEach((db) => db.close());
+  /** Whether nobody else has this mark. The system takes it away when its program ends, however that happens. */
+  const hold = (name: string): boolean => {
+    let db: DatabaseSync | null = null;
+    try {
+      db = new DatabaseSync(path.join(dataDir, name));
+      db.exec('PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE');
+      held.push(db);
+      return true;
+    } catch (e) {
+      db?.close();
+      // Some shared disks have no locks. That is no sign of another server.
+      return !/locked|busy/i.test((e as Error).message);
+    }
+  };
+  const alone = hold('in-use.db');
+  const mine = held.length;
+  const noApp = app || fs.existsSync(path.join(dataDir, 'in-app.db')) ? hold('in-app.db') : true;
+  // Another server without the app may look at the same mark.
+  if (!app) held.splice(mine).forEach((db) => db.close());
+  if (noApp && (alone || !app)) return letGo;
+  letGo();
+  throw new Error(`The folder ${dataDir} is already open in another Open-OverLeaf. Close that one first.`);
+}
+
 export function openDb(dataDir: string): DB {
   fs.mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, 'ool.db'));

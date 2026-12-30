@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { DB, UserRow } from './db.js';
 import { getSetting } from './db.js';
@@ -6,6 +7,8 @@ import { bareName, guestName } from '../../shared/people.js';
 import { hashPassword, newId, verifyPassword } from './security.js';
 
 export const COOKIE = 'ool_session';
+/** The desktop app gives its window this one, with a new value at each start. */
+export const APP_COOKIE = 'ool_desktop';
 /** Counted from the last visit. A guest has no way to sign in again, so their browser remembers them for longer. */
 const SESSION_DAYS = 30;
 const GUEST_DAYS = 180;
@@ -32,6 +35,15 @@ export function parseCookies(header: string | undefined): Record<string, string>
     }
   }
   return out;
+}
+
+/** Whether a request comes from the desktop app's own window. Everywhere else there is no key, and every request may go on. */
+export function holdsKey(config: Pick<Config, 'key'>, cookieHeader: string | undefined): boolean {
+  if (config.key === null) return true;
+  const given = parseCookies(cookieHeader)[APP_COOKIE] ?? '';
+  const hash = (s: string) => crypto.createHash('sha256').update(s).digest();
+  // Through a hash both have the same length, so the time it takes says nothing about the key. An empty key opens nothing.
+  return crypto.timingSafeEqual(hash(given), hash(config.key)) && config.key.length >= 32;
 }
 
 export class Auth {

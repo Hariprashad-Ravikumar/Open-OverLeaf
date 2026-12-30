@@ -49,6 +49,10 @@ export interface Config {
   aiUrl: string;
   aiModel: string;
   aiKey: string;
+  /** In the desktop app, what its window brings with every request. Without it any program or web page on the computer could read the papers. */
+  key: string | null;
+  /** In the desktop app, the version of a newer release when it has found one. */
+  newer?: () => string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -84,5 +88,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),
     aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',
     aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',
+    key: null,
   };
 }

@@ -20,6 +20,7 @@ const put = (file: string, text: string) => {
 const files = (dir: string) =>
   Object.fromEntries(
     (fs.readdirSync(dir, { recursive: true }) as string[])
+      .map((f) => f.split(path.sep).join('/'))
       .filter((f) => !f.startsWith('.git/') && fs.statSync(path.join(dir, f)).isFile())
       .sort()
       .map((f) => [f, read(dir, f)]),
