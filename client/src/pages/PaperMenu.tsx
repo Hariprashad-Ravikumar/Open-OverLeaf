@@ -29,7 +29,7 @@ export async function act(reload: () => void, fn: () => Promise<unknown>, msg?: 
   reload();
 }
 
-export const FOREVER = `The files and history cannot be brought back.${__BROWSER_EDITION__ ? '' : ' A linked GitHub repository is not touched.'}`;
+export const FOREVER = `The files and history cannot be brought back.${__BROWSER_EDITION__ ? '' : ' A linked git repository is not touched.'}`;
 
 export function PaperMenu({ p, reload }: { p: DeskPaper; reload: () => void }) {
   const go = (fn: () => Promise<unknown>, msg?: string, undo?: () => Promise<unknown>) => void act(reload, fn, msg, undo);

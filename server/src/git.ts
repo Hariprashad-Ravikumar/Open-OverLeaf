@@ -316,7 +316,7 @@ export async function diffFile(dir: string, from: string | null, to: string, rel
 }
 
 // ---------------------------------------------------------------------------
-// Working tree status and commits for GitHub sync.
+// Working tree status and commits for git sync.
 // ---------------------------------------------------------------------------
 
 export interface StatusEntry {

@@ -1,3 +1,4 @@
+import type { HostName } from '../../shared/githosts.js';
 import type { symbolsOf } from '../../shared/project.js';
 import { tooLarge, type UploadLimits } from '../../shared/uploads.js';
 import type { WordGoal } from '../../shared/words.js';
@@ -211,7 +212,8 @@ export interface SyncStatus {
   linked: boolean;
   remote: string | null;
   web: string | null;
-  github: boolean;
+  /** Null for an address that nobody here knows more about. */
+  host: HostName | null;
   branch: string | null;
   changes: { path: string; change: string }[];
   ahead: number;

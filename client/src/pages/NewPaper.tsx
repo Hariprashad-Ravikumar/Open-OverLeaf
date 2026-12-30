@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, post } from '../api';
+import { HostChoice, RepoList, TokenHint, useHosts } from '../components/hosts';
 import { Icon, Modal, Spinner, toastError } from '../components/ui';
-import type { Session } from '../main';
-import { Link, navigate } from '../router';
+import { navigate } from '../router';
 
 interface Template {
   id: string;
@@ -102,19 +102,15 @@ export function Templates({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function ImportGit({ session, onClose }: { session: Session; onClose: () => void }) {
+export function ImportGit({ onClose }: { onClose: () => void }) {
   const [url, setUrl] = useState('');
   const [branch, setBranch] = useState('');
-  const [repos, setRepos] = useState<{ fullName: string; private: boolean; updatedAt: string }[] | null>(null);
+  const hosts = useHosts();
+  const [origin, setOrigin] = useState('');
+  const host = hosts?.find((h) => h.origin === origin) ?? hosts?.[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (session.user?.hasGithubToken)
-      get('/api/github/repos')
-        .then(setRepos)
-        .catch(() => setRepos([]));
-  }, []);
   const go = async () => {
     if (busy || !url.trim()) return;
     setBusy(true);
@@ -131,7 +127,7 @@ export function ImportGit({ session, onClose }: { session: Session; onClose: () 
   const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && void go();
   return (
     <Modal
-      title="Import from GitHub"
+      title="Import from git"
       onClose={onClose}
       footer={
         <>
@@ -165,26 +161,15 @@ export function ImportGit({ session, onClose }: { session: Session; onClose: () 
           Leave empty for the default one.
         </span>
       </label>
-      {!session.user?.hasGithubToken && (
-        <p className="note">
-          Public repositories work as they are. For private ones, add a GitHub token in <Link to="/account">your account settings</Link>.
-        </p>
-      )}
-      {session.user?.hasGithubToken && !repos && (
-        <p className="muted">
-          <Spinner /> Loading your repositories
-        </p>
-      )}
-      {repos && repos.length > 0 && (
-        <div className="repo-list">
-          <div className="muted small">Your repositories</div>
-          {repos.slice(0, 50).map((r) => (
-            <button key={r.fullName} className={url === r.fullName ? 'active' : ''} aria-pressed={url === r.fullName} onClick={() => setUrl(r.fullName)}>
-              <Icon name="github" size={13} /> {r.fullName} {r.private && <span className="tag">private</span>}
-            </button>
-          ))}
-        </div>
-      )}
+      {hosts &&
+        (host ? (
+          <>
+            <HostChoice hosts={hosts} origin={host.origin} onChange={setOrigin} />
+            <RepoList host={host} picked={url} onPick={(address) => (setUrl(address), setError(''))} />
+          </>
+        ) : (
+          <TokenHint />
+        ))}
     </Modal>
   );
 }

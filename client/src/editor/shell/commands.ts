@@ -90,7 +90,7 @@ export function commandsFor(h: CommandHost): Command[] {
   c('reply', 'chat', 'Reply to reviewers', () => h.submit('reply'), 'referee response letter rebuttal decision points');
   c('words', 'list', 'Count words', h.words, 'length goal limit');
   c('share', 'share', 'Share the project', h.share, 'invite people members');
-  c('sync', 'github', 'Sync with GitHub', h.sync, 'git push pull commit');
+  c('sync', 'git', 'Git sync', h.sync, 'github gitlab codeberg forgejo push pull commit repository');
   c('clone', 'terminal', 'Work in your own tools', h.access, 'git clone folder sync token ai assistant mcp claude');
   c('zip', 'download', 'Download the source (.zip)', () => h.download(`${h.base}/download.zip`));
   if (h.hasPdf) c('pdf', 'download', 'Download the PDF', () => h.download(`${h.base}/output.pdf?download=1`));

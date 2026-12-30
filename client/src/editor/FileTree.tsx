@@ -368,7 +368,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
             )}
             {link && links && <LinkMark link={link} links={links} readOnly={readOnly} />}
             {dirtyPaths?.has(n.path) && (
-              <span className="dirty-dot" title="Changed since the last sync with GitHub">
+              <span className="dirty-dot" title="Changed since the last git sync">
                 <span className="visually-hidden">changed since the last sync</span>
               </span>
             )}
@@ -384,7 +384,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
                 >
                   {(close) => (
                     <>
-                      {dirtyPaths?.has(n.path) && <p className="menu-says">Changed since the last sync with GitHub</p>}
+                      {dirtyPaths?.has(n.path) && <p className="menu-says">Changed since the last git sync</p>}
                       {n.type === 'dir' && (
                         <>
                           <button onClick={() => (close(), setOpen((s) => new Set(s).add(n.path)), setCreating({ parent: n.path, type: 'file' }))}>

@@ -25,7 +25,7 @@ const MOST_HOSTS = 20;
 export const TOKEN_NEEDS: Record<HostKind, string> = {
   github: 'Contents read and write permission',
   gitlab: 'the scope "api", or "read_api" with "write_repository"',
-  forgejo: 'read and write access to repositories and read access to the user',
+  forgejo: 'write access to repositories, and to the user as well if it makes new ones',
 };
 
 const PRODUCT: Record<HostKind, string> = { github: 'GitHub', gitlab: 'GitLab', forgejo: 'Forgejo or Gitea' };

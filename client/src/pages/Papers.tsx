@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { DeskPaper } from '../../../shared/desk';
 import { timeAgo } from '../api';
+import { hostIcon, knownAt } from '../components/hosts';
 import { Avatar, Icon } from '../components/ui';
 import { Link } from '../router';
 import { waits, type Selection, type Sort } from './desk';
@@ -56,7 +57,7 @@ function Flags({ p }: { p: DeskPaper }) {
       )}
       {p.remote && (
         <span className="synced" title={`Synced with ${p.remote}`}>
-          <Icon name="github" size={13} title="Synced with GitHub" />
+          <Icon name={hostIcon(knownAt(p.remote))} size={13} title={`Synced with ${knownAt(p.remote)?.name ?? 'a git repository'}`} />
         </span>
       )}
     </>

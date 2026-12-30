@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { plain, type LogEntry, type ProjectInfo, type SyncStatus } from '../../api';
 import { Icon } from '../../components/ui';
+import { hostIcon } from '../../components/hosts';
 import { useKeptFocus } from '../../components/focus';
 import type { OutlineEntry } from '../outline';
 import { problemsOf, sayProblems } from '../problems';
@@ -79,8 +80,8 @@ export function StatusLine(p: Props) {
         </nav>
         <span className="spacer" />
         {p.sync?.linked && (
-          <button className="foot-btn hide-xs" onClick={p.onSync} title="GitHub sync">
-            <Icon name="github" size={12} /> {p.sync.branch}
+          <button className="foot-btn hide-xs" onClick={p.onSync} title={p.sync.host ? `Sync with ${p.sync.host.name}` : 'Git sync'}>
+            <Icon name={hostIcon(p.sync.host)} size={12} /> {p.sync.branch}
             {p.sync.changes.length > 0 && `, ${p.sync.changes.length} to commit`}
           </button>
         )}

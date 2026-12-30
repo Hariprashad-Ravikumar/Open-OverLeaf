@@ -74,7 +74,7 @@ export function ThisBrowserPage({ session }: { session: Session }) {
           </form>
         </Part>
 
-        <Part title="What needs a server" lead="Writing with other people, GitHub sync, XeLaTeX, LuaLaTeX and Biber.">
+        <Part title="What needs a server" lead="Writing with other people, git sync, XeLaTeX, LuaLaTeX and Biber.">
           <p>An Open-OverLeaf server is free. You run it on your own computer or on a server of your own.</p>
           <div className="row">
             <a className="button" href="https://github.com/Hariprashad-Ravikumar/Open-OverLeaf#install" target="_blank" rel="noreferrer">

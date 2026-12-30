@@ -3,6 +3,7 @@ import { api, del, get, patch, post, timeAgo, type User } from '../api';
 import { askFirst, askText, copyText, Icon, Spinner, toast, toastError } from '../components/ui';
 import type { Session } from '../main';
 import { AppHeader } from './AppHeader';
+import { GitHostsPart } from './GitHosts';
 import { GiveAccountDialog } from './Guest';
 import { Part } from './Part';
 
@@ -58,7 +59,7 @@ export function AccountPage({ session }: { session: Session }) {
       <main className="narrow">
         <h1>Account</h1>
         <Profile session={session} />
-        <GitHub session={session} />
+        <GitHostsPart session={session} />
         {!status.singleUser && <Password />}
         <Tokens />
         {user.isAdmin && <WritingHelp />}
@@ -134,72 +135,6 @@ function Profile({ session }: { session: Session }) {
           <button>Save profile</button>
         </div>
       </form>
-    </Part>
-  );
-}
-
-function GitHub({ session }: { session: Session }) {
-  const user = session.user!;
-  const [token, setToken] = useState('');
-  const [busy, setBusy] = useState(false);
-  const connect = async () => {
-    setBusy(true);
-    try {
-      const r = await api<{ user: User }>('PUT', '/api/me/github', { token });
-      setToken('');
-      await session.refresh();
-      toast(`Connected as ${r.user.githubLogin}`, 'success');
-    } catch (e) {
-      toastError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Part title="GitHub" lead="Push projects to repositories and pull what co-authors changed there.">
-      {user.hasGithubToken ? (
-        <div className="row wrap">
-          <span>
-            <Icon name="github" className="inline-icon" /> Connected as <b>{user.githubLogin}</b>, for the repositories this token can reach.
-          </span>
-          <button className="danger-outline" onClick={() => void save(() => del('/api/me/github').then(session.refresh), 'Token removed')}>
-            Remove token
-          </button>
-        </div>
-      ) : (
-        <>
-          <p>It works with a personal access token that you make on GitHub. The token is stored encrypted on this server and only used for your own syncs.</p>
-          <ol className="steps">
-            <li>
-              Open{' '}
-              <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
-                the page for new tokens on GitHub
-              </a>
-              .
-            </li>
-            <li>Pick the repositories Open-OverLeaf may use, or all of them.</li>
-            <li>
-              Under <b>Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>. To make new repositories from here, use a classic token with
-              the <code>repo</code> scope.
-            </li>
-            <li>Paste the token here.</li>
-          </ol>
-          <form className="row" onSubmit={(e) => (e.preventDefault(), void connect())}>
-            <input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="github_pat_..."
-              aria-label="GitHub token"
-              autoComplete="off"
-            />
-            <button disabled={!token.trim() || busy}>{busy && <Spinner />} Connect</button>
-          </form>
-        </>
-      )}
-      <p className="muted">
-        Any other git server works too. Link a project with an SSH address, and Open-OverLeaf uses the SSH keys of the account that this server runs under.
-      </p>
     </Part>
   );
 }

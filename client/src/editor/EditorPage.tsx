@@ -6,6 +6,7 @@ import { useHere } from '../live';
 import { TitlePage } from '../pages/TitlePage';
 import { navigate, useLocation } from '../router';
 import { useLastResort } from '../components/focus';
+import { hostIcon, shortHost } from '../components/hosts';
 import { heardWaiting } from '../components/WaitingList';
 import { DeviceDialog } from '../pages/Device';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
@@ -154,7 +155,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const readOnly = role === 'viewer';
   /** Reviewers can type, but only as suggestions. Everything else that changes the project is closed to them. */
   const locked = readOnly || role === 'reviewer';
-  /** Guests have no projects of their own, no GitHub and no tokens, so what needs those is left out. */
+  /** Guests have no projects of their own, no git hosts and no tokens, so what needs those is left out. */
   const guest = !!project?.me.guest;
   const mustSuggest = role === 'reviewer' || !!project?.trackAll;
   const tracking = !readOnly && (mustSuggest || suggesting);
@@ -783,8 +784,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       : [
           {
             id: 'github',
-            icon: syncBusy ? 'sync' : 'github',
-            label: 'GitHub',
+            icon: syncBusy ? 'sync' : hostIcon(sync?.host),
+            label: shortHost(sync?.host),
             count: toSync,
             counts: 'changes to sync',
             busy: syncBusy,
@@ -1115,8 +1116,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
 
       {sync?.merging && (
         <div className="banner warn" role="status">
-          <Icon name="alert" /> A GitHub merge is waiting for you. {sync.conflicts.length === 1 ? '1 file needs' : `${sync.conflicts.length} files need`} a
-          decision.
+          <Icon name="alert" /> A merge is waiting for you. {sync.conflicts.length === 1 ? '1 file needs' : `${sync.conflicts.length} files need`} a decision.
           <button className="small" onClick={() => setDialog('sync')}>
             Resolve
           </button>

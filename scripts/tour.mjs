@@ -450,7 +450,7 @@ try {
   await p.shot('55-template-name');
   await p.esc();
   await p.click('.new-btn');
-  await p.click('.menu button:has-text("GitHub")');
+  await p.click('.menu button:has-text("from git")');
   await p.shot('56-import');
   await p.esc();
   await p.click('.new-btn');

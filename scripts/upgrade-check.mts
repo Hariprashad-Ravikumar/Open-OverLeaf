@@ -95,6 +95,17 @@ if (newer) {
   await ada.call('PATCH', `/api/projects/${paper}`, { mainFile: 'paper/paper.tex' });
   if (from === '0.2.0') assert.equal((await ada.call('POST', `/api/projects/${paper}/compile`, {})).status, 'error');
 }
+// GitHub knows no token that a test makes up, so this one goes into the database as the server would write it.
+const sealed = `
+  const c = require('node:crypto'), fs = require('node:fs'), { DatabaseSync } = require('node:sqlite');
+  const iv = c.randomBytes(12), k = c.createCipheriv('aes-256-gcm', Buffer.from(fs.readFileSync('/data/secret.key', 'utf8').trim(), 'base64'), iv);
+  const enc = Buffer.concat([k.update('made-up', 'utf8'), k.final()]);
+  const token = ['v1', iv.toString('base64'), k.getAuthTag().toString('base64'), enc.toString('base64')].join('.');
+  const db = new DatabaseSync('/data/ool.db');
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.prepare("UPDATE users SET github_token = ?, github_login = 'ada-l' WHERE username = 'ada'").run(token);`;
+docker('exec', name, 'node', '-e', sealed);
+assert.equal((await ada.call('GET', '/api/me')).user.hasGithubToken, true);
 const paths = async () => (await ada.call('GET', `/api/projects/${id}/tree`)).map((e: any) => e.path);
 const versions = async () => (await ada.call('GET', `/api/projects/${id}/history`)).map((e: any) => [e.sha, e.name ?? null]);
 const before = { text: old.text.toString(), paths: await paths(), versions: await versions(), key: key() };
@@ -114,6 +125,11 @@ assert.equal((await ada.call('GET', `/api/projects/${id}/chat`)).length, 1);
 assert.deepEqual(await paths(), before.paths);
 assert.deepEqual(await versions(), before.versions);
 assert.equal(key(), before.key);
+const me = (await ada.call('GET', '/api/me')).user;
+assert.deepEqual([me.hasGithubToken, me.githubLogin], [true, 'ada-l']);
+// A host is on this list when its token can be opened.
+if (!['0.1.0', '0.2.0', '0.2.1'].includes(to))
+  assert.deepEqual(await ada.call('GET', '/api/me/hosts'), [{ kind: 'github', origin: 'https://github.com', name: 'GitHub', login: 'ada-l' }]);
 assert.equal((await ada.call('POST', `/api/projects/${id}/compile`, {})).status, 'success');
 if (newer) {
   assert.deepEqual(
@@ -125,7 +141,9 @@ if (newer) {
   console.log(`${to}: the suggestion and the named version are still there, and a paper in a subfolder compiles`);
 }
 now.provider.destroy();
-console.log(`${from} to ${to}: text, comment and its place, chat, roles, files, ${before.versions.length} versions and the key are all there, and it compiles`);
+console.log(
+  `${from} to ${to}: text, comment and its place, chat, roles, files, ${before.versions.length} versions, the GitHub token and the key are all there, and it compiles`,
+);
 
 // A LuaLaTeX document must not be able to open the server's key.
 const lua = await ada.call('POST', '/api/projects', { name: 'Lua', template: 'blank' });
