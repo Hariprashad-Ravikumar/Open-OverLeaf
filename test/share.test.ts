@@ -394,17 +394,24 @@ test('a deleted project takes its keys with it', async () => {
 });
 
 test('cursors and names of others show, and nobody moves the cursor of someone else', async () => {
-  const { ada, bob } = await pair(await server());
+  const srv = await server();
+  const [ada, bob] = [await browser('Ada'), await browser('Bob')];
+  await ada.open(await ada.make());
   const link = async (who: Browser) => {
     const kept = await who.b.doc(who.id, 'main.tex');
     const doc = new Y.Doc();
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(kept));
     const awareness = new Awareness(doc);
-    const stop = await who.b.watch(who.id, 'main.tex', awareness);
+    const stop = await who.b.watch(who.id, kept, awareness);
     stops.push(() => (stop(), awareness.destroy()));
     return { awareness, stop };
   };
-  const [a, b] = [await link(ada), await link(bob)];
+  // The file is open already when Ada shares the project.
+  const a = await link(ada);
+  await ada.b.focus(ada.id, 'main.tex');
+  await bob.join((await ada.share(srv.address)).edit!);
+  const b = await link(bob);
+  await waitFor(async () => (await bob.state()).here[0]?.file === 'main.tex');
   await waitFor(async () => (await ada.state()).here.length === 1 && (await bob.state()).here.length === 1);
   b.awareness.setLocalStateField('user', { name: 'Bob', color: 'red;background:url(//x)', colorLight: '"><b>' });
   const at = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(b.awareness.doc.getText('content'), 3));

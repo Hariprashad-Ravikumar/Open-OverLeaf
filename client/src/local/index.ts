@@ -181,7 +181,7 @@ export async function install(version: string) {
       const back = (u: Uint8Array, origin: unknown) => origin !== 'editor' && Y.applyUpdate(ydoc, u, 'kept');
       ydoc.on('update', out);
       kept.on('update', back);
-      void backend.watch(projectId, path, awareness).then((stop) => (link.gone ? stop() : (unwatch = stop)));
+      void backend.watch(projectId, kept, awareness).then((stop) => (link.gone ? stop() : (unwatch = stop)));
       link.destroy = () => {
         link.gone = true;
         unwatch();

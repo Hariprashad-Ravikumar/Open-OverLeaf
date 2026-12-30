@@ -585,6 +585,8 @@ export class Shared {
     this.sendTimer = this.again = null;
     // What was typed in the last moment goes out before the door closes, if it can.
     const ws = this.ws;
+    for (const a of this.cursors.values()) a.off('update', this.moved);
+    this.cursors.clear();
     void Promise.all([bye, this.send()]).finally(() => ws?.close());
     this.waiters.splice(0).forEach((w) => w.fail(new Error('Stopped')));
   }
@@ -904,21 +906,24 @@ export class Shared {
     this.say();
   }
 
-  /** Lets others see the cursor in an open file. */
-  watch(path: string, awareness: Awareness): () => void {
-    const id = [...this.at].find(([, p]) => p === path)?.[0];
-    if (!id) return () => {};
+  /** Lets others see the cursor in an open file, and shows theirs in it. */
+  watch(doc: Y.Doc, awareness: Awareness) {
+    const id = [...this.texts].find(([, t]) => t.doc === doc)?.[0];
+    if (!id || this.cursors.get(id) === awareness) return;
     this.cursors.set(id, awareness);
-    const fn = (_change: unknown, origin: unknown) => origin !== 'remote' && this.sendCursors();
-    awareness.on('update', fn);
-    if (this.others.size) this.sendCursors();
-    return () => {
+    awareness.on('update', this.moved);
+    this.sendCursors();
+  }
+  private moved = (_change: unknown, origin: unknown) => origin !== 'remote' && this.sendCursors();
+  unwatch(awareness: Awareness) {
+    for (const [id, a] of this.cursors) {
+      if (a !== awareness) continue;
       // The cursor leaves with the editor.
       awareness.setLocalState(null);
       this.sendCursors(true);
-      awareness.off('update', fn);
-      if (this.cursors.get(id) === awareness) this.cursors.delete(id);
-    };
+      this.cursors.delete(id);
+    }
+    awareness.off('update', this.moved);
   }
   /** The name of the file that somebody has open, as others know it. */
   idOf = (path: string | null) => (path === null ? null : ([...this.at].find(([, p]) => p === path)?.[0] ?? null));

@@ -181,6 +181,9 @@ interface Open {
   comments: Comment[];
   /** The connection to the others, while it is shared. */
   shared: Shared | null;
+  /** The file on the screen, and the cursors of the open ones. */
+  looksAt: string | null;
+  cursors: Map<Awareness, Y.Doc>;
   /** Others whose changes came in since the last version. */
   by: Set<string>;
   build: Build | null;
@@ -511,6 +514,8 @@ export class Backend {
       reply: reply ?? [],
       goneReply: [],
       shared: null,
+      looksAt: null,
+      cursors: new Map(),
       by: new Set(),
       build: build ?? null,
       part: null,
@@ -1738,6 +1743,8 @@ export class Backend {
     const shared = await this.join(p, newRecord(room, edit, address, false));
     try {
       await shared.fill(settingsOf(p.meta), p.comments);
+      for (const [awareness, doc] of p.cursors) shared.watch(doc, awareness);
+      shared.focus(shared.idOf(p.looksAt));
       shared.start();
       await shared.settled(120_000);
     } catch (e) {
@@ -1842,12 +1849,19 @@ export class Backend {
   }
   /** Tells the others which file is open here. */
   async focus(id: string, path: string | null) {
-    const { shared } = await this.project(id);
-    shared?.focus(shared.idOf(path));
+    const p = await this.project(id);
+    p.looksAt = path;
+    p.shared?.focus(p.shared.idOf(path));
   }
-  /** Shows cursors in an open file, both ways. */
-  async watch(id: string, path: string, awareness: Awareness): Promise<() => void> {
-    return (await this.project(id)).shared?.watch(path, awareness) ?? (() => {});
+  /** Shows cursors in an open file, both ways, also when the project is shared only later. */
+  async watch(id: string, doc: Y.Doc, awareness: Awareness): Promise<() => void> {
+    const p = await this.project(id);
+    p.cursors.set(awareness, doc);
+    p.shared?.watch(doc, awareness);
+    return () => {
+      p.cursors.delete(awareness);
+      p.shared?.unwatch(awareness);
+    };
   }
   mayType = (id: string) => this.meta(id).shared !== 'viewer';
 
