@@ -2,9 +2,16 @@ import { build } from 'esbuild';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 
-/** Bundles the browser app into one IIFE script that runs inside jsdom. */
-export async function bundleClient(): Promise<string> {
+const LEGACY = path.resolve('node_modules/pdfjs-dist/legacy/build');
+
+/**
+ * Bundles the browser app into one IIFE script that runs inside jsdom. With `pages`, pdf.js can open PDFs there:
+ * Node loads its worker in place of the browser, and the build for older engines runs on every Node we support.
+ */
+export async function bundleClient({ pages = false } = {}): Promise<string> {
+  const worker = pages ? pathToFileURL(path.join(LEGACY, 'pdf.worker.min.mjs')).href : '/pdf.worker.js';
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ool-ui-')), 'app.js');
   await build({
     entryPoints: [path.resolve('client/src/main.tsx')],
@@ -21,6 +28,7 @@ export async function bundleClient(): Promise<string> {
       'import.meta.env.DEV': 'false',
       'process.env.NODE_ENV': '"production"',
     },
+    alias: pages ? { 'pdfjs-dist': path.join(LEGACY, 'pdf.mjs') } : undefined,
     logLevel: 'error',
     splitting: false,
     plugins: [
@@ -28,7 +36,7 @@ export async function bundleClient(): Promise<string> {
         name: 'stubs',
         setup(b) {
           b.onResolve({ filter: /\?url$/ }, () => ({ path: 'url-stub', namespace: 'stub' }));
-          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export default "/pdf.worker.js"', loader: 'js' }));
+          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export default ${JSON.stringify(worker)}`, loader: 'js' }));
           b.onResolve({ filter: /\.css$/ }, () => ({ path: 'css-stub', namespace: 'css' }));
           b.onLoad({ filter: /.*/, namespace: 'css' }, () => ({ contents: '', loader: 'js' }));
         },

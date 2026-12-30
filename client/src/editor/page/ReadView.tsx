@@ -68,7 +68,7 @@ export function ReadView(p: Props) {
   const says = useCompileText(c);
   const open = notes.filter((n) => !n.resolved);
   /** Before the first layout there is no width to go by. */
-  const narrow = width > 0 && width < NARROW;
+  const narrow = phone || (width > 0 && width < NARROW);
   const makingNow = useRef(making);
   makingNow.current = making;
 

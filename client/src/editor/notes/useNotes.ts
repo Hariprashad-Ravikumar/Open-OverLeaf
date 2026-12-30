@@ -66,9 +66,11 @@ export function useNotes({ projectId, file, comments, changes, members, settleHe
     const known = new Map(paper.notes.map((n) => [n.id, n]));
     const order = new Map(paper.notes.map((n, i) => [n.id, i]));
     const placed = threads.map((t) => ({ ...known.get(t.id), ...t }));
-    const suggested = paper.notes.filter((n) => n.kind === 'suggestion' && (!settleHere || n.file !== file));
+    const mine = new Set(threads.map((t) => t.id));
+    // A remark that was just written can be in one answer before it is in the other.
+    const rest = paper.notes.filter((n) => (n.kind === 'comment' ? !mine.has(n.id) : !settleHere || n.file !== file));
     const own = settleHere && file ? fromChanges(changes, file, members).map((n) => ({ ...known.get(n.id), ...n })) : [];
-    return [...placed, ...suggested, ...own].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+    return [...placed, ...rest, ...own].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
   }, [paper, comments, changes, file, members, !settleHere]);
 
   const others = elsewhere.reduce((n, c) => (c.path === file ? n : n + c.count), 0);
@@ -94,7 +96,10 @@ export function useNotes({ projectId, file, comments, changes, members, settleHe
       (e) => (toastError(e), false),
     );
   const resolve = (n: Note, on: boolean) => void post(`${base}/comments/${n.id}/resolve`, { resolved: on }).then(loadComments, toastError);
-  const remove = (id: string) => void del(`${base}/comments/${id}`).then(loadComments, toastError);
+  const remove = (id: string) => {
+    setPaper((p) => p && { ...p, notes: p.notes.filter((n) => n.id !== id) });
+    void del(`${base}/comments/${id}`).then(loadComments, toastError);
+  };
 
   return { here, all, open, onPage, elsewhere, reload, actions: { settle, reply, resolve, remove } };
 }

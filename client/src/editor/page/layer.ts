@@ -58,18 +58,18 @@ const texts = new WeakMap<TextPieces, ReturnType<typeof flatten>>();
 export function markWords(t: TextPieces, words: string, boxes: NoteBox[], scale: number, page: Element): Rect[] {
   if (!texts.has(t)) texts.set(t, flatten(t.strs));
   const found = findWords(t.strs, words, texts.get(t));
-  const near = boxes[0];
   let best: Rect[] = [];
   let distance = Infinity;
   for (const f of found.slice(0, 200)) {
     const range = rangeOf(t, f);
     const rects = range ? rectsIn(range, page) : [];
     if (!rects.length) continue;
-    const d = near ? Math.abs(rects[0].top + rects[0].height - near.v * scale) : 0;
+    // A paragraph has a box for each of its lines.
+    const d = Math.min(...boxes.map((b) => Math.abs(rects[0].top + rects[0].height - b.v * scale)));
     if (d < distance) [best, distance] = [rects, d];
   }
   // The same words much further away are other words.
-  return near && distance > 140 * scale ? [] : best;
+  return distance > 140 * scale ? [] : best;
 }
 
 export interface PageWords {
