@@ -162,11 +162,11 @@
   .last-paper {
     gap: 16px;
   }
-  .last-paper .sheet {
+  .last-paper .first-page {
     width: 104px;
     height: 136px;
   }
-  .last-paper .sheet-blank {
+  .last-paper .first-page-blank {
     font-size: 0;
   }
   .last-text {
@@ -206,12 +206,8 @@
     grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
     gap: 20px 16px;
   }
-  .paper-rows .col-words,
-  .paper-rows .pick-cell {
+  .paper-rows .col-words {
     display: none;
-  }
-  .paper-rows.picking .pick-cell {
-    display: table-cell;
   }
   .paper-rows td {
     height: 48px;

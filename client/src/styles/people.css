@@ -180,12 +180,12 @@
   align-items: center;
   gap: 20px;
 }
-.guest-projects .sheet {
+.guest-projects .first-page {
   width: 88px;
   height: 112px;
   flex-shrink: 0;
 }
-.guest-projects .sheet-blank {
+.guest-projects .first-page-blank {
   /* The title stands beside it, and there is no room for it at a size that reads. */
   font-size: 0;
 }

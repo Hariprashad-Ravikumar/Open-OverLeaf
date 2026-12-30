@@ -231,7 +231,7 @@ export function Dashboard({ session }: { session: Session }) {
         <Menu
           align="right"
           trigger={(openMenu, isOpen) => (
-            <button className="primary new-btn" onClick={openMenu} aria-haspopup="menu" aria-expanded={isOpen}>
+            <button className={`new-btn ${papers?.length === 0 ? '' : 'primary'}`} onClick={openMenu} aria-haspopup="menu" aria-expanded={isOpen}>
               <Icon name="plus" /> New
             </button>
           )}
@@ -435,7 +435,7 @@ function Loading() {
     <div role="status" aria-label="Loading your papers">
       <div className="band">
         <div className="last-paper">
-          <span className="sheet skeleton" />
+          <span className="first-page skeleton" />
           <div className="last-text">
             <span className="skeleton line" style={{ width: '24%' }} />
             <span className="skeleton line tall" style={{ width: '68%' }} />
@@ -447,7 +447,7 @@ function Loading() {
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <li key={i}>
             <div className="paper-top">
-              <span className="sheet skeleton" />
+              <span className="first-page skeleton" />
             </div>
             <span className="skeleton line" style={{ width: '70%' }} />
           </li>

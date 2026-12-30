@@ -30,7 +30,7 @@ const Tags = ({ p }: { p: DeskPaper }) => (
 /** Who has it open right now. */
 const Here = ({ p }: { p: DeskPaper }) =>
   p.here.length ? (
-    <span className="here" role="img" aria-label={`${p.here.map((x) => x.name).join(', ')} ${p.here.length === 1 ? 'has' : 'have'} it open`}>
+    <span className="here-now" role="img" aria-label={`${p.here.map((x) => x.name).join(', ')} ${p.here.length === 1 ? 'has' : 'have'} it open`}>
       {p.here.slice(0, 3).map((x) => (
         <Avatar key={x.id} name={x.name} color={x.color} size={20} title={`${x.name} has it open`} />
       ))}

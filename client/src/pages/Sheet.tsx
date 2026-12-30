@@ -8,12 +8,12 @@ export function Sheet({ p, now }: { p: DeskPaper; now?: boolean }) {
   const [broken, setBroken] = useState<string | null>(null);
   const src = useFile(p.thumb ? `/api/projects/${p.id}/thumb?t=${p.thumb}` : null);
   return (
-    <Link to={`/project/${p.id}`} className={`sheet ${(p.pages ?? 1) > 1 ? 'more' : ''}`}>
+    <Link to={`/project/${p.id}`} className={`first-page ${(p.pages ?? 1) > 1 ? 'more' : ''}`}>
       <span className="visually-hidden">Open {p.name}</span>
       {src && broken !== src ? (
         <img src={src} alt="" loading={now ? 'eager' : 'lazy'} onError={() => setBroken(src)} />
       ) : (
-        <span className="sheet-blank" aria-hidden>
+        <span className="first-page-blank" aria-hidden>
           {p.name}
         </span>
       )}
