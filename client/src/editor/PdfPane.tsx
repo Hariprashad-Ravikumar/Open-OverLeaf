@@ -3,7 +3,7 @@ import { plain, type LogEntry } from '../api';
 import { Icon, keys, Menu } from '../components/ui';
 import { LogPanel } from './LogPanel';
 import { PdfViewer, type PdfBox, type PdfViewerHandle } from './PdfViewer';
-import { Present } from './page/Present';
+import { Present, usePresent } from './page/Present';
 import type { Pdf } from './page/usePdf';
 import { compileSays, problemsOf } from './problems';
 import type { Compiling } from './shell/useCompile';
@@ -71,8 +71,9 @@ interface Props {
   dark: boolean;
   withNotes: boolean;
   onFirstPage?: (canvas: HTMLCanvasElement) => void;
-  /** Goes up when a command asks for the full screen. */
-  present: number;
+  /** Someone asked for the full screen. */
+  present: boolean;
+  onPresenting: () => void;
   /** Goes at the far right: closing the page. */
   children?: ReactNode;
 }
@@ -83,9 +84,7 @@ export function PdfPane(p: Props) {
   const viewer = useRef<PdfViewerHandle>(null);
   const [showing, setShowing] = useState<Pdf | null>(null);
   const pdf = useRef<Pdf | null>(null);
-  useEffect(() => {
-    if (p.present && pdf.current) setShowing(pdf.current);
-  }, [p.present]);
+  const present = usePresent(p.present, p.onPresenting, pdf, setShowing);
   const { errors } = problemsOf(c.result?.entries);
   const [hidden, setHidden] = useState<string | null>(null);
   const says = useCompileText(c);
@@ -139,7 +138,7 @@ export function PdfPane(p: Props) {
         dark={p.dark}
         end={end}
         more={(close, open) => <PagesMenu projectId={p.projectId} build={c.pdf} withNotes={p.withNotes} close={close} onPresent={() => setShowing(open)} />}
-        onPdf={(next) => (pdf.current = next)}
+        onPdf={(next) => ((pdf.current = next), present())}
         busy={c.running}
         onFirstPage={p.onFirstPage}
         covered={c.logs}

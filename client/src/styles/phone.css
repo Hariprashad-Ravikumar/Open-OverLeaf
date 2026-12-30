@@ -143,12 +143,16 @@
   }
 }
 @media (max-width: 720px) {
+  .paper-rows .tag-chip,
+  .paper-rows .col-words {
+    display: none;
+  }
   .phone-hide {
     display: none !important;
   }
   .app-header {
     flex-wrap: wrap;
-    padding-inline: 16px;
+    padding: 8px 16px;
   }
   .page.desk .app-header {
     padding-bottom: 8px;
@@ -333,6 +337,7 @@
   }
   .toc-line {
     min-height: 40px;
+    padding-block: 9px;
   }
   .page-pop.pencil {
     width: 40px;

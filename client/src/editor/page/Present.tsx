@@ -1,7 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { presentStep } from './geometry';
 import { drawPage, type Pdf } from './usePdf';
+
+/** Shows the pages full screen once someone asked for it and the PDF is here, whichever comes last. */
+export function usePresent(asked: boolean, onShown: () => void, pdf: RefObject<Pdf | null>, show: (pdf: Pdf) => void) {
+  const now = () => {
+    if (!wanted.current || !pdf.current) return;
+    show(pdf.current);
+    onShown();
+  };
+  const wanted = useRef(asked);
+  wanted.current = asked;
+  useEffect(now, [asked]);
+  return now;
+}
 
 /** One page at a time on a black screen. */
 export function Present({ pdf, start, onClose }: { pdf: Pdf; start: number; onClose: (page: number) => void }) {

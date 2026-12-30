@@ -872,7 +872,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.post(
     '/notes',
     json,
-    h((req) => (contribute(req), notes.add(pid(req), req.user!, req.body ?? {}))),
+    // Whoever can read may remark, as with comments on the source.
+    h((req) => (read(req), notes.add(pid(req), req.user!, req.body ?? {}))),
   );
   P.get(
     '/notes.md',

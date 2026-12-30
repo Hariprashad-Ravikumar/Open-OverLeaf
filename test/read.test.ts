@@ -298,7 +298,7 @@ test('the pages fill the screen for a talk', async () => {
   await p.until(() => !p.$('.present'), 'the end');
 });
 
-test('a reviewer suggests and finishes, and a viewer only reads', async () => {
+test('a reviewer suggests and finishes, and a viewer reads and remarks', async () => {
   const rosa = await person('rosa', 'reviewer');
   const r = open(`/project/${id}`, rosa.cookie);
   await r.until(() => r.$('.read-pane .note-card'), 'a reviewer starts with the pages');
@@ -322,7 +322,11 @@ test('a reviewer suggests and finishes, and a viewer only reads', async () => {
     v.$$('.modes button').map((b) => b.dataset.mode),
     ['read', 'history'],
   );
-  assert.ok(!v.$('.read-hint') && !v.byText('.pdf-toolbar button', /Remark/));
+  await pick(v, 'swing of any');
+  assert.deepEqual(
+    v.$$('.page-tools button').map((b) => v.text(b)),
+    ['Remark'],
+  );
   v.click(v.$('[data-page="1"] canvas'));
   await v.sleep(50);
   assert.ok(!v.$('.pencil'));

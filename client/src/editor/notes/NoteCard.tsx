@@ -23,13 +23,13 @@ export interface NoteTools {
 const first = (name: string) => name.trim().split(/\s+/)[0] || 'someone';
 
 /** What a suggestion takes out and puts in. */
-export function ChangeText({ note }: { note: Note }) {
+export function ChangeText({ note, short }: { note: Note; short?: boolean }) {
   return (
     <span className="note-change">
       {note.deleted && (
         <del>
           <span className="visually-hidden">Take out: </span>
-          {clip(note.deleted)}
+          {clip(note.deleted, short && note.inserted ? 14 : undefined)}
         </del>
       )}{' '}
       {note.inserted && (
@@ -42,12 +42,13 @@ export function ChangeText({ note }: { note: Note }) {
   );
 }
 
-/** A note in one line, for those that are not open. */
+/** The start of a note, for those that are not open. */
 export function NoteLine({ note, onOpen }: { note: Note; onOpen: () => void }) {
   return (
     <button className={`note-line ${note.kind}`} aria-label={`${noteLabel(note)}. Open it`} aria-expanded={false} data-note={note.id} onClick={onOpen}>
-      <b>{first(note.user.name)}</b>
-      {note.kind === 'suggestion' ? <ChangeText note={note} /> : <span className="note-said">{clip(note.body ?? '', 90)}</span>}
+      <span>
+        <b>{first(note.user.name)}</b> {note.kind === 'suggestion' ? <ChangeText note={note} short /> : clip(note.body ?? '', 90)}
+      </span>
     </button>
   );
 }
@@ -168,7 +169,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
           />
         </div>
       )}
-      <div className="note-actions">
+      <div className="note-actions" hidden={note.kind === 'suggestion' && !tools.canDecide && !mine}>
         {note.kind === 'suggestion' ? (
           <>
             {tools.canDecide && (

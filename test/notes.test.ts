@@ -106,7 +106,10 @@ test('a guest who reviews selects words on the page, and the remark lands on the
     (await notes(guest))[0].replies!.map((r) => [r.user.name, r.body]),
     [['ADA', 'The last.']],
   );
-  await assert.rejects(viewer.call('POST', url('/notes'), { ...third, body: 'x' }), status(403));
+  // Whoever can only read may remark too, and take the remark back.
+  const other = await viewer.call('POST', url('/notes'), { ...third, body: 'Mine' });
+  assert.equal(other.exact, true);
+  await viewer.call('DELETE', url(`/comments/${other.note.id}`));
   await assert.rejects(client(srv.base).call('GET', url('/notes')), status(401));
   await assert.rejects(guest.call('POST', url('/notes'), { ...third, body: ' ' }), status(400));
   assert.equal((await viewer.call<NotesAnswer>('GET', url('/notes'))).notes.length, 1);

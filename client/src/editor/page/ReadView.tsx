@@ -14,7 +14,7 @@ import { boxTop } from './geometry';
 import { selectedWords, type PageWords } from './layer';
 import type { Laid } from './Page';
 import { PageMarks } from './PageMarks';
-import { Present } from './Present';
+import { Present, usePresent } from './Present';
 import { SourceBox } from './SourceBox';
 import type { Pdf } from './usePdf';
 
@@ -47,7 +47,8 @@ interface Props {
   onFirstPage?: (canvas: HTMLCanvasElement) => void;
   /** Lets the contents turn the pages. */
   viewer: React.RefObject<PdfViewerHandle | null>;
-  present: number;
+  present: boolean;
+  onPresenting: () => void;
 }
 
 type Making = { what: 'remark'; at: PageWords | null } | { what: 'source'; at: { page: number; x: number; y: number; quote?: string }; suggest: boolean };
@@ -56,7 +57,8 @@ type Making = { what: 'remark'; at: PageWords | null } | { what: 'source'; at: {
 export function ReadView(p: Props) {
   const { projectId, role, compiling: c, notes, tools, active, onActive, phone } = p;
   const base = `/api/projects/${projectId}`;
-  const mayRemark = p.onPage && role !== 'viewer';
+  const mayRemark = p.onPage;
+  const maySuggest = p.onPage && role !== 'viewer';
   const mayEdit = p.onPage && (role === 'owner' || role === 'editor');
   const box = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
@@ -83,9 +85,7 @@ export function ReadView(p: Props) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  useEffect(() => {
-    if (p.present && pdf.current) setShowing(pdf.current);
-  }, [p.present]);
+  const present = usePresent(p.present, p.onPresenting, pdf, setShowing);
 
   // The browser's own selection, so that it works with a finger too.
   useEffect(() => {
@@ -192,9 +192,11 @@ export function ReadView(p: Props) {
         <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => start({ what: 'remark', at: words })}>
           Remark
         </button>
-        <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => start({ what: 'source', at: words, suggest: true })}>
-          Suggest a change
-        </button>
+        {maySuggest && (
+          <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => start({ what: 'source', at: words, suggest: true })}>
+            Suggest a change
+          </button>
+        )}
         {mayEdit && !p.suggesting && (
           <button className="small ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => start({ what: 'source', at: words, suggest: false })}>
             Edit
@@ -250,10 +252,10 @@ export function ReadView(p: Props) {
     (page: number, x: number, y: number) => {
       // The first click only puts an open note away.
       if (makingNow.current) return;
-      setPencil(mayRemark ? { page, x, y } : null);
+      setPencil(maySuggest ? { page, x, y } : null);
       onActive(null);
     },
-    [mayRemark, onActive],
+    [maySuggest, onActive],
   );
 
   return (
@@ -266,7 +268,7 @@ export function ReadView(p: Props) {
         busy={c.running}
         maxWidth={phone ? undefined : 900}
         onFirstPage={p.onFirstPage}
-        onPdf={(next) => (pdf.current = next)}
+        onPdf={(next) => ((pdf.current = next), present())}
         onPage={p.onCurrentPage}
         onLaid={(n, l) => (l ? laid.current.set(n, l) : laid.current.delete(n))}
         onPoint={onPoint}

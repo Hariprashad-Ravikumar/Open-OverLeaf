@@ -378,8 +378,9 @@ button.fold:focus-visible::after {
 .find-text {
   font-family: var(--mono);
   font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
 }
 mark {

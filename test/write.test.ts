@@ -149,7 +149,7 @@ test('without room the notes are marks, and a mark opens its note', async () => 
   const mark = p.$('.note-mark');
   p.click(mark);
   await p.until(() => p.$('.note-pop .note-card'), 'the note');
-  assert.equal(p.$('.note-mark').getAttribute('aria-expanded'), 'true');
+  await p.until(() => p.$('.note-mark[aria-expanded="true"]'), 'the mark to say so');
   p.close();
 });
 

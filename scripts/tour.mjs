@@ -74,7 +74,7 @@ function audit() {
   };
   const low = new Set();
   for (const el of document.querySelectorAll('body *')) {
-    if (!seen(el) || el.closest('.textLayer, .katex, .cm-editor, .pdf-page, [disabled], .avatar, .modal-backdrop ~ *')) continue;
+    if (!seen(el) || el.closest('.textLayer, .katex, .cm-editor, .pdf-page, [disabled], .visually-hidden, .avatar, .modal-backdrop ~ *')) continue;
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
     if (!own) continue;
     const s = getComputedStyle(el);

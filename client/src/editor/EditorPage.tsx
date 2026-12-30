@@ -100,7 +100,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
   /** The half of Submit someone asked for by name. */
   const [submitPart, setSubmitPart] = useState<SubmitPart>();
-  const [presenting, setPresenting] = useState(0);
+  const [presenting, setPresenting] = useState(false);
   const [asked, setAsked] = useState(0);
 
   // ------------------------------------------------------------ how someone writes
@@ -605,7 +605,11 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       toggleColumn,
       togglePage: () => setPageHidden(!pageHidden),
       pageHidden,
-      present: () => setPresenting((n) => n + 1),
+      present: () => {
+        if (!writes) go('read');
+        else showPage();
+        setPresenting(true);
+      },
       submit: (part) => {
         chooseMode('submit');
         setSubmitPart(part);
@@ -875,6 +879,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             withNotes={withNotes}
             onFirstPage={(canvas) => void savePicture(canvas)}
             present={presenting}
+            onPresenting={() => setPresenting(false)}
           >
             {!focus && (
               <button className="icon-btn" onClick={() => setPageHidden(true)} title="Hide the page" aria-label="Hide the page">
@@ -991,6 +996,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             onFirstPage={(canvas) => void savePicture(canvas)}
             viewer={viewer}
             present={presenting}
+            onPresenting={() => setPresenting(false)}
           />
         ) : (
           writeView
