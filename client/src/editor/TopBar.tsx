@@ -48,7 +48,7 @@ export function TopBar(p: Props) {
             className="icon-btn"
             onClick={p.onColumn}
             aria-pressed={p.column}
-            title={`${p.column ? 'Hide' : 'Show'} the contents and files (${isMac ? 'Ctrl+\\' : keys('Ctrl+\\')})`}
+            title={`${p.column ? 'Hide' : 'Show'} the contents and files (Ctrl+\\)`}
             aria-label="Contents and files"
           >
             <Icon name="column" size={17} />

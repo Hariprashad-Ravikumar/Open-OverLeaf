@@ -66,8 +66,8 @@ interface Props {
   onShow?: () => void;
   /** Escape, or the button that closes it. */
   onClose?: () => void;
-  /** Takes the focus when it opens. */
-  focus?: boolean;
+  /** Takes the focus each time this changes to something else than zero. */
+  focus?: number;
 }
 
 /** A remark with its answers, or a suggestion with what can be done about it. */

@@ -12,26 +12,15 @@ interface Props {
   onActive: (id: string) => void;
 }
 
+const onThis = (n: Note, page: number) => n.boxes!.filter((b) => b.page === page);
 const kindOf = (n: Note) => (n.kind === 'comment' ? 'comment' : n.inserted ? 'insert' : 'delete');
 
 /** The words of each note on one page: green under what was put in, red where something goes, ochre for a remark. */
 export function PageMarks({ page, scale, laid, notes, active, onActive }: Props) {
   const mine = useMemo(() => notes.filter((n) => n.boxes?.[0]?.page === page), [notes, page]);
   const marks = useMemo(
-    () =>
-      mine.map((note) => ({
-        note,
-        rects:
-          laid && note.words
-            ? markWords(
-                laid.text,
-                note.words,
-                note.boxes!.filter((b) => b.page === page),
-                scale,
-                laid.el,
-              )
-            : [],
-      })),
+    // Before the page has its text there is no telling where the words are.
+    () => (laid ? mine.map((note) => ({ note, rects: note.words ? markWords(laid.text, note.words, onThis(note, page), scale, laid.el) : [] })) : []),
     [mine, laid, scale, page],
   );
   return (

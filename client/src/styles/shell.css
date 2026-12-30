@@ -247,6 +247,11 @@
 .divider:focus-visible {
   outline: none;
 }
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
 .submit-view {
   flex: 1;
   min-width: 0;

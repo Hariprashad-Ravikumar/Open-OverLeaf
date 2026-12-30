@@ -125,7 +125,7 @@ export function FormatBar({ tex, visual, palette, phone, onVisual, onWrap, onPal
           {word('Symbols', onPalette, `hide-s ${palette ? 'on' : ''}`, 'Math symbols')}
         </>
       )}
-      {word('Comment', onComment, 'hide-xs', `Comment on the selection (${keys('Mod+Shift+C')})`)}
+      {word('Comment', onComment, '', `Comment on the selection (${keys('Mod+Shift+C')})`)}
       <span className="spacer" />
       {children}
     </div>

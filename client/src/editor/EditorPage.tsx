@@ -86,7 +86,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [columnWidth, setColumnWidth] = usePersisted('ool.columnWidth', 232);
   /** What stands in the column in place of the contents. */
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [pageHidden, setPageHidden] = usePersisted('ool.pageHidden', false);
+  // Before there were stages, this was a choice between three layouts.
+  const [pageHidden, setPageHidden] = usePersisted('ool.pageHidden', localStorage.getItem('ool.view') === '"editor"');
   const [split, setSplit] = usePersisted('ool.split', 0.5);
   const [focus, setFocus] = useState<null | 'text' | 'both'>(null);
   const [listing, setListing] = useState(false);
@@ -286,9 +287,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   };
 
   // ------------------------------------------------------------ notes
-  const [active, setActiveNote] = useState<{ id: string; focus: boolean } | null>(null);
+  /** `focus` counts up each time the note should take the focus. */
+  const [active, setActiveNote] = useState<{ id: string; focus: number } | null>(null);
   const setActive = useCallback(
-    (id: string | null, focus = false) => setActiveNote((was) => (id ? (was?.id === id && was.focus === focus ? was : { id, focus }) : null)),
+    (id: string | null, focus = false) => setActiveNote((was) => (id ? (was?.id === id && !focus ? was : { id, focus: focus ? Date.now() : 0 }) : null)),
     [],
   );
   const [draft, setDraft] = useState<{ file: string; anchor: string; quote: string } | null>(null);
@@ -759,7 +761,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         notes={notes.here}
         tools={tools}
         active={active?.id ?? null}
-        focus={!!active?.focus}
+        focus={active?.focus ?? 0}
         onActive={setActive}
         onLeave={() => editor.current?.focus()}
         onAll={() => openPanel('notes')}
@@ -949,9 +951,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       <div className="ed-body">
         {leftColumn}
         {mode === 'history' ? (
-          <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} onClose={() => chooseMode('write')} />
+          <main className="stage" data-region="page">
+            <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} onClose={() => chooseMode('write')} />
+          </main>
         ) : mode === 'submit' ? (
-          <SubmitView projectId={projectId} readOnly={locked} version={replyVersion} checking={checking} onOpen={goTo} />
+          <main className="stage" data-region="page">
+            <SubmitView projectId={projectId} readOnly={locked} version={replyVersion} checking={checking} onOpen={goTo} />
+          </main>
         ) : mode === 'read' ? (
           <ReadView
             projectId={projectId}
@@ -961,7 +967,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             onPage={notes.onPage}
             tools={tools}
             active={active?.id ?? null}
-            focus={!!active?.focus}
+            focus={active?.focus ?? 0}
             onActive={setActive}
             dark={theme === 'dark'}
             phone={phone}
@@ -969,6 +975,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             highlight={highlight}
             reload={() => void notes.reload().then(paper.loadComments)}
             onOpen={goTo}
+            onProblems={() => {
+              chooseMode('write');
+              setListing(true);
+            }}
             onCurrentPage={setPage}
             onFirstPage={(canvas) => void savePicture(canvas)}
             viewer={viewer}

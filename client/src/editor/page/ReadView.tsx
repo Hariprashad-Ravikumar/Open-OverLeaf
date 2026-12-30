@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, get, post, timeAgo, type Role } from '../../api';
 import { Icon, toast, toastError } from '../../components/ui';
+import { LogPanel } from '../LogPanel';
 import { usePersisted } from '../hooks';
 import type { Note } from '../notes/model';
 import { NewNote, NoteCard, type NoteTools } from '../notes/NoteCard';
@@ -30,7 +31,7 @@ interface Props {
   onPage: boolean;
   tools: NoteTools;
   active: string | null;
-  focus: boolean;
+  focus: number;
   onActive: (id: string | null, focus?: boolean) => void;
   dark: boolean;
   phone: boolean;
@@ -40,6 +41,8 @@ interface Props {
   /** Asks for the notes again. */
   reload: () => void;
   onOpen: (file: string, line: number) => void;
+  /** Lists what TeX complained about, where it can be put right. */
+  onProblems: () => void;
   onCurrentPage: (page: number) => void;
   onFirstPage?: (canvas: HTMLCanvasElement) => void;
   /** Lets the contents turn the pages. */
@@ -66,6 +69,8 @@ export function ReadView(p: Props) {
   const pdf = useRef<Pdf | null>(null);
   const laid = useRef(new Map<number, Laid>());
   const says = useCompileText(c);
+  /** A phone has no other place for the log. */
+  const log = phone && c.logs && role !== 'viewer';
   const open = notes.filter((n) => !n.resolved);
   /** Before the first layout there is no width to go by. */
   const narrow = phone || (width > 0 && width < NARROW);
@@ -157,7 +162,7 @@ export function ReadView(p: Props) {
       note={n}
       tools={tools}
       active={n.id === active}
-      focus={p.focus && n.id === active}
+      focus={n.id === active ? p.focus : 0}
       quoted={!n.boxes?.length}
       onOpen={() => onActive(n.id)}
       onClose={() => onActive(null)}
@@ -265,6 +270,8 @@ export function ReadView(p: Props) {
         onPage={p.onCurrentPage}
         onLaid={(n, l) => (l ? laid.current.set(n, l) : laid.current.delete(n))}
         onPoint={onPoint}
+        covered={log}
+        cover={log && <LogPanel projectId={projectId} result={c.result} onJump={p.onOpen} onClearCache={c.clean} onClose={() => c.setLogs(false)} />}
         beside={narrow ? null : { room: COLUMN, draw }}
         over={over}
         above={
@@ -287,7 +294,16 @@ export function ReadView(p: Props) {
         )}
         end={
           <>
-            {(c.running || says.kind === 'error') && <span className={`compile-status ${says.kind}`}>{says.text}</span>}
+            {c.running ? (
+              <span className="compile-status running">{says.text}</span>
+            ) : (
+              says.kind === 'error' &&
+              role !== 'viewer' && (
+                <button className="compile-status error" onClick={p.onProblems} title="List the problems">
+                  {says.text}
+                </button>
+              )
+            )}
             {mayRemark && (
               <button className="small ghost" onClick={() => start({ what: 'remark', at: null })}>
                 <span className="read-long">Remark on the whole paper</span>

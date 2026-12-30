@@ -6,6 +6,9 @@ import { NewNote, NoteCard, NoteLine, type NoteTools } from './NoteCard';
 import { Stack } from './Placed';
 import { groups } from './stack';
 
+/** Room for the link above the notes. */
+const HEAD = 24;
+
 interface Item {
   id: string;
   want: number;
@@ -17,8 +20,8 @@ export interface MarginNotes {
   notes: Note[];
   tools: NoteTools;
   active: string | null;
-  /** The note that opens takes the focus unless the person is still in the text. */
-  focus: boolean;
+  /** Not zero when the open note takes the focus. It counts up each time. */
+  focus: number;
   onActive: (id: string | null, focus?: boolean) => void;
   /** Back into the text. */
   onLeave: () => void;
@@ -79,7 +82,7 @@ export function NotesMargin({
         <button className="all-notes link small" data-rail="review" onClick={onAll}>
           All notes
         </button>
-        <Stack items={items} active={at} label="Notes in this file">
+        <Stack items={items.map((i) => ({ ...i, want: Math.max(i.want, HEAD) }))} active={at} label="Notes in this file">
           {({ id, note }) => (note && id !== at ? <NoteLine note={note} onOpen={() => onActive(id, true)} /> : card(id, note))}
         </Stack>
       </>
