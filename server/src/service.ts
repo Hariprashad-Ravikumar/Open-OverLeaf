@@ -2,17 +2,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { strToU8, unzipSync, Zip, ZipPassThrough, zipSync } from 'fflate';
+import type { Readable } from 'node:stream';
+import { strToU8, Zip, ZipPassThrough, zipSync } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
 import { fullReport, packFiles, type FullReport, type PackOptions } from '../../shared/report.js';
 import { latexDate } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
-import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
+import { fillTemplate, pickMainFile, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
 import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
-import { zipGuard } from '../../shared/zip.js';
+import { tooLarge } from '../../shared/uploads.js';
 import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
@@ -28,6 +29,7 @@ import { KeyedMutex } from './mutex.js';
 import { newId, SecretBox } from './security.js';
 import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
+import { receive, unzipProject } from './unzip.js';
 import * as G from './git.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { exportAs, importDocument } from './convert.js';
@@ -124,6 +126,9 @@ export class Workspace {
     readonly db: DB,
   ) {
     fs.mkdirSync(path.join(config.dataDir, 'projects'), { recursive: true });
+    const builds = path.join(config.dataDir, 'builds');
+    // Projects that were on their way in when the server stopped.
+    if (fs.existsSync(builds)) for (const f of fs.readdirSync(builds)) if (f.startsWith('import-')) rmrf(path.join(builds, f));
     this.secrets = new SecretBox(config.dataDir);
     this.waiting = new Waiting(db, this.events);
     this.facts = new Facts(db, {
@@ -378,18 +383,32 @@ export class Workspace {
     doc.flush();
   }
 
-  async importZip(owner: UserRow, name: string, zip: Uint8Array): Promise<ProjectRow> {
-    let files: Record<string, Uint8Array>;
+  /** Takes the zip in and unpacks it on disk, so that a large project doesn't have to fit into memory. */
+  async importZip(owner: UserRow, name: string, zip: Readable): Promise<ProjectRow> {
+    const work = path.join(this.config.dataDir, 'builds', `import-${newId(9)}`);
     try {
-      // Check sizes before inflating anything, so a zip bomb cannot fill the memory.
-      files = unzipSync(zip, { filter: zipGuard(500 * 1024 * 1024) });
-    } catch (e) {
-      if (e instanceof HttpError) throw e;
-      throw new HttpError(400, 'That file is not a valid zip archive');
+      const file = path.join(work, 'project.zip');
+      if (!(await receive([zip], file, this.config.maxImport))) {
+        const limits = { file: this.config.maxUpload, project: this.config.maxImport };
+        throw new HttpError(413, tooLarge('/import-zip', null, limits)!);
+      }
+      const files = path.join(work, 'files');
+      await unzipProject(file, files, this.config.maxImport * 4);
+      const project = this.insertProject(owner, name, 'main.tex');
+      try {
+        fs.renameSync(files, this.dir(project.id));
+        await G.initRepo(this.dir(project.id));
+        this.detectSettings(project.id);
+        await G.commitAll(this.dir(project.id), `Import ${project.name}`, this.authorFor(owner));
+      } catch (e) {
+        this.db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
+        rmrf(this.dir(project.id));
+        throw e;
+      }
+      return this.project(project.id);
+    } finally {
+      rmrf(work);
     }
-    const entries = projectFiles(files);
-    if (!entries.length) throw new HttpError(400, 'The zip archive is empty');
-    return this.projectOf(owner, name, entries);
   }
 
   /** A new project with these files in it. */

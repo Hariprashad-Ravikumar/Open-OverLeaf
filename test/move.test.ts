@@ -1,7 +1,10 @@
 /** Everything from Overleaf in one drop, against a real server and real TeX. */
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { strToU8, zipSync } from 'fflate';
+import { tooLarge } from '../shared/uploads.js';
 import { fromBytes, type Source } from '../shared/zip.js';
 import { MoveRun, type MoveItem } from '../client/src/move/run.js';
 import { startServer, signedIn, waitFor, type Client } from './helpers.js';
@@ -9,7 +12,7 @@ import { startServer, signedIn, waitFor, type Client } from './helpers.js';
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
 before(async () => {
-  srv = await startServer({ maxUpload: 200_000 });
+  srv = await startServer({ maxUpload: 200_000, maxImport: 2_500_000 });
   ada = await signedIn(srv.base);
 });
 after(() => srv.stop());
@@ -72,15 +75,67 @@ test('one drop brings every project, makes the PDFs and says what is wrong with 
   assert.equal((await ada.call<unknown[]>('GET', '/api/projects')).length, 6);
 });
 
+const noise = (size: number) => new Uint8Array(size).map((_, i) => Math.imul(i, 2654435761) >>> 24);
+
+test('a project may be much larger than one file, and what is large in it arrives whole', async () => {
+  const { limits } = await ada.call('GET', '/api/status');
+  assert.deepEqual(limits, { file: 200_000, project: 2_500_000 });
+  const [stored, packed] = [noise(1_100_000), new Uint8Array(1_500_000).map((_, i) => (i >> 6) % 251)];
+  const zip = zipSync({ 'top/main.tex': doc('x'), 'top/fig/a.bin': [stored, { level: 0 }], 'top/fig/b.bin': packed, 'top/empty.txt': new Uint8Array() });
+  assert.ok(zip.length > 1_100_000);
+  const { id } = await ada.call('POST', '/api/projects/import-zip?name=Large', Buffer.from(zip), true);
+  const at = (f: string) => path.join(srv.dataDir, 'projects', id, f);
+  assert.ok(fs.readFileSync(at('fig/a.bin')).equals(stored));
+  assert.ok(fs.readFileSync(at('fig/b.bin')).equals(packed));
+  assert.equal(fs.statSync(at('empty.txt')).size, 0);
+  assert.equal((await ada.call('GET', `/api/projects/${id}/history`)).at(-1).message, 'Import Large');
+  // One file by itself keeps its own limit.
+  await assert.rejects(ada.call('PUT', `/api/projects/${id}/upload?path=c.bin`, stored, true), /413.*OPEN_OVERLEAF_MAX_UPLOAD_MB/);
+});
+
+test('a zip that is damaged or stops halfway leaves nothing behind', async () => {
+  const projects = () => ada.call<unknown[]>('GET', '/api/projects').then((l) => l.length);
+  const was = await projects();
+  const zip = zipSync({ 'main.tex': doc('x'), 'a.bin': [new Uint8Array(1_500_000).map((_, i) => (i >> 6) % 251), {}] });
+  const broken = zip.slice();
+  broken.fill(0xff, 400, 1200);
+  await assert.rejects(ada.call('POST', '/api/projects/import-zip?name=x', broken, true), /400.*damaged/);
+  await assert.rejects(ada.call('POST', '/api/projects/import-zip?name=x', zip.slice(0, 2000), true), /400.*not a zip/);
+  await assert.rejects(ada.call('POST', '/api/projects/import-zip?name=x', new Uint8Array(), true), /400/);
+  // Sent in pieces, without saying how much it will be.
+  const endless = async function* () {
+    for (let i = 0; i < 60; i++) yield noise(100_000);
+  };
+  const r = await fetch(`${srv.base}/api/projects/import-zip?name=x`, {
+    method: 'POST',
+    headers: { 'x-open-overleaf': '1', cookie: ada.cookie },
+    body: endless(),
+    duplex: 'half',
+  } as any).catch(() => null);
+  assert.ok(!r || r.status === 413);
+  assert.equal(await projects(), was);
+  assert.deepEqual(
+    fs.readdirSync(path.join(srv.dataDir, 'builds')).filter((f) => f.startsWith('import-')),
+    [],
+  );
+});
+
+test('a page knows before it sends that something is too large', () => {
+  const limits = { file: 50 * 1024 * 1024, project: 500 * 1024 * 1024 };
+  assert.equal(tooLarge('/api/projects/import-zip?name=x', 60 * 1024 * 1024, limits), null);
+  assert.match(tooLarge('/api/projects/import-zip?name=x', 600 * 1024 * 1024, limits)!, /^That project is 600 MB. This server takes up to 500 MB.*MAX_IMPORT/);
+  assert.match(tooLarge('/api/projects/a/upload?path=x', 60 * 1024 * 1024, limits)!, /^That file is 60 MB. This server takes up to 50 MB.*MAX_UPLOAD/);
+  assert.equal(tooLarge('/api/projects/a/upload?path=x', 60 * 1024 * 1024, undefined), null);
+});
+
 test('a project that is too large for the server says so, and the others still come', async () => {
-  const noise = new Uint8Array(300_000).map((_, i) => (i * 7919 * (i >> 3)) % 251);
   const m = run();
   await m.add([
-    { name: 'Huge.zip', data: fromBytes(zipSync({ 'main.tex': doc('x'), 'a.bin': [noise, { level: 0 }] })) },
+    { name: 'Huge.zip', data: fromBytes(zipSync({ 'main.tex': doc('x'), 'a.bin': [noise(2_600_000), { level: 0 }] })) },
     { name: 'Small.zip', data: fromBytes(zipSync({ 'main.tex': doc('Small') })) },
   ]);
   await waitFor(() => !m.busy, 60_000);
-  assert.match(m.items[0].why!, /larger than this server takes.*OPEN_OVERLEAF_MAX_UPLOAD_MB/);
+  assert.match(m.items[0].why!, /That project is 3 MB\. This server takes up to 2 MB.*OPEN_OVERLEAF_MAX_IMPORT_MB/);
   assert.equal(m.items[1].state, 'done');
 });
 

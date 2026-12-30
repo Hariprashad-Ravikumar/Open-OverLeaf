@@ -332,7 +332,7 @@ export function pickMainFile(tex: string[], read: (rel: string) => string): stri
 }
 
 /** The files of an unpacked zip that belong in a project, without the one folder most zips wrap everything in. */
-export function projectFiles(files: Record<string, Uint8Array>): [string, Uint8Array][] {
+export function projectFiles<T>(files: Record<string, T>): [string, T][] {
   const entries = Object.entries(files).filter(
     ([p]) => !p.endsWith('/') && !p.startsWith('__MACOSX/') && !p.split('/').some((s) => s === '.DS_Store' || s === '.git'),
   );

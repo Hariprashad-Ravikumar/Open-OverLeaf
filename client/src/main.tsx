@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import './styles.css';
-import { get, type Status, type User } from './api';
+import { get, setLimits, type Status, type User } from './api';
 import { navigate, useLocation } from './router';
 import { Questions, Spinner, Toasts } from './components/ui';
 import { AuthPage } from './pages/Auth';
@@ -25,6 +25,7 @@ function App() {
 
   const refresh = async () => {
     const status = await get<Status>('/api/status');
+    setLimits(status.limits);
     let user: User | null = null;
     if (status.signedIn) user = (await get<{ user: User }>('/api/me')).user;
     setSession({ status, user, refresh });

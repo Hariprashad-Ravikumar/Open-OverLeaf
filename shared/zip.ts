@@ -78,8 +78,8 @@ function fileName(b: Uint8Array): string {
   }
 }
 
-/** One file of a zip. When it was stored as it is, nothing is read until someone asks for it. */
-export async function openEntry(src: Source, e: ZipEntry): Promise<Source> {
+/** Where the bytes of a file in a zip begin. Throws for one that can't be opened. */
+export async function dataStart(src: Source, e: ZipEntry): Promise<number> {
   if (e.locked) throw bad(`${e.name} is protected with a password. Save the zip without one.`);
   if (e.method !== 0 && e.method !== 8) throw bad(`${e.name} is packed in a way that does not open here. Unpack it and zip it again.`);
   const head = await src.read(e.at, e.at + 30);
@@ -87,6 +87,12 @@ export async function openEntry(src: Source, e: ZipEntry): Promise<Source> {
   if (head.length < 30 || view.getUint32(0, true) !== 0x04034b50) throw bad();
   const from = e.at + 30 + view.getUint16(26, true) + view.getUint16(28, true);
   if (from + e.packed > src.size) throw bad();
+  return from;
+}
+
+/** One file of a zip. When it was stored as it is, nothing is read until someone asks for it. */
+export async function openEntry(src: Source, e: ZipEntry): Promise<Source> {
+  const from = await dataStart(src, e);
   if (e.method === 0)
     return src.blob ? fromBlob(src.blob.slice(from, from + e.packed)) : { size: e.packed, read: (a, b) => src.read(from + a, from + Math.min(b, e.packed)) };
   // The size on the label is also the most that is unpacked. One byte of room shows whether there was more.
@@ -167,8 +173,9 @@ export async function unpackDrop(files: { name: string; data: Source }[]): Promi
             name: base(e.name).replace(/\.zip$/i, ''),
             size: e.size,
             open: async () => {
-              if (e.size > 500 * 1024 * 1024) throw bad(`${base(e.name)} is larger than 500 MB`);
-              zipGuard(500 * 1024 * 1024)({ originalSize: e.size, size: e.packed });
+              // One that was packed twice has to be unpacked in memory here.
+              if (e.method !== 0 && e.size > 500 * 1024 * 1024) throw bad(`${base(e.name)} is larger than 500 MB`);
+              zipGuard(Infinity)({ originalSize: e.size, size: e.packed });
               const src = await openEntry(f.data, e);
               const own = (await listZip(src)).filter((x) => !JUNK.test(x.name));
               if (own.length && own.every((x) => isZip(x.name))) throw bad('This zip holds more zips. Unpack it first, then drop them here.');

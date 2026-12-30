@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { api, post } from '../api';
+import { api, checkSize, post } from '../api';
 import type { CompileResult } from '../api';
 import { Icon, Modal, Spinner } from '../components/ui';
 import { drawPicture } from '../firstpage';
@@ -12,6 +12,7 @@ import { MoveRun, type MoveItem } from './run';
 /** Sends one project. The older request object is the only one that tells how much has gone out. */
 async function send(name: string, zip: Source, progress: (part: number) => void): Promise<{ id: string }> {
   const url = `/api/projects/import-zip?name=${encodeURIComponent(name)}`;
+  checkSize(url, zip.size);
   const body = zip.blob ?? new Blob([(await zip.read(0, zip.size)) as BlobPart]);
   // In the edition without a server only fetch is answered, inside the page.
   if (__BROWSER_EDITION__ || typeof XMLHttpRequest === 'undefined') return api('POST', url, body, { raw: true });

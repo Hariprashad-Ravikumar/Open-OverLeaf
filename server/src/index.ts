@@ -15,6 +15,8 @@ export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = 
   const core = new Workspace(config, db);
   const app = createApp(config, db, core, auth);
   const server = http.createServer(app);
+  // A large project can take longer than five minutes on a slow line, which is where Node would give up.
+  server.requestTimeout = 60 * 60_000;
   const wss = attachWebSockets(server, core, auth);
   await new Promise<void>((resolve) => server.listen(config.port, config.host, resolve));
   const addr = server.address();

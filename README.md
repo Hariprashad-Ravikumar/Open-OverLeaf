@@ -302,6 +302,7 @@ Set these as environment variables (or the matching `bin/open-overleaf.js` flags
 | `OPEN_OVERLEAF_GUESTS`                                                   | `true`             | `0` turns off links that need no account; the admin can also do that in the app    |
 | `OPEN_OVERLEAF_COMPILE_TIMEOUT`                                          | `240`              | Seconds before a compile is stopped                                                |
 | `OPEN_OVERLEAF_MAX_UPLOAD_MB`                                            | `50`               | Largest file upload                                                                |
+| `OPEN_OVERLEAF_MAX_IMPORT_MB`                                            | `500`              | Largest zip that becomes a project                                                 |
 | `OPEN_OVERLEAF_SNAPSHOT_MINUTES`                                         | `5`                | How often history saves a version while people edit                                |
 | `OPEN_OVERLEAF_SHELL_ESCAPE`                                             | `false`            | Allow `\write18` and project `latexmkrc` files. Only for trusted users             |
 | `OPEN_OVERLEAF_SECURE_COOKIES`                                           | `false`            | Set when Open-OverLeaf runs behind HTTPS                                           |

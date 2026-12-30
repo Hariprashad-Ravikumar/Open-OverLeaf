@@ -23,6 +23,8 @@ export interface Config {
   compileTimeout: number;
   /** Largest upload in bytes. */
   maxUpload: number;
+  /** Largest zip that becomes a project, in bytes. */
+  maxImport: number;
   /** Minutes between automatic history snapshots while a project is being edited. */
   snapshotMinutes: number;
   /** Pass -shell-escape to TeX. Off by default because it lets documents run programs. */
@@ -46,6 +48,7 @@ export interface Config {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const maxUpload = int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024;
   return {
     host: env.OPEN_OVERLEAF_HOST ?? '127.0.0.1',
     port: int(env.OPEN_OVERLEAF_PORT ?? env.PORT, 3210),
@@ -53,7 +56,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowSignup: bool(env.OPEN_OVERLEAF_ALLOW_SIGNUP, false),
     guests: bool(env.OPEN_OVERLEAF_GUESTS, true),
     compileTimeout: int(env.OPEN_OVERLEAF_COMPILE_TIMEOUT, 240),
-    maxUpload: int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024,
+    maxUpload,
+    // Whoever raised only the other one before this one existed still gets what they asked for.
+    maxImport: Math.max(maxUpload, int(env.OPEN_OVERLEAF_MAX_IMPORT_MB, 500) * 1024 * 1024),
     snapshotMinutes: int(env.OPEN_OVERLEAF_SNAPSHOT_MINUTES, 5),
     shellEscape: bool(env.OPEN_OVERLEAF_SHELL_ESCAPE, false),
     secureCookies: bool(env.OPEN_OVERLEAF_SECURE_COOKIES, false),

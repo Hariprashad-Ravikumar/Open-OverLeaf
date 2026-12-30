@@ -11,6 +11,7 @@ import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
 import { fileName as safeName, HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { textOf } from '../../shared/encoding.js';
+import { tooLarge, type UploadLimits } from '../../shared/uploads.js';
 import { bareName, guestName, keepMentions, mentionedIn } from '../../shared/people.js';
 import { diskTrouble } from './fsutil.js';
 import { detectTex } from './compile.js';
@@ -116,6 +117,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const json = express.json({ limit: '5mb' });
   const raw = express.raw({ type: () => true, limit: config.maxUpload });
 
+  const limits: UploadLimits = { file: config.maxUpload, project: config.maxImport };
+
   let texInfo: Awaited<ReturnType<typeof detectTex>> | null = null;
   const tex = async () => (texInfo ??= await detectTex());
 
@@ -131,6 +134,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       signedIn: !!req.user,
       tex: { ...(await tex()), latexdiff: hasLatexdiff(), pandoc: hasPandoc() },
       sandboxed: core.sandboxed,
+      limits,
     })),
   );
 
@@ -393,10 +397,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.post(
     '/api/projects/import-zip',
     requireUser,
-    raw,
     h(async (req) => {
-      if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the zip file as the request body');
-      const p = await core.importZip(req.user!, String(req.query.name ?? 'Imported project'), req.body);
+      const refusal = tooLarge(req.originalUrl, Number(req.get('content-length')) || 0, limits);
+      if (refusal) {
+        // A browser reads the answer only after it has sent everything.
+        await new Promise<void>((done) => void req.on('end', done).on('close', done).resume());
+        throw new HttpError(413, refusal);
+      }
+      const p = await core.importZip(req.user!, String(req.query.name ?? 'Imported project'), req);
       return { id: p.id, main: p.main_file, compiler: p.compiler };
     }),
   );
@@ -1303,7 +1311,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
     const { code } = error as { code?: string };
     const err =
       code === 'ENAMETOOLONG'
@@ -1325,7 +1333,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     const { type, limit } = err as { type?: string; limit?: number };
     const message =
       type === 'entity.too.large' && limit === config.maxUpload
-        ? `That file is larger than this server takes, which is ${Math.round(limit / 1024 / 1024)} MB. Whoever runs it can raise OPEN_OVERLEAF_MAX_UPLOAD_MB.`
+        ? tooLarge(req.originalUrl, null, limits)
         : err instanceof Error
           ? err.message
           : 'Something went wrong';

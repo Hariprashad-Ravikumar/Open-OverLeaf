@@ -1,5 +1,16 @@
 import type { symbolsOf } from '../../shared/project';
+import { tooLarge, type UploadLimits } from '../../shared/uploads';
 import type { WordGoal } from '../../shared/words';
+
+/** What the server takes at most, once it has said so. */
+let limits: UploadLimits | undefined;
+export const setLimits = (l: UploadLimits | undefined) => void (limits = l);
+
+/** Throws before anything is sent when it would be refused for its size anyway. */
+export function checkSize(url: string, size: number) {
+  const why = tooLarge(url, size, limits);
+  if (why) throw new ApiError(why, 413);
+}
 
 export class ApiError extends Error {
   constructor(
@@ -17,6 +28,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
     if (opts.raw) {
       headers['Content-Type'] = 'application/octet-stream';
       payload = body as BodyInit;
+      checkSize(url, body instanceof Blob ? body.size : ((body as Uint8Array).byteLength ?? 0));
     } else {
       headers['Content-Type'] = 'application/json';
       payload = JSON.stringify(body);
@@ -78,6 +90,8 @@ export interface Status {
   guests?: boolean;
   signedIn: boolean;
   sandboxed: boolean;
+  /** Missing in the edition without a server, which takes what the browser has room for. */
+  limits?: UploadLimits;
   tex: { latexmk: boolean; synctex: boolean; latexdiff?: boolean; pandoc?: boolean; engines: Record<string, boolean>; version: string | null };
 }
 
