@@ -1,0 +1,207 @@
+/* Read: the pages on the desk with their remarks beside them, and what lies over a page. */
+.page-notes {
+  position: relative;
+  flex: none;
+}
+.read-pane .note-card {
+  font-size: 14px;
+  cursor: default;
+}
+.read-pane .note-card.active {
+  border-left-width: 3px;
+  padding-left: 11px;
+}
+.read-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.read-by {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.read-short {
+  display: none;
+}
+@container pdf (max-width: 640px) {
+  .read-long {
+    display: none;
+  }
+  .read-short {
+    display: inline;
+  }
+}
+/* A link has no box of its own: the paper decides how it looks. */
+.page-link {
+  position: absolute;
+  z-index: 2;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: none;
+}
+.page-link:hover:not(:disabled) {
+  background: rgba(29, 86, 184, 0.12);
+}
+.page-mark {
+  position: absolute;
+  z-index: 1;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  mix-blend-mode: multiply;
+}
+/* The page is white in both themes, so these are the colors for paper. */
+.page-mark.comment,
+.page-mark.comment:hover:not(:disabled) {
+  background: rgba(236, 184, 20, 0.3);
+  box-shadow: inset 0 -1.5px 0 #946c00;
+}
+.page-mark.insert,
+.page-mark.insert:hover:not(:disabled) {
+  background: rgba(11, 107, 58, 0.06);
+  box-shadow: inset 0 -2px 0 #0b6b3a;
+}
+.page-mark.delete,
+.page-mark.delete:hover:not(:disabled) {
+  background: rgba(176, 42, 32, 0.08);
+  box-shadow: inset -2px 0 0 #b02a20;
+}
+.page-mark.beside {
+  border-radius: 2px;
+  box-shadow: none !important;
+}
+.page-mark.beside.comment {
+  background: #946c00 !important;
+}
+.page-mark.beside.insert {
+  background: #0b6b3a !important;
+}
+.page-mark.beside.delete {
+  background: #b02a20 !important;
+}
+.page-mark.on.comment {
+  background: rgba(236, 184, 20, 0.5) !important;
+}
+.page-mark.on.insert {
+  background: rgba(11, 107, 58, 0.18) !important;
+}
+.page-mark.on.delete {
+  background: rgba(176, 42, 32, 0.2) !important;
+}
+.pdf-viewer.inverted .page-mark {
+  mix-blend-mode: screen;
+}
+.page-pop {
+  position: absolute;
+  z-index: 4;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow-pop);
+}
+.page-tools {
+  display: flex;
+  padding: 3px;
+  max-width: 100%;
+}
+.page-tools button.ghost {
+  color: var(--ink);
+  font-size: 13px;
+}
+.page-tools.low {
+  position: fixed;
+  inset: auto 12px calc(66px + env(safe-area-inset-bottom));
+  justify-content: center;
+}
+.page-pop.pencil {
+  left: 8px;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  color: var(--ink-2);
+}
+.page-note {
+  right: 12px;
+  width: min(320px, calc(100% - 24px));
+  padding: 12px 12px 8px;
+}
+.source-field {
+  font: 13px/1.6 var(--mono);
+  min-height: 72px;
+  resize: vertical;
+  display: block;
+}
+.page-tab {
+  height: 100dvh;
+  display: flex;
+  background: var(--canvas);
+  container: pdf / inline-size;
+}
+.page-tab .pdf-toolbar .small {
+  white-space: nowrap;
+}
+.present {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  cursor: none;
+  outline: none;
+}
+.present:has(.present-hint) {
+  cursor: default;
+}
+.present canvas {
+  background: #fff;
+}
+.present-hint {
+  position: absolute;
+  bottom: 24px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--r-m);
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+}
+.sheet {
+  position: fixed;
+  inset: auto 0 calc(54px + env(safe-area-inset-bottom));
+  z-index: 30;
+  max-height: 62dvh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 48px 12px 16px;
+  background: var(--surface);
+  border-radius: 14px 14px 0 0;
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
+.sheet .note-card {
+  font-size: 15px;
+}
+.sheet-close {
+  position: absolute !important;
+  top: 8px;
+  right: 8px;
+}
+.sheet:has(.panel-head) {
+  padding: 4px 0 0;
+}
+/* The list has a way back of its own. */
+.sheet:has(.panel-head) .sheet-close {
+  display: none;
+}

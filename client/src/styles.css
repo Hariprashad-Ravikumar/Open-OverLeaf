@@ -6,6 +6,8 @@
 @import './styles/pages.css';
 @import './styles/shell.css';
 @import './styles/panels.css';
+@import './styles/notes.css';
+@import './styles/page.css';
 @import './styles/references.css';
 @import './styles/visual.css';
 @import './styles/table.css';

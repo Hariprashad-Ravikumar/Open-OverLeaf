@@ -1,0 +1,270 @@
+/* Remarks and suggestions: beside the source, beside the page, and in one list. */
+.note-card {
+  position: relative;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--comment-line);
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+}
+.note-card.suggestion {
+  border-left-color: var(--green-solid);
+}
+.note-card.resolved {
+  opacity: 0.75;
+}
+.note-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 1px;
+}
+.note-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 22px;
+}
+.note-head b {
+  font-weight: 600;
+}
+.note-head .small {
+  font-size: 12px;
+}
+.note-head .icon-btn,
+.note-head .link {
+  margin-left: auto;
+  align-self: center;
+}
+.note-head .icon-btn {
+  opacity: 0;
+}
+.note-message:hover .icon-btn,
+.note-head .icon-btn:focus-visible {
+  opacity: 1;
+}
+.note-message + .note-message {
+  margin-top: 8px;
+}
+.note-change {
+  overflow-wrap: anywhere;
+}
+.note-change del {
+  color: var(--red);
+  text-decoration-thickness: 1.5px;
+}
+.note-change ins {
+  color: var(--green);
+  text-decoration: underline 1.5px;
+  text-underline-offset: 3px;
+}
+.note-card blockquote {
+  margin: 2px 0 6px;
+}
+.note-place {
+  display: block !important;
+  font-size: 12px;
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.note-answer {
+  margin-top: 8px;
+}
+.note-answer textarea,
+.note-card.new textarea {
+  min-height: 0;
+  font-size: 13px;
+  display: block;
+}
+.note-actions {
+  display: flex;
+  gap: 2px;
+  margin: 4px 0 0 -8px;
+  min-height: 28px;
+}
+.note-actions button {
+  padding: 3px 8px;
+}
+.note-actions button.ghost {
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+.note-actions button:not(.ghost) {
+  margin-left: 8px;
+}
+.note-error {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0;
+  color: var(--red);
+}
+.note-error .icon {
+  margin-top: 2px;
+}
+.note-stack {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.note-stack > li {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+/* ------------------------------------------------------------------ beside the source */
+.cm-scroller > .cm-notes {
+  position: sticky;
+  right: 0;
+  z-index: 3;
+  flex: none;
+  align-self: stretch;
+  background: var(--surface);
+  font: 450 13px/1.45 var(--sans);
+  color: var(--ink);
+  cursor: default;
+}
+.cm-notes.wide {
+  padding: 0 12px 0 8px;
+}
+.all-notes {
+  position: absolute !important;
+  top: 0;
+  right: 12px;
+  z-index: 1;
+  font-size: 12px !important;
+  background: var(--surface) !important;
+  padding-left: 8px !important;
+}
+.note-line {
+  width: 100%;
+  min-height: 28px;
+  height: 28px;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0 4px 0 12px;
+  border: none;
+  border-left: 2px solid var(--comment-line);
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ink-2);
+  overflow: hidden;
+}
+.note-line.suggestion {
+  border-left-color: var(--green-solid);
+}
+.note-line b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.note-line > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-line:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--comment-line);
+}
+.note-line.suggestion:hover:not(:disabled) {
+  border-color: var(--green-solid);
+}
+.note-marks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.note-marks li {
+  position: absolute;
+  left: 1px;
+}
+.note-mark {
+  width: 28px;
+  min-height: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--comment-line);
+  font-size: 12px;
+  font-weight: 600;
+}
+.note-mark.suggestion {
+  color: var(--green);
+}
+.note-mark.on {
+  background: var(--accent-soft);
+}
+.note-pop {
+  position: absolute;
+  right: 4px;
+  width: 300px;
+  padding: 12px 12px 8px;
+  background: var(--surface);
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow-pop);
+}
+
+/* ------------------------------------------------------------------ all of them */
+.note-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+.note-filters select {
+  min-height: 28px;
+  padding: 3px 24px 3px 8px;
+  font-size: 13px;
+}
+.note-filters label.check {
+  margin: 0;
+  align-items: center;
+}
+.all-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 6px 14px 24px;
+}
+.all-notes-list > * {
+  flex-shrink: 0;
+}
+.all-notes-list .note-card.active::before {
+  content: '';
+  position: absolute;
+  inset: -6px -8px -6px 0;
+  background: var(--hover);
+  z-index: -1;
+}
+.settle-all {
+  margin: 0;
+}
+.settle-all button {
+  flex: 1;
+}
+.other-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.other-files p {
+  margin: 8px 0 2px;
+}
+blockquote {
+  margin: 0 0 8px;
+  padding: 1px 0 1px 9px;
+  border-left: 3px solid var(--comment-line);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
