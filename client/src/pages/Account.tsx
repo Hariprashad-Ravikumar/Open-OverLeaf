@@ -78,7 +78,7 @@ export function AccountPage({ session }: { session: Session }) {
             <dt>Compiles</dt>
             <dd>
               {status.sandboxed
-                ? 'Each one is confined to its own paper. A document cannot read other papers or files of the server.'
+                ? 'Each one is confined to its own project. A document cannot read other projects or files of the server.'
                 : 'They are not confined on this system, so share this server only with people you trust.'}
             </dd>
           </dl>
@@ -144,7 +144,7 @@ function GitHub({ session }: { session: Session }) {
     }
   };
   return (
-    <Part title="GitHub" lead="Push papers to repositories and pull what co-authors changed there.">
+    <Part title="GitHub" lead="Push projects to repositories and pull what co-authors changed there.">
       {user.hasGithubToken ? (
         <div className="row wrap">
           <span>
@@ -186,7 +186,7 @@ function GitHub({ session }: { session: Session }) {
         </>
       )}
       <p className="muted">
-        Any other git server works too. Link a paper with an SSH address, and Open-OverLeaf uses the SSH keys of the account that this server runs under.
+        Any other git server works too. Link a project with an SSH address, and Open-OverLeaf uses the SSH keys of the account that this server runs under.
       </p>
     </Part>
   );
@@ -285,7 +285,7 @@ function Tokens() {
           <Icon name="plus" /> Make a token
         </button>
       </div>
-      <p className="muted">The addresses to use it with are in a paper's menu, under "Work in your own tools".</p>
+      <p className="muted">The addresses to use it with are in a project's menu, under "Work in your own tools".</p>
     </Part>
   );
 }
@@ -356,7 +356,7 @@ function People({ session }: { session: Session }) {
   const remove = async (u: User) => {
     const ok = await askFirst({
       title: u.guest ? `Remove ${u.name}?` : `Delete ${u.name}'s account?`,
-      body: u.guest ? 'Their remarks and chat messages are deleted too.' : 'Every paper they own is deleted too.',
+      body: u.guest ? 'Their comments and chat messages are deleted too.' : 'Every project they own is deleted too.',
       action: u.guest ? 'Remove guest' : 'Delete account',
       danger: true,
     });
@@ -372,7 +372,7 @@ function People({ session }: { session: Session }) {
       </label>
       <label className="check">
         <input type="checkbox" checked={allow.guests} onChange={(e) => void change({ guests: e.target.checked })} />
-        Owners may make links that need no account. Guests can read, remark and suggest in that one paper. Turning this off ends their access.
+        Owners may make links that need no account. Guests can read, comment and suggest in that one project. Turning this off ends their access.
       </label>
       {wait}
       {users && (

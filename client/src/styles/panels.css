@@ -113,7 +113,8 @@ button.fold:focus-visible::after {
   background: none;
   text-align: left;
   white-space: normal;
-  font: var(--serif-weight) 16px/1.3 var(--serif);
+  /* A line as high as the button leaves for it, so that numbers and titles stand on one line. */
+  font: var(--serif-weight) 16px/22px var(--serif);
   color: var(--ink);
 }
 .toc-line:hover:not(:disabled) {
@@ -129,7 +130,7 @@ button.fold:focus-visible::after {
 }
 .toc-title {
   overflow-wrap: anywhere;
-  text-wrap: balance;
+  text-wrap: wrap;
 }
 .toc-title .katex {
   font-size: 1em;
@@ -168,15 +169,21 @@ button.fold:focus-visible::after {
   color: var(--amber);
 }
 .column-tools {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 0 2px;
   padding: 6px 8px;
   border-top: 1px solid var(--line);
   margin: 0;
   flex-shrink: 0;
 }
+@container side (min-width: 340px) {
+  .column-tools {
+    grid-template-columns: repeat(4, auto);
+  }
+}
 .column-tools button {
+  justify-content: flex-start;
   font-size: 13px;
   font-weight: 450;
   padding: 3px 7px;
@@ -463,8 +470,10 @@ mark {
   padding: 5px 8px;
   border-radius: var(--r-s);
 }
+/* A bar beside it, since the grey alone is easy to miss. */
 .palette-item[aria-selected='true'] {
   background: var(--pressed);
+  box-shadow: inset 3px 0 0 var(--accent);
   color: var(--ink);
 }
 .palette-note {

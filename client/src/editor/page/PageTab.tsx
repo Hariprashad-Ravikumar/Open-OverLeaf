@@ -51,6 +51,7 @@ export function PageTab({ projectId }: { projectId: string }) {
   return (
     <main className="page-tab">
       <PdfViewer
+        maxWidth={900}
         url={build ? `/api/projects/${projectId}/output.pdf?build=${build}` : null}
         dark={theme === 'dark'}
         busy={running}

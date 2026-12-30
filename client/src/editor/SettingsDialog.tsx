@@ -45,7 +45,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Mod+K', 'Open a file or run a command'],
       ['Mod+Shift+F', 'Search the whole project'],
       ['Mod+Enter', 'Compile'],
-      [isMac ? 'Ctrl+1' : 'Alt+1', 'Write, and 2 to 4 for Read, History and Submit'],
+      [`${isMac ? 'Ctrl' : 'Alt'}+1 to 4`, 'Write, Read, History, Submit'],
       ['Ctrl+\\', 'Show or hide the contents and files'],
       ['Mod+Shift+Enter', 'Focus on the text, Escape to leave'],
       ['F6', 'Move between the parts of the screen'],

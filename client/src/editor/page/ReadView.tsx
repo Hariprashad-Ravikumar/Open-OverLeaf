@@ -174,6 +174,7 @@ export function ReadView(p: Props) {
     const items: { id: string; want: number; note: Note | null }[] = open.map((n) => ({ id: n.id, want: boxTop(n.boxes, tops, scale) ?? 0, note: n }));
     if (making) items.push({ id: 'making', want: making.at ? (tops[making.at.page - 1] ?? 0) + Math.max(0, making.at.y - 8) * scale : 0, note: null });
     items.sort((a, b) => a.want - b.want);
+    if (!items.length) return <p className="read-none">No comments yet. {mayRemark && 'Select words on the page to leave one.'}</p>;
     return (
       <Stack items={items} active={making ? 'making' : active} gap={20} label="Notes on the paper">
         {({ note }) => (note ? card(note) : makingCard)}
@@ -273,12 +274,14 @@ export function ReadView(p: Props) {
         onLaid={(n, l) => (l ? laid.current.set(n, l) : laid.current.delete(n))}
         onPoint={onPoint}
         covered={log}
-        cover={log && <LogPanel projectId={projectId} result={c.result} onJump={p.onOpen} onClearCache={c.clean} onClose={() => c.setLogs(false)} />}
+        onUncover={() => c.setLogs(false)}
+        cover={log && <LogPanel projectId={projectId} result={c.result} onJump={p.onOpen} onClearCache={c.clean} />}
         beside={narrow ? null : { room: COLUMN, draw }}
         over={over}
         above={
           hint && mayRemark ? (
-            <p className="read-hint">
+            // In the middle of the pages, which have the notes beside them.
+            <p className="read-hint" style={{ marginRight: narrow ? 0 : COLUMN }}>
               Select any words on the page to leave a remark.
               <button className="icon-btn tiny" onClick={() => setHint(false)} aria-label="Hide this hint">
                 <Icon name="close" size={13} />

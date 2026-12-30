@@ -4,7 +4,6 @@ import { Icon, Spinner } from '../components/ui';
 import { Reply } from '../reply/Reply';
 import type { FullReport } from '../../../shared/report';
 import { usePersisted } from './hooks';
-import { Switch } from './SettingsDialog';
 import { ANY_JOURNAL, lengths, packText, packUrl, sortReport, verdict, type Journal, type Row } from './submission';
 
 export type SubmitPart = 'check' | 'reply';
@@ -129,9 +128,8 @@ function Report({ projectId, report, onOpen, children }: { projectId: string; re
       </header>
 
       <section className="journal" aria-label="What the journal asks for">
-        <label className="journal-blind">
-          <Switch on={blind} label="Hide who wrote it" onChange={(on) => set({ blind: on })} />
-          <span>Hide who wrote it</span>
+        <label className="check">
+          <input type="checkbox" checked={blind} onChange={(e) => set({ blind: e.target.checked })} /> Hide who wrote it
         </label>
         <label>
           Pages at most
@@ -172,7 +170,7 @@ function Report({ projectId, report, onOpen, children }: { projectId: string; re
             {!blind && (
               <div className="submit-options">
                 <label className="check">
-                  <input type="checkbox" checked={!comments} onChange={(e) => setComments(!e.target.checked)} /> Take out the comments
+                  <input type="checkbox" checked={!comments} onChange={(e) => setComments(!e.target.checked)} /> Take out the LaTeX comments
                 </label>
                 {report.unused.length > 0 && (
                   <label className="check" title={report.unused.join('\n')}>

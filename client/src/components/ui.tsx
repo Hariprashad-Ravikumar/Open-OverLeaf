@@ -136,7 +136,7 @@ export function Modal({
   useEffect(() => {
     const box = ref.current!;
     if (!box.contains(document.activeElement))
-      (box.querySelector<HTMLElement>('.modal-body input, .modal-body textarea, .modal-body select, footer button.primary') ?? box).focus();
+      (box.querySelector<HTMLElement>('.modal-body input:not([readonly]), .modal-body textarea, .modal-body select, footer button.primary') ?? box).focus();
     const onKey = (e: KeyboardEvent) => {
       // Only the dialog on top answers.
       const all = document.querySelectorAll('.modal');

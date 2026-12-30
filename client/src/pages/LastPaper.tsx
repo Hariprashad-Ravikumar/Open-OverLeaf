@@ -10,14 +10,15 @@ export function LastPaper({ p }: { p: DeskPaper }) {
   const writes = p.role === 'owner' || p.role === 'editor';
   const compiled = compileSays(p);
   const size = length(p);
-  const others = withWhom(p);
+  // Those who are in it now stand in the line above.
+  const others = p.people.length >= p.others && p.people.every((x) => p.here.some((h) => h.id === x.id)) ? '' : withWhom(p);
   const open = waits(p);
   return (
-    <section className="last-paper" aria-label="The paper you were last in">
+    <section className="last-paper" aria-label="The project you were last in">
       <Sheet p={p} now />
       <div className="last-text">
         <p className="last-when">
-          {p.visitedAt ? `Last open ${timeAgo(p.visitedAt)}` : `Last edited ${timeAgo(p.updatedAt)}`}
+          {p.visitedAt ? `Last opened ${timeAgo(p.visitedAt)}` : `Last edited ${timeAgo(p.updatedAt)}`}
           {p.here.length > 0 && (
             <span className="last-here">
               {nameList(
@@ -49,7 +50,7 @@ export function LastPaper({ p }: { p: DeskPaper }) {
         </ul>
         <div className="last-go">
           {writes && (
-            <Link to={`/project/${p.id}`} className="button">
+            <Link to={`/project/${p.id}`} className="button primary">
               Carry on writing
             </Link>
           )}

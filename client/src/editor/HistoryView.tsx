@@ -126,7 +126,7 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
                 <h2>{nameOf(sel)}</h2>
                 <p className="muted small">
                   {sel.name && `${moment(sel)}. `}
-                  {about(sel).who}, {about(sel).what}
+                  {about(sel).says}
                   {sel === newest && '. This is the paper as it is now.'}
                 </p>
               </div>
@@ -285,7 +285,7 @@ function Timeline({ shown, all, error, named, sel, other, onPick, onRead, onRetr
               {day}
             </div>
             {entries.map((e) => {
-              const { who, what } = about(e);
+              const { who, what, says } = about(e);
               return (
                 <button
                   key={e.sha}
@@ -297,12 +297,13 @@ function Timeline({ shown, all, error, named, sel, other, onPick, onRead, onRetr
                   onClick={() => (onPick(e), onRead())}
                 >
                   {e.name && <span className="version-name">{e.name}</span>}
-                  <span className="history-line" title={`${who}, ${what}`}>
+                  <span className="history-line" title={says}>
                     <span className="time">{clock(e.time)}</span>
-                    {who}, {what}
+                    {what}
                   </span>
                   {e.kind === 'commit' && <span className="kind">Git</span>}
                   {e.sha === other && <span className="kind">compared</span>}
+                  <span className="history-who">{who}</span>
                 </button>
               );
             })}

@@ -11,7 +11,7 @@ interface Template {
   group: string;
 }
 
-export function NewPaper({ template, onClose, title = 'New paper', onBack }: { template: string; onClose: () => void; title?: string; onBack?: () => void }) {
+export function NewPaper({ template, onClose, title = 'New project', onBack }: { template: string; onClose: () => void; title?: string; onBack?: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const create = async () => {
@@ -44,7 +44,7 @@ export function NewPaper({ template, onClose, title = 'New paper', onBack }: { t
       }
     >
       <label>
-        Name of the paper
+        Name of the project
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="My paper" onKeyDown={(e) => e.key === 'Enter' && create()} />
       </label>
     </Modal>
@@ -58,7 +58,7 @@ export function Templates({ onClose }: { onClose: () => void }) {
   const [chosen, setChosen] = useState<Template | null>(null);
   const load = () => (setError(null), get<Template[]>('/api/templates').then(setTemplates, (e: Error) => setError(e.message)));
   useEffect(() => void load(), []);
-  if (chosen) return <NewPaper template={chosen.id} title={`New paper: ${chosen.name}`} onClose={onClose} onBack={() => setChosen(null)} />;
+  if (chosen) return <NewPaper template={chosen.id} title={`New project: ${chosen.name}`} onClose={onClose} onBack={() => setChosen(null)} />;
   const groups = [...new Set(templates?.map((t) => t.group))];
   return (
     <Modal title="Start from a template" onClose={onClose} wide className="templates">
@@ -138,7 +138,7 @@ export function ImportGit({ session, onClose }: { session: Session; onClose: () 
         </>
       }
     >
-      <p className="muted">The new paper stays linked to the repository, so you can pull your co-authors' changes and push yours.</p>
+      <p className="muted">The new project stays linked to the repository, so you can pull your co-authors' changes and push yours.</p>
       <label>
         Repository
         <input value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={onEnter} placeholder="owner/repo, or any git URL" />

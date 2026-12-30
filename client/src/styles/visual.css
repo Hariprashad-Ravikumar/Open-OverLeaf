@@ -17,6 +17,10 @@
 .cm-visual .cm-line span {
   color: inherit;
 }
+.cm-visual .cm-line .cm-suggested,
+.cm-visual .cm-line .cm-suggested span {
+  color: var(--green);
+}
 .cm-visual .cm-line .v-comment,
 .cm-visual .cm-line .v-comment span {
   color: var(--ink-3);
@@ -106,7 +110,7 @@
   font-weight: 600;
 }
 .v-title-by {
-  font-size: 1.2em;
+  font-size: 1em;
   margin-top: 12px;
 }
 .v-env {
@@ -115,6 +119,10 @@
   color: var(--ink-3);
   min-height: 6px;
   line-height: 1.6;
+}
+/* As far in as the lines of the text. */
+.cm-visual .v-env:not(.v-auto) {
+  padding-left: 6px;
 }
 .v-env-end {
   height: 6px;
@@ -139,6 +147,10 @@
 }
 .v-math-block .katex-display {
   margin: 0;
+}
+/* Its letters are drawn like those of the text, so they have the same size. */
+.cm-visual .katex {
+  font-size: 1em;
 }
 .cm-visual .v-li {
   padding-left: 1.7em;

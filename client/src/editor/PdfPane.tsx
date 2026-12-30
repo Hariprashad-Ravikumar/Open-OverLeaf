@@ -23,10 +23,29 @@ export function useCompileText(c: Compiling): { text: string; kind: string } {
   return compileSays(c, seconds);
 }
 
+/**
+ * What a screen reader says about the compiles: something new, or the answer to someone who pressed Compile. While a mistake
+ * stands, the paper compiles after every pause in the typing, and hearing about it each time would drown the text.
+ */
+function useSpoken(c: Compiling, text: string): string {
+  const [said, setSaid] = useState('');
+  const was = useRef<{ outcome: string; asked: number }>({ outcome: 'success', asked: 0 });
+  useEffect(() => {
+    if (c.running && c.asked !== was.current.asked) setSaid('');
+    if (c.running || !c.result) return;
+    const first = problemsOf(c.result.entries).errors[0];
+    const outcome = first ? plain(first) : c.result.status;
+    const news = outcome !== was.current.outcome || c.asked !== was.current.asked;
+    was.current = { outcome, asked: c.asked };
+    if (news) setSaid([c.result.pdf ? '' : 'No PDF', text, first && `${plain(first)}${first.line ? `, line ${first.line}` : ''}`].filter(Boolean).join('. '));
+  }, [c.running, c.result]);
+  return said;
+}
+
 interface MenuProps {
   projectId: string;
   build: { build: string; mine: boolean } | null;
-  /** Whether the server can make a PDF with the remarks in it. */
+  /** Whether the server can make a PDF with the comments in it. */
   withNotes: boolean;
   close: () => void;
   onPresent: () => void;
@@ -42,7 +61,7 @@ export function PagesMenu({ projectId, build, withNotes, close, onPresent }: Men
       </a>
       {withNotes && (
         <a href={`${base}/notes.pdf`} onClick={close}>
-          <Icon name="comment" /> Download the PDF with the remarks
+          <Icon name="comment" /> Download the PDF with the comments
         </a>
       )}
       {__BROWSER_EDITION__ ? (
@@ -63,6 +82,8 @@ export function PagesMenu({ projectId, build, withNotes, close, onPresent }: Men
 
 interface Props {
   projectId: string;
+  /** The open file, which shows its own errors beside their lines. */
+  file: string | null;
   compiling: Compiling;
   onJump: (file: string, line: number) => void;
   onExplain?: (e: LogEntry) => void;
@@ -86,9 +107,16 @@ export function PdfPane(p: Props) {
   const pdf = useRef<Pdf | null>(null);
   const present = usePresent(p.present, p.onPresenting, pdf, setShowing);
   const { errors } = problemsOf(c.result?.entries);
-  const [hidden, setHidden] = useState<string | null>(null);
   const says = useCompileText(c);
+  const spoken = useSpoken(c, says.text);
   const first = errors[0];
+  /** One that someone put away stays away until TeX says something else. */
+  const message = first && `${plain(first)} ${first.file} ${first.line}`;
+  const [hidden, setHidden] = useState<string | null>(null);
+  useEffect(() => {
+    if (c.result && !message) setHidden(null);
+  }, [c.result]);
+  const beside = first?.line && first.file === p.file;
   const url = c.pdf && `/api/projects/${p.projectId}/output.pdf?build=${c.pdf.build}${c.pdf.mine ? '&part=1' : ''}`;
 
   const end = (
@@ -101,9 +129,8 @@ export function PdfPane(p: Props) {
       >
         {says.text}
       </button>
-      {/* The seconds of a long compile are not worth hearing one by one. */}
       <span role="status" className="visually-hidden">
-        {c.running ? '' : c.result?.pdf === false ? `No PDF. ${says.text}` : says.text}
+        {spoken}
       </span>
       <div className={`compile-group ${!c.auto && c.stale && !c.running ? 'due' : ''}`}>
         <button
@@ -142,26 +169,21 @@ export function PdfPane(p: Props) {
         busy={c.running}
         onFirstPage={p.onFirstPage}
         covered={c.logs}
+        onUncover={() => c.setLogs(false)}
         cover={
           c.logs ? (
-            <LogPanel
-              projectId={p.projectId}
-              result={c.result}
-              onExplain={p.onExplain}
-              onJump={p.onJump}
-              onClearCache={c.clean}
-              onClose={() => c.setLogs(false)}
-            />
-          ) : first && !c.running && hidden !== c.result!.buildId ? (
-            <div className="error-strip" role="alert">
+            <LogPanel projectId={p.projectId} result={c.result} onExplain={p.onExplain} onJump={p.onJump} onClearCache={c.clean} />
+          ) : first && hidden !== message ? (
+            <div className="error-strip">
               <Icon name="alert" size={16} />
               <div className="error-strip-text">
                 <b>{plain(first)}</b>
-                {first.hint && <span>{first.hint}</span>}
+                {first.hint && !beside && <span>{first.hint}</span>}
               </div>
               {first.file && first.line && (
                 <button className="small" onClick={() => p.onJump(first.file!, first.line!)}>
-                  {first.file}, line {first.line}
+                  Go to line {first.line}
+                  {!beside && ` in ${first.file}`}
                 </button>
               )}
               {errors.length > 1 && (
@@ -169,7 +191,7 @@ export function PdfPane(p: Props) {
                   All {errors.length}
                 </button>
               )}
-              <button className="icon-btn" onClick={() => setHidden(c.result!.buildId)} aria-label="Hide this message">
+              <button className="icon-btn" onClick={() => setHidden(message!)} aria-label="Hide this message">
                 <Icon name="close" size={14} />
               </button>
             </div>

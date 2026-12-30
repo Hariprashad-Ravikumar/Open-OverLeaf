@@ -87,7 +87,8 @@
   background: none;
   color: var(--ink-2);
   font-size: 14px;
-  font-weight: 450;
+  /* The same weight for the current one, or the words beside it would move. */
+  font-weight: 500;
 }
 .modes button:hover:not(:disabled) {
   background: none;
@@ -99,7 +100,11 @@
 }
 .modes button.on {
   color: var(--ink);
-  font-weight: 600;
+}
+/* Where the button for the column stands in the stages that have one. */
+.column-place {
+  width: 28px;
+  flex-shrink: 0;
 }
 /* The ink bar under the current stage. */
 .modes button.on::after {
@@ -269,6 +274,26 @@
 }
 .submit-view [aria-label='Close the reply'] {
   display: none;
+}
+
+/* While a project opens. */
+.opening-name {
+  width: 200px;
+  height: 18px;
+  margin-left: 8px;
+}
+.opening-column {
+  width: 232px;
+  padding: 12px 16px;
+  border-right: 1px solid var(--line);
+}
+.opening-sheet {
+  flex: 1;
+}
+@media (max-width: 759px) {
+  .left-column.opening-column {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------ focus */
@@ -600,12 +625,11 @@
 .cm-editor .cm-panel.cm-search br {
   display: none;
 }
-.cm-editor .cm-panel.cm-search .cm-textfield {
-  flex: 1 1 200px;
-  max-width: calc(100% - 200px);
-}
+/* Both fields end at the same place, with their buttons beside them. */
+.cm-editor .cm-panel.cm-search .cm-textfield,
 .cm-editor .cm-panel.cm-search .cm-textfield[name='replace'] {
-  flex-basis: calc(100% - 210px);
+  flex: 0 1 calc(100% - 250px);
+  max-width: none;
 }
 .cm-editor .cm-panel.cm-search label {
   order: 2;
@@ -617,7 +641,7 @@
 }
 .cm-editor .cm-textfield {
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-line);
   border-radius: var(--r-s);
   font-size: 13px;
   min-height: 28px;
@@ -644,14 +668,28 @@
   padding: 0 4px;
 }
 .cm-editor .cm-panel.cm-search [name='close'] {
-  top: 6px;
+  top: 7px;
   right: 8px;
-  font-size: 18px;
-  min-height: 26px;
-  width: 26px;
+  display: grid;
+  place-items: center;
+  font-size: 0;
+  min-height: 28px;
+  width: 28px;
   border: none;
+  border-radius: var(--r-s);
   background: none;
   color: var(--ink-2);
+}
+.cm-editor .cm-panel.cm-search [name='close']:hover {
+  background: var(--hover);
+}
+.cm-editor .cm-panel.cm-search [name='close']::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+    center / contain;
 }
 .math-preview {
   max-width: min(640px, 80vw);
@@ -835,6 +873,8 @@
   overflow-x: auto;
   scrollbar-width: none;
   flex: 1;
+  /* The row goes on: the last word fades out. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 .symbol-tabs button {
   border: none;
@@ -904,11 +944,6 @@
   text-align: center;
   font-size: 13px;
   border-radius: var(--r-s);
-  border-color: transparent;
-  background: var(--hover);
-}
-.pdf-pages input:hover {
-  border-color: var(--line-strong);
 }
 .pdf-zoom {
   display: flex;
@@ -952,11 +987,8 @@ button.compile-status.error:hover:not(:disabled) {
   flex-shrink: 0;
 }
 .compile-group button {
-  background: transparent;
+  background: var(--surface);
   border-color: var(--line-strong);
-}
-.compile-group button:hover:not(:disabled) {
-  background: var(--hover);
 }
 button.compile-btn {
   border-radius: var(--r-s) 0 0 var(--r-s);
@@ -1099,16 +1131,20 @@ button.compile-more {
   text-align: right;
   margin-right: 4px;
 }
+/* It lies over the foot of the page, so that a mistake never moves the page. */
 .error-strip {
+  position: absolute;
+  inset: auto 12px 12px;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 9px 8px 9px 14px;
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow-pop);
   background: var(--red-soft);
   color: var(--red);
   font-size: 13px;
-  flex-shrink: 0;
-  margin-bottom: 12px;
 }
 .error-strip-text {
   flex: 1;
@@ -1137,21 +1173,24 @@ button.compile-more {
   border-color: transparent;
   color: var(--red);
 }
-@container pdf (max-width: 440px) {
-  .pdf-find-btn {
-    display: none;
-  }
-}
+/* What goes first is what stands somewhere else too: the percentage has a menu, and More has the rest. */
 @container pdf (max-width: 560px) {
-  .pdf-pages .muted,
   .log-tabs .wide-only {
     display: none;
   }
 }
-@container pdf (max-width: 480px) {
+@container pdf (max-width: 520px) {
   .pdf-zoom .icon-btn {
     display: none;
   }
+}
+@container pdf (max-width: 440px) {
+  .pdf-find-btn,
+  .pdf-pages .muted {
+    display: none;
+  }
+}
+@container pdf (max-width: 480px) {
   .error-strip {
     flex-wrap: wrap;
   }

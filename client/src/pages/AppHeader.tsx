@@ -29,7 +29,7 @@ export function AppHeader({ session, children }: { session: Session; children?: 
             aria-haspopup="menu"
             aria-expanded={isOpen}
           >
-            <Avatar name={user.name} color="var(--accent)" size={26} />
+            <Avatar name={user.name} color={user.color ?? '#4f46e5'} size={26} />
             <Icon name="chevronDown" size={13} />
           </button>
         )}
@@ -48,7 +48,7 @@ export function AppHeader({ session, children }: { session: Session; children?: 
                     !user.guest ||
                     (await askFirst({
                       title: 'Sign out as a guest?',
-                      body: 'You can use the link again, but as a new guest. To keep your remarks as yours, make an account first.',
+                      body: 'You can use the link again, but as a new guest. To keep your comments as yours, make an account first.',
                       action: 'Sign out',
                     }));
                   if (!ok) return;

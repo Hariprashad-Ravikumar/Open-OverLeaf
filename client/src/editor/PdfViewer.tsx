@@ -34,6 +34,8 @@ interface Props {
   /** Goes over the pages: a message, or the whole log when `covered`. */
   cover?: ReactNode;
   covered?: boolean;
+  /** Puts away what covers the pages. */
+  onUncover?: () => void;
   /** A new PDF is being made. */
   busy?: boolean;
   /** Pages that fit the width don't grow wider than this. */
@@ -188,6 +190,11 @@ export function PdfViewer(p: Props) {
       }}
     >
       <div className="pdf-toolbar" role="toolbar" aria-label="Pages">
+        {covered && doc && p.onUncover && (
+          <button className="ghost small" onClick={() => (p.onUncover!(), scroller.current?.focus({ preventScroll: true }))}>
+            <Icon name="arrowLeft" size={14} /> Pages
+          </button>
+        )}
         {doc && !covered && (
           <>
             <div className="pdf-pages">

@@ -17,7 +17,7 @@ interface Props {
   others: Presence[];
   modes: Mode[];
   mode: Mode;
-  /** Open remarks and suggestions, shown beside Read. */
+  /** Open comments and suggestions, shown beside Read. */
   notes: number;
   phone: boolean;
   /** The menu that opens from the project's name. */
@@ -43,6 +43,7 @@ export function TopBar(p: Props) {
           <Logo size={24} />
           <span className="visually-hidden">All projects</span>
         </Link>
+        {!phone && p.column === undefined && <span className="column-place" aria-hidden />}
         {!phone && p.column !== undefined && (
           <button
             className="icon-btn"

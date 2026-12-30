@@ -8,19 +8,19 @@ interface Props {
   result: CompileResult | null;
   onJump: (file: string, line: number) => void;
   onClearCache: () => void;
-  onClose: () => void;
   /** Asks the model about an error; missing when no model is set up. */
   onExplain?: (e: LogEntry) => void;
 }
 
 type Tab = 'issues' | 'raw' | 'console';
 const TABS: [Tab, string][] = [
-  ['issues', 'Issues'],
+  ['issues', 'Problems'],
   ['raw', 'Raw log'],
   ['console', 'Compile output'],
 ];
 
-export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onExplain }: Props) {
+/** What TeX said about the last compile. The way back to the pages is in the bar above it. */
+export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }: Props) {
   const [tab, setTab] = useState<Tab>('issues');
   const [raw, setRaw] = useState<string | null>(null);
   const [showBoxes, setShowBoxes] = useState(false);
@@ -64,9 +64,6 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onE
         <div className="spacer" />
         <button className="ghost small" onClick={onClearCache} title="Delete build files and compile from scratch">
           <Icon name="restore" size={14} /> <span className="wide-only">Compile from scratch</span>
-        </button>
-        <button className="icon-btn" onClick={onClose} title="Back to the PDF" aria-label="Close the log">
-          <Icon name="close" />
         </button>
       </div>
       {tab === 'issues' && (

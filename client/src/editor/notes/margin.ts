@@ -107,8 +107,11 @@ export class NoteMargin {
     const box = view.scrollDOM.getBoundingClientRect();
     const gutters = view.scrollDOM.querySelector<HTMLElement>('.cm-gutters')?.offsetWidth ?? 0;
     const inner = view.scrollDOM.clientWidth;
+    // The visual editor has room around the text.
+    const css = getComputedStyle(view.contentDOM);
+    const pad = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0);
     // Nothing has a width before the first layout.
-    const room = inner ? inner - gutters - KEEP * view.defaultCharacterWidth - 16 : WIDE[1];
+    const room = inner ? inner - gutters - pad - KEEP * view.defaultCharacterWidth - 16 : WIDE[1];
     const zero = box.top - view.scrollDOM.scrollTop;
     const wants = anchors.map(({ id, from }) => {
       const seen = from >= view.viewport.from && from <= view.viewport.to ? view.coordsAtPos(from, 1) : null;

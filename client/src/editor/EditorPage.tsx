@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, get, patch, post, saveFile, type Comment, type LogEntry } from '../api';
 import { pictureOf, sendPicture } from '../firstpage';
 import { useHere } from '../live';
+import { TitlePage } from '../pages/TitlePage';
 import { navigate, useLocation } from '../router';
 import { heardWaiting } from '../components/WaitingList';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
@@ -40,6 +41,7 @@ import { Divider } from './shell/Divider';
 import { LeftColumn, type Panel, type Tool } from './shell/LeftColumn';
 import { PhoneBar } from './shell/PhoneBar';
 import { ProjectMenu } from './shell/ProjectMenu';
+import { Opening } from './shell/Opening';
 import { moveRegion } from './shell/regions';
 import { Sheet } from './shell/Sheet';
 import { StatusLine } from './shell/StatusLine';
@@ -477,7 +479,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       e.stopPropagation();
     };
     if (mod && !e.altKey && !e.shiftKey && (key === 'enter' || key === 's')) {
-      // In a remark, the same keys send it.
+      // In a comment, the same keys send it.
       if (key === 'enter' && (e.target as HTMLElement).closest?.('.note-card')) return;
       e.preventDefault();
       return void c.compile();
@@ -527,21 +529,16 @@ function Project({ projectId, session }: { projectId: string; session: Session }
 
   if (paper.loadError)
     return (
-      <div className="center-page">
-        <div className="empty">
-          <Icon name="alert" size={34} />
-          <b>This project could not be opened</b>
-          <p>{paper.loadError}</p>
-          <button onClick={() => navigate('/')}>Back to projects</button>
+      <TitlePage
+        title="This project could not be opened"
+        lead={/not found/i.test(paper.loadError) ? 'It may have been deleted, or it is not shared with the account you use here.' : paper.loadError}
+      >
+        <div className="auth-actions">
+          <button onClick={() => navigate('/')}>Back to your projects</button>
         </div>
-      </div>
+      </TitlePage>
     );
-  if (!project)
-    return (
-      <div className="center-page">
-        <Spinner size={22} />
-      </div>
-    );
+  if (!project) return <Opening />;
 
   // ------------------------------------------------------------ actions with a name
   const rename = async () => {
@@ -877,6 +874,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           />
           <PdfPane
             projectId={projectId}
+            file={file}
             compiling={c}
             onJump={goTo}
             onExplain={project.ai && !readOnly ? explainError : undefined}
@@ -1062,7 +1060,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         </Sheet>
       )}
       {phone && writes && draft && (
-        <Sheet label="New remark" onClose={dropDraft}>
+        <Sheet label="New comment" onClose={dropDraft}>
           <NewNote quote={draft.quote} tools={tools} busy={drafting} onSend={(body) => void sendDraft(body)} onCancel={dropDraft} />
         </Sheet>
       )}

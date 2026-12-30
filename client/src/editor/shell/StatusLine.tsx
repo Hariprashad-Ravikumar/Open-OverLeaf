@@ -43,7 +43,7 @@ export function StatusLine(p: Props) {
               {sayProblems(problems)}
             </button>
           ) : (
-            <span className="hide-s">No problems</span>
+            <span>No problems</span>
           ))}
         <nav className="trail" aria-label="Where you are">
           {p.trail.map((o) => (

@@ -72,7 +72,7 @@ export function commandsFor(h: CommandHost): Command[] {
   c('next-problem', 'alert', 'Go to the next problem', () => h.nextProblem(1), 'error warning', 'F8');
   c('jump', 'arrowRight', 'Show this line on the page', h.forward, 'synctex jump pdf');
   c('find', 'search', 'Search the whole project', () => h.panel('search'), 'find replace', 'Mod+Shift+F');
-  c('review', 'comment', 'All notes', () => h.panel('notes'), 'track changes review suggestions comments remarks');
+  c('review', 'comment', 'All notes', () => h.panel('notes'), 'track changes review suggestions comments remarks notes');
   c('next-note', 'comment', 'Go to the next note', () => h.nextNote(1), 'suggestion comment remark', 'F9');
   c('last-note', 'comment', 'Go to the note before', () => h.nextNote(-1), 'previous suggestion comment remark', 'Shift+F9');
   c('chat', 'chat', 'Show the chat', () => h.panel('chat'), 'message talk');
@@ -85,7 +85,8 @@ export function commandsFor(h: CommandHost): Command[] {
   c('clone', 'terminal', 'Work in your own tools', h.access, 'git clone folder sync token ai assistant mcp claude');
   c('zip', 'download', 'Download the source (.zip)', () => h.download(`${h.base}/download.zip`));
   if (h.hasPdf) c('pdf', 'download', 'Download the PDF', () => h.download(`${h.base}/output.pdf?download=1`));
-  if (h.hasPdf && h.withNotes) c('notes-pdf', 'download', 'Download the PDF with the remarks', () => h.download(`${h.base}/notes.pdf`), 'comments annotations');
+  if (h.hasPdf && h.withNotes)
+    c('notes-pdf', 'download', 'Download the PDF with the comments', () => h.download(`${h.base}/notes.pdf`), 'comments annotations remarks');
   if (h.pandoc)
     for (const [to, name] of [
       ['docx', 'Word (.docx)'],

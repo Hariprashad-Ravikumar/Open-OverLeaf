@@ -4,7 +4,7 @@ import { askFirst, Icon } from '../components/ui';
 import { leaves, type Filter } from './desk';
 import { act, archive, askTags, FOREVER, setTags, trash } from './PaperMenu';
 
-const n = (count: number) => `${count} paper${count === 1 ? '' : 's'}`;
+const n = (count: number) => `${count} project${count === 1 ? '' : 's'}`;
 
 /** What to do with the selected papers. It stands where the filters were. */
 export function PickBar({
@@ -69,7 +69,7 @@ export function PickBar({
 
   const zip = picked.length === 1 ? `/api/projects/${picked[0].id}/download.zip` : `/api/projects.zip?ids=${picked.map((p) => p.id).join(',')}`;
   return (
-    <div className="pick-bar" role="toolbar" aria-label="Selected papers">
+    <div className="pick-bar" role="toolbar" aria-label="Selected projects">
       <b role="status">{picked.length} selected</b>
       {filter === 'trash' ? (
         <>
@@ -92,7 +92,7 @@ export function PickBar({
         </>
       ) : (
         <>
-          <a className="button small" href={zip} title={picked.length === 1 ? undefined : 'One .zip with a .zip for each paper'}>
+          <a className="button small" href={zip} title={picked.length === 1 ? undefined : 'One .zip with a .zip for each project'}>
             <Icon name="download" /> Download .zip
           </a>
           <button className="small" onClick={() => void addTags()}>
@@ -104,7 +104,7 @@ export function PickBar({
               onClick={() =>
                 go(
                   each((p) => archive(p, false)),
-                  'Back in your papers',
+                  'Back in your projects',
                 )
               }
             >

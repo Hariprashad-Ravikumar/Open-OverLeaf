@@ -66,7 +66,8 @@
 }
 .history-item[aria-selected='true'],
 .history-item[aria-selected='true']:hover:not(:disabled) {
-  background: var(--accent-soft);
+  background: var(--pressed);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .history-item:focus-visible {
   outline-offset: -2px;
@@ -83,12 +84,17 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--ink-2);
 }
 .history-line .time {
   margin-right: 8px;
-  color: var(--ink);
+  color: var(--ink-2);
   font-variant-numeric: tabular-nums;
+}
+.history-who {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
 }
 .history-item .kind {
   color: var(--ink-3);
@@ -169,7 +175,8 @@
   flex: 0 0 212px;
   gap: 2px;
   overflow: auto;
-  padding: 12px 8px 16px 16px;
+  /* The first name stands as high as the name over the text. */
+  padding: 7px 8px 16px 16px;
 }
 .history-files button {
   flex-shrink: 0;

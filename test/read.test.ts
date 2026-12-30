@@ -176,7 +176,7 @@ test('the paper stands with its contents on one side and its notes on the other'
   await p.until(() => p.$$('.page-notes .note-card').length === 2, 'two notes');
   assert.deepEqual(
     p.$$('.page-notes .note-card').map((n) => n.getAttribute('aria-label')),
-    ['Suggestion by Emmy Noether', 'Remark by Emmy Noether'],
+    ['Suggestion by Emmy Noether', 'Comment by Emmy Noether'],
   );
   assert.ok(p.$('[aria-label="Accept Emmy\'s replacement"]'), 'the owner decides');
   assert.deepEqual(
@@ -244,7 +244,7 @@ test('words picked on the page become a remark, or a change to their source', as
   await p.press('.page-tools button', 'Edit');
   const source = await p.until(() => p.$('.source-field'), 'the source');
   assert.match(source.getAttribute('aria-label'), /main\.tex, line 5/);
-  assert.equal(source.value.slice(source.selectionStart, source.selectionEnd), 'wide swings', 'the words are ready to type over');
+  await p.until(() => source.value.slice(source.selectionStart, source.selectionEnd) === 'wide swings', 'the words, ready to type over');
   assert.ok(p.byText('.source-box button', 'Save').disabled, 'nothing to save yet');
   await p.type(source, 'Clock makers have known for ages that wide swings run slow.');
   await p.key(source, 'Escape');
@@ -275,7 +275,7 @@ test('a click on a paragraph offers a pencil, and the whole paper can have a rem
   await p.press('.pdf-toolbar button', /Remark on the whole paper/);
   await p.type(await p.until(() => p.$('.note-card.new textarea'), 'the field'), 'Reads well.');
   asked = [];
-  await p.press('.note-card.new button', 'Add remark');
+  await p.press('.note-card.new button', 'Add comment');
   await p.until(() => p.byText('.note-card .comment-body', 'Reads well.'), 'the remark');
   assert.deepEqual(asked.find((a) => a.method === 'POST')!.body, { body: 'Reads well.' });
   assert.deepEqual(p.errors, []);
@@ -284,7 +284,7 @@ test('a click on a paragraph offers a pencil, and the whole paper can have a rem
 test('the pages fill the screen for a talk', async () => {
   const p = pages[0];
   p.click(p.$('[aria-label="More for the PDF"]'));
-  assert.ok(await p.until(() => p.byText('.menu a', /PDF with the remarks/), 'the PDF with the remarks'));
+  assert.ok(await p.until(() => p.byText('.menu a', /PDF with the comments/), 'the PDF with the remarks'));
   assert.match(p.byText('.menu a', /tab that follows/).getAttribute('href'), /\?view=pages$/);
   await p.press('.menu button', /Present full screen/);
   const said = () => p.text(p.$('.present [role=status]'));

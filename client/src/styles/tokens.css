@@ -21,6 +21,8 @@
   --pressed: rgba(27, 29, 34, 0.095);
   --line: #dcddd9;
   --line-strong: #c3c5bf;
+  /* The edge of a field, and a switch that is off: 3 to 1 on every sheet. */
+  --field-line: #7c807a;
 
   --ink: #1b1d22;
   --ink-2: #484c55;
@@ -73,9 +75,6 @@
 }
 
 [data-theme='dark'] {
-  /* Thin letters look thinner on dark. */
-  --serif-weight: 600;
-
   --canvas: #15171b;
   --surface: #1c1f24;
   --surface-2: #23272d;
@@ -83,6 +82,7 @@
   --pressed: rgba(226, 229, 220, 0.12);
   --line: #30343b;
   --line-strong: #474c55;
+  --field-line: #72777f;
 
   --ink: #dfe1dc;
   --ink-2: #b0b4b6;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { timeAgo, type Member } from '../../api';
 import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../../components/Mentions';
 import { askFirst, Icon } from '../../components/ui';
-import { changeName, clip, noteLabel, type Note } from './model';
+import { changeName, clip, noteLabel, start, type Note } from './model';
 
 /** What this person may do with notes, and how it is done. */
 export interface NoteTools {
@@ -29,7 +29,7 @@ export function ChangeText({ note, short }: { note: Note; short?: boolean }) {
       {note.deleted && (
         <del>
           <span className="visually-hidden">Take out: </span>
-          {clip(note.deleted, short && note.inserted ? 14 : undefined)}
+          {short && note.inserted ? start(clip(note.deleted), 16) : clip(note.deleted)}
         </del>
       )}{' '}
       {note.inserted && (
@@ -60,7 +60,7 @@ interface Props {
   active: boolean;
   /** Says where the note is, for lists. */
   place?: string;
-  /** Shows the words the remark is about, for places where they are not beside it. */
+  /** Shows the words the comment is about, for places where they are not beside it. */
   quoted?: boolean;
   /** Makes it the open one, where it stands. */
   onOpen?: () => void;
@@ -72,7 +72,7 @@ interface Props {
   focus?: number;
 }
 
-/** A remark with its answers, or a suggestion with what can be done about it. */
+/** A comment with its answers, or a suggestion with what can be done about it. */
 export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, onClose, focus }: Props) {
   const card = useRef<HTMLElement>(null);
   const [answering, setAnswering] = useState(false);
@@ -209,7 +209,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             {tools.canResolve && (
               <button
                 className="small ghost"
-                aria-label={`${note.resolved ? 'Reopen' : 'Resolve'} ${first(note.user.name)}'s remark`}
+                aria-label={`${note.resolved ? 'Reopen' : 'Resolve'} ${first(note.user.name)}'s comment`}
                 onClick={() => tools.resolve(note, !note.resolved)}
               >
                 {note.resolved ? 'Reopen' : 'Resolve'}
@@ -222,7 +222,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
   );
 }
 
-/** A remark that is being written, beside its words. */
+/** A comment that is being written, beside its words. */
 export function NewNote({
   quote,
   tools,
@@ -244,7 +244,7 @@ export function NewNote({
   return (
     <section
       className="note-card comment active new"
-      aria-label="New remark"
+      aria-label="New comment"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
         e.preventDefault();
@@ -260,14 +260,14 @@ export function NewNote({
         onChange={setText}
         people={tools.members}
         meId={tools.meId}
-        label="Your remark"
-        placeholder={tools.members.length > 1 ? 'Write a remark, @ to mention' : 'Write a remark'}
+        label="Your comment"
+        placeholder={tools.members.length > 1 ? 'Write a comment, @ to mention' : 'Write a comment'}
         sendOn="mod-enter"
         onSend={send}
       />
       <div className="note-actions">
         <button className="small" disabled={busy || !text.text.trim()} onClick={send}>
-          Add remark
+          Add comment
         </button>
         <button className="small ghost" onClick={onCancel}>
           Cancel

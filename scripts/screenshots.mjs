@@ -123,11 +123,11 @@ await ada.waitForSelector('.compile-status.success', { timeout: 60_000 });
 await ada.waitForTimeout(1500);
 await ada.shot('review');
 
-// The same paper to read, with a remark that is being looked at.
+// The same paper to read, with a comment that is being looked at.
 await emmy.select('Clock makers');
 await emmy.click('.format-bar button[aria-label="Comment"]');
 await emmy.fill('.note-card.new textarea', 'Which clock makers? A reference would help here.');
-await emmy.click('.note-card.new button:has-text("Add remark")');
+await emmy.click('.note-card.new button:has-text("Add comment")');
 await ada.click('[data-mode=read]');
 await ada.locator('.page-notes .note-card.comment').click();
 await ada.waitForSelector('.page-mark.comment');

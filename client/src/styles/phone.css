@@ -315,6 +315,9 @@
   .palette-item {
     min-height: 44px;
   }
+  .format-bar {
+    height: 48px;
+  }
   .icon-btn.tiny {
     min-width: 36px;
     min-height: 36px;

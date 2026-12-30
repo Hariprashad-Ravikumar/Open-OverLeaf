@@ -21,8 +21,9 @@
   background: var(--surface);
   box-shadow: var(--shadow-pane);
 }
+/* As wide as the reply, so that the title stays where it is. Sentences keep a length that reads well. */
 .submit-page {
-  max-width: 808px;
+  max-width: 1048px;
   margin: 0 auto;
   padding: 32px 24px 64px;
 }
@@ -41,6 +42,9 @@
 }
 .submit-head p {
   margin: 0;
+}
+.submit-page p {
+  max-width: 68ch;
 }
 .submit-again {
   display: flex;
@@ -202,9 +206,6 @@
   .journal label:not(.check) {
     flex: 1 0 100%;
     justify-content: space-between;
-  }
-  .journal .journal-blind {
-    flex-direction: row-reverse;
   }
   .finding-area {
     display: none;

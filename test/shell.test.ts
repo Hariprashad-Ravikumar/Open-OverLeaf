@@ -79,7 +79,7 @@ test('comments and changes become notes with names for their buttons', () => {
     [ada],
   );
   assert.equal(threads.length, 1);
-  assert.equal(noteLabel(threads[0]), 'Remark by Ada Lovelace');
+  assert.equal(noteLabel(threads[0]), 'Comment by Ada Lovelace');
   assert.equal(threads[0].replies![0].user.name, 'Emmy');
   const change = { ids: ['x', 'y'], kind: 'replace' as const, from: 0, to: 3, user: 'u1', name: 'Ada', time: 5 };
   const [both] = fromChanges([{ ...change, inserted: 'new', deleted: 'old' }], 'main.tex', [ada]);

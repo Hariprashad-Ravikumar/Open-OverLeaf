@@ -133,7 +133,7 @@ test('a project from a template opens in the editor and compiles by itself', asy
   await press('.starts button', /Start from a template/);
   const card = await until(() => byText('.template-card', /Research article/), 'template list');
   click(card);
-  type(await until(() => labelInput(/Name of the paper/), 'name field'), 'UI test paper');
+  type(await until(() => labelInput(/Name of the project/), 'name field'), 'UI test paper');
   await press('.modal button', 'Create');
   await until(() => w.location.pathname.startsWith('/project/'), 'editor route');
   await until(() => $('.cm-content'), 'CodeMirror');
@@ -158,7 +158,7 @@ test('typing reaches the server and errors show in the logs with a jump link', a
   assert.ok(await disk(), 'edit was written to disk');
   click($('.compile-btn'));
   await until(() => $('.compile-status.error'), 'error badge', 30000);
-  assert.match((await until(() => $('.error-strip'), 'error strip')).textContent, /Undefined control sequence.*main\.tex, line \d+/s);
+  assert.match((await until(() => $('.error-strip'), 'error strip')).textContent, /Undefined control sequence.*Go to line \d+/s);
   click($('.compile-status'));
   const entry = await until(() => byText('.log-entry.error', /Undefined control sequence/), 'error entry');
   const jump = entry.querySelector('.log-entry-head button.link');
@@ -222,8 +222,8 @@ test('comments attach to selected text', async () => {
   const box = await until(() => $('.cm-notes .note-card.new textarea'), 'comment box');
   type(box, 'Cite a source for this?');
   await sleep(30);
-  await press('.note-card.new button', 'Add remark');
-  await until(() => byText('.cm-notes .comment-body', 'Cite a source for this?'), 'the remark in the margin');
+  await press('.note-card.new button', 'Add comment');
+  await until(() => byText('.cm-notes .comment-body', 'Cite a source for this?'), 'the comment in the margin');
   assert.match($('.cm-comment-mark').textContent, /Gaussian integral/);
   assert.match(byText('.modes button', /Read/).textContent, /1 open note$/);
   click($('[data-rail="review"]'));
@@ -448,6 +448,6 @@ test('the project list shows the project as synced', async () => {
   await press('.modal button', 'Save');
   await until(() => $$('.tag-chip').length === 2, 'two tags on the card');
   await press('.dash-tags button', /physics/);
-  assert.ok($('section[aria-label="Papers with the tag physics"] .project-card'));
+  assert.ok($('section[aria-label="Projects with the tag physics"] .project-card'));
   assert.deepEqual(errors, []);
 });

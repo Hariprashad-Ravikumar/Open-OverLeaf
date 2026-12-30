@@ -125,17 +125,17 @@ test('a remark is written, answered, resolved and found again', async () => {
   await a.type(box, 'Huygens, for one.');
   await a.key(box, 'Enter');
   await a.until(() => a.$$('.cm-notes .note-message').length === 2, 'the answer');
-  a.click(a.$('[aria-label="Resolve Emmy\'s remark"]'));
+  a.click(a.$('[aria-label="Resolve Emmy\'s comment"]'));
   await a.until(() => !a.$('.cm-comment-mark'), 'the mark to go');
 
   a.click(a.$('[data-rail=review]'));
   const listed = () => a.$$('.all-notes-list .note-card').length;
   await a.until(() => listed() === 1, 'only what is open');
-  a.click(a.field(/Resolved too/));
+  a.click(a.field(/^Resolved$/));
   await a.until(() => listed() === 2, 'the resolved one too');
   a.choose(a.field('Kind'), 'comment');
   await a.until(() => listed() === 1 && a.$('.all-notes-list .note-card.resolved'), 'only the remark');
-  a.click(a.$('[aria-label="Reopen Emmy\'s remark"]'));
+  a.click(a.$('[aria-label="Reopen Emmy\'s comment"]'));
   await a.until(() => a.$('.cm-comment-mark'), 'the mark again');
   await a.key(a.$('.left-column select'), 'Escape');
   await a.until(() => a.$('.contents-box'), 'Escape goes back to the contents');

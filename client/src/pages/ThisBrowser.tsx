@@ -29,10 +29,10 @@ export function ThisBrowserPage({ session }: { session: Session }) {
       <main className="narrow">
         <h1>This browser</h1>
 
-        <Part title="Your papers" lead="They are kept in this browser, on this device, and nowhere else. Nothing is sent to a server.">
+        <Part title="Your projects" lead="They are kept in this browser, on this device, and nowhere else. Nothing is sent to a server.">
           {!here.keeps && (
             <div className="banner warn inline" role="alert">
-              <Icon name="alert" /> This browser refuses to keep anything for this site. Papers are gone when you close the tab.
+              <Icon name="alert" /> This browser refuses to keep anything for this site. Projects are gone when you close the tab.
             </div>
           )}
           <p>Clearing this site's data in the browser deletes them, so keep a copy of anything you can't lose.</p>
@@ -50,8 +50,8 @@ export function ThisBrowserPage({ session }: { session: Session }) {
             <span className="muted">{backed ? `Last backup: ${timeAgo(backed)}` : 'No backup yet'}</span>
           </div>
           <p className="muted">
-            The backup holds the files of every paper, without their history, remarks and undecided suggestions. Drop it on the page with your papers to bring
-            them back. An Open-OverLeaf server takes it too.
+            The backup holds the files of every project, without their history, comments and undecided suggestions. Drop it on the page with your projects to
+            bring them back. An Open-OverLeaf server takes it too.
           </p>
           {!!used?.usage && (
             <p className="muted">
@@ -60,7 +60,7 @@ export function ThisBrowserPage({ session }: { session: Session }) {
           )}
         </Part>
 
-        <Part title="Your name" lead="It goes in the author line of new papers, and on your remarks and suggestions.">
+        <Part title="Your name" lead="It goes in the author line of new projects, and on your comments and suggestions.">
           <form
             className="row"
             onSubmit={async (e) => {

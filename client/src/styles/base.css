@@ -48,6 +48,13 @@ h1 {
   font-family: var(--serif);
   font-weight: 600;
 }
+/* Thin letters look thinner on dark. Heavier ones would make everything bold, so the strokes grow a little. */
+[data-theme='dark'] :is(.toc-line, .project-name, .move-name, .cm-visual .cm-content) {
+  -webkit-text-stroke: 0.3px currentColor;
+}
+[data-theme='dark'] :is(.toc-line.todo, .cm-visual :is(.v-chip, .v-setup, .v-code, .v-tt, .v-env:not(.v-named))) {
+  -webkit-text-stroke: 0;
+}
 h2 {
   font: 700 17px/1.3 var(--serif);
   margin: 0 0 10px;

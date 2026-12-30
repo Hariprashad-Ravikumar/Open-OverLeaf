@@ -25,14 +25,16 @@ export function byDay(entries: HistoryEntry[], now = Date.now()): [string, Histo
   return days;
 }
 
-/** Who made a version, and what is in it: its message when a person wrote one, or else its files. */
-export function about(e: HistoryEntry): { who: string; what: string } {
+/** Who made a version, and what is in it: its message when a person wrote one, or else its files. `says` has both in one sentence. */
+export function about(e: HistoryEntry): { who: string; what: string; says: string } {
   const edits = /^Edits(?: in Open-OverLeaf)?(?: by (.+))?$/.exec(e.message);
-  const who = edits?.[1] ?? e.author;
-  if (!edits && e.message) return { who, what: e.message };
+  const names = (edits?.[1] ?? e.author).split(', ');
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  if (!edits && e.message) return { who, what: e.message, says: `${who}: ${e.message}` };
   const [first, second] = e.files.map((f) => f.path.split('/').pop()!);
   const more = e.files.length - 1;
-  return { who, what: !first ? 'no files' : !more ? first : more === 1 ? `${first} and ${second}` : `${first} and ${more} more files` };
+  const what = !first ? 'no files' : !more ? first : more === 1 ? `${first} and ${second}` : `${first} and ${more} more files`;
+  return { who, what, says: `${who} changed ${what}` };
 }
 
 export function chosen(entries: HistoryEntry[], named: boolean, query: string): HistoryEntry[] {

@@ -38,7 +38,7 @@ test('names count only when reviewers must not see them, and limits only when th
 test('the verdict says what is left to do', () => {
   const say = (r: FullReport) => Object.values(verdict(sortReport(r, ANY_JOURNAL))).join(' / ');
   assert.equal(say(report()), '1 thing to fix / Fix this before you send the paper. 1 more thing is worth a look.');
-  assert.equal(say(report({ layout: [] })), 'Ready to send, after a look / Nothing here should stop the paper. 1 thing is worth a look.');
+  assert.equal(say(report({ layout: [] })), 'Nothing stops this paper / 1 thing is worth a look.');
   assert.equal(say(report({ layout: [], arxiv: [] })), 'Ready to send / Nothing was found that should stop the paper.');
 });
 
