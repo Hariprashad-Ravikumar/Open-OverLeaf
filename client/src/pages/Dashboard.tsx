@@ -1,166 +1,127 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, get, post, del, timeAgo } from '../api';
-import { useFile, useHere } from '../live';
-import { Link, navigate } from '../router';
-import { askFirst, askText, Avatar, Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { DeskPaper } from '../../../shared/desk';
+import { api, get, post } from '../api';
+import { Icon, isMac, Menu, Spinner, toast, toastError } from '../components/ui';
 import { WaitingList } from '../components/WaitingList';
 import { usePersisted } from '../editor/hooks';
+import type { Session } from '../main';
 import { chosen, filesOf, isMany, type Dropped } from '../move/drop';
 import { MoveIn, MoveStrip, useArrivals } from '../move/MoveIn';
-import type { Session } from '../main';
+import { navigate } from '../router';
+import { AppHeader } from './AppHeader';
+import { inFilter, lastOpen, pick, search, sortPapers, tagsOf, type Filter, type Selection, type Sort } from './desk';
+import { FirstDesk, type Start } from './FirstDesk';
+import { Kept } from './Kept';
+import { LastPaper } from './LastPaper';
+import { ImportGit, NewPaper, Templates } from './NewPaper';
+import { Papers } from './Papers';
+import { PickBar } from './PickBar';
+import { drawMissing } from './pictures';
 
-interface ProjectRow {
-  id: string;
-  name: string;
-  role: 'owner' | 'editor' | 'reviewer' | 'viewer';
-  owner: string;
-  updatedAt: number;
-  createdAt: number;
-  trashed: boolean;
-  /** Out of the main list, for this person only. */
-  archived?: boolean;
-  remote: string | null;
-  online: number;
-  /** When the picture of the first page was made, or null without one. */
-  thumb: number | null;
-  tags: string[];
-}
-
-interface Template {
-  id: string;
-  name: string;
-  description: string;
-}
-
-type Filter = 'all' | 'mine' | 'shared' | 'archived' | 'trash';
-type Sort = 'edited' | 'name' | 'created';
-
-const FILTERS: [Filter, string, string][] = [
-  ['all', 'All projects', 'files'],
-  ['mine', 'Your projects', 'user'],
-  ['shared', 'Shared with you', 'share'],
-  ['archived', 'Archived', 'box'],
-  ['trash', 'Trash', 'trash'],
+const FILTERS: [Filter, string][] = [
+  ['all', 'All'],
+  ['mine', 'Yours'],
+  ['shared', 'Shared with you'],
+  ['archived', 'Archived'],
+  ['trash', 'Trash'],
 ];
+const ELSEWHERE: [Filter, string][] = [
+  ['all', 'all papers'],
+  ['archived', 'the archive'],
+  ['trash', 'the trash'],
+];
+const SORTS: [Sort, string][] = [
+  ['edited', 'Last edited'],
+  ['opened', 'Last opened'],
+  ['name', 'Name'],
+  ['words', 'Most words'],
+  ['created', 'Newest'],
+];
+const NONE: Selection = { ids: new Set(), last: null };
+const AGAIN = 60_000;
 
-/** The same tag has the same color everywhere. */
-const tagHue = (tag: string) => [...tag].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
-const TagChip = ({ tag }: { tag: string }) => (
-  <span className="tag-chip" style={{ '--h': tagHue(tag) } as React.CSSProperties}>
-    {tag}
-  </span>
-);
-
-export function AppHeader({ session }: { session: Session }) {
-  const [theme, toggleTheme] = useTheme();
-  const user = session.user!;
-  return (
-    <header className="app-header">
-      <Link to="/" className="brand">
-        <Logo size={26} />
-        <span>Open-OverLeaf</span>
-      </Link>
-      <div className="spacer" />
-      <button className="icon-btn" onClick={toggleTheme} title={theme === 'dark' ? 'Light theme' : 'Dark theme'} aria-label="Switch theme">
-        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
-      </button>
-      <Menu
-        align="right"
-        trigger={(open, isOpen) => (
-          <button className={`ghost user-btn ${isOpen ? 'on' : ''}`} onClick={open} aria-haspopup="menu" aria-expanded={isOpen}>
-            <Avatar name={user.name} color="var(--accent)" size={24} /> <span className="phone-hide">{user.name}</span>
-            <Icon name="chevronDown" size={13} />
-          </button>
-        )}
-      >
-        {(close) => (
-          <>
-            <button onClick={() => (close(), navigate('/account'))}>
-              <Icon name="settings" /> {__BROWSER_EDITION__ ? 'Your name and backup' : user.guest ? 'Your name, and making an account' : 'Account and GitHub'}
-            </button>
-            {!session.status.singleUser && (
-              <button
-                onClick={async () => {
-                  close();
-                  // Without a password there is no way back in as the same person.
-                  const ok =
-                    !user.guest ||
-                    (await askFirst({
-                      title: 'Sign out as a guest?',
-                      body: 'You can use the link again, but as a new guest. To keep your comments as yours, make an account first.',
-                      action: 'Sign out',
-                    }));
-                  if (!ok) return;
-                  await post('/api/logout');
-                  location.href = '/login';
-                }}
-              >
-                <Icon name="logout" /> Sign out
-              </button>
-            )}
-          </>
-        )}
-      </Menu>
-    </header>
+/** The list of papers, asked for again every minute and when the page comes back into view. */
+function usePapers() {
+  const [papers, setPapers] = useState<DeskPaper[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(
+    () =>
+      get<DeskPaper[]>('/api/projects').then(
+        (p) => (setPapers(p), setError(null)),
+        (e: Error) => setError(e.message),
+      ),
+    [],
   );
-}
-
-export function sortProjects<T extends { name: string; updatedAt: number; createdAt: number }>(list: T[], by: Sort): T[] {
-  return [...list].sort((a, b) =>
-    by === 'name'
-      ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-      : by === 'created'
-        ? b.createdAt - a.createdAt
-        : b.updatedAt - a.updatedAt,
-  );
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && void load();
+    void load();
+    const timer = setInterval(look, AGAIN);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [load]);
+  return { papers, error, load };
 }
 
 export function Dashboard({ session }: { session: Session }) {
-  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const { papers, error, load } = usePapers();
   const [filter, setFilter] = useState<Filter>('all');
   const [tag, setTag] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = usePersisted<Sort>('ool.sort', 'edited');
   const [layout, setLayout] = usePersisted<'grid' | 'list'>('ool.layout', 'grid');
+  const [selection, setSelection] = useState<Selection>(NONE);
   const [dialog, setDialog] = useState<null | 'new' | 'template' | 'git'>(null);
   const [dropping, setDropping] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
-  const zipInput = useRef<HTMLInputElement>(null);
   /** The window for moving projects over, with what was dropped on the page. */
   const [moveIn, setMoveIn] = useState<{ start: Dropped | null } | null>(null);
+  const zipInput = useRef<HTMLInputElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLElement>(null);
   const pandoc = !!session.status.tex.pandoc;
 
-  const load = () => get<ProjectRow[]>('/api/projects').then(setProjects).catch(toastError);
   useEffect(() => {
-    void load();
-    document.title = 'Projects · Open-OverLeaf';
+    document.title = 'Papers · Open-OverLeaf';
   }, []);
   useArrivals(load);
+  useEffect(() => {
+    if (papers) void drawMissing(papers, load);
+  }, [papers]);
 
-  const live = useMemo(() => (projects ?? []).filter((p) => !p.trashed && !p.archived), [projects]);
-  const inFilter = (p: ProjectRow, f: Filter) =>
-    f === 'trash' || p.trashed
-      ? f === 'trash' && p.trashed
-      : f === 'archived' || p.archived
-        ? f === 'archived' && !!p.archived
-        : f === 'all' || (f === 'mine') === (p.role === 'owner');
-  const tags = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const p of live) for (const t of p.tags ?? []) n.set(t, (n.get(t) ?? 0) + 1);
-    return [...n].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [live]);
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return sortProjects(
-      (projects ?? []).filter(
-        (p) =>
-          inFilter(p, filter) &&
-          (!tag || p.tags?.includes(tag)) &&
-          (!q || p.name.toLowerCase().includes(q) || p.owner.toLowerCase().includes(q) || p.tags?.some((t) => t.toLowerCase().includes(q))),
-      ),
-      sort,
-    );
-  }, [projects, filter, tag, query, sort]);
+  const tags = useMemo(() => tagsOf(papers ?? []), [papers]);
+  // The last paper with a tag may have lost it.
+  const tagNow = tag !== null && tags.some(([t]) => t === tag) ? tag : null;
+  const inView = useMemo(() => (papers ?? []).filter((p) => inFilter(p, filter) && (!tagNow || p.tags.includes(tagNow))), [papers, filter, tagNow]);
+  const shown = useMemo(() => sortPapers(search(inView, query), sort), [inView, query, sort]);
+  const picked = shown.filter((p) => selection.ids.has(p.id));
+  const last = useMemo(() => lastOpen(papers ?? []), [papers]);
+  /** Where else a search that finds nothing here would find something. */
+  const elsewhere = shown.length
+    ? []
+    : ELSEWHERE.map(([f, where]) => ({
+        f,
+        where,
+        count: search(
+          (papers ?? []).filter((p) => inFilter(p, f)),
+          query,
+        ).length,
+      })).filter((x) => query && x.count);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'k' || document.querySelector('.modal')) return;
+      e.preventDefault();
+      searchBox.current?.focus();
+      searchBox.current?.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const titles = () => [...(list.current?.querySelectorAll<HTMLElement>('.project-name') ?? [])];
+  const show = (f: Filter, t: string | null = null) => (setFilter(f), setTag(t), setSelection(NONE));
 
   const uploadZip = async (file: File) => {
     const zip = /\.zip$/i.test(file.name);
@@ -176,8 +137,8 @@ export function Dashboard({ session }: { session: Session }) {
       const { id, count } = await api<{ id: string | null; count?: number }>('POST', `/api/projects/${url}`, file, { raw: true });
       if (id) return navigate(`/project/${id}`);
       setUploading(null);
-      toast(`Brought back ${count} project${count === 1 ? '' : 's'}`, 'success');
-      load();
+      toast(`Brought back ${count} paper${count === 1 ? '' : 's'}`, 'success');
+      void load();
     } catch (e) {
       toastError(e);
       setUploading(null);
@@ -187,551 +148,311 @@ export function Dashboard({ session }: { session: Session }) {
     if (first && !(await isMany(d))) void uploadZip(first);
     else if (d.files.length || d.refused.length) setMoveIn({ start: d });
   };
+  const example = async () => {
+    try {
+      const { id } = await post<{ id: string }>('/api/projects', { name: 'Example paper', template: 'example' });
+      navigate(`/project/${id}`);
+    } catch (e) {
+      toastError(e);
+    }
+  };
   // Files dropped anywhere on the page start an import. Enter and leave fire for every element passed, so they are counted.
   const depth = useRef(0);
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
-  const starts: { icon: string; name: string; note: string; run: () => void }[] = [
-    { icon: 'files', name: 'Move from Overleaf', note: 'All your projects, in one file', run: () => setMoveIn({ start: null }) },
-    { icon: 'file', name: 'Blank project', note: 'One empty document', run: () => setDialog('new') },
-    { icon: 'grid', name: 'From a template', note: 'Article, thesis, slides, letter and more', run: () => setDialog('template') },
+  const starts: Start[] = [
+    { icon: 'book', name: 'Start with an example', note: 'Two pages that show how suggestions and remarks work', run: () => void example() },
+    { icon: 'grid', name: 'Start from a template', note: 'Articles, theses, slides, a poster, homework and more', run: () => setDialog('template') },
     {
       icon: 'upload',
       name: pandoc ? 'Upload a .zip or Word file' : 'Upload a .zip',
-      note: 'One project with its .tex files',
+      note: 'One paper with its files',
       run: () => zipInput.current?.click(),
     },
     ...(__BROWSER_EDITION__ ? [] : [{ icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') }]),
+    { icon: 'file', name: 'Empty paper', note: 'One file with nothing in it yet', run: () => setDialog('new') },
+  ];
+  // Someone who comes back wants an empty paper more often than the example.
+  const menu: Start[] = [
+    starts.at(-1)!,
+    ...starts.slice(1, -1),
+    { icon: 'files', name: 'Move from Overleaf', note: '', run: () => setMoveIn({ start: null }) },
+    starts[0],
   ];
 
-  const editTags = async (p: ProjectRow) => {
-    const text = await askText({
-      title: `Tags for ${p.name}`,
-      body: 'Separate tags with commas. Only you see them.',
-      label: 'Tags',
-      value: (p.tags ?? []).join(', '),
-      placeholder: 'thesis, 2027, with Ana',
-      action: 'Save',
-    });
-    if (text === null) return;
-    await api('PUT', `/api/projects/${p.id}/tags`, { tags: text.split(',') }).catch(toastError);
-    void load();
-  };
-
-  const open = (p: ProjectRow) => <ProjectMenu p={p} reload={load} onTags={() => editTags(p)} />;
-  const meta = (p: ProjectRow) => (
-    <>
-      {p.remote && (
-        <span className="synced" title={`Synced with ${p.remote}`}>
-          <Icon name="github" size={13} title="Synced with GitHub" />
-        </span>
-      )}
-      {p.online > 0 && <span className="tag live">{p.online} online</span>}
-    </>
+  const word = (key: string, label: string, count: number | undefined, on: boolean, run: () => void) => (
+    <button key={key} className={on ? 'active' : ''} aria-current={on ? 'page' : undefined} onClick={run}>
+      {label}
+      {!!count && <span className="n">{count}</span>}
+    </button>
   );
 
   return (
     <div
-      className="page"
+      className={`page desk ${dropping ? 'dropping' : ''}`}
       onDragEnter={(e) => hasFiles(e) && ++depth.current === 1 && setDropping(true)}
       onDragLeave={(e) => hasFiles(e) && --depth.current <= 0 && ((depth.current = 0), setDropping(false))}
       onDragOver={(e) => hasFiles(e) && e.preventDefault()}
       onDrop={(e) => {
         if (!hasFiles(e)) return;
+        // The drop area of the first page or of the window for moving in may have taken it.
+        const taken = e.defaultPrevented;
         e.preventDefault();
         depth.current = 0;
         setDropping(false);
+        if (taken) return;
         const first = e.dataTransfer.files[0];
         void filesOf(e.dataTransfer).then((d) => bring(d, first), toastError);
       }}
     >
-      <AppHeader session={session} />
+      <AppHeader session={session}>
+        <div className="desk-search">
+          {!!papers?.length && (
+            <div className="search">
+              <Icon name="search" />
+              <input
+                ref={searchBox}
+                type="search"
+                placeholder="Search papers, people and tags"
+                aria-label="Search papers"
+                aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
+                value={query}
+                onChange={(e) => (setQuery(e.target.value), setSelection(NONE))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setQuery('');
+                  else if (e.key === 'ArrowDown') (e.preventDefault(), titles()[0]?.focus());
+                  else if (e.key === 'Enter' && query.trim() && shown.length) navigate(`/project/${shown[0].id}`);
+                }}
+              />
+              {!query && <kbd aria-hidden>{isMac ? '⌘K' : 'Ctrl K'}</kbd>}
+            </div>
+          )}
+        </div>
+        <Menu
+          align="right"
+          trigger={(openMenu, isOpen) => (
+            <button className={`new-btn ${papers?.length === 0 ? '' : 'primary'}`} onClick={openMenu} aria-haspopup="menu" aria-expanded={isOpen}>
+              <Icon name="plus" /> New
+            </button>
+          )}
+        >
+          {(close) =>
+            menu.map((s) => (
+              <button key={s.name} onClick={() => (close(), s.run())}>
+                <Icon name={s.icon} /> {s.name}
+              </button>
+            ))
+          }
+        </Menu>
+      </AppHeader>
+      <input
+        ref={zipInput}
+        type="file"
+        accept={`.zip,application/zip${pandoc ? ',.docx,.odt,.md,.markdown' : ''}`}
+        multiple
+        hidden
+        aria-label="A .zip or a document to upload"
+        onChange={(e) => {
+          if (e.target.files?.[0]) void bring(chosen([...e.target.files]), e.target.files[0]);
+          e.target.value = '';
+        }}
+      />
       {!session.status.tex.latexmk && (
         <div className="banner warn">
-          <Icon name="alert" /> TeX was not found on this server, so documents will not compile. Install TeX Live with latexmk, or run Open-OverLeaf with the
+          <Icon name="alert" /> TeX was not found on this server, so papers will not compile. Install TeX Live with latexmk, or run Open-OverLeaf with the
           Docker image.
         </div>
       )}
-      {__BROWSER_EDITION__ && <Kept some={!!projects?.length} />}
+      {__BROWSER_EDITION__ && <Kept some={!!papers?.length} />}
       {!moveIn && <MoveStrip onOpen={() => setMoveIn({ start: null })} />}
-      <main className="dashboard">
-        <aside className="dash-side">
-          <Menu
-            trigger={(openMenu, isOpen) => (
-              <button className="primary big wide" onClick={openMenu} aria-haspopup="menu" aria-expanded={isOpen}>
-                <Icon name="plus" /> New project
-              </button>
-            )}
-          >
-            {(close) =>
-              starts.map((s) => (
-                <button key={s.name} onClick={() => (close(), s.run())}>
-                  <Icon name={s.icon} /> {s.name}
-                </button>
-              ))
-            }
-          </Menu>
-          <input
-            ref={zipInput}
-            type="file"
-            accept={`.zip,application/zip${pandoc ? ',.docx,.odt,.md,.markdown' : ''}`}
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files?.[0]) void bring(chosen([...e.target.files]), e.target.files[0]);
-              e.target.value = '';
-            }}
-          />
-          <nav className="dash-filters" aria-label="Projects">
-            {(__BROWSER_EDITION__ ? FILTERS.filter(([k]) => k !== 'mine' && k !== 'shared') : FILTERS).map(([k, label, icon]) => (
-              <button
-                key={k}
-                className={filter === k && !tag ? 'active' : ''}
-                aria-current={filter === k && !tag ? 'page' : undefined}
-                onClick={() => (setFilter(k), setTag(null))}
-              >
-                <Icon name={icon} /> <span>{label}</span>
-                {projects && <span className="n">{projects.filter((p) => inFilter(p, k)).length || ''}</span>}
-              </button>
-            ))}
-          </nav>
-          {tags.length > 0 && (
-            <nav className="dash-filters dash-tags" aria-label="Tags">
-              <div className="dash-label">Tags</div>
-              {tags.map(([t, n]) => (
-                <button
-                  key={t}
-                  className={tag === t ? 'active' : ''}
-                  aria-current={tag === t ? 'page' : undefined}
-                  onClick={() => (setFilter('all'), setTag(tag === t ? null : t))}
-                >
-                  <i className="tag-dot" style={{ '--h': tagHue(t) } as React.CSSProperties} /> <span>{t}</span>
-                  <span className="n">{n}</span>
-                </button>
-              ))}
-            </nav>
-          )}
-        </aside>
-        <section className="dash-main">
-          {!__BROWSER_EDITION__ && <WaitingList quiet onAnswered={load} />}
-          <div className="dash-top">
-            <h1>{tag ?? FILTERS.find((f) => f[0] === filter)![1]}</h1>
-            {(projects?.length ?? 0) > 0 && (
-              <>
-                <div className="search">
-                  <Icon name="search" />
-                  <input placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search projects" />
-                </div>
-                <select className="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
-                  <option value="edited">Last edited</option>
-                  <option value="name">Name</option>
-                  <option value="created">Date created</option>
-                </select>
-                <div className="seg small" role="group" aria-label="Layout">
-                  <button
-                    className={layout === 'grid' ? 'active' : ''}
-                    aria-pressed={layout === 'grid'}
-                    onClick={() => setLayout('grid')}
-                    title="Cards"
-                    aria-label="Cards"
-                  >
-                    <Icon name="grid" size={15} />
-                  </button>
-                  <button
-                    className={layout === 'list' ? 'active' : ''}
-                    aria-pressed={layout === 'list'}
-                    onClick={() => setLayout('list')}
-                    title="List"
-                    aria-label="List"
-                  >
-                    <Icon name="rows" size={15} />
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-          {!projects ? (
-            <div className="project-grid" aria-label="Loading projects">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="project-card">
-                  <div className="project-thumb skeleton" />
-                  <div className="project-info">
-                    <span className="skeleton" style={{ height: 14, width: '70%' }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : projects.length === 0 ? (
-            <div className="welcome">
-              <h2>Start your first project</h2>
-              <p className="muted">Or drop a .zip of LaTeX files anywhere on this page.</p>
-              <div className="starts">
-                {starts.map((s) => (
-                  <button key={s.name} onClick={s.run}>
-                    <Icon name={s.icon} size={22} />
-                    <b>{s.name}</b>
-                    <span className="muted small">{s.note}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : shown.length === 0 ? (
-            <div className="empty">
-              <Icon name={filter === 'trash' ? 'trash' : query ? 'search' : 'files'} size={34} />
-              <b>{filter === 'trash' && !query ? 'The trash is empty' : query ? `Nothing matches “${query}”` : 'No projects here yet'}</b>
-              {filter === 'archived' && !query && <p>Archive a project from its menu to take it out of your main list. Nobody else notices.</p>}
-              {filter === 'shared' && !query && <p>When someone shares a project with you on this server, it shows up here.</p>}
-              {query && <button onClick={() => setQuery('')}>Clear the search</button>}
-            </div>
-          ) : layout === 'grid' ? (
-            <div className="project-grid">
-              {shown.map((p) => (
-                <article key={p.id} className="project-card">
-                  <Thumb p={p} />
-                  <div className="project-info">
-                    <Link to={`/project/${p.id}`} className="project-name" title={p.name}>
-                      {p.name}
-                    </Link>
-                    {open(p)}
-                    <div className="project-meta">
-                      {p.role === 'owner' ? '' : `${p.owner}, `}
-                      {timeAgo(p.updatedAt)}
-                      {meta(p)}
-                    </div>
-                    {p.tags?.length > 0 && (
-                      <div className="project-tags">
-                        {p.tags.map((t) => (
-                          <TagChip key={t} tag={t} />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <table className="project-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th className="phone-hide">Owner</th>
-                  <th>Last edited</th>
-                  <th aria-label="Actions" />
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <div className="name-cell">
-                        <Link to={`/project/${p.id}`} className="project-name">
-                          {p.name}
-                        </Link>
-                        {meta(p)}
-                        {p.tags?.map((t) => (
-                          <TagChip key={t} tag={t} />
-                        ))}
-                      </div>
-                    </td>
-                    <td className="muted phone-hide">{p.role === 'owner' ? 'You' : p.owner}</td>
-                    <td className="muted">{timeAgo(p.updatedAt)}</td>
-                    <td className="row-actions">{open(p)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-      </main>
-      {(dropping || uploading) && (
-        <div className="drop-cover" role="status">
-          <div>
-            {uploading ? <Spinner size={26} /> : <Icon name="upload" size={34} />}
-            <b>{uploading ? `Importing ${uploading}` : 'Drop the file to import it'}</b>
-          </div>
-        </div>
-      )}
-      {moveIn && <MoveIn start={moveIn.start} onClose={() => (setMoveIn(null), load())} />}
-      {dialog === 'new' && <NewProjectDialog template="blank" onClose={() => setDialog(null)} />}
-      {dialog === 'template' && <TemplateDialog onClose={() => setDialog(null)} />}
-      {dialog === 'git' && <ImportGitDialog session={session} onClose={() => setDialog(null)} />}
-    </div>
-  );
-}
-
-/** Where the projects of the edition without a server are, said once until it is read. */
-function Kept({ some }: { some: boolean }) {
-  const { keeps, problem } = useHere();
-  const [read, setRead] = usePersisted('ool.kept', false);
-  if (problem || !keeps)
-    return (
-      <div className="banner warn" role="alert">
-        <Icon name="alert" /> {problem ?? 'This browser refuses to keep anything for this site. Projects are gone when you close the tab.'}
-      </div>
-    );
-  if (read || !some) return null;
-  return (
-    <div className="banner info">
-      <Icon name="info" /> Your projects are kept in this browser and nowhere else. Back up what you can't lose.
-      <button className="small" onClick={() => (setRead(true), navigate('/account'))}>
-        Back up
-      </button>
-      <button className="small ghost" onClick={() => setRead(true)}>
-        Got it
-      </button>
-    </div>
-  );
-}
-
-/** The top of the first page, or a plain sheet until the project has been opened with this version. */
-function Thumb({ p }: { p: ProjectRow }) {
-  const [broken, setBroken] = useState(false);
-  const src = useFile(p.thumb ? `/api/projects/${p.id}/thumb?t=${p.thumb}` : null);
-  return (
-    <Link to={`/project/${p.id}`} className="project-thumb">
-      <span className="visually-hidden">Open {p.name}</span>
-      {src && !broken ? (
-        <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
-      ) : (
-        <span className="sheet" aria-hidden>
-          <i style={{ width: '56%' }} />
-          <i style={{ width: '34%' }} />
-          <i />
-          <i />
-          <i style={{ width: '88%' }} />
-          <i />
-          <i style={{ width: '62%' }} />
-        </span>
-      )}
-    </Link>
-  );
-}
-
-function ProjectMenu({ p, reload, onTags }: { p: ProjectRow; reload: () => void; onTags: () => void }) {
-  const act = async (fn: () => Promise<unknown>, msg?: string, undo?: () => Promise<unknown>) => {
-    try {
-      await fn();
-      if (msg) toast(msg, 'success', undo ? 7000 : 3500, undo && { label: 'Undo', run: () => void act(undo) });
-      reload();
-    } catch (e) {
-      toastError(e);
-    }
-  };
-  const archive = (archived: boolean) => () => api('PUT', `/api/projects/${p.id}/archive`, { archived });
-  const trash = (trashed: boolean) => () => post(`/api/projects/${p.id}/trash`, { trashed });
-  return (
-    <Menu
-      align="right"
-      trigger={(open, isOpen) => (
-        <button className={`icon-btn ${isOpen ? 'on' : ''}`} onClick={open} aria-label={`Actions for ${p.name}`} aria-haspopup="menu" aria-expanded={isOpen}>
-          <Icon name="more" />
-        </button>
-      )}
-    >
-      {(close) =>
-        p.trashed ? (
-          <>
-            <button onClick={() => (close(), act(trash(false), 'Restored'))}>
-              <Icon name="restore" /> Restore
+      <main className="desk-main">
+        {error && (
+          <div className="banner error inline" role="alert">
+            <Icon name="alert" />
+            <span>
+              {papers ? 'Could not refresh the list.' : 'Could not load your papers.'} {error}
+            </span>
+            <button className="small" onClick={() => void load()}>
+              Try again
             </button>
-            {p.role === 'owner' && (
-              <button
-                className="danger"
-                onClick={async () => {
-                  close();
-                  const ok = await askFirst({
-                    title: `Delete ${p.name} forever?`,
-                    body: `Its files and history cannot be brought back.${__BROWSER_EDITION__ ? '' : ' A linked GitHub repository is not touched.'}`,
-                    action: 'Delete forever',
-                    danger: true,
-                  });
-                  if (ok) void act(() => del(`/api/projects/${p.id}`), 'Deleted');
-                }}
-              >
-                <Icon name="trash" /> Delete forever
-              </button>
-            )}
+          </div>
+        )}
+        {!papers ? (
+          !error && <Loading />
+        ) : papers.length === 0 ? (
+          <>
+            {!__BROWSER_EDITION__ && <WaitingList quiet onAnswered={load} />}
+            <FirstDesk starts={starts} onDrop={(d) => setMoveIn({ start: d })} />
           </>
         ) : (
           <>
-            <button onClick={() => (close(), onTags())}>
-              <Icon name="tag" /> Tags
-            </button>
-            <button
-              onClick={() => (
-                close(),
-                act(archive(!p.archived), p.archived ? 'Back in your projects' : 'Archived for you', p.archived ? undefined : archive(false))
-              )}
+            <h1 className="visually-hidden">Papers</h1>
+            {!query && (last || !__BROWSER_EDITION__) && (
+              <div className="band">
+                {last && <LastPaper p={last} />}
+                {!__BROWSER_EDITION__ && <WaitingList quiet onAnswered={load} />}
+              </div>
+            )}
+            <section
+              className="papers"
+              ref={list}
+              aria-label={tagNow ? `Papers with the tag ${tagNow}` : 'All papers'}
+              onKeyDown={(e) => {
+                const at = titles().indexOf(document.activeElement as HTMLElement);
+                if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && at >= 0) {
+                  e.preventDefault();
+                  if (e.key === 'ArrowUp' && at === 0) searchBox.current?.focus();
+                  else titles()[at + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+                } else if (e.key === 'Escape' && picked.length && !e.defaultPrevented) setSelection(NONE);
+                else if (e.key === 'a' && (e.ctrlKey || e.metaKey) && picked.length) {
+                  e.preventDefault();
+                  setSelection({ ids: new Set(shown.map((p) => p.id)), last: null });
+                }
+              }}
             >
-              <Icon name={p.archived ? 'restore' : 'box'} /> {p.archived ? 'Take out of the archive' : 'Archive'}
-            </button>
-            {p.role !== 'viewer' && p.role !== 'reviewer' && (
-              <button
-                onClick={async () => {
-                  close();
-                  const name = (await askText({ title: 'Rename the project', label: 'Name', value: p.name, action: 'Rename' }))?.trim();
-                  if (name && name !== p.name) void act(() => api('PATCH', `/api/projects/${p.id}`, { name }));
-                }}
-              >
-                <Icon name="edit" /> Rename
-              </button>
-            )}
-            <button onClick={() => (close(), act(() => post(`/api/projects/${p.id}/copy`, { name: `${p.name} (copy)` }), 'Copy made'))}>
-              <Icon name="copy" /> Make a copy
-            </button>
-            <a href={`/api/projects/${p.id}/download.zip`} onClick={close}>
-              <Icon name="download" /> Download source (.zip)
-            </a>
-            <hr />
-            {p.role === 'owner' ? (
-              <button className="danger" onClick={() => (close(), act(trash(true), 'Moved to the trash', trash(false)))}>
-                <Icon name="trash" /> Move to trash
-              </button>
-            ) : (
-              <button
-                className="danger"
-                onClick={async () => {
-                  close();
-                  if (await askFirst({ title: `Leave ${p.name}?`, body: 'The owner can invite you again.', action: 'Leave', danger: true }))
-                    void act(trash(true));
-                }}
-              >
-                <Icon name="logout" /> Leave
-              </button>
-            )}
+              {picked.length > 0 ? (
+                <PickBar
+                  picked={picked}
+                  filter={filter}
+                  total={shown.length}
+                  onAll={() => setSelection({ ids: new Set(shown.map((p) => p.id)), last: null })}
+                  onClear={() => setSelection(NONE)}
+                  reload={load}
+                />
+              ) : (
+                <div className="desk-bar">
+                  <nav className="dash-filters" aria-label="Papers">
+                    {FILTERS.filter(([k]) => !__BROWSER_EDITION__ || (k !== 'mine' && k !== 'shared')).map(([k, label]) =>
+                      word(k, label, papers.filter((p) => inFilter(p, k)).length, filter === k && !tagNow, () => show(k)),
+                    )}
+                    {tags.length > 0 && (
+                      <span className="dash-tags" role="group" aria-label="Tags">
+                        {tags.map(([t, count]) => word(t, t, count, tagNow === t, () => show('all', tagNow === t ? null : t)))}
+                      </span>
+                    )}
+                  </nav>
+                  <select className="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
+                    {SORTS.map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="seg small" role="group" aria-label="Layout">
+                    {(
+                      [
+                        ['grid', 'Pages', 'grid'],
+                        ['list', 'List', 'rows'],
+                      ] as const
+                    ).map(([k, label, icon]) => (
+                      <button
+                        key={k}
+                        className={layout === k ? 'active' : ''}
+                        aria-pressed={layout === k}
+                        onClick={() => setLayout(k)}
+                        title={label}
+                        aria-label={label}
+                      >
+                        <Icon name={icon} size={15} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="visually-hidden" role="status">
+                {query ? `${shown.length} found` : ''}
+              </p>
+              {shown.length > 0 ? (
+                <Papers
+                  papers={shown}
+                  layout={layout}
+                  sort={sort}
+                  onSort={setSort}
+                  selection={selection}
+                  onPick={(id, range) =>
+                    setSelection((s) =>
+                      pick(
+                        s,
+                        shown.map((p) => p.id),
+                        id,
+                        range,
+                      ),
+                    )
+                  }
+                  reload={load}
+                />
+              ) : query ? (
+                <div className="empty">
+                  <b>Nothing here matches “{query}”</b>
+                  {elsewhere.map(({ f, where, count }) => (
+                    <button key={f} onClick={() => show(f)}>
+                      Show {count} in {where}
+                    </button>
+                  ))}
+                  <button onClick={() => (setQuery(''), searchBox.current?.focus())}>Clear the search</button>
+                </div>
+              ) : (
+                <Nothing filter={filter} />
+              )}
+            </section>
           </>
-        )
-      }
-    </Menu>
-  );
-}
-
-function NewProjectDialog({ template, onClose, title = 'New project' }: { template: string; onClose: () => void; title?: string }) {
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
-    setBusy(true);
-    try {
-      const { id } = await post<{ id: string }>('/api/projects', { name: name || 'Untitled', template });
-      navigate(`/project/${id}`);
-    } catch (e) {
-      toastError(e);
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <button onClick={onClose}>Cancel</button>
-          <button className="primary" onClick={create} disabled={busy}>
-            Create
-          </button>
-        </>
-      }
-    >
-      <label>
-        Project name
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="My paper" onKeyDown={(e) => e.key === 'Enter' && create()} />
-      </label>
-    </Modal>
-  );
-}
-
-function TemplateDialog({ onClose }: { onClose: () => void }) {
-  const [templates, setTemplates] = useState<Template[]>([]);
-  const [chosen, setChosen] = useState<Template | null>(null);
-  useEffect(() => {
-    get<Template[]>('/api/templates').then(setTemplates).catch(toastError);
-  }, []);
-  if (chosen) return <NewProjectDialog template={chosen.id} title={`New project: ${chosen.name}`} onClose={onClose} />;
-  return (
-    <Modal title="Start from a template" onClose={onClose} wide>
-      {!templates.length && (
-        <div className="center-pad">
-          <Spinner />
+        )}
+      </main>
+      {((dropping && !!papers?.length && !moveIn) || uploading) && (
+        <div className="drop-cover" role="status">
+          <div>
+            {uploading ? <Spinner size={26} /> : <Icon name="upload" size={34} />}
+            <b>{uploading ? `Uploading ${uploading}` : 'Drop the file to bring it in'}</b>
+          </div>
         </div>
       )}
-      <div className="template-grid">
-        {templates.map((t) => (
-          <button key={t.id} className="template-card" onClick={() => setChosen(t)}>
-            <span className="template-thumb">
-              <img
-                src={`${import.meta.env.BASE_URL}templates/${t.id}.webp`}
-                alt=""
-                loading="lazy"
-                onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
-              />
-            </span>
-            <strong>{t.name}</strong>
-            <span className="muted">{t.description}</span>
-          </button>
-        ))}
+      {moveIn && <MoveIn start={moveIn.start} onClose={() => (setMoveIn(null), void load())} />}
+      {dialog === 'new' && <NewPaper template="blank" onClose={() => setDialog(null)} />}
+      {dialog === 'template' && <Templates onClose={() => setDialog(null)} />}
+      {dialog === 'git' && <ImportGit session={session} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
+
+function Nothing({ filter }: { filter: Filter }) {
+  const [title, text] = {
+    all: ['No papers in your main list', 'They are all in the archive or the trash. New starts another one.'],
+    mine: ['None of these papers is yours', 'New starts one of your own.'],
+    shared: ['Nobody has shared a paper with you yet', 'When someone on this server does, it shows up here.'],
+    archived: ['The archive is empty', 'Archive a paper from its menu to take it out of your main list. Nobody else notices.'],
+    trash: ['The trash is empty', 'Papers you move to the trash stay here until you delete them.'],
+  }[filter];
+  return (
+    <div className="empty">
+      <b>{title}</b>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div role="status" aria-label="Loading your papers">
+      <div className="band">
+        <div className="last-paper">
+          <span className="first-page skeleton" />
+          <div className="last-text">
+            <span className="skeleton line" style={{ width: '24%' }} />
+            <span className="skeleton line tall" style={{ width: '68%' }} />
+            <span className="skeleton line" style={{ width: '40%' }} />
+          </div>
+        </div>
       </div>
-    </Modal>
-  );
-}
-
-function ImportGitDialog({ session, onClose }: { session: Session; onClose: () => void }) {
-  const [url, setUrl] = useState('');
-  const [branch, setBranch] = useState('');
-  const [repos, setRepos] = useState<{ fullName: string; private: boolean; updatedAt: string }[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (session.user?.hasGithubToken)
-      get('/api/github/repos')
-        .then(setRepos)
-        .catch(() => setRepos([]));
-  }, []);
-  const go = async () => {
-    setBusy(true);
-    try {
-      const { id } = await post<{ id: string }>('/api/projects/import-git', { url, branch: branch || undefined });
-      navigate(`/project/${id}`);
-    } catch (e) {
-      toastError(e);
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title="Import from GitHub"
-      onClose={onClose}
-      footer={
-        <>
-          <button onClick={onClose}>Cancel</button>
-          <button className="primary" onClick={go} disabled={busy || !url.trim()}>
-            {busy ? <Spinner /> : <Icon name="download" />} Import
-          </button>
-        </>
-      }
-    >
-      <p className="muted">The new project stays linked to the repository, so you can pull your co-authors' changes and push yours.</p>
-      <label>
-        Repository
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="owner/repo, or any git URL" />
-      </label>
-      <label>
-        Branch <span className="muted">(leave empty for the default branch)</span>
-        <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" />
-      </label>
-      {!session.user?.hasGithubToken && (
-        <p className="note">
-          Public repositories work as they are. For private ones, add a GitHub token in <Link to="/account">your account settings</Link>.
-        </p>
-      )}
-      {repos && repos.length > 0 && (
-        <div className="repo-list">
-          <div className="muted small">Your repositories</div>
-          {repos.slice(0, 50).map((r) => (
-            <button key={r.fullName} className={url === r.fullName ? 'active' : ''} onClick={() => setUrl(r.fullName)}>
-              <Icon name="github" size={13} /> {r.fullName} {r.private && <span className="tag">private</span>}
-            </button>
-          ))}
-        </div>
-      )}
-    </Modal>
+      <ul className="paper-pages">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <li key={i}>
+            <div className="paper-top">
+              <span className="first-page skeleton" />
+            </div>
+            <span className="skeleton line" style={{ width: '70%' }} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

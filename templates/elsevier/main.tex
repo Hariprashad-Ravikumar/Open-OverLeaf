@@ -1,0 +1,88 @@
+% Options: preprint for submitting, or "final, 3p, times" and "final, 5p, times, twocolumn"
+% to see roughly how it will look in print.
+\documentclass[preprint, 12pt]{elsarticle}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\journal{the journal you submit to}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{{{TITLE}}}
+
+\author[a]{{{AUTHOR}}\corref{cor}}
+\ead{you@example.org}
+\cortext[cor]{Corresponding author}
+\affiliation[a]{organization={Your department, Your university},
+  addressline={Street 1},
+  city={City},
+  postcode={12345},
+  country={Country}}
+
+\begin{abstract}
+Say what the problem is, what you did about it and what came out, in one paragraph.
+\end{abstract}
+
+% Many journals want three to five highlights, each no longer than 85 characters.
+% Take the % away and they come out on a page of their own before the paper.
+% \begin{highlights}
+% \item The first thing a reader should remember
+% \item What others can do with it
+% \end{highlights}
+
+\begin{keyword}
+first keyword \sep second keyword \sep third keyword
+\end{keyword}
+
+\end{frontmatter}
+
+\section{Introduction}
+\label{sec:intro}
+State the problem and why it matters. Cite the work you build on~\cite{fick1855}, and say what is new here.
+
+\section{Materials and methods}
+\label{sec:methods}
+Describe what you did so that someone else can do it again. Equations get numbers and labels:
+\begin{equation}
+  \label{eq:diffusion}
+  \frac{\partial c}{\partial t} = D \, \nabla^2 c .
+\end{equation}
+
+\section{Results}
+\label{sec:results}
+Table~\ref{tab:results} lists what Equation~\eqref{eq:diffusion} gives for two samples.
+
+\begin{table}[ht]
+  \centering
+  \caption{What was measured in each sample.}
+  \label{tab:results}
+  \begin{tabular}{lrr}
+    \toprule
+    Sample & $c$ (mol/m$^3$) & Error \\
+    \midrule
+    A & 1.00 & 0.02 \\
+    B & 2.50 & 0.05 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Discussion}
+Say what the results mean, and where they may not hold.
+
+\section{Conclusions}
+Two or three sentences.
+
+\section*{Data availability}
+Say where the data are, or why they can't be shared.
+
+% elsarticle-num gives numbers. For names and years use elsarticle-harv, and add
+% the option "authoryear" to the class.
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+\end{document}

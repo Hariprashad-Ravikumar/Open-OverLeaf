@@ -1,0 +1,60 @@
+% Take the % away from the next line to print the answers.
+\documentclass[11pt, addpoints]{exam}
+% \printanswers
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb}
+
+\pagestyle{headandfoot}
+\firstpageheader{Course 101}{{{TITLE}}}{\today}
+\runningheader{Course 101}{}{{{TITLE}}}
+\firstpagefooter{}{Page \thepage\ of \numpages}{}
+\runningfooter{}{Page \thepage\ of \numpages}{}
+
+\begin{document}
+
+\noindent
+\makebox[0.62\textwidth]{Name:\enspace\hrulefill}\hfill
+\makebox[0.3\textwidth]{Number:\enspace\hrulefill}
+
+\bigskip
+\noindent
+You have 60 minutes. There are \numquestions\ questions with \numpoints\ points in all. Show how you get to each answer. A calculator is allowed, a phone is not.
+
+\begin{center}
+  \gradetable[h][questions]
+\end{center}
+
+\begin{questions}
+
+\question[4]
+Find the derivative of $f(x) = x^2 \sin x$.
+\begin{solutionorbox}[3cm]
+$f'(x) = 2x \sin x + x^2 \cos x$, by the product rule.
+\end{solutionorbox}
+
+\question
+A train goes 180~km in one hour and a half.
+\begin{parts}
+  \part[2] What is its average speed?
+  \begin{solutionorlines}[1.5cm]
+  $180 / 1.5 = 120$~km/h.
+  \end{solutionorlines}
+  \part[3] How long does it need for 300~km at the same speed?
+  \begin{solutionorlines}[1.5cm]
+  $300 / 120 = 2.5$ hours.
+  \end{solutionorlines}
+\end{parts}
+
+\question[1]
+Which of these numbers is a prime?
+\begin{oneparcheckboxes}
+  \choice 21
+  \choice 27
+  \CorrectChoice 29
+  \choice 33
+\end{oneparcheckboxes}
+
+\end{questions}
+
+\end{document}

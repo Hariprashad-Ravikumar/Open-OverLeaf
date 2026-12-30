@@ -112,3 +112,26 @@ test('projects go one after another, a failed one can be tried again, and the re
     ['a', 'b', 'c', 'd'],
   );
 });
+
+test('the first page appears for each project that has a PDF, and one that cannot be drawn is no harm', async () => {
+  const drawn: string[] = [];
+  const m = new MoveRun({
+    send: async (name) => ({ id: name }),
+    compile: async (id) => ({ status: id === 'Lost' ? 'error' : 'success', pdf: id !== 'Lost', pages: 1, entries: [] }),
+    picture: async (id) => {
+      drawn.push(id);
+      if (id === 'Odd') throw new Error('No');
+      return `/picture/${id}`;
+    },
+  });
+  await m.add(['Good', 'Lost', 'Odd'].map((name) => ({ name: `${name}.zip`, data: fromBytes(zipSync({ 'main.tex': doc(name) })) })));
+  await waitFor(() => !m.busy && drawn.length === 2);
+  assert.deepEqual(
+    m.items.map((i) => [i.name, i.state, i.picture]),
+    [
+      ['Good', 'done', '/picture/Good'],
+      ['Lost', 'done', undefined],
+      ['Odd', 'done', undefined],
+    ],
+  );
+});

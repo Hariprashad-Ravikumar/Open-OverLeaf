@@ -1,1 +1,1 @@
-{ "name": "Slides (Beamer)", "description": "A talk with a title slide, bullet points and columns.", "main": "main.tex", "order": 4 }
+{ "name": "Slides (Beamer)", "description": "A talk with a title slide, bullet points and columns.", "group": "Talks and posters", "main": "main.tex", "order": 4 }

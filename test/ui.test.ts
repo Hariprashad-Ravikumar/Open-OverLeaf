@@ -120,15 +120,15 @@ test('first visit asks to create the admin account, then shows projects', async 
   type(labelInput(/Your name/), 'Hari R');
   type(labelInput(/^Password/), 'a good password');
   form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
-  await until(() => byText('h1', 'All projects'), 'dashboard');
-  await until(() => /Start your first project/.test($('.welcome')?.textContent ?? ''), 'empty project list');
+  await until(() => byText('h1', 'Put your first paper on the desk'), 'the empty desk');
+  assert.ok($('.first-desk .move-drop input[type=file]'), 'the place to drop projects from Overleaf');
 });
 
 test('a project from a template opens in the editor and compiles by itself', async () => {
-  await press('.starts button', /From a template/);
+  await press('.starts button', /Start from a template/);
   const card = await until(() => byText('.template-card', /Research article/), 'template list');
   click(card);
-  type(await until(() => labelInput(/Project name/), 'name field'), 'UI test paper');
+  type(await until(() => labelInput(/Name of the paper/), 'name field'), 'UI test paper');
   await press('.modal button', 'Create');
   await until(() => w.location.pathname.startsWith('/project/'), 'editor route');
   await until(() => $('.cm-content'), 'CodeMirror');
@@ -431,6 +431,6 @@ test('the project list shows the project as synced', async () => {
   await press('.modal button', 'Save');
   await until(() => $$('.tag-chip').length === 2, 'two tags on the card');
   await press('.dash-tags button', /physics/);
-  assert.equal($('.dash-top h1').textContent, 'physics');
+  assert.ok($('section[aria-label="Papers with the tag physics"] .project-card'));
   assert.deepEqual(errors, []);
 });

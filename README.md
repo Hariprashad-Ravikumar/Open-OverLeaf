@@ -29,7 +29,7 @@ Or, if you already have Node.js 22.13 or newer and TeX on your computer, start i
 npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.3.0/open-overleaf-0.3.0.tgz --single-user --open
 ```
 
-To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
+To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** in the **New** menu. To bring everything over at once, choose **Move from Overleaf** there.
 
 To try the editor with no server and no LaTeX installed, download `open-overleaf-browser-0.3.0.zip` (about 400 MB) from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest), unzip it, and run `node serve.mjs` or `python3 -m http.server 8080` in that folder. Then open <http://localhost:8080>. See [Without a server](#without-a-server) for what it can and cannot do.
 
@@ -87,7 +87,8 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - The formula at the cursor is drawn while you type it
 - Paste cells from a spreadsheet and get a LaTeX table. Paste or drop a picture and it is saved in the project with a figure around it.
 - Autocomplete for commands, environments, your `\label`s in `\ref` and file names in `\includegraphics` and `\input`
-- Eight templates: blank, article, RevTeX (APS journals), IEEE, thesis, slides, letter and CV
+- Sixteen templates: blank, article, RevTeX (APS journals), IEEE, ACM, Elsevier, Springer LNCS, thesis, book, slides, poster, homework, lab report, exam, letter and CV
+- An example paper that shows how suggestions and remarks work
 - Start from a Word, OpenDocument or Markdown file, and download a paper as Word, Markdown or a web page (needs [Pandoc](https://pandoc.org), which the Docker image has)
 - Browser spell check, word count across `\input` and `\include` files, light and dark themes, and a layout for phones
 
@@ -143,7 +144,7 @@ The browser edition is a folder of plain files. LaTeX itself runs in the page: p
 
 - Projects stay in that browser, on that device. Nothing you write is sent anywhere. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
 - After the first compile it works without a connection.
-- It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all eight templates.
+- It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all the templates.
 - It has no co-authors, GitHub sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
 
 I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.

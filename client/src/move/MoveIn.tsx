@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, post } from '../api';
 import type { CompileResult } from '../api';
 import { Icon, Modal, Spinner } from '../components/ui';
+import { drawPicture } from '../firstpage';
+import { useFile } from '../live';
 import { Link } from '../router';
 import type { Source } from '../../../shared/zip';
 import { chosen, filesOf, type Dropped } from './drop';
@@ -37,7 +39,11 @@ async function send(name: string, zip: Source, progress: (part: number) => void)
 }
 
 /** One for the whole app, so that it goes on while someone looks at a project. */
-export const moving = new MoveRun({ send, compile: (id) => post<CompileResult>(`/api/projects/${id}/compile`, {}) });
+export const moving = new MoveRun({
+  send,
+  compile: (id) => post<CompileResult>(`/api/projects/${id}/compile`, {}),
+  picture: async (id) => ((await drawPicture(id)) ? `/api/projects/${id}/thumb?t=${Date.now()}` : null),
+});
 
 export function useMoving(): MoveRun {
   useSyncExternalStore(moving.watch, () => moving.version);
@@ -94,13 +100,28 @@ const STATE: Record<MoveItem['state'], string> = {
   failed: '',
 };
 
+/** The first page, which appears as soon as there is a PDF of it. */
+function Page({ item, mark }: { item: MoveItem; mark?: string }) {
+  const src = useFile(item.picture ?? null);
+  return (
+    <span className="move-page" aria-hidden>
+      {src ? <img src={src} alt="" /> : mark ? null : item.state === 'waiting' ? null : <Spinner size={15} />}
+      {mark && (
+        <i className="move-mark">
+          <Icon name={mark} size={12} />
+        </i>
+      )}
+    </span>
+  );
+}
+
 function Row({ item, run }: { item: MoveItem; run: MoveRun }) {
   const v = item.verdict;
   const look = item.state === 'failed' ? 'bad' : item.state === 'done' ? (v?.kind ?? 'ok') : item.state;
   const icon = ({ ok: 'check', partly: 'info', bad: 'alert', skipped: 'copy' } as Record<string, string>)[look];
   return (
     <li className={`move-row ${look}`}>
-      <span className="move-mark">{icon ? <Icon name={icon} size={17} /> : item.state === 'waiting' ? <i className="move-dot" /> : <Spinner size={15} />}</span>
+      <Page item={item} mark={icon} />
       <div className="move-what">
         {item.id ? (
           <Link to={`/project/${item.id}`} className="move-name">
@@ -129,11 +150,65 @@ function Row({ item, run }: { item: MoveItem; run: MoveRun }) {
   );
 }
 
+export function MoveSteps() {
+  return (
+    <ol className="move-steps">
+      <li>
+        <b>Select your projects</b>
+        <span>On Overleaf's project page, tick the box above the list. That selects all of them.</span>
+      </li>
+      <li>
+        <b>Download them</b>
+        <span>Press the download button that appears above the list. You get one .zip with every project in it.</span>
+      </li>
+      <li>
+        <b>Drop that file here</b>
+        <span>Leave it zipped. Single projects and folders of zips work too.</span>
+      </li>
+    </ol>
+  );
+}
+
+/** Where the file goes: dropped, or picked. */
+export function MoveDrop({ onTake, slim }: { onTake: (d: Dropped) => void; slim?: boolean }) {
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div
+      className={`move-drop ${over ? 'over' : ''} ${slim ? 'slim' : ''}`}
+      onDragOver={(e) => (e.preventDefault(), setOver(true))}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => {
+        // The page hears about it too, and sees that it is taken.
+        e.preventDefault();
+        setOver(false);
+        void filesOf(e.dataTransfer).then(onTake);
+      }}
+    >
+      {!slim && <Icon name="upload" size={24} />}
+      <span>{slim ? 'Drop more here, or' : 'Drop the .zip here, or'}</span>
+      <button className={slim ? 'small' : 'primary'} onClick={() => input.current?.click()}>
+        Choose a file
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".zip,application/zip"
+        multiple
+        hidden
+        aria-label="Zip files with your projects"
+        onChange={(e) => {
+          if (e.target.files?.length) onTake(chosen([...e.target.files]));
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+}
+
 /** Everything someone has on Overleaf, in one drop. */
 export function MoveIn({ start, onClose }: { start?: Dropped | null; onClose: () => void }) {
   const run = useMoving();
-  const [over, setOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const take = (d: Dropped) => void run.add(d.files, d.refused);
   const started = useRef(false);
   useEffect(() => {
@@ -148,37 +223,6 @@ export function MoveIn({ start, onClose }: { start?: Dropped | null; onClose: ()
     if (!run.busy) run.clear();
     onClose();
   };
-  const area = (
-    <div
-      className={`move-drop ${over ? 'over' : ''} ${some ? 'slim' : ''}`}
-      onDragOver={(e) => (e.preventDefault(), e.stopPropagation(), setOver(true))}
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setOver(false);
-        void filesOf(e.dataTransfer).then(take);
-      }}
-    >
-      {!some && <Icon name="upload" size={26} />}
-      <span>{some ? 'Drop more here, or' : 'Drop the .zip here'}</span>
-      <button className={some ? 'small' : 'primary'} onClick={() => input.current?.click()}>
-        Choose a file
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept=".zip,application/zip"
-        multiple
-        hidden
-        aria-label="Zip files with your projects"
-        onChange={(e) => {
-          if (e.target.files?.length) take(chosen([...e.target.files]));
-          e.target.value = '';
-        }}
-      />
-    </div>
-  );
   return (
     <Modal
       title="Move from Overleaf"
@@ -196,22 +240,7 @@ export function MoveIn({ start, onClose }: { start?: Dropped | null; onClose: ()
         )
       }
     >
-      {!some && (
-        <ol className="move-steps">
-          <li>
-            <b>Select your projects</b>
-            <span>On Overleaf's project page, tick the box above the list. That selects all of them.</span>
-          </li>
-          <li>
-            <b>Download them</b>
-            <span>Press the download button that appears above the list. You get one .zip with every project in it.</span>
-          </li>
-          <li>
-            <b>Drop that file here</b>
-            <span>Leave it zipped. Single projects and folders of zips work too.</span>
-          </li>
-        </ol>
-      )}
+      {!some && <MoveSteps />}
       {some && (
         <div className="move-sum">
           <p role="status">{progressOf(run)}</p>
@@ -229,7 +258,7 @@ export function MoveIn({ start, onClose }: { start?: Dropped | null; onClose: ()
           ))}
         </ul>
       )}
-      {area}
+      <MoveDrop onTake={take} slim={some} />
       <p className="muted small move-note">
         A download holds your files. Comments, tracked changes and history stay in Overleaf, so keep your account until you no longer need them.
       </p>

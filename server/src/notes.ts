@@ -137,7 +137,8 @@ export class Notes {
   private messages(id: string, resolved: boolean, thread?: string): Message[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.thread_id AS threadId, c.file, c.quote, c.body, c.created_at AS createdAt, c.resolved, u.id AS userId, u.name AS userName
+        `SELECT c.id, c.thread_id AS threadId, c.file, c.quote, c.body, c.created_at AS createdAt, c.resolved,
+                iif(c.author IS NULL, u.id, '') AS userId, coalesce(c.author, u.name) AS userName
          FROM comments c JOIN users u ON u.id = c.user_id
          WHERE c.project_id = ? AND (? OR c.resolved = 0) AND (? IS NULL OR c.thread_id = ?) ORDER BY c.created_at, c.rowid`,
       )

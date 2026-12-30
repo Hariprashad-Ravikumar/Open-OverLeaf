@@ -218,6 +218,26 @@ CREATE TABLE IF NOT EXISTS archived (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   PRIMARY KEY (user_id, project_id)
 );
+CREATE TABLE IF NOT EXISTS project_facts (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  words INTEGER,
+  pages INTEGER,
+  state TEXT,
+  errors INTEGER NOT NULL DEFAULT 0,
+  compiled_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS open_suggestions (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  file TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (project_id, file)
+);
+CREATE TABLE IF NOT EXISTS visits (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, project_id)
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -245,6 +265,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['members', 'link', 'TEXT'],
   ['projects', 'word_goal', 'INTEGER'],
   ['projects', 'word_goal_kind', 'TEXT'],
+  // Set for the remarks in the example paper, which nobody here wrote.
+  ['comments', 'author', 'TEXT'],
 ];
 
 function migrate(db: DB) {

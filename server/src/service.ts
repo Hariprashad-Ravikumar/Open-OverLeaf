@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { unzipSync, zipSync, strToU8 } from 'fflate';
+import { strToU8, unzipSync, Zip, ZipPassThrough, zipSync } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
 import { fullReport, packFiles, type FullReport, type PackOptions } from '../../shared/report.js';
@@ -16,8 +16,12 @@ import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
-import { EventHub } from './events.js';
+import { GUIDE, guideNotes } from '../../shared/example.js';
+import { listChanges } from '../../shared/tracking.js';
+import { colorFor, EventHub } from './events.js';
 import { Waiting } from './waiting.js';
+import { Facts } from './facts.js';
+import { distinctNames, MOST_PEOPLE, type DeskPaper, type DeskPerson } from '../../shared/desk.js';
 import { keepMentions } from '../../shared/people.js';
 import { KeyedMutex } from './mutex.js';
 import { newId, SecretBox } from './security.js';
@@ -48,6 +52,8 @@ export interface TemplateInfo {
   name: string;
   description: string;
   main: string;
+  /** The heading it stands under when someone chooses. */
+  group: string;
 }
 
 export function listTemplates(): TemplateInfo[] {
@@ -59,7 +65,16 @@ export function listTemplates(): TemplateInfo[] {
     .map((d) => {
       try {
         const meta = JSON.parse(fs.readFileSync(path.join(dir, d.name, 'template.json'), 'utf8'));
-        return { id: d.name, name: meta.name, description: meta.description, main: meta.main ?? 'main.tex', order: meta.order ?? 99 };
+        // The example has a button of its own.
+        if (meta.example) return null;
+        return {
+          id: d.name,
+          name: meta.name,
+          description: meta.description,
+          main: meta.main ?? 'main.tex',
+          group: meta.group ?? 'More',
+          order: meta.order ?? 99,
+        };
       } catch {
         return null;
       }
@@ -87,6 +102,7 @@ export class Workspace {
   readonly docs: DocManager;
   readonly events = new EventHub();
   readonly waiting: Waiting;
+  readonly facts: Facts;
   readonly locks = new KeyedMutex();
   readonly secrets: SecretBox;
   readonly folders: FolderSync;
@@ -109,11 +125,22 @@ export class Workspace {
     fs.mkdirSync(path.join(config.dataDir, 'projects'), { recursive: true });
     this.secrets = new SecretBox(config.dataDir);
     this.waiting = new Waiting(db, this.events);
+    this.facts = new Facts(db, {
+      words: (id) => void this.wordCount(id),
+      suggestions: (id) => this.docs.pendingChanges(id),
+    });
     this.docs = new DocManager({
       projectDir: (id) => this.dir(id),
       stateDir: (id) => this.stateDir(id),
       onEdit: (projectId, userId) => this.noteEdit(projectId, userId),
-      onSuggestions: (projectId, file, count, fresh) => this.waiting.suggestions(projectId, file, count, fresh),
+      onSuggestions: (projectId, file, count, fresh) => {
+        this.facts.suggestions(
+          projectId,
+          file,
+          [...count.values()].reduce((a, b) => a + b, 0),
+        );
+        this.waiting.suggestions(projectId, file, count, fresh);
+      },
       writesPaused: (id) => this.gitBusy.has(id),
       locked: (id, rel) => this.copies(id).has(rel),
     });
@@ -123,8 +150,16 @@ export class Workspace {
     this.timers.push(setInterval(() => this.docs.sweep(), 10 * 60_000));
   }
 
+  private closing = false;
+  /** Someone's last window of a project closed, so this is when they last had it open. */
+  left(projectId: string, userId: string) {
+    if (!this.closing) this.facts.visit(projectId, userId);
+  }
+
   async shutdown() {
+    this.closing = true;
     for (const t of this.timers) clearInterval(t);
+    for (const [id, t] of this.touches) (clearTimeout(t), this.touch(id));
     for (const c of this.compiles.values()) c.controller.abort();
     this.folders.stop();
     for (const id of this.activity.keys()) await this.takeSnapshot(id, 'Edits before shutdown').catch(() => {});
@@ -182,7 +217,7 @@ export class Workspace {
     return { project, role };
   }
 
-  listProjects(user: UserRow) {
+  listProjects(user: UserRow): DeskPaper[] {
     const rows = this.db
       .prepare(
         `SELECT p.*, m.role, u.name AS owner_name FROM projects p
@@ -200,7 +235,17 @@ export class Workspace {
     const archived = new Set(
       (this.db.prepare('SELECT project_id FROM archived WHERE user_id = ?').all(user.id) as { project_id: string }[]).map((a) => a.project_id),
     );
+    const others = new Map<string, DeskPerson[]>();
+    for (const m of this.db
+      .prepare(
+        `SELECT m.project_id, u.id, u.name FROM members m JOIN users u ON u.id = m.user_id
+         WHERE m.user_id != ? AND m.project_id IN (SELECT project_id FROM members WHERE user_id = ?) ORDER BY m.role = 'owner' DESC, u.name`,
+      )
+      .all(user.id, user.id) as { project_id: string; id: string; name: string }[])
+      (others.get(m.project_id) ?? others.set(m.project_id, []).get(m.project_id)!).push({ id: m.id, name: m.name, color: colorFor(m.id) });
+    const facts = this.facts.of(user.id);
     return rows.map((r) => ({
+      ...facts(r.id),
       id: r.id,
       name: r.name,
       role: r.role,
@@ -210,10 +255,23 @@ export class Workspace {
       trashed: !!r.trashed,
       archived: archived.has(r.id),
       remote: r.remote_url && !user.guest ? (repoWebUrl(r.remote_url) ?? r.remote_url) : null,
-      online: this.events.online(r.id).length,
+      wordGoal: r.word_goal ? { words: r.word_goal, kind: r.word_goal_kind === 'limit' ? ('limit' as const) : ('goal' as const) } : null,
+      people: (others.get(r.id) ?? []).slice(0, MOST_PEOPLE),
+      others: others.get(r.id)?.length ?? 0,
+      ...this.presence(r.id, user.id),
       thumb: this.thumbTime(r.id),
       tags: tags.get(r.id) ?? [],
     }));
+  }
+
+  /** Who has a project open. Whoever asks and has it open is there now, however long ago they came. */
+  private presence(projectId: string, userId: string): Pick<DeskPaper, 'online' | 'here'> & { visitedAt?: number } {
+    const now = this.events.online(projectId);
+    return {
+      online: now.length,
+      here: now.filter((u) => u.id !== userId).map(({ id, name, color }) => ({ id, name, color })),
+      ...(now.some((u) => u.id === userId) ? { visitedAt: Date.now() } : {}),
+    };
   }
 
   /** Someone's own tags for a project. */
@@ -248,7 +306,20 @@ export class Workspace {
     writeFileAtomic(this.thumbFile(projectId), data);
   }
 
+  private touches = new Map<string, NodeJS.Timeout>();
+  /** Typing is an edit as well. It is written down once a second and not with every letter. */
+  private touchSoon(projectId: string) {
+    if (!this.touches.has(projectId))
+      this.touches.set(
+        projectId,
+        setTimeout(() => this.touch(projectId), 1000),
+      );
+  }
+
   touch(projectId: string) {
+    clearTimeout(this.touches.get(projectId));
+    this.touches.delete(projectId);
+    this.facts.changed(projectId);
     this.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(Date.now(), projectId);
   }
 
@@ -260,6 +331,7 @@ export class Workspace {
       .prepare('INSERT INTO projects (id, name, owner_id, created_at, updated_at, main_file, compiler) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(id, name.trim().slice(0, 150) || 'Untitled', owner.id, now, now, mainFile, 'pdflatex');
     this.db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(id, owner.id, 'owner');
+    this.facts.changed(id);
     return this.project(id);
   }
 
@@ -278,8 +350,27 @@ export class Workspace {
       }
       writeFileAtomic(path.join(dir, e.path), data);
     }
+    if (meta.example) this.addGuide(project.id, owner);
     await G.commitAll(dir, `Create ${project.name}`, this.authorFor(owner));
     return project;
+  }
+
+  /** A suggestion and two remarks that show in the example how these work. */
+  private addGuide(projectId: string, owner: UserRow) {
+    const file = this.project(projectId).main_file;
+    const doc = this.docs.open(projectId, file);
+    const add = this.db.prepare(
+      'INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    for (const { body, quote, anchor } of guideNotes(doc.ydoc)) {
+      const id = newId(9);
+      add.run(id, projectId, id, file, anchor, quote, owner.id, body, Date.now(), GUIDE.name);
+    }
+    // They are part of the example and no news for the list of what waits.
+    doc.watchSuggestions();
+    this.facts.suggestions(projectId, file, listChanges(doc.ydoc).length);
+    doc.persist();
+    doc.flush(true);
   }
 
   async importZip(owner: UserRow, name: string, zip: Uint8Array): Promise<ProjectRow> {
@@ -386,6 +477,8 @@ export class Workspace {
     for (const d of this.docs.loadedDocs(projectId)) d.persist();
     const live = path.join(this.stateDir(projectId), 'ydocs');
     if (fs.existsSync(live)) fs.cpSync(live, path.join(this.stateDir(copy.id), 'ydocs'), { recursive: true });
+    if (fs.existsSync(this.thumbFile(projectId))) writeFileAtomic(this.thumbFile(copy.id), fs.readFileSync(this.thumbFile(projectId)));
+    this.facts.copied(projectId, copy.id);
     await G.commitAll(dir, `Copy of ${src.name}`, this.authorFor(user));
     return this.project(copy.id);
   }
@@ -428,6 +521,7 @@ export class Workspace {
 
   setMainFile(projectId: string, rel: string) {
     this.db.prepare('UPDATE projects SET main_file = ? WHERE id = ?').run(rel, projectId);
+    this.facts.changed(projectId);
   }
 
   // ---------------------------------------------------------------- files
@@ -517,6 +611,7 @@ export class Workspace {
     this.db
       .prepare("UPDATE waiting SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
       .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
+    this.facts.renamed(projectId, cFrom, cTo);
     this.db
       .prepare("UPDATE file_sources SET path = ? || substr(path, ?) WHERE project_id = ? AND (path = ? OR substr(path, 1, ?) = ? || '/')")
       .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom.length + 1, cFrom);
@@ -707,6 +802,9 @@ export class Workspace {
           );
         }
         this.lastCompile.set(key, result);
+        // A compile that someone stopped says nothing about the paper.
+        if (!part && !controller.signal.aborted)
+          this.facts.compiled(projectId, result.status, result.entries.filter((e) => e.severity === 'error').length, result.pages);
         this.events.emit(projectId, { type: 'compile', state: 'done', status: result.status, buildId: result.buildId, part });
       } while (entry.again);
       return result;
@@ -765,6 +863,7 @@ export class Workspace {
       a.users.set(userId, u?.name || u?.username || 'someone');
     }
     a.lastEdit = Date.now();
+    this.touchSoon(projectId);
   }
 
   private async snapshotTick() {
@@ -790,6 +889,7 @@ export class Workspace {
       const author = firstUser ? this.authorFor(firstUser) : { name: 'Open-OverLeaf', email: 'open-overleaf@localhost' };
       const msg = message ?? (names.length ? `Edits by ${names.join(', ')}` : 'Edits');
       const sha = await G.snapshot(this.dir(projectId), msg, author);
+      this.facts.settle(projectId);
       this.lastSnapshot.set(projectId, Date.now());
       if (sha) this.events.emit(projectId, { type: 'history' });
       return sha;
@@ -1232,6 +1332,30 @@ export class Workspace {
     return zipSync(files, { level: 6 });
   }
 
+  /** Several projects in one zip, each as a zip of its own, which is also what moving in takes. One at a time is in memory. */
+  async *zipProjects(projects: ProjectRow[]): AsyncGenerator<Uint8Array> {
+    const names = distinctNames(
+      projects.map((p) => fileName(p.name)),
+      '.zip',
+    );
+    let out: Uint8Array[] = [];
+    const zip = new Zip((err, data) => {
+      if (err) throw err;
+      out.push(data);
+    });
+    for (const [i, p] of projects.entries()) {
+      const file = new ZipPassThrough(names[i]);
+      zip.add(file);
+      file.push(this.zipProject(p.id), true);
+      yield* out;
+      out = [];
+      // Others get a turn between two projects.
+      await new Promise((r) => setImmediate(r));
+    }
+    zip.end();
+    yield* out;
+  }
+
   /** Labels, citation keys and macros across the project, for autocomplete and for looking things up. */
   symbols(projectId: string) {
     // The numbers that labels got are in the .aux files of the last compile.
@@ -1249,11 +1373,16 @@ export class Workspace {
   }
 
   wordCount(projectId: string) {
-    return wordCountOf(this.project(projectId).main_file, (rel) => this.docs.readText(projectId, rel));
+    const n = wordCountOf(this.project(projectId).main_file, (rel) => this.docs.readText(projectId, rel));
+    this.facts.words(projectId, n.words + n.headers + n.captions);
+    return n;
   }
 }
 
 // ------------------------------------------------------------------ helpers
+/** The name of a project as the name of a file. */
+export const fileName = (name: string) => name.replace(/[^\w .()-]+/g, '_').trim() || 'project';
+
 function readHead(file: string, most = 5000): string {
   try {
     return fs.readFileSync(file, 'latin1').slice(0, most);

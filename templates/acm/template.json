@@ -1,0 +1,1 @@
+{ "name": "ACM paper (acmart)", "description": "The class for ACM journals and conferences, with concepts and keywords.", "group": "Papers", "main": "main.tex", "order": 2.3 }

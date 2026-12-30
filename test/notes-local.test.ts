@@ -51,7 +51,7 @@ vacuum is small.
 test('one person without a server selects words, rewrites a paragraph and takes the PDF along', async () => {
   const tex = new RealTex();
   const store = memoryStore();
-  const b = await Backend.start(store, tex, [{ id: 'blank', name: 'Blank', description: '', main: 'main.tex', files: { 'main.tex': main } }], '1');
+  const b = await Backend.start(store, tex, [{ id: 'blank', name: 'Blank', description: '', group: '', main: 'main.tex', files: { 'main.tex': main } }], '1');
   const call = <T = any>(method: string, url: string, body?: unknown) => b.handle(method, url, body) as Promise<T>;
   const p = `/api/projects/${(await call('POST', '/api/projects', { name: 'Paper', template: 'blank' })).id}`;
   const notes = async () => (await call<NotesAnswer>('GET', `${p}/notes`)).notes;

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { get, post, type Role } from '../api';
-import { Icon, Logo, Spinner } from '../components/ui';
+import { Spinner } from '../components/ui';
 import { Link, navigate } from '../router';
 import type { Session } from '../main';
+import { TitlePage } from './TitlePage';
 
 interface Invitation {
   guests: boolean;
@@ -34,15 +35,12 @@ export function JoinPage({ token, session }: { token: string; session: Session }
 
   if (error)
     return (
-      <div className="center-page">
-        <div className="empty">
-          <Icon name="link" size={34} />
-          <b>This invite link did not work</b>
-          <p>{error}</p>
-          {user && <button onClick={() => navigate('/')}>Go to your projects</button>}
+      <TitlePage title="This link did not work" lead={error}>
+        <div className="auth-actions">
+          {user && <button onClick={() => navigate('/')}>Go to your papers</button>}
           {(!user || user.guest) && <button onClick={() => navigate(signIn)}>Sign in</button>}
         </div>
-      </div>
+      </TitlePage>
     );
   if (!invitation)
     return (
@@ -58,8 +56,7 @@ function GuestForm({ token, invitation, session, signIn }: { token: string; invi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const open = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const open = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -73,46 +70,39 @@ function GuestForm({ token, invitation, session, signIn }: { token: string; invi
   };
 
   return (
-    <div className="auth-page">
-      <form className="auth-card" onSubmit={open}>
-        <div className="auth-brand">
-          <Logo size={34} />
-          <span>Open-OverLeaf</span>
-        </div>
-        <h1 className="invited-to">{invitation.project}</h1>
-        <p className="muted">
-          {invitation.by} shared this LaTeX project with you.{' '}
-          {invitation.role === 'reviewer' ? 'You can read it, comment and suggest changes.' : 'You can read it and comment.'}
-        </p>
-        <label>
-          Your name
-          <input
-            autoFocus
-            autoComplete="name"
-            maxLength={40}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            aria-describedby="guest-note"
-            aria-invalid={!!error}
-          />
-        </label>
-        <p className="muted small" id="guest-note">
-          Others see it with "(guest)" behind it. You don't need an account.
-        </p>
-        {error && (
-          <p className="join-error" role="alert">
-            <Icon name="alert" /> {error}
-          </p>
-        )}
-        <button className="primary big wide" disabled={busy || !name.trim()}>
-          {busy && <Spinner />} Open the project
-        </button>
-        <p className="muted center">
-          Have an account here? <Link to={signIn}>Sign in</Link>
-        </p>
-      </form>
-      <p className="muted small center">An open-source LaTeX editor. Not affiliated with or endorsed by Overleaf.</p>
-    </div>
+    <TitlePage
+      title={invitation.project}
+      lead={
+        <>
+          {invitation.by} shared this paper with you.{' '}
+          {invitation.role === 'reviewer' ? 'You can read it, leave remarks and suggest changes.' : 'You can read it and leave remarks.'}
+        </>
+      }
+      error={error}
+      onSubmit={() => void open()}
+    >
+      <label>
+        Your name
+        <span className="hint" id="guest-note">
+          You don't need an account. Others see your name with "(guest)" behind it.
+        </span>
+        <input
+          autoFocus
+          autoComplete="name"
+          maxLength={40}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          aria-describedby="guest-note"
+          aria-invalid={!!error}
+        />
+      </label>
+      <button className="primary big wide" disabled={busy || !name.trim()}>
+        {busy && <Spinner />} Open the paper
+      </button>
+      <p className="auth-other">
+        Have an account here? <Link to={signIn}>Sign in</Link>
+      </p>
+    </TitlePage>
   );
 }

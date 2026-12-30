@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
+import type { DeskPaper } from '../../../shared/desk';
 import { bareName } from '../../../shared/people';
 import { get, patch, post, timeAgo, type User } from '../api';
 import { Icon, Modal, Spinner, toast, toastError } from '../components/ui';
 import { WaitingList } from '../components/WaitingList';
 import { Link, navigate } from '../router';
 import type { Session } from '../main';
-import { AppHeader } from './Dashboard';
+import { AppHeader } from './AppHeader';
+import { Part } from './Part';
+import { Sheet } from './Sheet';
 
 /** The first page of someone without an account: the projects their links opened, and the way to an account. */
 export function GuestPage({ session }: { session: Session }) {
   const user = session.user!;
-  const [projects, setProjects] = useState<{ id: string; name: string; owner: string; updatedAt: number; trashed: boolean }[] | null>(null);
+  const [projects, setProjects] = useState<DeskPaper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState(bareName(user.name));
 
@@ -30,38 +33,40 @@ export function GuestPage({ session }: { session: Session }) {
       <AppHeader session={session} />
       <main className="narrow">
         <h1>Shared with you</h1>
-        <WaitingList quiet />
-        <section className="card">
-          {error ? (
-            <p role="alert">
-              Could not load your projects. {error}{' '}
-              <button className="small" onClick={load}>
-                Try again
-              </button>
-            </p>
-          ) : !open ? (
-            <p className="muted">
-              <Spinner /> Loading
-            </p>
-          ) : open.length === 0 ? (
-            <p className="muted">No project is open to you any more. Ask the person who invited you for a new link.</p>
-          ) : (
-            <ul className="guest-projects">
-              {open.map((p) => (
-                <li key={p.id}>
-                  <Icon name="file" />
-                  <Link to={`/project/${p.id}`}>{p.name}</Link>
-                  <span className="muted small">
+        {error ? (
+          <div className="banner error inline" role="alert">
+            <Icon name="alert" />
+            <span>Could not load your papers. {error}</span>
+            <button className="small" onClick={load}>
+              Try again
+            </button>
+          </div>
+        ) : !open ? (
+          <p className="muted" role="status">
+            <Spinner /> Loading
+          </p>
+        ) : open.length === 0 ? (
+          <p className="muted">No paper is open to you any more. Ask the person who invited you for a new link.</p>
+        ) : (
+          <ul className="guest-projects">
+            {open.map((p) => (
+              <li key={p.id}>
+                <Sheet p={p} />
+                <div>
+                  <Link to={`/project/${p.id}`} className="project-name">
+                    {p.name}
+                  </Link>
+                  <span className="muted">
                     {p.owner}, {timeAgo(p.updatedAt)}
                   </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <WaitingList quiet />
 
-        <section className="card">
-          <h2>Your name</h2>
+        <Part title="Your name" lead="Others see it on your remarks and suggestions.">
           <form
             className="row"
             onSubmit={async (e) => {
@@ -71,15 +76,14 @@ export function GuestPage({ session }: { session: Session }) {
             }}
           >
             <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Your name" autoComplete="name" />
-            <button disabled={!name.trim()}>Save</button>
+            <button disabled={!name.trim()}>Save name</button>
           </form>
-        </section>
+        </Part>
 
-        <section className="card">
-          <h2>Make an account</h2>
-          <p className="muted">
-            With an account you can edit, start your own projects and come back from any computer. Your comments and the projects above stay yours.
-          </p>
+        <Part
+          title="Make an account"
+          lead="With an account you can write, start your own papers and come back from any computer. Your remarks and the papers above stay yours."
+        >
           {session.status.allowSignup ? (
             <AccountForm
               action="Make my account"
@@ -93,10 +97,10 @@ export function GuestPage({ session }: { session: Session }) {
           ) : (
             <p className="note">Sign-up is closed on this server. Ask its admin to give you an account. They find you in the list of people.</p>
           )}
-          <p className="muted small">
+          <p className="muted">
             Have one already? <Link to="/login">Sign in</Link>
           </p>
-        </section>
+        </Part>
       </main>
     </div>
   );
@@ -157,7 +161,7 @@ function AccountForm({
 export function GiveAccountDialog({ guest, onClose, onDone }: { guest: User; onClose: () => void; onDone: () => void }) {
   return (
     <Modal title={`An account for ${bareName(guest.name)}`} onClose={onClose}>
-      <p className="muted">They keep their comments and projects. Tell them the username and password, and they can change the password later.</p>
+      <p className="muted">They keep their remarks and papers. Tell them the username and password. They can change the password later.</p>
       <AccountForm action="Make the account" send={(form) => post(`/api/admin/users/${guest.id}/account`, form)} onDone={onDone} />
     </Modal>
   );
