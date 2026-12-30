@@ -110,7 +110,8 @@ test('a long thesis takes no time between two keystrokes, and files that hold ea
   const files: Record<string, string> = { 'main.tex': '\\documentclass{report}\\begin{document}' };
   for (let i = 0; i < 30; i++) {
     files['main.tex'] += `\\include{c${i}}\n`;
-    files[`c${i}.tex`] = `\\chapter{C ${i}}\n` + Array.from({ length: 30 }, (_, k) => `\\section{S ${k}}\n${'Some words of text. '.repeat(100)}\n`).join('') + '\\input{main}';
+    files[`c${i}.tex`] =
+      `\\chapter{C ${i}}\n` + Array.from({ length: 30 }, (_, k) => `\\section{S ${k}}\n${'Some words of text. '.repeat(100)}\n`).join('') + '\\input{main}';
   }
   const it = new Paper(
     (f) => files[f] ?? null,

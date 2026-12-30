@@ -1,5 +1,5 @@
 /** What waits for someone, and what to say about it. */
-export type WaitingKind = 'mention' | 'reply' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner';
+export type WaitingKind = 'mention' | 'reply' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished';
 
 export interface WaitingItem {
   id: string;
@@ -8,11 +8,11 @@ export interface WaitingItem {
   who: { id: string; name: string; color: string };
   file: string | null;
   threadId: string | null;
-  /** The start of the message, for mentions and replies. */
+  /** The start of the message, for mentions, replies and someone who has read the paper. */
   text: string;
   /** The role asked for or given. An answer without one is a no. */
   role: 'owner' | 'editor' | 'reviewer' | 'viewer' | null;
-  /** How many suggestions wait. */
+  /** How many suggestions wait, or how many remarks somebody left. */
   count: number;
   at: number;
   seen: boolean;
@@ -25,9 +25,9 @@ export function sayWaiting(i: WaitingItem): string {
   const can = CAN[i.role ?? 'viewer'];
   switch (i.kind) {
     case 'mention':
-      return i.threadId ? `mentioned you in a comment on ${i.file}` : 'mentioned you in the chat';
+      return i.threadId ? `mentioned you in a comment on ${i.file ?? 'the paper'}` : 'mentioned you in the chat';
     case 'reply':
-      return `replied to a comment on ${i.file}`;
+      return `replied to a comment on ${i.file ?? 'the paper'}`;
     case 'suggestion':
       return `suggested ${i.count === 1 ? 'a change' : `${i.count} changes`} in ${i.file}`;
     case 'access':
@@ -38,6 +38,8 @@ export function sayWaiting(i: WaitingItem): string {
       return `added you. You can ${can} this project`;
     case 'owner':
       return 'made you the owner of this project';
+    case 'finished':
+      return i.count ? `has read the paper and left ${i.count === 1 ? 'one remark' : `${i.count} remarks`}` : 'has read the paper and left no new remarks';
   }
 }
 
@@ -49,6 +51,7 @@ export function placeOf(i: WaitingItem): string {
   if (i.kind === 'mention' && !i.threadId) q.set('open', 'chat');
   if (i.kind === 'suggestion') q.set('open', 'suggestions');
   if (i.kind === 'access') q.set('open', 'share');
+  if (i.kind === 'finished') q.set('mode', 'read');
   const rest = q.toString();
   return `/project/${i.project.id}${rest ? `?${rest}` : ''}`;
 }

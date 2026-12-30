@@ -1,5 +1,5 @@
-import * as Y from 'yjs';
 import express, { type Request, type Response } from 'express';
+import { anchorAt } from '../../shared/anchor.js';
 import { wordEdits } from '../../shared/tracking.js';
 import type { Auth } from './auth.js';
 import type { Config } from './config.js';
@@ -161,12 +161,10 @@ const TOOLS: Record<string, Tool> = {
       const { path, body } = contents(core, p.id, args);
       const quote = text(args, 'quote');
       const at = locate(path, body, quote);
-      const ytext = core.docs.open(p.id, path).text;
-      const point = (index: number, assoc?: number) => Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, index, assoc));
       core.addComment(p.id, who.user, {
         body: text(args, 'comment'),
         file: path,
-        anchor: JSON.stringify({ from: point(at), to: point(at + quote.length, -1) }),
+        anchor: anchorAt(core.docs.open(p.id, path).ydoc, at, at + quote.length),
         quote,
       });
       return `Commented on ${path}, line ${body.slice(0, at).split('\n').length}.`;

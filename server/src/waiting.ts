@@ -24,7 +24,7 @@ interface Row {
   seen: number;
 }
 interface News {
-  file?: string;
+  file?: string | null;
   thread?: string;
   comment?: string;
   text?: string;
@@ -109,7 +109,7 @@ export class Waiting {
 
   /** The person went to look. News is done with then; work stays, marked as seen. */
   opened(userId: string, id: string) {
-    this.drop("user_id = ? AND id = ? AND (kind IN ('added', 'answer', 'owner') OR (kind = 'mention' AND thread_id IS NULL))", userId, id);
+    this.drop("user_id = ? AND id = ? AND (kind IN ('added', 'answer', 'owner', 'finished') OR (kind = 'mention' AND thread_id IS NULL))", userId, id);
     this.db.prepare('UPDATE waiting SET seen = 1 WHERE user_id = ? AND id = ?').run(userId, id);
     this.events.tell(userId, { type: 'waiting' });
   }
@@ -120,7 +120,7 @@ export class Waiting {
   }
 
   /** A message in a thread, or in the chat when there is no thread. */
-  message(projectId: string, from: string, body: string, thread?: { id: string; file: string; comment: string }) {
+  message(projectId: string, from: string, body: string, thread?: { id: string; file: string | null; comment: string }) {
     const named = mentionedIn(body).filter((id) => id !== from && this.isMember(projectId, id));
     for (const id of named) this.add(id, projectId, 'mention', from, { file: thread?.file, thread: thread?.id, comment: thread?.comment, text: body });
     if (!thread) return;

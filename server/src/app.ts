@@ -21,6 +21,7 @@ import { mcpRouter } from './mcp.js';
 import { entryIn, Library } from './library.js';
 import { References } from './refs.js';
 import { LinkedFiles } from './linked.js';
+import { Notes } from './notes.js';
 import { Replies } from './reply.js';
 import { Assistant, type AiTask } from './ai.js';
 
@@ -94,6 +95,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const library = new Library(db);
   const linked = new LinkedFiles(config, db, core);
   const replies = new Replies(config, db, core);
+  const notes = new Notes(db, core);
   const assistant = new Assistant(config, db, core.secrets);
   const people = new People(config, db, core, auth);
 
@@ -525,6 +527,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/',
     h(async (req) => {
       own(req);
+      notes.forget(pid(req));
       await core.deleteProject(pid(req));
       return { ok: true };
     }),
@@ -842,6 +845,39 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.delete(
     '/reply/:pointId',
     h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.remove(String(req.params.pointId))))),
+  );
+
+  // ---------------- remarks and changes on the page
+  P.get(
+    '/notes',
+    h((req) => (read(req), notes.list(pid(req), req.user!, req.query.all === '1'))),
+  );
+  P.post(
+    '/notes',
+    json,
+    h((req) => (contribute(req), notes.add(pid(req), req.user!, req.body ?? {}))),
+  );
+  P.get(
+    '/paragraph',
+    h((req) => (read(req), notes.paragraph(pid(req), req.query))),
+  );
+  P.post(
+    '/paragraph',
+    json,
+    h((req) => notes.rewrite(pid(req), req.user!, contribute(req), req.body ?? {})),
+  );
+  P.get(
+    '/finished',
+    h((req) => (read(req), notes.finished(pid(req)))),
+  );
+  P.post(
+    '/finished',
+    json,
+    h((req) => (read(req), notes.finish(pid(req), req.user!, req.body?.body))),
+  );
+  P.get(
+    '/outline',
+    h((req) => (read(req), notes.outline(pid(req)))),
   );
 
   // ---------------- folder sync and writing help

@@ -49,18 +49,19 @@ export function wordsOf(pdf: string): Word[] {
 }
 
 /** What someone gets who drags over the page from the nth time these words stand there: the text, a point in it, and what is around it. */
-export function drag(p: Paper, from: string, to = from, nth = 1) {
+export const drag = (p: Paper, from: string, to = from, nth = 1) => dragged(p.words, from, to, nth);
+export function dragged(words: Word[], from: string, to = from, nth = 1) {
   let seen = 0;
-  const a = p.words.findIndex((w) => w.text.normalize('NFKC').includes(from) && ++seen === nth);
+  const a = words.findIndex((w) => w.text.normalize('NFKC').includes(from) && ++seen === nth);
   if (a < 0) throw new Error(`${from} is not on the page ${nth} times`);
-  const b = from === to ? a : p.words.findIndex((w, i) => i >= a && w.text.normalize('NFKC').includes(to));
+  const b = from === to ? a : words.findIndex((w, i) => i >= a && w.text.normalize('NFKC').includes(to));
   const text = (list: Word[]) => list.map((w) => w.text).join(' ');
   return {
-    page: p.words[a].page,
-    x: p.words[a].x,
-    y: p.words[a].y,
-    quote: text(p.words.slice(a, b + 1)),
-    before: text(p.words.slice(Math.max(0, a - 6), a)),
-    after: text(p.words.slice(b + 1, b + 7)),
+    page: words[a].page,
+    x: words[a].x,
+    y: words[a].y,
+    quote: text(words.slice(a, b + 1)),
+    before: text(words.slice(Math.max(0, a - 6), a)),
+    after: text(words.slice(b + 1, b + 7)),
   };
 }

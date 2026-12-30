@@ -205,6 +205,14 @@ CREATE TABLE IF NOT EXISTS waiting (
 );
 CREATE INDEX IF NOT EXISTS waiting_user ON waiting(user_id, at);
 CREATE INDEX IF NOT EXISTS waiting_project ON waiting(project_id, kind);
+CREATE TABLE IF NOT EXISTS finished (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  remarks INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (project_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS archived (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

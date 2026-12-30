@@ -3,8 +3,9 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
+import { joinAux } from '../../shared/outline.js';
 import { chapterOf } from '../../shared/project.js';
-import { rmrf, walk } from './fsutil.js';
+import { rmrf, walk, writeFileAtomic } from './fsutil.js';
 import { sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
 import { dropFormat, FROM_FORMAT, formatEnv, prepareFormat, readyFormat } from './preamble.js';
 
@@ -97,7 +98,22 @@ export function filesRead(projectDir: string, buildDir: string, mainFile: string
 /** Where finished PDFs are kept for viewers, so nobody downloads one that TeX is still writing. */
 export const servedDir = (buildDir: string) => path.join(buildDir, 'served');
 
-function serve(buildDir: string, base: string) {
+/** What a finished PDF was made from. It lets remarks find their words after the source has moved on. */
+export interface Made {
+  id: string;
+  texts: Record<string, string>;
+  aux: string[];
+}
+export const madeFile = (buildDir: string, mainFile: string) => path.join(servedDir(buildDir), `${outputBase(mainFile)}.made.json`);
+
+function textsOf(projectDir: string): Made['texts'] {
+  const out: Made['texts'] = {};
+  for (const e of walk(projectDir))
+    if (e.type === 'file' && /\.(tex|ltx)$/i.test(e.path) && e.size < 5_000_000) out[e.path] = fs.readFileSync(path.join(projectDir, e.path), 'utf8');
+  return out;
+}
+
+function serve(buildDir: string, base: string, made?: Omit<Made, 'aux'>) {
   const dir = servedDir(buildDir);
   fs.mkdirSync(dir, { recursive: true });
   for (const ext of ['pdf', 'synctex.gz']) {
@@ -107,6 +123,18 @@ function serve(buildDir: string, base: string) {
     fs.copyFileSync(from, tmp);
     fs.renameSync(tmp, path.join(dir, `${base}.${ext}`));
   }
+  if (!made) return;
+  const aux = joinAux(`${base}.aux`, (name) => {
+    const file = path.resolve(buildDir, name);
+    try {
+      if (!file.startsWith(path.resolve(buildDir) + path.sep)) return null;
+      const bytes = fs.readFileSync(file);
+      return bytes.toString(isUtf8(bytes) ? 'utf8' : 'latin1');
+    } catch {
+      return null;
+    }
+  });
+  writeFileAtomic(path.join(dir, `${base}.made.json`), JSON.stringify({ ...made, aux: [aux] } satisfies Made));
 }
 
 // Glossaries, acronyms and nomenclature need makeindex with their own style file. latexmk leaves that to a setup file.
@@ -189,6 +217,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
     );
   const outDir = opts.only ? opts.only.dir : opts.buildDir;
+  const texts = opts.only || opts.once ? null : textsOf(opts.projectDir);
+  const made = (id: string) => (texts ? { id, texts } : undefined);
   fs.mkdirSync(outDir, { recursive: true });
   // \include{chapters/x} writes chapters/x.aux into the output folder; make the folders exist.
   const mainDir = path.posix.dirname(opts.mainFile);
@@ -307,7 +337,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
         // The first run is done and references are being settled: show the pages now.
         if (runs >= 2 && (early || Date.now() - started > 4000) && opts.onPartial && fs.existsSync(pdfPath)) {
           early = false;
-          serve(opts.buildDir, base);
+          serve(opts.buildDir, base, made(`${buildId}-${runs}`));
           opts.onPartial(`${buildId}-${runs}`);
         }
       });
@@ -364,7 +394,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
   }
 
-  if (pdf) serve(outDir, base);
+  if (pdf) serve(outDir, base, made(buildId));
   rmrf(tmp);
   if (status === 'success' && ran && !only && !opts.once && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
     // In the background, so the person already has their PDF.

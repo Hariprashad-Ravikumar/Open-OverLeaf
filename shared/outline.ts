@@ -304,3 +304,19 @@ export function joinAux(name: string, read: (name: string) => string | null, dep
   const text = read(name) ?? '';
   return depth > 20 ? text : text.replace(/^\\@input\{([^}\n]+)\}/gm, (_, next: string) => joinAux(next, read, depth + 1));
 }
+
+/** The files of a paper in the order someone reads them in. */
+export function filesInOrder(main: string, read: (rel: string) => string | null): string[] {
+  const out: string[] = [];
+  const visit = (file: string) => {
+    const text = read(file);
+    if (text === null || out.includes(file) || out.length > 500) return;
+    out.push(file);
+    for (const i of itemsOf(text)) {
+      const next = i.kind === 'input' && resolveInput(main, i.text, (p) => read(p) !== null);
+      if (next) visit(next);
+    }
+  };
+  visit(main);
+  return out;
+}

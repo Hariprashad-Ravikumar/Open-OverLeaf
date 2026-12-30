@@ -601,8 +601,8 @@ export class Workspace {
   }
 
   // ---------------------------------------------------------------- comments
-  /** Starts a thread on a passage, or answers one. */
-  addComment(projectId: string, user: UserRow, input: Record<string, unknown>): { id: string; threadId: string } {
+  /** Starts a thread on a passage, or answers one. With `whole` it is about the whole paper, and its file is an empty name. */
+  addComment(projectId: string, user: UserRow, input: Record<string, unknown>, whole = false): { id: string; threadId: string } {
     const body = keepMentions(
       String(input.body ?? '')
         .trim()
@@ -618,7 +618,8 @@ export class Workspace {
         .prepare('SELECT file, anchor, quote FROM comments WHERE project_id = ? AND thread_id = ? ORDER BY created_at LIMIT 1')
         .get(projectId, threadId) as typeof at;
       if (!at) throw new HttpError(404, 'Thread not found');
-    } else {
+    } else if (whole) at = { file: '', anchor: '', quote: String(input.quote ?? '').slice(0, 500) };
+    else {
       if (typeof input.anchor !== 'string') throw new HttpError(400, 'anchor is missing');
       at = { file: cleanRelPath(input.file), anchor: input.anchor.slice(0, 4000), quote: String(input.quote ?? '').slice(0, 500) };
     }
@@ -626,7 +627,7 @@ export class Workspace {
       .prepare('INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, projectId, threadId, at.file, at.anchor, at.quote, user.id, body, Date.now());
     this.events.emit(projectId, { type: 'comments' });
-    this.waiting.message(projectId, user.id, body, { id: threadId, file: at.file, comment: id });
+    this.waiting.message(projectId, user.id, body, { id: threadId, file: at.file || null, comment: id });
     return { id, threadId };
   }
 

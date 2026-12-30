@@ -1,0 +1,257 @@
+/** Remarks and changes made on the page, over the server and with real compiles. */
+import { test, after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import type { Finished, Note, NotesAnswer } from '../shared/notes.js';
+import { placeOf, sayWaiting, type WaitingItem } from '../shared/waiting.js';
+import { client, signedIn, startServer, type Client } from './helpers.js';
+import { dragged, wordsOf, type Word } from './paper.js';
+
+let srv: Awaited<ReturnType<typeof startServer>>;
+let ada: Client;
+let guest: Client;
+let viewer: Client;
+let editor: Client;
+let id: string;
+let page: Word[];
+
+const status = (n: number) => (e: any) => (assert.equal(e.status, n, e.message), true);
+const url = (p = '') => `/api/projects/${id}${p}`;
+const put = (file: string, text: string) => ada.call('PUT', url(`/upload?path=${encodeURIComponent(file)}`), Buffer.from(text), true);
+const source = async (file: string) => String(await ada.call('GET', url(`/raw?path=${encodeURIComponent(file)}`)));
+const notes = async (c = ada, all = '') => (await c.call<NotesAnswer>('GET', url(`/notes${all}`))).notes;
+async function compile() {
+  const r = await ada.call('POST', url('/compile'), {});
+  assert.equal(r.pdf, true, r.output);
+  page = wordsOf(path.join(srv.dataDir, 'builds', id, 'served', 'main.pdf'));
+  return r;
+}
+async function join(role: string, name: string) {
+  const { token } = await ada.call('POST', url('/share-links'), { role, guests: true });
+  const c = client(srv.base);
+  await c.call('POST', `/api/join/${token}/guest`, { name });
+  return c;
+}
+/** The words of a page that a note's boxes cover. */
+const covered = (n: Note) =>
+  page
+    .filter((w) => n.boxes.some((b) => b.page === w.page && w.x > b.h - 1 && w.x < b.h + b.width + 1 && w.y < b.v + 1 && w.y > b.v - b.height - 2))
+    .map((w) => w.text)
+    .join(' ');
+
+const main = `\\documentclass{article}
+\\usepackage[T1]{fontenc}
+\\title{On Waves}
+\\begin{document}
+\\maketitle
+\\section{Introduction}\\label{intro}
+The energy density of a field is what we measure. The energy density of the
+vacuum is small, and the energy density of a wave is $u = \\frac{1}{2} E^2$ as in \\cite{smith}.
+
+A second paragraph about caf\\'es and offices.
+\\include{ch/two}
+\\begin{thebibliography}{9}\\bibitem{smith} J. Smith. A book.\\end{thebibliography}
+\\end{document}
+`;
+const two = `\\section{Results}
+We find that the results agree with the theory, one after the other.
+\\begin{itemize}
+\\item The first result is good.
+\\item The second result is better.
+\\end{itemize}
+`;
+
+before(async () => {
+  srv = await startServer();
+  ada = await signedIn(srv.base, 'ada');
+  await ada.call('POST', '/api/admin/users', { username: 'eve', name: 'Eve', password: 'correct horse' });
+  editor = await signedIn(srv.base, 'eve', false);
+  ({ id } = await ada.call('POST', '/api/projects', { name: 'Paper', template: 'blank' }));
+  await ada.call('POST', url('/members'), { username: 'eve', role: 'editor' });
+  await put('main.tex', main);
+  await put('ch/two.tex', two);
+  guest = await join('reviewer', 'Emmy');
+  viewer = await join('viewer', 'Vic');
+});
+after(() => srv.stop());
+
+test('without a PDF a remark still finds its place by file and line', async () => {
+  const { note, exact } = await ada.call('POST', url('/notes'), { file: 'main.tex', line: 10, quote: 'cafés', body: 'Coffee?' });
+  assert.deepEqual([note.file, note.line, note.quote, note.boxes, exact], ['main.tex', 10, 'cafés', [], true]);
+  assert.equal((await ada.call<NotesAnswer>('GET', url('/notes'))).build, null);
+  await ada.call('DELETE', url(`/comments/${note.id}`));
+});
+
+test('a guest who reviews selects words on the page, and the remark lands on them in the source', async () => {
+  const { buildId } = await compile();
+  const third = dragged(page, 'energy', 'density', 3);
+  const { note, exact } = await guest.call<{ note: Note; exact: boolean }>('POST', url('/notes'), { ...third, body: 'Which one?' });
+  assert.equal(exact, true);
+  assert.deepEqual([note.kind, note.file, note.line, note.quote, note.body, note.resolved], ['comment', 'main.tex', 8, 'energy density', 'Which one?', false]);
+  assert.match(note.user.name, /^Emmy \(guest\)$/);
+  assert.equal(note.words, 'energy density');
+  assert.match(covered(note), /small, and the energy density of a wave/);
+  assert.ok(note.boxes.length <= 3);
+  const list = await ada.call<NotesAnswer>('GET', url('/notes'));
+  assert.equal(list.build, buildId);
+  assert.deepEqual(
+    list.notes.map((n) => n.id),
+    [note.id],
+  );
+  // It is an ordinary comment for every other screen, and somebody can answer it.
+  const [c] = await ada.call('GET', url('/comments'));
+  assert.deepEqual([c.file, c.quote, c.body], ['main.tex', 'energy density', 'Which one?']);
+  await ada.call('POST', url('/comments'), { threadId: note.id, body: 'The last.' });
+  assert.deepEqual(
+    (await notes(guest))[0].replies!.map((r) => [r.user.name, r.body]),
+    [['ADA', 'The last.']],
+  );
+  await assert.rejects(viewer.call('POST', url('/notes'), { ...third, body: 'x' }), status(403));
+  await assert.rejects(client(srv.base).call('GET', url('/notes')), status(401));
+  await assert.rejects(guest.call('POST', url('/notes'), { ...third, body: ' ' }), status(400));
+  assert.equal((await viewer.call<NotesAnswer>('GET', url('/notes'))).notes.length, 1);
+});
+
+test('words with a formula and a citation, words that nobody can find, and a remark on the whole paper', async () => {
+  const formula = await guest.call('POST', url('/notes'), { ...dragged(page, 'wave', '[1].'), body: 'Units?' });
+  assert.equal(formula.exact, true);
+  const anchor = await paragraph(guest, { ...dragged(page, 'wave', '[1].') });
+  assert.match(anchor.text, /^The energy density of a field[^]*\\cite\{smith\}\.$/);
+  const at = dragged(page, 'theory,');
+  const lost = await guest.call('POST', url('/notes'), { ...at, quote: '\uf0b7\uf0b7 completely different words here', body: 'Hm' });
+  assert.deepEqual([lost.exact, lost.note.file, lost.note.line], [false, 'ch/two.tex', 2]);
+  assert.equal(lost.note.words, 'We find that the results agree with the theory, one after the other.');
+  const whole = await guest.call('POST', url('/notes'), { body: 'A fine paper.' });
+  assert.deepEqual([whole.note.file, whole.note.line, whole.note.boxes, whole.note.words], [null, null, [], '']);
+  assert.equal((await notes())[0].id, whole.note.id, 'remarks on the whole paper come first');
+  assert.deepEqual(
+    (await notes()).slice(1).map((n) => n.file),
+    ['main.tex', 'main.tex', 'ch/two.tex'],
+  );
+  // Everything that shows comments still works, and answering such a remark too.
+  const row = (await ada.call('GET', url('/comments'))).find((c: any) => c.id === whole.note.id);
+  assert.equal(row.file, '');
+  await ada.call('POST', url('/comments'), { threadId: whole.note.id, body: 'Thank you!' });
+  const [news] = (await guest.call<{ items: WaitingItem[] }>('GET', '/api/waiting')).items;
+  assert.equal(news.file, null);
+  assert.equal(sayWaiting(news), 'replied to a comment on the paper');
+  assert.equal(placeOf(news), `/project/${id}?thread=${whole.note.id}`);
+  for (const n of [formula, lost, whole]) await ada.call('POST', url(`/comments/${n.note.id}/resolve`), { resolved: true });
+  assert.equal((await notes()).length, 1);
+  assert.equal((await notes(ada, '?all=1')).length, 4);
+});
+
+const paragraph = (c: Client, q: Record<string, unknown>) =>
+  c.call('GET', url(`/paragraph?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]))}`));
+
+test('a reviewer rewrites a paragraph from the page, and it waits as small suggestions', async () => {
+  const p = await paragraph(viewer, dragged(page, 'agree'));
+  assert.deepEqual([p.file, p.line, p.text], ['ch/two.tex', 2, 'We find that the results agree with the theory, one after the other.']);
+  assert.equal((await paragraph(guest, { file: 'ch/two.tex', line: 5 })).text, '\\item The second result is better.');
+  assert.equal((await paragraph(guest, dragged(page, 'Results'))).text, '\\section{Results}');
+  assert.equal((await paragraph(guest, dragged(page, 'Waves'))).text, '\\title{On Waves}');
+  const text = p.text.replace('agree with', 'confirm').replace('one after the other', 'one by one');
+  const sent = { file: p.file, from: p.from, to: p.to, old: p.text, text };
+  await assert.rejects(viewer.call('POST', url('/paragraph'), sent), status(403));
+  const r = await guest.call('POST', url('/paragraph'), sent);
+  assert.deepEqual([r.suggested, r.text, r.from], [true, text, p.from]);
+  const list = (await notes()).filter((n) => n.kind === 'suggestion');
+  assert.deepEqual(
+    list.map((n) => [n.deleted, n.inserted, n.file, n.line, n.user.name]),
+    [
+      ['agree with', 'confirm', 'ch/two.tex', 2, 'Emmy (guest)'],
+      ['after the other', 'by one', 'ch/two.tex', 2, 'Emmy (guest)'],
+    ],
+  );
+  assert.deepEqual(
+    list.map((n) => n.words),
+    ['confirm', 'by one'],
+  );
+  assert.equal(list[0].id, list[0].ids!.join());
+  // The place is known although the PDF still has the old words.
+  assert.match(covered(list[0]), /results agree/);
+  await compile();
+  assert.match(covered((await notes()).find((n) => n.inserted === 'confirm')!), /results confirm the theory/);
+  // The old text is gone now.
+  await assert.rejects(guest.call('POST', url('/paragraph'), sent), (e: any) => status(409)(e) && /changed this paragraph/.test(e.data.error));
+});
+
+test('an editor changes the text itself, also when it moved, with a point in the history before it', async () => {
+  const p = await paragraph(editor, { file: 'main.tex', line: 10 });
+  await put('main.tex', main.replace('\\section{Introduction}', '% a new line\n\n\\section{Introduction}'));
+  const text = p.text.replace('offices', 'an office');
+  const r = await editor.call('POST', url('/paragraph'), { ...p, old: p.text, text });
+  assert.deepEqual([r.suggested, r.line], [false, 12]);
+  assert.match(await source('main.tex'), /about caf\\'es and an office\.\n/);
+  assert.equal((await notes()).filter((n) => n.file === 'main.tex' && n.kind === 'suggestion').length, 0);
+  assert.ok((await ada.call<{ message: string }[]>('GET', url('/history'))).some((v) => v.message === 'Before a change in main.tex'));
+  const s = await editor.call('POST', url('/paragraph'), { file: r.file, from: r.from, to: r.to, old: r.text, text: `${r.text} More.`, suggest: true });
+  assert.equal(s.suggested, true);
+  await assert.rejects(
+    editor.call('POST', url('/paragraph'), { file: '../x.tex', from: 0, to: 1, old: 'a', text: 'b' }),
+    (e: any) => e.status >= 400 && e.status < 500,
+  );
+  await assert.rejects(editor.call('POST', url('/paragraph'), { file: 'nope.tex', from: 0, to: 1, old: 'a', text: 'b' }), status(404));
+  await assert.rejects(paragraph(editor, { page: 'x', x: 1, y: 2 }), status(400));
+  await assert.rejects(paragraph(editor, {}), status(400));
+});
+
+test('"I have read it" reaches the owner with the number of new remarks', async () => {
+  const first = await guest.call<Finished>('POST', url('/finished'), { body: 'Nearly there.' });
+  assert.ok(first.remarks >= 5, String(first.remarks));
+  const waiting = async () => (await ada.call<{ items: WaitingItem[] }>('GET', '/api/waiting')).items.filter((i) => i.kind === 'finished');
+  const [item] = await waiting();
+  assert.equal(sayWaiting(item), `has read the paper and left ${first.remarks} remarks`);
+  assert.equal(item.text, 'Nearly there.');
+  assert.equal(placeOf(item), `/project/${id}?mode=read`);
+  assert.ok(
+    (await notes()).some((n) => n.file === null && n.body === 'Nearly there.'),
+    'what they say can be answered',
+  );
+  await compile();
+  assert.ok((await notes(guest)).every((n) => n.since === false));
+  assert.ok((await notes(ada)).every((n) => n.since === undefined));
+  const { note } = await ada.call('POST', url('/notes'), { ...dragged(page, 'better'), body: 'Than what?' });
+  assert.deepEqual(
+    (await notes(guest)).filter((n) => n.since).map((n) => n.id),
+    [note.id],
+  );
+  const again = await guest.call<Finished>('POST', url('/finished'), {});
+  assert.equal(again.remarks, 0);
+  await viewer.call('POST', url('/finished'), {});
+  const list = await waiting();
+  assert.deepEqual(
+    list.map((i) => sayWaiting(i)),
+    ['has read the paper and left no new remarks', 'has read the paper and left no new remarks'],
+  );
+  const who = await viewer.call<Finished[]>('GET', url('/finished'));
+  assert.deepEqual(
+    who.map((f) => f.user.name),
+    ['Vic (guest)', 'Emmy (guest)'],
+  );
+  await ada.call('POST', `/api/waiting/${list[0].id}/open`);
+  assert.equal((await waiting()).length, 1, 'it is news, and done with once somebody looked');
+});
+
+test('the contents come with the numbers and pages of the last compile', async () => {
+  const list = await viewer.call<any[]>('GET', url('/outline'));
+  assert.deepEqual(
+    list.map((o) => [o.kind, o.number, o.title, o.file, o.page]),
+    [
+      ['section', '1', 'Introduction', 'main.tex', 1],
+      ['section', '2', 'Results', 'ch/two.tex', 2],
+    ],
+  );
+});
+
+test('a file that is deleted or renamed takes no other remark with it', async () => {
+  const before = await notes(ada, '?all=1');
+  await ada.call('POST', url('/rename'), { from: 'ch/two.tex', to: 'ch/three.tex' });
+  await put('main.tex', (await source('main.tex')).replace('ch/two', 'ch/three'));
+  const moved = await notes(ada, '?all=1');
+  assert.equal(moved.length, before.length);
+  assert.ok(moved.some((n) => n.file === 'ch/three.tex' && n.line === 2));
+  await ada.call('DELETE', url('/files?path=ch/three.tex'));
+  const left = await notes(ada, '?all=1');
+  assert.ok(left.some((n) => n.file === 'ch/three.tex' && n.line === null && n.boxes.length === 0));
+});
