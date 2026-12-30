@@ -1106,7 +1106,13 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
               : 502
             : ((err as { status?: number }).status ?? 500);
     if (status >= 500) console.error(err);
-    const message = err instanceof Error ? err.message : 'Something went wrong';
+    const { type, limit } = err as { type?: string; limit?: number };
+    const message =
+      type === 'entity.too.large' && limit === config.maxUpload
+        ? `That file is larger than this server takes, which is ${Math.round(limit / 1024 / 1024)} MB. Whoever runs it can raise OPEN_OVERLEAF_MAX_UPLOAD_MB.`
+        : err instanceof Error
+          ? err.message
+          : 'Something went wrong';
     if (!res.headersSent)
       res
         .status(status)

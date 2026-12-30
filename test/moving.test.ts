@@ -55,7 +55,10 @@ test('the zip with one zip for each project becomes a list of projects', async (
   for (const [i, text] of ['one', 'two'].entries()) {
     const src = await parcels[i].open();
     const list = await listZip(src);
-    const main = await openEntry(src, list.find((e) => e.name === 'main.tex')!);
+    const main = await openEntry(
+      src,
+      list.find((e) => e.name === 'main.tex')!,
+    );
     assert.equal(strFromU8(await main.read(0, main.size)), text);
   }
 });
@@ -140,7 +143,10 @@ test('the compiler comes from the magic comment, latexmkrc or what the document 
 test('the main document comes from what the files say about themselves', () => {
   assert.equal(settings({ 'a.tex': doc(), 'main.tex': doc() }).main, 'main.tex');
   assert.equal(settings({ 'a.tex': doc(), 'main.tex': doc(), latexmkrc: "@default_files = ('a.tex');" }).main, 'a.tex');
-  assert.equal(settings({ 'a.tex': doc(), 'z.tex': doc(), 'ch/one.tex': '% !TeX root = ../z.tex\nText', 'ch/two.tex': '% !TeX root = ../z.tex' }).main, 'z.tex');
+  assert.equal(
+    settings({ 'a.tex': doc(), 'z.tex': doc(), 'ch/one.tex': '% !TeX root = ../z.tex\nText', 'ch/two.tex': '% !TeX root = ../z.tex' }).main,
+    'z.tex',
+  );
   assert.equal(settings({ 'a.tex': doc(), 'one.tex': '% !TeX root = gone.tex\nText' }).main, 'a.tex');
   assert.equal(settings({ 'a.tex': doc(), 'one.tex': '% !TeX root = ../../../etc/passwd\nText' }).main, 'a.tex');
   assert.deepEqual(settings({ 'data.csv': '1' }), { main: 'main.tex', compiler: 'pdflatex' });
@@ -174,7 +180,7 @@ test('the problems people meet right after moving are named', () => {
   v = failed('Package minted Error: You must invoke LaTeX with the -shell-escape flag.');
   assert.match(v.text, /minted runs other programs/);
   assert.match(v.todo!, /OPEN_OVERLEAF_SHELL_ESCAPE/);
-  v = failed('Package svg Error: File `a_svg-tex.pdf\' is missing.');
+  v = failed("Package svg Error: File `a_svg-tex.pdf' is missing.");
   assert.match(v.text, /svg runs other programs/);
   assert.match(v.todo!, /PDF/);
   v = failed("Package tikz Error: Sorry, the system call 'pdflatex -halt-on-error' did NOT result in a usable output file 'main-figure0'");
@@ -199,7 +205,11 @@ test('the problems people meet right after moving are named', () => {
 
 test('a picture that is there as EPS is not called missing', () => {
   const v = verdict(
-    { status: 'failure', pdf: true, entries: [{ severity: 'error', message: "LaTeX Error: File `figs/a' not found.", file: 'main.tex', line: 1, context: '' }] },
+    {
+      status: 'failure',
+      pdf: true,
+      entries: [{ severity: 'error', message: "LaTeX Error: File `figs/a' not found.", file: 'main.tex', line: 1, context: '' }],
+    },
     ['main.tex', 'figs/a.eps'],
   );
   assert.match(v.todo!, /figs\/a\.eps.*PDF/);

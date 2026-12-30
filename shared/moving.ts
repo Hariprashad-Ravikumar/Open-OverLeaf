@@ -13,7 +13,8 @@ const named = (s: string | undefined): Compiler | null => {
 };
 
 /** The comment that editors read, such as `% !TeX program = xelatex`. It stands near the top. */
-const magic = (text: string, key: string) => new RegExp(`^[ \\t]*%+[ \\t]*![ \\t]*TeX[ \\t]+(?:TS-)?${key}[ \\t]*=[ \\t]*(.+?)[ \\t]*$`, 'im').exec(text.slice(0, 4000))?.[1];
+const magic = (text: string, key: string) =>
+  new RegExp(`^[ \\t]*%+[ \\t]*![ \\t]*TeX[ \\t]+(?:TS-)?${key}[ \\t]*=[ \\t]*(.+?)[ \\t]*$`, 'im').exec(text.slice(0, 4000))?.[1];
 
 /** Takes only settings with a fixed value out of a latexmkrc. The file is a Perl program and never runs. */
 function fromRc(rc: string): { compiler: Compiler | null; main: string | null } {
@@ -172,6 +173,7 @@ export function verdict(r: Outcome, files: string[] = []): Verdict {
   const at = first.file && first.line ? { file: first.file, line: first.line } : {};
   const todo = known?.todo ?? `${first.hint ?? ''}${where(first)}`.trim();
   const text = known?.text ?? plain;
-  if (r.status === 'failure' && r.pdf) return { kind: 'partly', text: `${made}, with ${count(errors.length, 'error')}. ${text.replace(/\.$/, '')}.`, todo, ...at };
+  if (r.status === 'failure' && r.pdf)
+    return { kind: 'partly', text: `${made}, with ${count(errors.length, 'error')}. ${text.replace(/\.$/, '')}.`, todo, ...at };
   return { kind: 'bad', text, todo: todo || 'Open it and look at the log.', ...at };
 }

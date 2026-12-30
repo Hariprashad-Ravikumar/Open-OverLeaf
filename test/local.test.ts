@@ -7,6 +7,8 @@ import { Backend, FileAnswer, type Compiler, type Others, type TemplateSource } 
 import { memoryStore, type Store } from '../client/src/local/store';
 import type { Built } from '../client/src/local/tex/latexmk';
 import { unifiedDiff } from '../shared/textdiff';
+import { MoveRun } from '../client/src/move/run';
+import { fromBytes } from '../shared/zip';
 
 const templates: TemplateSource[] = [
   { id: 'blank', name: 'Blank', description: '', main: 'main.tex', files: { 'main.tex': '\\title{{{TITLE}}}\\author{{{AUTHOR}}}' } },
@@ -377,4 +379,27 @@ test('a full browser still lets go of a file', async () => {
   state.limit = 5000;
   await s.call('DELETE', `${p}/files?path=big.png`);
   assert.ok(!(await s.call('GET', `${p}/tree`)).some((e: { path: string }) => e.path === 'big.png'));
+});
+
+test('everything from Overleaf comes in here too, one project after another', async () => {
+  const s = await start();
+  const bundle = zipSync({
+    'Thesis.zip': zipSync({ 'main.tex': strToU8('\\documentclass{article}') }),
+    'Fonts.zip': zipSync({ 'paper.tex': strToU8('\\documentclass{article}\\usepackage{fontspec}') }),
+  });
+  const run = new MoveRun({
+    send: async (name, zip) => s.call('POST', `/api/projects/import-zip?name=${encodeURIComponent(name)}`, await zip.read(0, zip.size)),
+    compile: (id) => s.call('POST', `/api/projects/${id}/compile`, {}),
+  });
+  await run.add([{ name: 'Overleaf Projects (2 items).zip', data: fromBytes(bundle) }]);
+  while (run.busy) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(
+    run.items.map((i) => [i.name, i.state, i.verdict?.text]),
+    [
+      ['Thesis', 'done', 'PDF made, 2 pages'],
+      ['Fonts', 'done', 'XeLaTeX does not run in the browser.'],
+    ],
+  );
+  const info = await s.call('GET', `/api/projects/${run.items[1].id}`);
+  assert.deepEqual([info.mainFile, info.compiler], ['paper.tex', 'xelatex']);
 });

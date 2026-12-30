@@ -50,7 +50,7 @@ export async function listZip(src: Source): Promise<ZipEntry[]> {
   const list = await src.read(start, start + size);
   const view = new DataView(list.buffer, list.byteOffset, list.byteLength);
   const out: ZipEntry[] = [];
-  for (let p = 0; out.length < count; ) {
+  for (let p = 0; out.length < count;) {
     if (p + 46 > list.length || view.getUint32(p, true) !== 0x02014b50) throw bad();
     const names = view.getUint16(p + 28, true);
     const next = p + 46 + names + view.getUint16(p + 30, true) + view.getUint16(p + 32, true);
@@ -88,9 +88,7 @@ export async function openEntry(src: Source, e: ZipEntry): Promise<Source> {
   const from = e.at + 30 + view.getUint16(26, true) + view.getUint16(28, true);
   if (from + e.packed > src.size) throw bad();
   if (e.method === 0)
-    return src.blob
-      ? fromBlob(src.blob.slice(from, from + e.packed))
-      : { size: e.packed, read: (a, b) => src.read(from + a, from + Math.min(b, e.packed)) };
+    return src.blob ? fromBlob(src.blob.slice(from, from + e.packed)) : { size: e.packed, read: (a, b) => src.read(from + a, from + Math.min(b, e.packed)) };
   // The size on the label is also the most that is unpacked. One byte of room shows whether there was more.
   const room = new Uint8Array(e.size + 1);
   let data: Uint8Array;

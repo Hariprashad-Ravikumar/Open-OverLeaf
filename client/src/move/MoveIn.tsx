@@ -1,0 +1,257 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { api, post } from '../api';
+import type { CompileResult } from '../api';
+import { Icon, Modal, Spinner } from '../components/ui';
+import { Link } from '../router';
+import type { Source } from '../../../shared/zip';
+import { chosen, filesOf, type Dropped } from './drop';
+import { MoveRun, type MoveItem } from './run';
+
+/** Sends one project. The older request object is the only one that tells how much has gone out. */
+async function send(name: string, zip: Source, progress: (part: number) => void): Promise<{ id: string }> {
+  const url = `/api/projects/import-zip?name=${encodeURIComponent(name)}`;
+  const body = zip.blob ?? new Blob([(await zip.read(0, zip.size)) as BlobPart]);
+  // In the edition without a server only fetch is answered, inside the page.
+  if (__BROWSER_EDITION__ || typeof XMLHttpRequest === 'undefined') return api('POST', url, body, { raw: true });
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('X-Open-Overleaf', '1');
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = (e) => e.lengthComputable && progress(e.loaded / e.total);
+    x.onerror = () => reject(new Error('The connection was lost. Check it and try again.'));
+    x.onload = () => {
+      let answer: { id?: string; error?: string } = {};
+      try {
+        answer = JSON.parse(x.responseText);
+      } catch {
+        /* a proxy in between can answer with a page of its own */
+      }
+      if (x.status < 300 && answer.id) resolve({ id: answer.id });
+      else if (answer.error) reject(new Error(answer.error));
+      else
+        reject(new Error(x.status === 413 ? 'A proxy in front of this server does not take files this large.' : `That did not work (${x.status}). Try again.`));
+    };
+    x.send(body);
+  });
+}
+
+/** One for the whole app, so that it goes on while someone looks at a project. */
+export const moving = new MoveRun({ send, compile: (id) => post<CompileResult>(`/api/projects/${id}/compile`, {}) });
+
+export function useMoving(): MoveRun {
+  useSyncExternalStore(moving.watch, () => moving.version);
+  return moving;
+}
+
+/** Calls back whenever a project has arrived, for the list behind the window. */
+export function useArrivals(fn: () => void) {
+  useEffect(() => {
+    let here = moving.sum().here;
+    return moving.watch(() => {
+      const now = moving.sum().here;
+      if (now > here) fn();
+      here = now;
+    });
+  }, []);
+}
+
+if (typeof window !== 'undefined')
+  window.addEventListener('beforeunload', (e) => {
+    // Projects that have not arrived would be lost. The PDFs can be made later.
+    if (moving.arriving) e.preventDefault();
+  });
+
+const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** Where things stand, in a sentence. */
+export function progressOf(m: MoveRun): string {
+  if (m.looking) return 'Reading the file';
+  const s = m.sum();
+  if (!s.all) return '';
+  if (m.arriving) return `Bringing over ${s.here + s.skipped + s.failed + 1} of ${n(s.all, 'project')}`;
+  const left = m.items.filter((i) => i.state === 'queued' || i.state === 'compiling').length;
+  const here = `${n(s.here, 'project is', 'projects are')} here.`;
+  if (left) return `${here} Making ${n(left, 'more PDF')}.`;
+  return [
+    s.here ? here : '',
+    s.made ? `${n(s.made, 'PDF')} made.` : '',
+    s.look ? `${n(s.look, 'project needs', 'projects need')} a look.` : '',
+    s.skipped ? `${s.skipped} came twice and ${s.skipped === 1 ? 'was' : 'were'} left out.` : '',
+    s.failed ? `${s.failed} could not be brought over.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+const STATE: Record<MoveItem['state'], string> = {
+  waiting: 'Waiting',
+  sending: 'Bringing it over',
+  queued: 'Here. The PDF comes next.',
+  compiling: 'Here. Making the PDF.',
+  done: '',
+  skipped: 'The same project is already here',
+  failed: '',
+};
+
+function Row({ item, run }: { item: MoveItem; run: MoveRun }) {
+  const v = item.verdict;
+  const look = item.state === 'failed' ? 'bad' : item.state === 'done' ? (v?.kind ?? 'ok') : item.state;
+  const icon = ({ ok: 'check', partly: 'info', bad: 'alert', skipped: 'copy' } as Record<string, string>)[look];
+  return (
+    <li className={`move-row ${look}`}>
+      <span className="move-mark">{icon ? <Icon name={icon} size={17} /> : item.state === 'waiting' ? <i className="move-dot" /> : <Spinner size={15} />}</span>
+      <div className="move-what">
+        {item.id ? (
+          <Link to={`/project/${item.id}`} className="move-name">
+            {item.name}
+          </Link>
+        ) : (
+          <span className="move-name">{item.name}</span>
+        )}
+        <span className="move-say">
+          {v?.text ?? item.why ?? STATE[item.state]}
+          {item.state === 'sending' && item.sent > 0 && !__BROWSER_EDITION__ && `, ${Math.round(item.sent * 100)}%`}
+        </span>
+        {v?.todo && <span className="move-todo">{v.todo}</span>}
+      </div>
+      {run.canRetry(item) && (
+        <button className="small" onClick={() => run.retry(item)}>
+          Try again
+        </button>
+      )}
+      {item.id && (
+        <Link to={`/project/${item.id}`} className="move-open" title={`Open ${item.name}`}>
+          Open
+        </Link>
+      )}
+    </li>
+  );
+}
+
+/** Everything someone has on Overleaf, in one drop. */
+export function MoveIn({ start, onClose }: { start?: Dropped | null; onClose: () => void }) {
+  const run = useMoving();
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const take = (d: Dropped) => void run.add(d.files, d.refused);
+  const started = useRef(false);
+  useEffect(() => {
+    if (start && !started.current) take(start);
+    started.current = true;
+  }, []);
+  const some = run.items.length > 0 || run.looking;
+  const s = run.sum();
+  const done = s.here + s.skipped + s.failed;
+  const waiting = run.items.some((i) => i.state === 'waiting');
+  const close = () => {
+    if (!run.busy) run.clear();
+    onClose();
+  };
+  const area = (
+    <div
+      className={`move-drop ${over ? 'over' : ''} ${some ? 'slim' : ''}`}
+      onDragOver={(e) => (e.preventDefault(), e.stopPropagation(), setOver(true))}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        void filesOf(e.dataTransfer).then(take);
+      }}
+    >
+      {!some && <Icon name="upload" size={26} />}
+      <span>{some ? 'Drop more here, or' : 'Drop the .zip here'}</span>
+      <button className={some ? 'small' : 'primary'} onClick={() => input.current?.click()}>
+        Choose a file
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".zip,application/zip"
+        multiple
+        hidden
+        aria-label="Zip files with your projects"
+        onChange={(e) => {
+          if (e.target.files?.length) take(chosen([...e.target.files]));
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+  return (
+    <Modal
+      title="Move from Overleaf"
+      onClose={close}
+      wide
+      className="move-in"
+      footer={
+        some && (
+          <>
+            {waiting && <button onClick={() => run.callOff()}>Stop after this one</button>}
+            <button className="primary" onClick={close}>
+              {run.busy ? 'Go on in the background' : 'Done'}
+            </button>
+          </>
+        )
+      }
+    >
+      {!some && (
+        <ol className="move-steps">
+          <li>
+            <b>Select your projects</b>
+            <span>On Overleaf's project page, tick the box above the list. That selects all of them.</span>
+          </li>
+          <li>
+            <b>Download them</b>
+            <span>Press the download button that appears above the list. You get one .zip with every project in it.</span>
+          </li>
+          <li>
+            <b>Drop that file here</b>
+            <span>Leave it zipped. Single projects and folders of zips work too.</span>
+          </li>
+        </ol>
+      )}
+      {some && (
+        <div className="move-sum">
+          <p role="status">{progressOf(run)}</p>
+          {run.busy && (
+            <div className="move-bar" role="progressbar" aria-label="Projects brought over" aria-valuemin={0} aria-valuemax={s.all} aria-valuenow={done}>
+              <i style={{ width: `${s.all ? ((done + (run.items.find((i) => i.state === 'sending')?.sent ?? 0)) / s.all) * 100 : 0}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+      {run.items.length > 0 && (
+        <ul className="move-list" aria-label="Projects">
+          {run.items.map((i) => (
+            <Row key={i.key} item={i} run={run} />
+          ))}
+        </ul>
+      )}
+      {area}
+      <p className="muted small move-note">
+        A download holds your files. Comments, tracked changes and history stay in Overleaf, so keep your account until you no longer need them.
+      </p>
+    </Modal>
+  );
+}
+
+/** A line on the projects page while the window is closed and projects still arrive. */
+export function MoveStrip({ onOpen }: { onOpen: () => void }) {
+  const run = useMoving();
+  if (!run.items.length && !run.looking) return null;
+  return (
+    <div className="banner info move-strip">
+      {run.busy ? <Spinner /> : <Icon name="check" />} <span>{progressOf(run)}</span>
+      <button className="small" onClick={onOpen}>
+        Show the list
+      </button>
+      {!run.busy && (
+        <button className="icon-btn" onClick={() => run.clear()} aria-label="Dismiss" title="Dismiss">
+          <Icon name="close" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}

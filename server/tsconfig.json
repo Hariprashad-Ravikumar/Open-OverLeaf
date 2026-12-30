@@ -11,5 +11,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "../shared/**/*.ts", "../test/**/*.ts"],
-  "exclude": ["../test/local.test.ts", "../test/browser-tex.test.ts"]
+  "exclude": ["../test/local.test.ts", "../test/browser-tex.test.ts", "../test/drop.test.ts"]
 }
