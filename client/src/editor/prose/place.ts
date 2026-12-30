@@ -1,4 +1,4 @@
-import type { PaperMark } from './lint';
+import type { PaperMark } from './lint.js';
 
 /**
  * Where the words of a mark stand in a text that may have changed since it was read, or -1 when they are gone. Of several
