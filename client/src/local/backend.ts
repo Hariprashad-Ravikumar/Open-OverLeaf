@@ -11,6 +11,7 @@ import { annotatedTex, markWords, notesMarkdown, turned, type PageShape, type Pa
 import { lineAt, notesOf, Paper, placeOld, pointed, type NotesAnswer, type Placed } from '../../../shared/notes';
 import { filesInOrder, joinAux } from '../../../shared/outline';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
+import { NO_OUTCOME } from '../../../shared/outcome';
 import { distinctNames, type DeskPaper, type LastCompile } from '../../../shared/desk';
 import { GUIDE, guideNotes } from '../../../shared/example';
 import { detectSettings } from '../../../shared/moving';
@@ -1065,6 +1066,8 @@ export class Backend {
       // Nobody else reads a paper that stays in this browser.
       case 'GET /finished':
         return [];
+      case 'GET /outcome':
+        return NO_OUTCOME;
       case 'GET /notes.md': {
         const notes = await this.placed(p, paper, false);
         const list = notes.map((n) => n.note);
@@ -1393,7 +1396,16 @@ export class Backend {
     const resolve = /^\/comments\/(\w+)(\/resolve)?$/.exec(rest);
     if (resolve) {
       if (method === 'DELETE') p.comments = p.comments.filter((c) => c.id !== resolve[1] && c.threadId !== resolve[1]);
-      else for (const c of p.comments) if (c.threadId === resolve[1]) c.resolved = json.resolved === false ? 0 : 1;
+      else if (method === 'PATCH') {
+        const c = p.comments.find((x) => x.id === resolve[1]);
+        const body = String(json.body ?? '')
+          .trim()
+          .slice(0, 5000);
+        if (!c) throw new HttpError(404, 'This comment is gone. Someone deleted it.');
+        if (c.userId !== ME) throw new HttpError(403, 'You can only change your own comments');
+        if (!body) throw new HttpError(400, 'Write a comment first');
+        Object.assign(c, { body, editedAt: Date.now() });
+      } else for (const c of p.comments) if (c.threadId === resolve[1]) c.resolved = json.resolved === false ? 0 : 1;
       p.meta.stale = true;
       await this.save({ [`comments/${id}`]: p.comments, [`project/${id}`]: p.meta });
       this.emit(id, { type: 'comments' });
@@ -1401,7 +1413,7 @@ export class Backend {
     }
     if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
     if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
-    if (/^\/(notes|notes\.pdf|notes\.md|paragraph|finished|outline)$/.test(rest)) return this.notes(p, method, rest, q, json);
+    if (/^\/(notes|notes\.pdf|notes\.md|paragraph|finished|outcome|outline)$/.test(rest)) return this.notes(p, method, rest, q, json);
     switch (`${method} ${rest}`) {
       case 'GET ': {
         p.meta.visitedAt = Date.now();

@@ -111,3 +111,21 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   const again = await Backend.start(store, tex, [], '1');
   assert.equal(((await again.handle('GET', `${p}/notes`)) as NotesAnswer).notes.length, 3);
 });
+
+test('a comment can be corrected without a server too', async () => {
+  const nothing = { compile: async () => Promise.reject(new Error('no TeX')), stop() {} } as any;
+  const b = await Backend.start(
+    memoryStore(),
+    nothing,
+    [{ id: 'blank', name: 'Blank', description: '', group: '', main: 'main.tex', files: { 'main.tex': 'x' } }],
+    '1',
+  );
+  const p = `/api/projects/${((await b.handle('POST', '/api/projects', { name: 'P', template: 'blank' })) as any).id}`;
+  const { note } = (await b.handle('POST', `${p}/notes`, { body: 'Fien' })) as any;
+  await b.handle('PATCH', `${p}/comments/${note.id}`, { body: 'Fine' });
+  const [c] = (await b.handle('GET', `${p}/comments`)) as any[];
+  assert.equal(c.body, 'Fine');
+  assert.ok(c.editedAt);
+  await assert.rejects(b.handle('PATCH', `${p}/comments/${note.id}`, { body: '' }), /Write a comment/);
+  assert.equal(((await b.handle('GET', `${p}/outcome`)) as any).comments.total, 0);
+});

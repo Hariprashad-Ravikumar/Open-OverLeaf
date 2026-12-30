@@ -82,7 +82,7 @@ test('a mention keeps the person, not the name, and waits until the thread is re
   const { threadId } = await comment(ada, `Is this right, @[${bob.id}]? @[nobody]`);
   const [item] = await list(bob);
   assert.deepEqual([item.kind, item.file, item.threadId, item.text], ['mention', 'main.tex', threadId, 'Is this right, @Bob? @nobody']);
-  assert.equal(sayWaiting(item), 'mentioned you in a comment on main.tex');
+  assert.equal(sayWaiting(item), 'mentioned you in a comment on “x”');
   assert.equal(placeOf(item), `/project/${id}?file=main.tex&thread=${threadId}`);
   assert.deepEqual(await list(cleo), []);
   await bob.call('PATCH', '/api/me', { name: 'Robert' });
@@ -98,6 +98,8 @@ test('a mention keeps the person, not the name, and waits until the thread is re
   await ada.call('POST', url('/rename'), { from: 'paper.tex', to: 'main.tex' });
   await cleo.call('POST', url(`/comments/${threadId}/resolve`), { resolved: true });
   assert.deepEqual(await list(bob), []);
+  assert.deepEqual(await kinds(ada), ['resolved']);
+  await clear(ada);
 });
 
 test('replies reach everyone in the thread but the one who wrote, one line for each thread', async () => {

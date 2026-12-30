@@ -12,8 +12,9 @@ import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
+import { keep, verdict, type Kept } from '../../shared/outcome.js';
 import { isGuestName } from '../../shared/people.js';
-import { applyPlain, applyTracked, hasInsertions, listChanges, namesOf, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
+import { applyPlain, applyTracked, hasInsertions, listChanges, namesOf, viewWithout, type Change, type Edit, type TrackedUser } from '../../shared/tracking.js';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -51,6 +52,8 @@ export interface DocHooks {
   onEdit(projectId: string, userId: string): void;
   /** Called when the undecided suggestions of a file changed: how many each person has there, and who made new ones. */
   onSuggestions(projectId: string, relPath: string, waiting: Map<string, number>, fresh: Set<string>): void;
+  /** Called when somebody decided on suggestions, and when ones that were gone are back. */
+  onDecided?(projectId: string, relPath: string, by: string, decided: { change: Change; accepted: boolean }[], back: Set<string>): void;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
   /** True for a file that is a copy from elsewhere and only changes when it is fetched again. */
@@ -71,6 +74,10 @@ class SharedDoc {
   firstDirtyAt = 0;
   /** The suggestions that were there at the last look. */
   private suggestions = new Set<string>();
+  /** The same, with what it takes to tell later whether they were accepted. */
+  private kept: Kept[] = [];
+  /** Whose edits came in since the last look. Null for a change that no person made. */
+  private by: string | null = null;
   private lookTimer: NodeJS.Timeout | null = null;
   closed = false;
   /** Copy of the doc where a reviewer's update is tried before it is let in. */
@@ -117,7 +124,15 @@ class SharedDoc {
   watchSuggestions() {
     if (this.lookTimer) clearTimeout(this.lookTimer);
     this.lookTimer = null;
-    this.suggestions = new Set(listChanges(this.ydoc).flatMap((c) => c.ids));
+    this.kept = keep(this.ydoc, listChanges(this.ydoc));
+    this.suggestions = new Set(this.kept.flatMap((k) => k.change.ids));
+  }
+
+  /** Says whose edit comes next. What was decided before it belongs to the one before. */
+  turn(userId: string | null) {
+    if (this.by === userId) return;
+    if (this.lookTimer && this.suggestions.size) this.lookAtSuggestions();
+    this.by = userId;
   }
 
   private lookAtSuggestions() {
@@ -127,17 +142,25 @@ class SharedDoc {
     const now = new Set<string>();
     const count = new Map<string, number>();
     const fresh = new Set<string>();
-    for (const c of listChanges(this.ydoc)) {
+    const back = new Set<string>();
+    const list = listChanges(this.ydoc);
+    for (const c of list) {
       count.set(c.user, (count.get(c.user) ?? 0) + 1);
       for (const id of c.ids) {
         now.add(id);
-        if (!known.has(id)) fresh.add(c.user);
+        if (known.has(id)) continue;
+        fresh.add(c.user);
+        back.add(id);
       }
     }
+    const gone = this.kept.filter((k) => !k.change.ids.some((id) => now.has(id)));
     this.suggestions = now;
+    this.kept = keep(this.ydoc, list);
     if (!fresh.size && now.size === known.size) return;
     try {
       this.manager.hooks.onSuggestions(this.projectId, this.relPath, count, fresh);
+      const decided = this.by ? gone.map((k) => ({ change: k.change, accepted: verdict(this.ydoc, k) })) : [];
+      if (decided.length || back.size) this.manager.hooks.onDecided?.(this.projectId, this.relPath, this.by ?? '', decided, back);
     } catch (e) {
       // This runs on a timer, and a line missing from a list is no reason to stop the server.
       console.error('[waiting]', e);
@@ -223,6 +246,7 @@ class SharedDoc {
   reloadFromDisk(newText: string) {
     const base = this.diskText;
     if (newText === base) return;
+    this.turn(null);
     if (this.text.toString() === base) {
       this.ydoc.transact(() => applyTextDiff(this.text, base, newText), 'disk');
     } else {
@@ -382,6 +406,7 @@ export class DocManager {
   edit(projectId: string, relPath: string, edits: Edit[], user: TrackedUser, suggest: boolean) {
     if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
     const doc = this.open(projectId, relPath);
+    doc.turn(user.id);
     doc.ydoc.transact(
       () => (suggest ? applyTracked(doc.ydoc, edits, { id: user.id, name: user.name }) : applyPlain(doc.ydoc, edits, hasInsertions(doc.ydoc))),
       'server',
@@ -541,11 +566,13 @@ export class DocManager {
       if (!conn.user.canWrite && subtype !== syncProtocol.messageYjsSyncStep1) {
         // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
         if (!conn.user.canSuggest) return;
+        doc.turn(conn.user.id);
         decoding.readVarUint(dec);
         const update = decoding.readVarUint8Array(dec);
         if (update.length > 2 && !doc.suggest(update, conn)) conn.ws.close(CLOSE_SUGGEST_ONLY, 'Reviewers can only suggest changes');
         return;
       }
+      if (subtype !== syncProtocol.messageYjsSyncStep1) doc.turn(conn.user.id);
       syncProtocol.readSyncMessage(dec, enc, doc.ydoc, conn.ws);
       if (encoding.length(enc) > 1) conn.ws.send(encoding.toUint8Array(enc), { binary: true });
     } else if (type === MSG_AWARENESS) {

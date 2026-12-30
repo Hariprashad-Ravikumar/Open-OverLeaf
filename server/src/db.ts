@@ -213,6 +213,19 @@ CREATE TABLE IF NOT EXISTS finished (
   body TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (project_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS decided (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  who TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  file TEXT NOT NULL,
+  inserted TEXT NOT NULL,
+  deleted TEXT NOT NULL,
+  accepted INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, id)
+);
+CREATE INDEX IF NOT EXISTS decided_user ON decided(project_id, user_id, at);
 CREATE TABLE IF NOT EXISTS archived (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -267,6 +280,10 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['projects', 'word_goal_kind', 'TEXT'],
   // Set for the remarks in the example paper, which nobody here wrote.
   ['comments', 'author', 'TEXT'],
+  // When a thread was resolved, and by whom.
+  ['comments', 'resolved_at', 'INTEGER'],
+  ['comments', 'resolved_by', 'TEXT'],
+  ['comments', 'edited_at', 'INTEGER'],
 ];
 
 function migrate(db: DB) {

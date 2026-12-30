@@ -19,6 +19,7 @@ import { DocManager } from './collab.js';
 import { GUIDE, guideNotes } from '../../shared/example.js';
 import { listChanges } from '../../shared/tracking.js';
 import { colorFor, EventHub } from './events.js';
+import { Outcomes } from './outcome.js';
 import { Waiting } from './waiting.js';
 import { Facts } from './facts.js';
 import { distinctNames, MOST_PEOPLE, type DeskPaper, type DeskPerson } from '../../shared/desk.js';
@@ -102,6 +103,7 @@ export class Workspace {
   readonly docs: DocManager;
   readonly events = new EventHub();
   readonly waiting: Waiting;
+  readonly outcomes: Outcomes;
   readonly facts: Facts;
   readonly locks = new KeyedMutex();
   readonly secrets: SecretBox;
@@ -125,6 +127,7 @@ export class Workspace {
     fs.mkdirSync(path.join(config.dataDir, 'projects'), { recursive: true });
     this.secrets = new SecretBox(config.dataDir);
     this.waiting = new Waiting(db, this.events);
+    this.outcomes = new Outcomes(db, this.waiting, this.events);
     this.facts = new Facts(db, {
       words: (id) => void this.wordCount(id),
       suggestions: (id) => this.docs.pendingChanges(id),
@@ -141,6 +144,7 @@ export class Workspace {
         );
         this.waiting.suggestions(projectId, file, count, fresh);
       },
+      onDecided: (projectId, file, by, decided, back) => this.outcomes.decided(projectId, file, by, decided, back),
       writesPaused: (id) => this.gitBusy.has(id),
       locked: (id, rel) => this.copies(id).has(rel),
     });
@@ -724,6 +728,27 @@ export class Workspace {
     this.events.emit(projectId, { type: 'comments' });
     this.waiting.message(projectId, user.id, body, { id: threadId, file: at.file || null, comment: id });
     return { id, threadId };
+  }
+
+  /** Changes what someone wrote. Only they can do that. */
+  editComment(projectId: string, user: UserRow, id: string, typed: unknown): { id: string; body: string; editedAt: number } {
+    const c = this.db.prepare('SELECT user_id, author FROM comments WHERE project_id = ? AND id = ?').get(projectId, id) as
+      { user_id: string; author: string | null } | undefined;
+    if (!c) throw new HttpError(404, 'This comment is gone. Someone deleted it.');
+    if (c.user_id !== user.id || c.author !== null) throw new HttpError(403, 'You can only change your own comments');
+    const body = keepMentions(
+      String(typed ?? '')
+        .trim()
+        .slice(0, 5000),
+      (x) => !!this.role(projectId, x),
+    );
+    if (!body) throw new HttpError(400, 'Write a comment first');
+    const editedAt = Date.now();
+    this.db.prepare('UPDATE comments SET body = ?, edited_at = ? WHERE id = ?').run(body, editedAt, id);
+    // Whoever has not looked yet reads the new words.
+    this.db.prepare('UPDATE waiting SET text = ? WHERE project_id = ? AND comment_id = ?').run(body.slice(0, 1000), projectId, id);
+    this.events.emit(projectId, { type: 'comments' });
+    return { id, body, editedAt };
   }
 
   // ---------------------------------------------------------------- compile

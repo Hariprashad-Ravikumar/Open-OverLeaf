@@ -22,6 +22,8 @@ interface Row {
   count: number;
   at: number;
   seen: number;
+  quote: string | null;
+  mine: number;
 }
 interface News {
   file?: string | null;
@@ -61,11 +63,30 @@ export class Waiting {
     this.events.tell(userId, { type: 'waiting', item: this.list(userId).items.find((i) => i.id === id) });
   }
 
+  /** Counts one more of the same news. What the person has looked at doesn't count any longer. */
+  more(userId: string, projectId: string, kind: 'resolved' | 'accepted' | 'rejected', who: string, one: { text: string; thread?: string }) {
+    if (userId === who || !this.isMember(projectId, userId)) return;
+    const before = this.db
+      .prepare('DELETE FROM waiting WHERE user_id = ? AND project_id = ? AND kind = ? AND who = ? RETURNING seen, count')
+      .all(userId, projectId, kind, who) as { seen: number; count: number }[];
+    const count = 1 + before.reduce((n, w) => n + (w.seen ? 0 : w.count), 0);
+    this.add(userId, projectId, kind, who, count === 1 ? { ...one, count } : { count });
+  }
+
+  /** One of them was taken back. */
+  less(userId: string, projectId: string, kind: 'resolved' | 'accepted' | 'rejected', who: string) {
+    const mine = 'user_id = ? AND project_id = ? AND kind = ? AND who = ?';
+    this.db.prepare(`UPDATE waiting SET count = count - 1 WHERE ${mine}`).run(userId, projectId, kind, who);
+    this.drop(`${mine} AND count < 1`, userId, projectId, kind, who);
+    this.events.tell(userId, { type: 'waiting' });
+  }
+
   /** Newest first, without projects the person can't open any more. */
   list(userId: string): { items: WaitingItem[]; unseen: number } {
     const rows = this.db
       .prepare(
-        `SELECT w.*, w.rowid, p.name AS project, u.name AS who_name FROM waiting w JOIN projects p ON p.id = w.project_id AND p.trashed = 0
+        `SELECT w.*, w.rowid, p.name AS project, u.name AS who_name, c.quote, c.user_id = w.user_id AND c.author IS NULL AS mine
+         FROM waiting w LEFT JOIN comments c ON c.project_id = w.project_id AND c.id = w.thread_id JOIN projects p ON p.id = w.project_id AND p.trashed = 0
          JOIN members m ON m.project_id = w.project_id AND m.user_id = w.user_id JOIN users u ON u.id = w.who
          WHERE w.user_id = ? ORDER BY w.at DESC, w.rowid DESC`,
       )
@@ -81,6 +102,8 @@ export class Waiting {
         file: r.file,
         threadId: r.thread_id,
         text: text.length > 160 ? `${text.slice(0, 159)}…` : text,
+        ...(r.quote && { quote: r.quote }),
+        mine: !!r.mine,
         role: r.role,
         count: r.count,
         at: r.at,
@@ -109,7 +132,11 @@ export class Waiting {
 
   /** The person went to look. News is done with then; work stays, marked as seen. */
   opened(userId: string, id: string) {
-    this.drop("user_id = ? AND id = ? AND (kind IN ('added', 'answer', 'owner', 'finished') OR (kind = 'mention' AND thread_id IS NULL))", userId, id);
+    this.drop(
+      "user_id = ? AND id = ? AND (kind IN ('added', 'answer', 'owner', 'finished', 'resolved', 'accepted', 'rejected') OR (kind = 'mention' AND thread_id IS NULL))",
+      userId,
+      id,
+    );
     this.db.prepare('UPDATE waiting SET seen = 1 WHERE user_id = ? AND id = ?').run(userId, id);
     this.events.tell(userId, { type: 'waiting' });
   }

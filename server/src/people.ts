@@ -31,7 +31,7 @@ const GUEST_MAY = [
 ];
 /** What a guest may change in a project, where their role lets them. */
 const GUEST_MAY_IN_PROJECT = [
-  /^(POST|DELETE) \/comments(\/|$)/,
+  /^(POST|PATCH|DELETE) \/comments(\/|$)/,
   /^POST \/(chat|compile|compile\/stop|search|replace|trash|access-request|notes|paragraph|finished)$/,
   /^PUT \/(tags|archive)$/,
   /^DELETE \/access-request$/,
@@ -54,7 +54,7 @@ export function guestGate() {
     if (req.method === 'GET' || req.method === 'HEAD') return next();
     const what = `${req.method} ${inProject[1] ?? '/'}`;
     if (!GUEST_MAY_IN_PROJECT.some((r) => r.test(what))) return needsAccount(res);
-    if (/^POST \/(comments|chat|notes|finished)/.test(what)) talk.hit(req.user.id);
+    if (/^(POST|PATCH) \/(comments|chat|notes|finished)/.test(what)) talk.hit(req.user.id);
     next();
   };
 }
