@@ -12,6 +12,8 @@ export interface MoveItem {
   /** The project, once it is here. */
   id?: string;
   verdict?: Verdict;
+  /** The address of a picture of its first page, once there is a PDF. */
+  picture?: string;
   why?: string;
 }
 
@@ -25,6 +27,8 @@ interface Result {
 export interface MoveDeps {
   send(name: string, zip: Source, progress: (part: number) => void): Promise<{ id: string }>;
   compile(id: string): Promise<Result>;
+  /** Draws the first page of the PDF. Null where that is not possible. */
+  picture?(id: string): Promise<string | null>;
 }
 
 /**
@@ -152,6 +156,16 @@ export class MoveRun {
     }
   }
 
+  /** The next PDF is made while this one is drawn. */
+  private draw(item: MoveItem) {
+    void this.deps.picture?.(item.id!).then(
+      (picture) => picture && this.tell(item, { picture }),
+      () => {
+        // A project without a picture is as good as one with it.
+      },
+    );
+  }
+
   private async compile() {
     if (this.compiling) return;
     this.compiling = true;
@@ -159,7 +173,9 @@ export class MoveRun {
       for (let item; (item = this.items.find((i) => i.state === 'queued'));) {
         this.tell(item, { state: 'compiling' });
         try {
-          this.tell(item, { state: 'done', verdict: verdict(await this.deps.compile(item.id!), this.files.get(item.key)) });
+          const result = await this.deps.compile(item.id!);
+          this.tell(item, { state: 'done', verdict: verdict(result, this.files.get(item.key)) });
+          if (result.pdf) this.draw(item);
         } catch (e) {
           this.tell(item, {
             state: 'done',

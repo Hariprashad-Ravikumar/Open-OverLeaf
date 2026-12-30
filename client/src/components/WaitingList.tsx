@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CAN, placeOf, sayWaiting, type WaitingItem } from '../../../shared/waiting';
 import { del, get, post, timeAgo } from '../api';
 import { navigate } from '../router';
-import { Avatar, Icon, Spinner, toast, toastError } from './ui';
+import { Icon, Spinner, toast, toastError } from './ui';
 
 const POLL = 60_000;
 const CHANGED = 'ool:waiting';
+/** Shown at first. More would push the papers off the screen. */
+const FEW = 3;
 
 /** Goes to where something waits. News is off the list then, and work is marked as seen. */
 export function openWaiting(item: WaitingItem) {
@@ -104,20 +106,19 @@ export function WaitingList({ quiet, onAnswered }: { quiet?: boolean; onAnswered
           <Spinner /> Loading
         </p>
       )}
-      {items?.length === 0 && <p className="waiting-note">Nothing waits for you. Mentions, replies, suggestions and requests show up here.</p>}
+      {items?.length === 0 && <p className="waiting-note">Nothing. Mentions, replies, suggestions and requests show up here.</p>}
       {!!items?.length && (
         <ul>
-          {(all ? items : items.slice(0, 5)).map((i) => (
+          {(all ? items : items.slice(0, FEW)).map((i) => (
             <li key={i.id} className={i.seen ? 'seen' : ''}>
               <button className="waiting-open" onClick={() => openWaiting(i)}>
-                <Avatar name={i.who.name} color={i.who.color} size={26} />
                 <span className="waiting-what">
                   <span>
                     {!i.seen && <span className="visually-hidden">New: </span>}
                     <b>{i.who.name}</b> {sayWaiting(i)}
                   </span>
                   {i.text && <span className="waiting-text">{i.text}</span>}
-                  <span className="muted small">
+                  <span className="waiting-where">
                     {i.project.name}, {timeAgo(i.at)}
                   </span>
                 </span>
@@ -144,7 +145,7 @@ export function WaitingList({ quiet, onAnswered }: { quiet?: boolean; onAnswered
           ))}
         </ul>
       )}
-      {!all && (items?.length ?? 0) > 5 && (
+      {!all && (items?.length ?? 0) > FEW && (
         <button className="ghost small waiting-more" onClick={() => setAll(true)}>
           Show all {items!.length}
         </button>

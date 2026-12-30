@@ -21,15 +21,15 @@ after(async () => {
 const doc = (body: string, pre = '') => strToU8(`\\documentclass{article}${pre}\\begin{document}${body}\\end{document}`);
 
 test('the page explains the three steps, takes the file and shows how each project did', async () => {
-  await page.press('.starts button', /Move from Overleaf/);
-  const box = await page.until(() => page.$('.modal.move-in'), 'the window');
-  assert.match(page.text(box), /Select your projects.*Download them.*Drop that file here/);
-  assert.match(page.text(box), /Comments, tracked changes and history stay in Overleaf/);
+  const desk = await page.until(() => page.$('.first-move'), 'the empty desk');
+  assert.match(page.text(desk), /Select your projects.*Download them.*Drop that file here/);
+  assert.match(page.text(desk), /Comments, tracked changes and history stay in Overleaf/);
   const outer = zipSync({ 'Good.zip': zipSync({ 'main.tex': doc('Hi') }), 'Lost.zip': zipSync({ 'main.tex': doc('x', '\\usepackage{nosuchthing}') }) });
-  const input = page.$('.move-in input[type=file]');
+  const input = desk.querySelector('input[type=file]');
   const file = new page.w.File([outer], 'Overleaf Projects (2 items).zip');
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   input.dispatchEvent(new page.w.Event('change', { bubbles: true }));
+  const box = await page.until(() => page.$('.modal.move-in'), 'the window with the list');
   await page.until(() => /2 projects are here\. 1 PDF made\. 1 project needs a look\./.test(page.text(page.$('.move-sum') ?? box)), 'the sum', 60_000);
   assert.match(page.text(page.byText('.move-row', /Good/)), /PDF made, 1 page/);
   const lost = page.text(page.byText('.move-row', /Lost/));

@@ -2,11 +2,11 @@
 .move-steps {
   list-style: none;
   counter-reset: step;
-  margin: 0 0 18px;
+  margin: 0 0 20px;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
+  gap: 24px;
 }
 .move-steps li {
   counter-increment: step;
@@ -14,105 +14,133 @@
   flex-direction: column;
   gap: 4px;
 }
+/* Numbered like the sections of a paper. */
 .move-steps li::before {
   content: counter(step);
-  width: 26px;
-  height: 26px;
-  margin-bottom: 4px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  font: 700 20px/1.2 var(--serif);
+}
+.move-steps b {
   font-weight: 600;
-  font-size: 13px;
 }
 .move-steps span {
   color: var(--ink-2);
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 13px;
 }
 .move-drop {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 26px 16px;
-  border: 1.5px dashed var(--line-strong);
-  border-radius: var(--r-l);
+  justify-content: center;
+  gap: 8px 12px;
+  min-height: 104px;
+  padding: 16px;
+  border: 1.5px dashed var(--ink-3);
+  border-radius: var(--r-m);
   background: var(--surface-2);
-  color: var(--ink-2);
+}
+.move-drop > .icon {
+  color: var(--ink-3);
 }
 .move-drop.slim {
-  flex-direction: row;
-  justify-content: center;
-  padding: 10px 14px;
-  margin-top: 12px;
+  min-height: 0;
+  padding: 8px 14px;
+  margin-top: 16px;
+  border-color: var(--line-strong);
 }
-.move-drop.over {
+.move-drop.over,
+.dropping .move-drop {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent-ink);
 }
 .move-note {
-  margin: 12px 0 0;
+  margin: 14px 0 0;
 }
 .move-sum p {
   margin: 0;
-  font-weight: 600;
+  font: var(--serif-weight) 20px/1.3 var(--serif);
 }
 .move-bar {
-  height: 6px;
-  margin-top: 8px;
-  border-radius: 3px;
+  height: 3px;
+  margin-top: 12px;
   background: var(--line);
   overflow: hidden;
 }
 .move-bar i {
   display: block;
   height: 100%;
-  border-radius: 3px;
-  background: var(--accent);
+  background: var(--brand);
   transition: width 0.2s;
 }
 .move-list {
   list-style: none;
   margin: 12px 0 0;
-  padding: 0;
-  max-height: 46vh;
+  /* Room for the shadow of the pages. */
+  padding: 0 2px;
+  max-height: 50vh;
   overflow: auto;
 }
 .move-row {
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 10px 2px;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0;
 }
 .move-row + .move-row {
   border-top: 1px solid var(--line);
 }
-.move-mark {
-  width: 18px;
-  height: 20px;
+/* A sheet waits for each project, and its first page appears on it. */
+.move-page {
+  position: relative;
+  width: 52px;
+  height: 66px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  color: var(--ink-3);
+  background: #fff;
+  color: #5f636b;
+  box-shadow: var(--shadow-sheet);
+}
+.move-row.waiting .move-page,
+.move-row.bad .move-page,
+.move-row.skipped .move-page {
+  background: var(--surface-2);
+}
+.move-page img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: top;
+  animation: fade 0.15s ease-out;
+}
+[data-theme='dark'] .move-page img {
+  filter: brightness(0.9);
+}
+.move-mark {
+  position: absolute;
+  right: -7px;
+  bottom: -5px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink-3);
+  color: var(--surface);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 .move-row.ok .move-mark {
-  color: var(--green);
+  background: var(--green-solid);
+  color: #fff;
 }
 .move-row.partly .move-mark {
-  color: var(--amber);
+  background: var(--amber-solid);
+  color: #fff;
 }
 .move-row.bad .move-mark {
-  color: var(--red);
-}
-.move-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--line-strong);
+  background: var(--red-solid);
+  color: #fff;
 }
 .move-what {
   flex: 1;
@@ -123,14 +151,17 @@
 }
 .move-name {
   color: var(--ink);
-  font-weight: 600;
+  font: var(--serif-weight) 17px/1.3 var(--serif);
   overflow-wrap: anywhere;
 }
 .move-say,
 .move-todo {
   color: var(--ink-2);
-  font-size: 13.5px;
+  font-size: 13px;
   overflow-wrap: anywhere;
+}
+.move-row.bad .move-say {
+  color: var(--red);
 }
 .move-row.waiting .move-name,
 .move-row.skipped .move-name {
@@ -147,10 +178,5 @@
   .move-steps {
     grid-template-columns: 1fr;
     gap: 14px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .move-bar i {
-    transition: none;
   }
 }

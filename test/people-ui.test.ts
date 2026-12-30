@@ -49,7 +49,7 @@ test('the owner makes a link that needs no account', async () => {
 test('someone who has never been here is in the project after typing a name', async () => {
   guest = open(`/join/${token}`);
   await guest.until(() => guest.byText('h1', 'Shared paper'), 'the name of the project');
-  assert.match(guest.$('.auth-card').textContent, /ADA shared this LaTeX project with you/);
+  assert.match(guest.$('.auth-card').textContent, /ADA shared this paper with you/);
   assert.equal(guest.$$('.auth-card input').length, 1);
   assert.equal(guest.$$('.auth-card button').length, 1);
   await guest.type(guest.$('.auth-card input'), 'Emmy');
@@ -134,7 +134,7 @@ test('archiving takes a project out of the main list and gives it back', async (
   owner.click((await owner.until(() => owner.byText('.project-card', /Shared paper/), 'the archive')).querySelector('.menu-wrap button'));
   await owner.press('.menu button', 'Take out of the archive');
   await owner.until(() => !owner.$('.project-card'), 'an empty archive');
-  await owner.press('.dash-filters button', /All projects/);
+  await owner.press('.dash-filters button', /^All/);
   await owner.until(() => owner.byText('.project-card', /Shared paper/), 'the project back');
 });
 
@@ -142,14 +142,14 @@ test('a guest has a page of their own, and turns into an account there', async (
   await ada.call('PATCH', '/api/admin/settings', { allowSignup: true });
   const p = open('/', guest.cookie);
   await p.until(() => p.byText('.guest-projects a', 'Shared paper'), 'the project');
-  assert.ok(!p.byText('button', /New project/));
+  assert.ok(!p.$('.new-btn'));
   const [username, password] = await p.until(() => p.$$('.grid2 input').length === 2 && p.$$('.grid2 input'), 'the form');
   await p.type(username, 'emmy');
   await p.type(password, 'correct horse');
   p.$('.grid2')
     .closest('form')
     .dispatchEvent(new p.w.Event('submit', { bubbles: true, cancelable: true }));
-  await p.until(() => p.byText('h1', 'All projects'), 'the projects page of an account');
+  await p.until(() => p.$('.page.desk'), 'the projects page of an account');
   assert.equal((await client(srv.base, p.cookie).call('GET', '/api/me')).user.name, 'Emmy');
 });
 
