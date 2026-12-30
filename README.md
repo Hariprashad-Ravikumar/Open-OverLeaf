@@ -71,7 +71,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - Comments anchored to text that stay attached while the text around them changes, with replies and resolve
 - Project chat
 - Type @ in a comment, a reply or the chat to name someone. Mentions, replies, new suggestions and requests wait on that person's projects page until they are dealt with.
-- Links that need no account, if the owner turns that on for a link: a supervisor opens it, types a name, and can read and comment, or suggest too. Their name always shows as "Emmy (guest)".
+- Links that need no account, if the owner turns that on for a link: a supervisor opens it, types a name, and can read and comment, suggest, or edit. Their name always shows as "Emmy (guest)".
 - Viewers and reviewers can ask for more access, and the owner answers with one press. The owner can also hand the project to someone else.
 
 ![Tracked changes from a reviewer, with accept and reject buttons, beside the compiled paper](docs/screenshots/review.png)
@@ -247,7 +247,7 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 ### Writing with a co-author
 
 - **On the same Open-OverLeaf server:** share the project. You edit together live.
-- **Without an account:** under Share, make a link to read or to suggest and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account, or gets one from the admin if sign-up is closed, and keeps their comments.
+- **Without an account:** under Share, make a link to read, to suggest or to edit and choose **Anyone, with just a name**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to stay can make an account, or gets one from the admin if sign-up is closed, and keeps their comments.
 - **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
 - **On different servers:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
 
@@ -322,7 +322,8 @@ Open-OverLeaf is built for people who trust each other enough to share a server,
 - Without the sandbox (macOS and Windows without Docker, or a kernel older than 5.13), a server with several accounts refuses LuaLaTeX, because Lua code can open any file. pdfLaTeX and XeLaTeX run in TeX's paranoid file mode.
 - Documents compile with shell escape off and project `latexmkrc` files ignored, so a document can't run programs. The server's settings and keys are kept out of its environment.
 - The server checks every edit against the person's role, so a viewer can't write and a reviewer can only suggest.
-- Guests come in only through a link whose owner allowed it. They reach that one project, never as editors, and get no projects of their own, git access, tokens or AI help. If documents may run programs (shell escape), guests can only view.
+- Guests come in only through a link whose owner allowed it. They reach that one project and get no projects of their own, git access, tokens or AI help. If documents may run programs (shell escape), guests can only view. If compiles run without the sandbox, they can view or suggest.
+- A link to edit without an account is off until the owner turns it on. Anyone with this link can change and delete files, add references and choose the main file. They can't change the other settings, restore a version, invite people, or link files from elsewhere. The versions from before stay in History. If the project syncs with GitHub or a folder, what a guest changes goes there with the next sync, like everybody's changes, and that includes files that GitHub acts on, such as workflows.
 - Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
 - Every state-changing request needs a custom header, which blocks cross-site request forgery. Websockets check the page origin, and a content security policy blocks outside scripts.
 - .bib addresses can't point at the server itself or its network unless you allow it.

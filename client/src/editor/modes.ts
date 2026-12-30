@@ -17,6 +17,7 @@ interface Who {
 /** What stands in the header, and what only the project menu offers. Someone who came to read should see one thing to do. */
 export function modesFor({ role, guest }: Who): { header: Mode[]; menu: Mode[] } {
   // Submitting is the authors' business. A guest who may suggest can do that in the source too.
+  if (guest && role === 'editor') return { header: ['write', 'read'], menu: ['history'] };
   if (guest) return { header: ['read'], menu: role === 'viewer' ? ['history'] : ['write', 'history'] };
   if (role === 'viewer') return { header: ['read', 'history'], menu: ['write', 'submit'] };
   return { header: ['write', 'read', 'history', 'submit'], menu: [] };
@@ -42,7 +43,7 @@ export function withMode(loc: string, m: Mode): string {
 export function startMode(asked: Mode | null, last: unknown, who: Who, phone: boolean): Mode {
   if (asked) return asked;
   if (last === 'write' || last === 'read') return last;
-  return phone || who.guest || who.role === 'viewer' || who.role === 'reviewer' ? 'read' : 'write';
+  return phone || who.role === 'viewer' || who.role === 'reviewer' ? 'read' : 'write';
 }
 
 type Key = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>;

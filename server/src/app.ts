@@ -18,7 +18,7 @@ import { detectTex } from './compile.js';
 import { EXPORTS, hasPandoc } from './convert.js';
 import { hasLatexdiff } from './marked.js';
 import { newId, verifyPassword, hashPassword } from './security.js';
-import { guestGate, People, requireAccount } from './people.js';
+import { guestGate, onlyMainFile, People, requireAccount } from './people.js';
 import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
@@ -116,7 +116,10 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }
     next();
   });
-  app.use('/api', guestGate());
+  app.use(
+    '/api',
+    guestGate((projectId, userId) => core.role(projectId, userId)),
+  );
 
   const json = express.json({ limit: '5mb' });
   const raw = express.raw({ type: () => true, limit: config.maxUpload });
@@ -543,6 +546,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       write(req);
+      if (req.user!.guest) onlyMainFile(req.body ?? {});
       core.updateSettings(pid(req), req.body ?? {});
       return { ok: true };
     }),

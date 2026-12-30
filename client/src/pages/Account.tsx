@@ -384,7 +384,8 @@ function People({ session }: { session: Session }) {
       </label>
       <label className="check">
         <input type="checkbox" checked={allow.guests} onChange={(e) => void change({ guests: e.target.checked })} />
-        Owners may make links that need no account. Guests can read, comment and suggest in that one project. Turning this off ends their access.
+        Owners may make links that need no account. Guests can read, comment, suggest or edit in that one project, as the link says. Turning this off ends their
+        access.
       </label>
       {wait}
       {users && (

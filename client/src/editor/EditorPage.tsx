@@ -153,6 +153,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const locked = readOnly || role === 'reviewer';
   /** Guests have no projects of their own, no GitHub and no tokens, so what needs those is left out. */
   const guest = !!project?.me.guest;
+  /** Changing the project itself, more than its files, takes an account. */
+  const fixedSettings = locked || guest;
   const mustSuggest = role === 'reviewer' || !!project?.trackAll;
   const tracking = !readOnly && (mustSuggest || suggesting);
   const modes = modesFor({ role, guest });
@@ -614,7 +616,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   // The projects page shows the top of the first page. A minute between pictures is plenty.
   const pictureAt = useRef(0);
   const savePicture = async (canvas: HTMLCanvasElement) => {
-    if (locked || c.pdf?.mine || Date.now() - pictureAt.current < 60_000) return;
+    if (fixedSettings || c.pdf?.mine || Date.now() - pictureAt.current < 60_000) return;
     pictureAt.current = Date.now();
     const picture = await pictureOf(canvas);
     if (picture) await sendPicture(projectId, picture).catch(() => {});
@@ -667,8 +669,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const closed = [
     ...(SOLO ? ['chat', 'share', 'sync', 'clone'] : []),
     // Nobody finds a command that the server would refuse them.
-    ...(locked ? ['clean'] : []),
-    ...(guest ? ['sync', 'clone', 'submit', 'reply', 'm-submit', 'zip', 'problems', 'next-problem', 'jump', 'log'] : []),
+    ...(fixedSettings ? ['clean'] : []),
+    ...(guest ? ['sync', 'clone', 'submit', 'reply', 'm-submit'] : []),
+    ...(guest && locked ? ['zip', 'problems', 'next-problem', 'jump', 'log'] : []),
   ];
   const commandList = [
     ...commandsFor({
@@ -800,6 +803,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <References
           projectId={projectId}
           role={role}
+          guest={guest}
           suggesting={tracking}
           symbols={symbols.current}
           version={treeVersion}
@@ -833,6 +837,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
                   readOnly={locked}
                   dirtyPaths={new Set(sync?.linked ? sync.changes.map((x) => x.path) : [])}
                   links={links}
+                  mayLink={!guest}
                   folded={folded}
                   onFold={fold}
                   onSearch={() => openPanel('search')}
@@ -980,6 +985,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               sync={sync}
               onSync={() => setDialog('sync')}
               canEdit={!locked}
+              canSetGoal={!fixedSettings}
               onSaved={() => void paper.loadProject()}
               onShow={isTex && c.pdf && !phone ? showOnPage : undefined}
             />
@@ -1056,7 +1062,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               phone={phone}
               modes={phone ? MODES.map(([m]) => m).filter((m) => m !== 'read' && m !== 'write') : modes.menu}
               onMode={chooseMode}
-              onRename={locked ? undefined : () => void rename()}
+              onRename={fixedSettings ? undefined : () => void rename()}
               onCopy={guest ? undefined : () => void copyProject()}
               onShare={SOLO ? undefined : () => setDialog('share')}
               shares={role === 'owner'}
@@ -1110,13 +1116,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         {leftColumn}
         {mode === 'history' ? (
           <main className="stage" data-region="page">
-            <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} />
+            <HistoryView projectId={projectId} readOnly={fixedSettings} marked={!!session.status.tex.latexdiff} />
           </main>
         ) : mode === 'submit' ? (
           <main className="stage" data-region="page">
             <SubmitView
               projectId={projectId}
-              readOnly={locked}
+              readOnly={fixedSettings}
               me={project.me}
               replyVersion={replyVersion}
               start={submitPart}
@@ -1240,7 +1246,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           setPrefs={setPrefs}
           autoCompile={c.auto}
           onAutoCompile={c.setAuto}
-          readOnly={locked}
+          readOnly={fixedSettings}
           start={settings}
           onClose={() => setSettings(null)}
           onSaved={() => void paper.loadProject()}
@@ -1267,7 +1273,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <WordCountWindow
           projectId={projectId}
           goal={project.wordGoal}
-          canEdit={!locked}
+          canEdit={!fixedSettings}
           onSaved={() => void paper.loadProject()}
           onClose={() => setDialog(null)}
         />

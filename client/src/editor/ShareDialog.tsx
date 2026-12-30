@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { bareName } from '../../../shared/people';
 import { del, get, patch, post, timeAgo, type Member, type ProjectInfo, type Role } from '../api';
 import { askFirst, Avatar, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
-import { navigate } from '../router';
 import { CopyField } from './CopyField';
 
 const ROLE: Record<Role, string> = { owner: 'Owner', editor: 'Can edit', reviewer: 'Can suggest', viewer: 'Can view' };
@@ -18,12 +17,13 @@ const MAY = {
   reviewer: 'They can comment and propose edits. The text changes when someone who can edit accepts them.',
   viewer: 'They can read the paper and leave comments.',
 };
-const roleOptions = (guest: boolean) =>
-  INVITE.filter((r) => !guest || r !== 'editor').map((r) => (
-    <option key={r} value={r}>
-      {ROLE[r]}
-    </option>
-  ));
+const roleOptions = INVITE.map((r) => (
+  <option key={r} value={r}>
+    {ROLE[r]}
+  </option>
+));
+/** What a link to edit without an account comes down to. */
+const OPEN_EDIT = 'Anyone with this link can change and delete files.';
 
 interface ShareLink {
   token: string;
@@ -136,7 +136,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
           <div className="row">
             <input placeholder="Their username on this server" value={username} onChange={(e) => setUsername(e.target.value)} aria-label="Username" />
             <select value={role} onChange={(e) => setRole(e.target.value as typeof role)} aria-label="What they can do">
-              {roleOptions(false)}
+              {roleOptions}
             </select>
             <button className="primary" disabled={!username.trim()}>
               Add
@@ -164,7 +164,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
             ) : (
               <>
                 <select value={m.role} aria-label={`Role for ${m.name}`} onChange={(e) => change(patch(`${url}/members/${m.id}`, { role: e.target.value }))}>
-                  {roleOptions(m.guest)}
+                  {roleOptions}
                 </select>
                 <Menu
                   align="right"
@@ -211,7 +211,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
 
 /** For people who can see less than they need. */
 function AskForMore({ project, onSaved }: { project: ProjectInfo; onSaved: () => void }) {
-  const { role, me, asked } = project;
+  const { role, asked } = project;
   if (role === 'editor') return null;
   const url = `/api/projects/${project.id}/access-request`;
   const act = (p: Promise<unknown>, done: string) => p.then(() => (toast(done, 'success'), onSaved()), toastError);
@@ -234,15 +234,9 @@ function AskForMore({ project, onSaved }: { project: ProjectInfo; onSaved: () =>
                 Ask to suggest
               </button>
             )}
-            {me.guest ? (
-              <button className="small" onClick={() => navigate('/account')}>
-                Make an account to edit
-              </button>
-            ) : (
-              <button className="small" onClick={() => ask('editor')}>
-                Ask to edit
-              </button>
-            )}
+            <button className="small" onClick={() => ask('editor')}>
+              Ask to edit
+            </button>
           </>
         )}
       </div>
@@ -274,8 +268,11 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
   };
   const make = (role: string, guests: boolean) => post<ShareLink>(`${url}/share-links`, { role, guests }).then((l) => (put(l), setAsking(null)), toastError);
   const change = async (l: ShareLink, who: Who) => {
-    if (who === 'anyone' || (await sure(l, 'Ask for an account from now on?', 'Ask for an account')))
-      await patch<ShareLink>(`${url}/share-links/${l.token}`, { guests: who === 'anyone' }).then(put, toastError);
+    const go =
+      who === 'anyone'
+        ? l.role !== 'editor' || (await askFirst({ title: 'Let anyone edit?', body: OPEN_EDIT, action: 'Let anyone edit', danger: true }))
+        : await sure(l, 'Ask for an account from now on?', 'Ask for an account');
+    if (go) await patch<ShareLink>(`${url}/share-links/${l.token}`, { guests: who === 'anyone' }).then(put, toastError);
   };
 
   return (
@@ -283,7 +280,7 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
       <h3>Links</h3>
       <p className="muted small">
         {guestLinks
-          ? 'Whoever opens a link joins the project. To edit, they need an account on this server.'
+          ? 'Whoever opens a link joins the project. For each link you say whether they need an account on this server.'
           : 'Whoever opens a link joins the project. They need an account on this server.'}
       </p>
       {error && (
@@ -303,7 +300,6 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
         INVITE.map((r) => {
           const l = links.find((x) => x.role === r);
           const { to, lets } = LINK[r];
-          const open = r !== 'editor' && guestLinks;
           return (
             <div key={r} className="invite-link">
               <div className="member-row">
@@ -319,7 +315,7 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
                   asking?.role !== r && (
                     <button
                       className="small"
-                      onClick={() => (open ? setAsking({ role: r, who: 'anyone' }) : void make(r, false))}
+                      onClick={() => (guestLinks ? setAsking({ role: r, who: r === 'editor' ? 'accounts' : 'anyone' }) : void make(r, false))}
                       aria-label={`Make a link ${to.toLowerCase()}`}
                     >
                       Make a link
@@ -344,7 +340,7 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
                           {WHO[who]}
                           <span className="muted small">
                             {who === 'anyone'
-                              ? 'They type their name and the paper opens. Others see "(guest)" behind it.'
+                              ? `They type their name and the paper opens. Others see "(guest)" behind it.${r === 'editor' ? ` ${OPEN_EDIT}` : ''}`
                               : 'Everyone else gets a page that asks them to sign in.'}
                           </span>
                         </span>
@@ -360,7 +356,8 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
                 </form>
               )}
               {l && <CopyField label={`Link ${to.toLowerCase()}`} value={`${location.origin}/join/${l.token}`} />}
-              {l && open && (
+              {l?.guests && r === 'editor' && <p className="small">{OPEN_EDIT}</p>}
+              {l && guestLinks && (
                 <label className="inline link-for">
                   Who can open it
                   <select className="small" value={l.guests ? 'anyone' : 'accounts'} onChange={(e) => void change(l, e.target.value as Who)}>

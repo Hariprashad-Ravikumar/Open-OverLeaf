@@ -14,6 +14,8 @@ export type RefsTab = 'paper' | 'library' | 'find' | 'check' | 'links';
 interface Props {
   projectId: string;
   role: Role;
+  /** Files that follow Zotero or an address take an account. */
+  guest?: boolean;
   /** New entries and fixes become suggestions. */
   suggesting: boolean;
   /** What is known already, so that the list is there at once. */
@@ -27,7 +29,7 @@ interface Props {
 }
 
 /** Everything about the bibliography. It fills its place, from a panel 300 px wide to a window. */
-export function References({ projectId, role, suggesting, symbols: before, version, start = 'paper', onCite, onOpen }: Props) {
+export function References({ projectId, role, guest, suggesting, symbols: before, version, start = 'paper', onCite, onOpen }: Props) {
   const [tab, setTab] = useState<RefsTab>(start);
   const [symbols, setSymbols] = useState(before);
   const [bibs, setBibs] = useState<{ files: BibFile[]; pick: string }>({ files: [], pick: 'references.bib' });
@@ -62,7 +64,7 @@ export function References({ projectId, role, suggesting, symbols: before, versi
     ['library', 'Library'],
     ...(server && role !== 'viewer' ? [['find', 'Find'] as [RefsTab, string]] : []),
     ['check', 'Check'],
-    ...(server && (role === 'owner' || role === 'editor') ? [['links', 'Zotero'] as [RefsTab, string]] : []),
+    ...(server && !guest && (role === 'owner' || role === 'editor') ? [['links', 'Zotero'] as [RefsTab, string]] : []),
   ];
   return (
     <RefsContext value={context}>

@@ -25,6 +25,7 @@ interface Props {
   sync: SyncStatus | null;
   onSync: () => void;
   canEdit: boolean;
+  canSetGoal: boolean;
   onSaved: () => void;
   /** Shows the line the cursor is in on the page. */
   onShow?: () => void;
@@ -75,7 +76,7 @@ export function StatusLine(p: Props) {
             {p.sync.changes.length > 0 && `, ${p.sync.changes.length} to commit`}
           </button>
         )}
-        <WritingCount projectId={p.project.id} goal={p.project.wordGoal} canEdit={p.canEdit} onSaved={p.onSaved} />
+        <WritingCount projectId={p.project.id} goal={p.project.wordGoal} canEdit={p.canSetGoal} onSaved={p.onSaved} />
         <span className="hide-xs">
           Line {p.cursor.line}, column {p.cursor.column + 1}
         </span>

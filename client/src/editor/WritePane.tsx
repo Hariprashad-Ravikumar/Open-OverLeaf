@@ -77,7 +77,7 @@ export function WritePane(p: Props) {
   return (
     <section className={`pane editor-pane ${visual && tex ? 'visual' : ''}`} aria-label="Text" data-region="text">
       {p.tabs.length > 1 && !p.bare && <Tabs tabs={p.tabs} current={file} errors={p.errors} onOpen={p.onOpen} onClose={p.onCloseTab} onMove={p.onMoveTab} />}
-      {entry && copied && <LinkedBar link={copied} links={p.links} readOnly={p.locked} />}
+      {entry && copied && <LinkedBar link={copied} links={p.links} readOnly={p.locked || p.project.me.guest === true} />}
       {text && !p.readOnly && !copied && !p.bare && (
         <FormatBar
           tex={tex}

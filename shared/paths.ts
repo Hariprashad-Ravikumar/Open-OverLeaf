@@ -6,7 +6,9 @@ const utf8 = new TextEncoder();
 
 /** Files Open-OverLeaf never shows or lets a user touch inside a project folder. */
 export function isHiddenName(name: string): boolean {
-  return name === '.git';
+  // Disks of Macs and Windows machines find the same folder under other spellings of it.
+  const bare = name.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').toLowerCase();
+  return /^(\.git|git~\d+)[. ]*(:.*)?$/.test(bare);
 }
 
 /**
