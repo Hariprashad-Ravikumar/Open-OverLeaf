@@ -64,7 +64,7 @@ export function AccountPage({ session }: { session: Session }) {
         <Tokens />
         {user.isAdmin && <WritingHelp />}
         {user.isAdmin && !status.singleUser && <People session={session} />}
-        <Part title="About this server">
+        <Part title={status.desktop ? 'About this app' : 'About this server'}>
           <dl className="facts">
             <dt>Version</dt>
             <dd>Open-OverLeaf {status.version}</dd>
@@ -91,8 +91,10 @@ export function AccountPage({ session }: { session: Session }) {
             <dt>Compiles</dt>
             <dd>
               {status.sandboxed
-                ? 'Each one is confined to its own project. A document cannot read other projects or files of the server.'
-                : 'They are not confined on this system, so share this server only with people you trust.'}
+                ? `Each one is confined to its own project. A document cannot read other projects or files of ${status.desktop ? 'yours' : 'the server'}.`
+                : status.desktop
+                  ? 'They are not confined on this system. A document that uses LuaLaTeX can read other files of yours, so compile only what comes from people you trust.'
+                  : 'They are not confined on this system, so share this server only with people you trust.'}
             </dd>
           </dl>
           <p className="muted">

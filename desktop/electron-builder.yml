@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=node_modules/app-builder-lib/scheme.json
+appId: io.github.hariprashad-ravikumar.open-overleaf
+productName: Open-OverLeaf
+copyright: MIT license, Hariprashad Ravikumar
+publish: null
+npmRebuild: false
+directories:
+  output: out
+  buildResources: resources
+icon: icon.png
+files:
+  - build/main.cjs
+  - build/preload.cjs
+  - package.json
+  - '!node_modules'
+# Beside the app's archive, because git runs from here and the server copies its templates.
+extraResources:
+  - { from: build/server, to: server }
+  - { from: build/git, to: git }
+  - { from: build/licences, to: licences }
+artifactName: 'Open-OverLeaf-${version}-${os}-${arch}.${ext}'
+toolsets:
+  # Starts without FUSE 2, which new systems don't have.
+  appimage: 1.0.3
+# Other programs can't use the app to run code of theirs, and it loads its own archive only.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  resetAdHocDarwinSignature: true
+
+mac:
+  target: dmg
+  category: public.app-category.productivity
+  # Signed by nobody. Without this much a Mac with an Apple chip would not run it at all.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+  fileAssociations:
+    # For dropping a zip on the icon. The Archive Utility stays the one that opens them.
+    - { ext: zip, name: Zip archive, role: Viewer, rank: Alternate }
+dmg:
+  title: 'Open-OverLeaf ${version}'
+
+win:
+  target: nsis
+  signAndEditExecutable: true
+nsis:
+  oneClick: true
+  perMachine: false
+  packElevateHelper: false
+  # An uninstall leaves the projects where they are.
+  deleteAppDataOnUninstall: false
+  differentialPackage: false
+  include: installer.nsh
+
+linux:
+  target: [AppImage, deb]
+  executableName: open-overleaf
+  category: Office
+  synopsis: LaTeX editor
+  description: An open source LaTeX editor. Projects stay on your computer.
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    # The git inside the app fetches with these.
+    - libcurl4
+    - zlib1g
+  recommends: [latexmk, texlive-latex-extra]

@@ -43,6 +43,7 @@ import { References, type RefsTab } from './references/References';
 import { SearchPanel, type SearchHit } from './SearchPanel';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { ShareDialog } from './ShareDialog';
+import { WithOthers } from './WithOthers';
 import { commandsFor } from './shell/commands';
 import { Divider } from './shell/Divider';
 import { LeftColumn, type Panel, type Tool } from './shell/LeftColumn';
@@ -695,8 +696,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   };
   const withNotes = notes.onPage && !SOLO;
   const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
+  const alone = !!session.status.desktop;
   const closed = [
-    ...(SOLO ? ['chat', 'share', 'sync'] : []),
+    ...(SOLO ? ['chat', 'share', 'sync'] : alone ? ['chat'] : []),
     // Nobody finds a command that the server would refuse them.
     ...(locked ? ['clean'] : []),
     ...(guest ? ['sync', 'clone', 'submit', 'reply', 'm-submit', 'zip', 'problems', 'next-problem', 'jump', 'log'] : []),
@@ -757,6 +759,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       },
       words: () => setDialog('words'),
       share: () => setDialog('share'),
+      alone,
       print: (withNotes) => void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}${c.pdf?.mine ? '&part=1' : ''}`),
       device: guest ? () => setDialog('device') : undefined,
       sync: () => setDialog('sync'),
@@ -779,7 +782,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   // ------------------------------------------------------------ the left column
   const columnTools: Tool[] = [
     { id: 'refs', icon: 'book', label: 'References', onClick: () => openPanel('refs') },
-    ...(SOLO ? [] : [{ id: 'chat', icon: 'chat', label: 'Chat', count: unread, counts: 'unread', onClick: () => openPanel('chat') }]),
+    ...(SOLO || alone ? [] : [{ id: 'chat', icon: 'chat', label: 'Chat', count: unread, counts: 'unread', onClick: () => openPanel('chat') }]),
     ...(SOLO || guest
       ? []
       : [
@@ -1084,6 +1087,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onMode={chooseMode}
           onPalette={() => setCommands('all')}
           onShare={SOLO || guest ? undefined : () => setDialog('share')}
+          alone={alone}
           onFollow={reads ? undefined : (p) => p.file && goTo(p.file)}
           menu={(close) => (
             <ProjectMenu
@@ -1095,6 +1099,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               onCopy={guest ? undefined : () => void copyProject()}
               onShare={SOLO ? undefined : () => setDialog('share')}
               shares={role === 'owner'}
+              alone={alone}
               guest={guest}
               onSync={SOLO || guest ? undefined : () => setDialog('sync')}
               onAccess={guest ? undefined : () => setDialog('access')}
@@ -1300,7 +1305,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onStatus={paper.setSync}
         />
       )}
-      {dialog === 'share' && (
+      {dialog === 'share' && alone && <WithOthers onClose={() => setDialog(null)} onSync={() => setDialog('sync')} onFolder={() => setDialog('access')} />}
+      {dialog === 'share' && !alone && (
         <ShareDialog project={project} members={members} present={presence} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}

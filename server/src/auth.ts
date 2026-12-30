@@ -3,12 +3,11 @@ import type { Request, Response, NextFunction } from 'express';
 import type { DB, UserRow } from './db.js';
 import { getSetting } from './db.js';
 import type { Config } from './config.js';
+import { APP_COOKIE } from '../../shared/appkey.js';
 import { bareName, guestName } from '../../shared/people.js';
 import { hashPassword, newId, verifyPassword } from './security.js';
 
 export const COOKIE = 'ool_session';
-/** The desktop app gives its window this one, with a new value at each start. */
-export const APP_COOKIE = 'ool_desktop';
 /** Counted from the last visit. A guest has no way to sign in again, so their browser remembers them for longer. */
 const SESSION_DAYS = 30;
 const GUEST_DAYS = 180;

@@ -9,6 +9,7 @@
   "homepage": "https://github.com/Hariprashad-Ravikumar/Open-OverLeaf",
   "main": "build/main.cjs",
   "scripts": {
+    "fetch": "node node_modules/electron/install.js && node node_modules/dugite/script/download-git.js",
     "build": "node build.mjs",
     "start": "node build.mjs && electron .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -18,5 +19,6 @@
     "dugite": "3.3.4",
     "electron": "45.8.3",
     "electron-builder": "26.18.0"
-  }
+  },
+  "desktopName": "open-overleaf.desktop"
 }

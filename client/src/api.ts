@@ -106,6 +106,10 @@ export interface Status {
   version: string;
   needsSetup: boolean;
   singleUser: boolean;
+  /** The desktop app, whose server only its own window can reach. */
+  desktop?: boolean;
+  /** In the desktop app, the version of a newer release. */
+  newer?: string;
   allowSignup: boolean;
   /** Whether links may let people in without an account. */
   guests?: boolean;

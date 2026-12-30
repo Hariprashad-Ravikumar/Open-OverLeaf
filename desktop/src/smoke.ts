@@ -1,0 +1,277 @@
+/**
+ * Tries the packed app out: `Open-OverLeaf --smoke=<folder>` works in folders of its own, writes what it saw to result.json
+ * in that folder, with pictures beside it, and ends. GitHub's machines run it on every system.
+ */
+import { app, BrowserWindow, Menu, type WebContents } from 'electron';
+import { strToU8, zipSync } from 'fflate';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { APP_COOKIE } from '../../shared/appkey.js';
+import type { Keeper } from './keeper.js';
+import type { SettingsFile } from './settings.js';
+import { openWindow } from './window.js';
+
+interface Tools {
+  out: string;
+  keeper: Keeper;
+  settings: SettingsFile;
+  resources: string;
+  env: Record<string, string>;
+  bringZip: (file: string) => Promise<string | null>;
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function smoke({ out, keeper, settings, resources, env, bringZip }: Tools): Promise<boolean> {
+  fs.mkdirSync(out, { recursive: true });
+  const checks: Record<string, string> = {};
+  const facts: Record<string, unknown> = {
+    app: app.getVersion(),
+    system: `${process.platform} ${os.release()} ${process.arch}`,
+    electron: process.versions.electron,
+    node: process.versions.node,
+    packed: app.isPackaged,
+  };
+  const save = (ok: boolean) => fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ ok, facts, checks }, null, 2));
+  const late = setTimeout(() => {
+    checks.time = 'FAILED: it took longer than eight minutes';
+    save(false);
+    fs.copyFileSync(keeper.log, path.join(out, 'server.log'));
+    app.exit(1);
+  }, 8 * 60_000);
+  let failed = 0;
+  const check = async (name: string, run: () => Promise<unknown>) => {
+    try {
+      checks[name] = String((await run()) ?? 'ok');
+    } catch (e) {
+      failed++;
+      checks[name] = `FAILED: ${(e as Error).message}`;
+    }
+    save(false);
+  };
+  const same = (is: unknown, should: unknown, what: string) => {
+    if (is !== should) throw new Error(`${what} is ${JSON.stringify(is)} and not ${JSON.stringify(should)}`);
+  };
+  const until = async (what: string, fn: () => Promise<unknown> | unknown, ms = 30_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(100)) {
+      const got = await Promise.resolve(fn()).catch(() => null);
+      if (got) return got;
+    }
+    throw new Error(`Timed out waiting for ${what}`);
+  };
+
+  const window = openWindow(`${keeper.address}/`, settings);
+  window.setSize(1360, 860);
+  const page: WebContents = window.webContents;
+  const inPage = (script: string) => page.executeJavaScript(`(async () => { ${script} })()`, true);
+  const text = () => inPage('return document.body.innerText') as Promise<string>;
+  const picture = async (name: string, of = window) => {
+    await wait(700);
+    fs.writeFileSync(path.join(out, `${name}.png`), (await of.webContents.capturePage()).toPNG());
+  };
+  /** A request from the app's own page. */
+  const call = async (method: string, url: string, body?: unknown) => {
+    const r = await inPage(`
+      const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: { 'x-open-overleaf': '1', 'content-type': 'application/json' }, body: ${body === undefined ? 'undefined' : JSON.stringify(JSON.stringify(body))} });
+      return { status: r.status, text: await r.text() };`);
+    if (r.status >= 400) throw new Error(`${method} ${url}: ${r.status} ${r.text}`);
+    return JSON.parse(r.text);
+  };
+  /** A request from another program on this computer. */
+  const outside = (at: string, headers: Record<string, string> = {}) =>
+    new Promise<number>((resolve, reject) => {
+      const req = http.get(keeper.address + at, { headers });
+      req.on('response', (r) => (r.resume(), resolve(r.statusCode ?? 0)));
+      req.on('upgrade', (_r, socket) => (socket.destroy(), resolve(101)));
+      req.on('error', reject);
+    });
+  const socketHeaders = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' };
+
+  await check('the window shows the projects page', () => until('the page', async () => /project/i.test(await text())));
+  await check('the page gets three things from the app and no Node', async () => {
+    same(await inPage('return Object.keys(window.desktop).sort().join()'), 'chooseFolder,platform,version', 'window.desktop');
+    same(await inPage('return window.desktop.version + " " + window.desktop.platform'), `${app.getVersion()} ${process.platform}`, 'The version');
+    same(await inPage('return typeof require + typeof process + typeof module'), 'undefinedundefinedundefined', 'Node in the page');
+  });
+
+  await check('the page runs in the sandbox', async () => {
+    if (app.commandLine.hasSwitch('no-sandbox')) {
+      if (app.isPackaged) throw new Error('The app was started without it');
+      return 'Off, for a try during development';
+    }
+    if (process.platform !== 'linux') return 'on';
+    const is = /^Seccomp:\s*(\d)/m.exec(fs.readFileSync(`/proc/${page.getOSProcessId()}/status`, 'utf8'))?.[1];
+    same(is, '2', 'The filter for system calls');
+  });
+  let id = '';
+  await check('it makes a project', async () => {
+    ({ id } = await call('POST', '/api/projects', { name: 'Pendulum', template: 'article' }));
+  });
+  await check('no other program gets in without the key', async () => {
+    for (const at of ['/', '/api/projects', `/api/projects/${id}/download.zip`]) {
+      same(await outside(at), 403, at);
+      same(await outside(at, { cookie: `${APP_COOKIE}=${'a'.repeat(43)}` }), 403, `${at} with a wrong key`);
+    }
+    same(await outside(`/ws/events/${id}`, socketHeaders), 403, 'A websocket');
+    same(await outside(`/ws/events/${id}`, { ...socketHeaders, cookie: `${APP_COOKIE}=${keeper.key}` }), 101, 'A websocket with the key');
+    same(await outside(`/git/${id}/info/refs?service=git-upload-pack`), 401, 'Git without a token');
+  });
+  await check('it answers on this computer only', async () => {
+    const other = Object.values(os.networkInterfaces())
+      .flat()
+      .find((a) => a && !a.internal && a.family === 'IPv4');
+    if (!other) return 'This computer has no other address';
+    const open = await new Promise<boolean>((resolve) => {
+      const s = net.connect({ host: other.address, port: keeper.port, timeout: 3000 }, () => (s.destroy(), resolve(true)));
+      s.on('error', () => resolve(false)).on('timeout', () => (s.destroy(), resolve(false)));
+    });
+    same(open, false, 'The port on the network');
+  });
+  await check('the key is not in the arguments or variables of a process', async () => {
+    if (Object.values(env).includes(keeper.key)) throw new Error('It is in the variables');
+    if (process.platform === 'win32') return 'Arguments not looked at on Windows';
+    const list = await new Promise<string>((resolve, reject) => execFile('ps', ['axeww'], { maxBuffer: 50_000_000 }, (e, o) => (e ? reject(e) : resolve(o))));
+    if (list.includes(keeper.key)) throw new Error('ps shows it');
+  });
+
+  await check('git is the one that came with the app', async () => {
+    const at = await new Promise<string>((resolve, reject) => execFile('git', ['--exec-path'], { env }, (e, o) => (e ? reject(e) : resolve(o.trim()))));
+    same(path.resolve(at).startsWith(path.join(resources, 'git')), true, `Git in the app (${at})`);
+  });
+  await check('history has what changed', async () => {
+    await call('POST', `/api/projects/${id}/files`, { path: 'chapters/näme with spaces.tex', content: 'First words.\n' });
+    const list = await call('GET', `/api/projects/${id}/history`);
+    if (!list.length) throw new Error('History is empty');
+    const changed = await call('GET', `/api/projects/${id}/history/changed?from=${list[list.length - 1].sha}`);
+    same(
+      changed.some((c: { path: string }) => c.path === 'chapters/näme with spaces.tex'),
+      true,
+      `The new file in ${JSON.stringify(changed)}`,
+    );
+    return `${list.length} versions`;
+  });
+  await check('git gets a repository from the web', async () => {
+    const url = 'https://github.com/Hariprashad-Ravikumar/open-overleaf-apps';
+    const got = await call('POST', '/api/projects/import-git', { url, name: 'From the web' });
+    const files = await call('GET', `/api/projects/${got.id}`);
+    return files ? 'ok' : 'nothing came';
+  });
+
+  const status = await call('GET', '/api/status').catch(() => null);
+  facts.latex = status?.tex?.version ?? 'none';
+  await check('the page knows that it is the app', async () => same(status.desktop, true, 'desktop'));
+  await check('LaTeX makes a PDF', async () => {
+    if (!status.tex.latexmk) {
+      if (process.env.EXPECT_TEX) throw new Error(`LaTeX was not found. PATH: ${env.PATH}`);
+      return 'No LaTeX on this computer';
+    }
+    const r = await call('POST', `/api/projects/${id}/compile`, {});
+    if (r.status !== 'success') throw new Error(JSON.stringify(r.entries?.slice(0, 3)) + String(r.output).slice(-1500));
+    return `${r.pages} pages in ${r.durationMs} ms`;
+  });
+
+  await check('the editor opens', async () => {
+    await page.loadURL(`${keeper.address}/project/${id}`);
+    await until('the source', () => inPage(`return /documentclass/.test(document.querySelector('.cm-content')?.textContent ?? '')`));
+    if (status.tex.latexmk)
+      await until('the page of the PDF', () => inPage(`return [...document.querySelectorAll('canvas')].some((c) => c.width > 200)`), 60_000);
+    await wait(1500);
+    await picture('editor');
+  });
+  await check('in place of Share it says how to write with others', async () => {
+    await inPage(`[...document.querySelectorAll('header button')].find((b) => b.textContent === 'Co-authors').click()`);
+    await until('the window', () => inPage(`return !!document.querySelector('.modal')`));
+    await picture('co-authors');
+    await inPage(`document.querySelector('.modal').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await until('its end', () => inPage(`return !document.querySelector('.modal')`));
+  });
+  const source = () => inPage(`return document.querySelector('.cm-content').textContent`) as Promise<string>;
+  await check('typing, and Undo and Redo in the menu', async () => {
+    await inPage(`document.querySelector('.cm-content').focus()`);
+    window.focus();
+    page.focus();
+    await page.insertText('% typed by hand ');
+    await until('the typed words', async () => (await source()).includes('typed by hand'));
+    const press = (label: string) => {
+      const item = Menu.getApplicationMenu()!
+        .items.flatMap((m) => m.submenu?.items ?? [])
+        .find((i) => i.label === label);
+      item!.click(undefined, window, page);
+    };
+    // The menu works on the window in front, and a test machine may have none there.
+    if (BrowserWindow.getFocusedWindow() !== window) return 'typed, and no window was in front for the menu';
+    press('Undo');
+    await until('the undo', async () => !(await source()).includes('typed by hand'));
+    press('Redo');
+    await until('the redo', async () => (await source()).includes('typed by hand'));
+  });
+  await check('what is typed reaches the disk', () =>
+    until(
+      'the file',
+      async () => /typed by hand/.test(JSON.stringify(await call('GET', `/api/projects/${id}/doc?path=main.tex`).catch(() => ''))) || typedOnDisk(settings, id),
+    ),
+  );
+
+  await check('the page stays on its own address', async () => {
+    const before = page.getURL();
+    await inPage(`location.href = 'file:///'`).catch(() => {});
+    await inPage(`location.href = 'http://127.0.0.1:1/'`).catch(() => {});
+    await inPage(`window.open('file:///'); window.open('http://127.0.0.1:1/'); window.open('javascript:1')`);
+    await wait(500);
+    same(page.getURL(), before, 'The address');
+    same(BrowserWindow.getAllWindows().length, 1, 'The number of windows');
+  });
+  await check('nobody gets the camera, the microphone or the place', async () => {
+    same(await inPage(`return navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'given', () => 'refused')`), 'refused', 'The microphone');
+    same(
+      await inPage(`return new Promise((r) => navigator.geolocation.getCurrentPosition(() => r('given'), () => r('refused'), { timeout: 3000 }))`),
+      'refused',
+      'The place',
+    );
+    same(await inPage(`return navigator.clipboard.writeText('from the app').then(() => 'given', () => 'refused')`), 'given', 'Copying');
+  });
+  if (status?.tex?.latexmk)
+    await check('the PDF opens in a window of its own', async () => {
+      await inPage(`window.open('/api/projects/${id}/output.pdf', '_blank')`);
+      const other = (await until('the window', () => BrowserWindow.getAllWindows().find((w) => w !== window))) as BrowserWindow;
+      await until('the PDF', () => !other.webContents.isLoading());
+      await wait(2500);
+      await picture('pdf', other);
+      other.destroy();
+    });
+
+  await check('a zip becomes a project', async () => {
+    const file = path.join(app.getPath('userData'), 'Ünter paper.zip');
+    fs.writeFileSync(file, zipSync({ 'main.tex': strToU8('\\documentclass{article}\n\\begin{document}\nFrom a zip.\n\\end{document}\n') }));
+    const got = await bringZip(file);
+    if (!got) throw new Error('It was refused');
+    await until('the text of the zip', async () => (await source()).includes('From a zip.'));
+    same((await call('GET', `/api/projects/${got}`)).name ?? 'Ünter paper', 'Ünter paper', 'The name');
+  });
+  await check('after a crash the server comes back with a new key', async () => {
+    const [key, port] = [keeper.key, keeper.port];
+    keeper.crash();
+    await until('the end', () => keeper.key !== key);
+    await until('the new server', () => keeper.key && keeper.key !== key && outside('/').then((s) => s === 403));
+    same(await outside('/api/status', { cookie: `${APP_COOKIE}=${key}` }), 403, 'The old key');
+    await until('the page', () => call('GET', '/api/projects'));
+    return port === keeper.port ? 'on the same port' : 'on another port';
+  });
+  await check('the projects page after all that', async () => {
+    await page.loadURL(`${keeper.address}/`);
+    await until('the projects', async () => (await text()).includes('Pendulum'));
+    await picture('projects');
+  });
+
+  clearTimeout(late);
+  save(!failed);
+  fs.copyFileSync(keeper.log, path.join(out, 'server.log'));
+  return !failed;
+}
+
+const typedOnDisk = (settings: SettingsFile, id: string) =>
+  fs.readFileSync(path.join(settings.now.dataDir ?? path.join(app.getPath('userData'), 'data'), 'projects', id, 'main.tex'), 'utf8').includes('typed by hand');

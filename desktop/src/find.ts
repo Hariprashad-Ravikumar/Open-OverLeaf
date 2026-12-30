@@ -30,11 +30,14 @@ export function texFolders(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, li
       ...inTiny,
     ];
   };
-  const mac = () => ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', ...years('/usr/local/texlive', /darwin/)];
+  /** TinyTeX, a small TeX Live in somebody's own folder. */
+  const tiny = (...at: string[]) => (env.HOME ? (list(join(env.HOME, ...at, 'bin')) ?? []).map((s) => join(env.HOME!, ...at, 'bin', s)) : []);
+  const mac = () => ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', ...years('/usr/local/texlive', /darwin/), ...tiny('Library', 'TinyTeX')];
   const linux = () => [
     '/usr/local/bin',
     ...years('/usr/local/texlive', /linux/),
     ...(env.HOME ? [join(env.HOME, '.local', 'bin'), join(env.HOME, 'bin')] : []),
+    ...tiny('.TinyTeX'),
   ];
   return (platform === 'win32' ? windows() : platform === 'darwin' ? mac() : linux()).filter((dir) => list(dir));
 }

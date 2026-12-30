@@ -132,6 +132,8 @@ test('the app looks for LaTeX where installers put it', () => {
     ['/usr/local/texlive/2023/bin', ['universal-darwin']],
     ['/Library/TeX/texbin', []],
     ['/opt/homebrew/bin', []],
+    ['/Users/a/Library/TinyTeX/bin', ['universal-darwin']],
+    ['/Users/a/Library/TinyTeX/bin/universal-darwin', []],
     ['C:\\texlive', ['2024']],
     ['C:\\texlive\\2024\\bin', ['windows']],
     ['C:\\texlive\\2024\\bin\\windows', []],
@@ -146,6 +148,7 @@ test('the app looks for LaTeX where installers put it', () => {
     // The newest first.
     '/usr/local/texlive/2025/bin/universal-darwin',
     '/usr/local/texlive/2023/bin/universal-darwin',
+    '/Users/a/Library/TinyTeX/bin/universal-darwin',
   ]);
   assert.deepEqual(texFolders('win32', { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local', SystemDrive: 'C:' }, list), [
     'C:\\Users\\a\\AppData\\Local\\Programs\\MiKTeX\\miktex\\bin\\x64',
