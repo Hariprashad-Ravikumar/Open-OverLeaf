@@ -6,14 +6,16 @@ import { check, settled, type Known, type Problem } from './checks';
 import type { WritingHost } from './host';
 import { labelsNow } from './lookup';
 
-const SOURCE = 'check';
+/** Who made a mark: the checks while someone types, the compile, or the writing checker. */
+export type Source = 'check' | 'compile' | 'prose';
+const SOURCE: Source = 'check';
 const WAIT = 600;
 
 /** Puts new marks in place of the ones from the same source, and leaves the others where they are now. */
-export function replaceDiagnostics(state: EditorState, checks: boolean, list: Diagnostic[]) {
+export function replaceDiagnostics(state: EditorState, source: Source, list: Diagnostic[]) {
   const rest: Diagnostic[] = [];
   forEachDiagnostic(state, (d, from, to) => {
-    if ((d.source === SOURCE) !== checks) rest.push({ ...d, from, to });
+    if (d.source !== source) rest.push({ ...d, from, to });
   });
   return setDiagnostics(state, [...rest, ...list]);
 }
@@ -135,7 +137,7 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
         this.view.dispatch(
           replaceDiagnostics(
             state,
-            true,
+            SOURCE,
             list.map((p) => asDiagnostic(p, state.readOnly)),
           ),
         );
@@ -146,7 +148,7 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
         const { view } = this;
         // Switched off: the marks go too, once the editor is done with this update.
         queueMicrotask(() => {
-          if (view.dom.isConnected) view.dispatch(replaceDiagnostics(view.state, true, []));
+          if (view.dom.isConnected) view.dispatch(replaceDiagnostics(view.state, SOURCE, []));
           host().marked();
         });
       }

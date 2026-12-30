@@ -33,6 +33,8 @@ import { ReadView } from './page/ReadView';
 import { Palette } from './Palette';
 import { PanelHead } from './PanelHead';
 import { PdfPane } from './PdfPane';
+import { NO_PROSE, useProse } from './prose/useProse';
+import { WritingPanel } from './prose/WritingPanel';
 import type { PdfBox, PdfViewerHandle } from './PdfViewer';
 import { usePlace } from './place';
 import { nextProblem, problemsOf } from './problems';
@@ -107,7 +109,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'access' | 'device'>(null);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [commands, setCommands] = useState<null | 'all' | 'only'>(null);
-  const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
+  const [assist, setAssist] = useState<{ text: string; from: number; to: number; ask?: string } | null>(null);
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
   /** The half of Submit someone asked for by name. */
   const [submitPart, setSubmitPart] = useState<SubmitPart>();
@@ -560,6 +562,26 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     onRewrite: project?.ai ? startAssist : undefined,
   });
 
+  const prose = useProse({
+    project,
+    projectId,
+    file,
+    tree,
+    version: `${treeVersion} ${c.pdf?.build}`,
+    prefs: prefs.prose ?? NO_PROSE,
+    setPrefs: (prose) => setPrefs((p) => ({ ...p, prose })),
+    editor,
+    inText,
+    onPanel: () => openPanel('writing'),
+    onRewrite:
+      project?.ai && !readOnly
+        ? (from, to) => {
+            const ed = editor.current;
+            if (ed) setAssist({ text: ed.text().slice(from, to), from, to, ask: 'Make this sentence clearer. Keep every fact, number, command and citation.' });
+          }
+        : undefined,
+  });
+
   // ------------------------------------------------------------ keys
   const widen = (by: number) => setSplit((x) => Math.max(0.22, Math.min(0.78, x + by)));
   const toggleColumn = () => {
@@ -743,11 +765,24 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       home: () => navigate('/'),
     }),
     ...writing.commands,
+    ...prose.commands,
   ];
 
   // ------------------------------------------------------------ the left column
   const columnTools: Tool[] = [
     { id: 'refs', icon: 'book', label: 'References', onClick: () => openPanel('refs') },
+    ...(writes
+      ? [
+          {
+            id: 'writing',
+            icon: 'check',
+            label: 'Writing',
+            count: prose.marks.filter((m) => m.file === file).length,
+            counts: 'to look at in this file',
+            onClick: () => openPanel('writing'),
+          },
+        ]
+      : []),
     ...(SOLO ? [] : [{ id: 'chat', icon: 'chat', label: 'Chat', count: unread, counts: 'unread', onClick: () => openPanel('chat') }]),
     ...(SOLO || guest
       ? []
@@ -809,6 +844,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onOpen={(f, l) => goTo(f, l)}
         />
       </>
+    ) : panel === 'writing' ? (
+      <WritingPanel prose={prose} file={file} ed={() => editor.current} onClose={closePanel} />
     ) : panel === 'notes' ? (
       allNotes
     ) : (
@@ -849,14 +886,14 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     );
   const paperMode = writes || mode === 'read';
   const showsColumn = paperMode && column && !focus && !(phone && panel === 'notes');
-  const width = panel === 'refs' ? Math.max(columnWidth, COLUMN.refs) : columnWidth;
+  const width = panel === 'refs' || panel === 'writing' ? Math.max(columnWidth, COLUMN.refs) : columnWidth;
   const leftColumn = showsColumn && (
     <>
       <aside
         className={`left-column ${panel ? 'has-panel' : ''}`}
         data-region="column"
         style={phone ? undefined : { width }}
-        aria-label={panel ? { search: 'Search', chat: 'Chat', refs: 'References', notes: 'All notes' }[panel] : 'Contents and files'}
+        aria-label={panel ? { search: 'Search', chat: 'Chat', refs: 'References', notes: 'All notes', writing: 'Writing' }[panel] : 'Contents and files'}
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || e.defaultPrevented || !(panel || phone)) return;
           e.stopPropagation();
@@ -942,6 +979,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             return n ? noteSays(n) : null;
           }}
           writing={writing.host}
+          prose={prose.host}
           onTable={writing.insertTable}
           onReferences={() => openPanel('refs')}
           onComment={startComment}
@@ -1277,6 +1315,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <AssistDialog
           projectId={projectId}
           selected={assist.text}
+          ask={assist.ask}
           onApply={(t) => {
             editor.current?.suggest(assist.from, assist.to, t);
             setAssist(null);

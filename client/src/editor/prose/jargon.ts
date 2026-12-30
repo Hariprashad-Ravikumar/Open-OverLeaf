@@ -76,5 +76,7 @@ tumorigenesis tunability tunable ubiquitination ultrarelativistic unblinded unbl
 unimodal unipotent unitarily unitarity univariate unnormalized unpolarised unpolarized unquantized unquenched unregularized upregulate upregulated
 upregulation upsampled variational variationally virtualities virtuality viscoelastic viscoelasticity viscosities vitro vivo vorticity wannier
 waveforms wavefunction wavefunctions waveguide waveguides wavepacket wavepackets wavevector wavevectors weyl worldline worldsheet wronskian yukawa
-zeeman zenodo`.split(/\s+/),
+zeeman zenodo  velocimetry anemometry rheometer rheometry ellipsometry profilometry interferogram tomographic tomogram dosimetry gravimetric bathymetry`.split(
+    /\s+/,
+  ),
 );

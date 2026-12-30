@@ -1,7 +1,7 @@
 import type { LintConfig, LocalLinter } from 'harper.js';
 import { macrosIn, type Macro } from '../../../../shared/pagetext';
 import { changeable, HOLE, placeOf, proseOf, sound, type Prose } from '../../../../shared/prose';
-import { isVariant, lineMarks, scan, wholePaper, type Area, type Scan, type WritingMark } from '../../../../shared/writing';
+import { isVariant, lineMarks, scan, sentencesOf, wholePaper, type Area, type Scan, type WritingMark } from '../../../../shared/writing';
 import { SINGULAR } from '../../../../shared/writingwords';
 import { JARGON } from './jargon';
 
@@ -25,18 +25,23 @@ export interface PaperMark {
   fixes: string[];
   /** The words as they read, and some of what stands around them. */
   said: string;
+  /** The sentence around it, for a model to rewrite: letters before the start of the mark, and behind its end. */
+  sentence: [before: number, after: number] | null;
   before: string;
   after: string;
 }
 
 export type ToWorker =
-  | { type: 'start' }
+  /** `url` is where Harper's program is. */
+  | { type: 'start'; url: string }
   | { type: 'options'; options: Options }
   /** The whole paper: its files in the order someone reads them, and the names of the people in its bibliography. */
   | { type: 'files'; files: [path: string, text: string][]; names: string[] }
   /** The text of the open file. It is read before all others. */
   | { type: 'text'; path: string; text: string; id: number };
 export type FromWorker =
+  /** How much of Harper has come, from 0 to 1. */
+  | { type: 'fetching'; done: number }
   | { type: 'ready' }
   | { type: 'failed'; message: string }
   /** `id` is the one that came with the text, and 0 for a file that isn't open. `part` means that more of the file is to come. */
@@ -200,13 +205,20 @@ const strange = (a: string, b: string) => {
   }
   return n + rest.length;
 };
+/** Slips are in these words more often than in any others. */
+const OFTEN = new Set(
+  'the and that with this from which were have are their there because between then than when where what into only also such these those other for not but can was has been its our they would could should will about after before through while during each both more most some very without within however therefore'.split(
+    ' ',
+  ),
+);
 /** The likeliest words first. People get the first letter right, and the number of a noun. */
 const likely = (word: string, fixes: string[]) => {
   const far = (x: string) =>
     apart(word.toLowerCase(), x.toLowerCase()) +
     strange(word.toLowerCase(), x.toLowerCase()) / 10 +
     (x[0]?.toLowerCase() === word[0].toLowerCase() ? 0 : 1) +
-    (/s$/.test(x) === /s$/.test(word) ? 0 : 0.5);
+    (/s$/.test(x) === /s$/.test(word) ? 0 : 0.5) -
+    (OFTEN.has(x) ? 1 : 0);
   return [...fixes].sort((a, b) => far(a) - far(b));
 };
 
@@ -260,7 +272,7 @@ export class Desk {
   asked = 0;
 
   constructor(
-    private load: () => Promise<Linter>,
+    private load: (url: string) => Promise<Linter>,
     private tell: (m: FromWorker) => void,
     private rest: () => Promise<void>,
   ) {}
@@ -268,7 +280,7 @@ export class Desk {
   hear(m: ToWorker) {
     switch (m.type) {
       case 'start':
-        void this.start();
+        void this.start(m.url);
         return;
       case 'options':
         this.options = m.options;
@@ -317,9 +329,9 @@ export class Desk {
     };
   }
 
-  private async start() {
+  private async start(url: string) {
     try {
-      const linter = await this.load();
+      const linter = await this.load(url);
       await linter.setup();
       this.linter = linter;
       await this.speak(0);
@@ -580,9 +592,12 @@ export class Desk {
     const seen = (a: number, b: number) => p.text.slice(a, b).replaceAll(HOLE, '…');
     const before = seen(Math.max(start, m.from - 40), m.from);
     const after = seen(m.to, Math.min(end, m.to + 50));
+    const around = m.area === 'spelling' ? undefined : sentencesOf(p.text.slice(start, end)).find(([a, b]) => start + a <= m.from && start + b >= m.to);
+    const whole = around && placeOf(p, start + around[0], start + around[1]);
     return {
       from,
       to,
+      sentence: whole && whole.from <= from && whole.to >= to ? [from - whole.from, whole.to - to] : null,
       area: m.area,
       rule: m.rule,
       message: m.message,

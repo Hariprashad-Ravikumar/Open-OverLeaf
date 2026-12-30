@@ -33,6 +33,9 @@ for (const [name, theme] of [
       enough(`field-line on ${sheet}`, c('field-line'), c(sheet), 3);
       for (const ink of ['ink', 'ink-2', 'ink-3']) enough(`${ink} on ${sheet}`, c(ink), c(sheet), 4.5);
     }
+    // On the line that the cursor is in as well.
+    for (const mark of ['prose-wrong', 'prose-better'])
+      for (const under of ['surface', 'editor-active']) enough(`${mark} on ${under}`, c(mark), c(under, 'surface'), 3);
     enough('ink-3 on something pressed', c('ink-3'), c('pressed', 'canvas'), 4.5);
     for (const ink of ['cm-comment', 'cm-command', 'cm-string', 'cm-atom', 'cm-env', 'ink'])
       for (const under of ['search-match', 'comment-bg', 'editor-selection']) enough(`${ink} on ${under}`, c(ink), c(under, 'surface'), 4.5);

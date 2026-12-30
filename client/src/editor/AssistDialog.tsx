@@ -8,15 +8,18 @@ const IDEAS = ['Fix grammar and spelling only', 'Make it shorter', 'Make it clea
 export function AssistDialog({
   projectId,
   selected,
+  ask = '',
   onApply,
   onClose,
 }: {
   projectId: string;
   selected: string;
+  /** What to ask for, to start with. */
+  ask?: string;
   onApply: (text: string) => void;
   onClose: () => void;
 }) {
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = useState(ask);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

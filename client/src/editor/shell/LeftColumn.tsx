@@ -4,7 +4,7 @@ import { dragger, usePersisted } from '../hooks';
 import { Divider } from './Divider';
 
 /** What can stand in the column in place of the contents and the files. */
-export type Panel = 'search' | 'notes' | 'chat' | 'refs';
+export type Panel = 'search' | 'notes' | 'chat' | 'refs' | 'writing';
 
 export interface Tool {
   id: string;

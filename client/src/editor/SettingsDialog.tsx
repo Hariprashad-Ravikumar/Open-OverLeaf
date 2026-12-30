@@ -5,6 +5,7 @@ import { languageName, SPELLING } from '../../../shared/spelling';
 import { AbbreviationSettings } from './AbbreviationSettings';
 import type { EditorPrefs } from './CodeEditor';
 import { tabKeys } from './hooks';
+import { NO_PROSE } from './prose/useProse';
 
 export type SettingsTab = 'project' | 'editor' | 'words' | 'keys';
 
@@ -101,6 +102,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
 export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, onAutoCompile, readOnly, start = 'project', onClose, onSaved }: Props) {
   const [tab, setTab] = useState<SettingsTab>(start);
   const [, , theme] = useTheme();
+  const prose = prefs.prose ?? NO_PROSE;
   const texFiles = tree.filter((e) => e.type === 'file' && /\.(tex|ltx)$/i.test(e.path)).map((e) => e.path);
   const save = async (body: Record<string, unknown>) => {
     try {
@@ -230,6 +232,26 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
             >
               <Switch on={prefs.check !== false} label="Point out mistakes while I write" onChange={(check) => setPrefs({ ...prefs, check })} />
             </Setting>
+            <Setting
+              label="Check grammar and style"
+              note="For papers in English. It runs in this browser, so your text is not sent anywhere, and downloads once, about 8 MB."
+            >
+              <Switch on={prose.on} label="Check grammar and style" onChange={(on) => setPrefs({ ...prefs, prose: { ...prose, on } })} />
+            </Setting>
+            {prose.on && (
+              <>
+                <Setting label="Point out long sentences" note="Of more than 45 words.">
+                  <Switch on={prose.long !== false} label="Point out long sentences" onChange={(long) => setPrefs({ ...prefs, prose: { ...prose, long } })} />
+                </Setting>
+                <Setting label="Point out the passive voice" note="Many papers use it on purpose.">
+                  <Switch
+                    on={!!prose.passive}
+                    label="Point out the passive voice"
+                    onChange={(passive) => setPrefs({ ...prefs, prose: { ...prose, passive } })}
+                  />
+                </Setting>
+              </>
+            )}
             <Setting label="Say the notes I come to" note="For screen readers: a comment is read out once when the cursor enters its words.">
               <Switch on={prefs.sayNotes !== false} label="Say the notes I come to" onChange={(sayNotes) => setPrefs({ ...prefs, sayNotes })} />
             </Setting>

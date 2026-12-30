@@ -45,7 +45,7 @@ const PLAIN_VERBS = list(`
   seem appear consist include explain explore illustrate represent reproduce improve reduce produce apply assume consider correspond differ
   exist fail generate happen introduce involve lie obtain occur prove receive reflect satisfy vanish enable ensure exceed
   define determine compare converge diverge behave belong discuss evaluate examine extend identify investigate justify
-  maintain neglect perform prevent recover reject relate rely replace take tell tend validate vary verify write make know see propose observe analyze analyse employ adopt achieve compute calculate construct derive solve minimize maximize optimize characterize rise
+  maintain neglect perform prevent recover reject relate rely replace take tell tend validate vary verify write make know see propose observe analyze analyse employ adopt achieve compute calculate derive solve minimize maximize optimize characterize
 `);
 /** Base form to the form with an s. */
 export const THIRD = new Map([...new Set(PLAIN_VERBS)].map((v) => [v, thirdOf(v)]));
@@ -53,7 +53,7 @@ export const THIRD = new Map([...new Set(PLAIN_VERBS)].map((v) => [v, thirdOf(v)
 export const BASE = new Map([...THIRD].map(([a, b]) => [b, a]));
 /** These may also be nouns, which does no harm behind "it" and "we". */
 const MORE_VERBS = list(
-  'present list plot fit test sample model decay yield neglect exhibit support cover claim argue report state note conclude increase decrease change work use need help lead cause mean measure study find start stop move turn hold keep run set grow come look play call try focus aim',
+  'construct rise present list plot fit test sample model decay yield neglect exhibit support cover claim argue report state note conclude increase decrease change work use need help lead cause mean measure study find start stop move turn hold keep run set grow come look play call try focus aim',
 );
 export const THIRD_ANY = new Map([...THIRD, ...MORE_VERBS.map((v) => [v, thirdOf(v)] as const)]);
 export const BASE_ANY = new Map([...THIRD_ANY].map(([a, b]) => [b, a]));
