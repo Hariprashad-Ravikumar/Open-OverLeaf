@@ -49,5 +49,6 @@ export function template(text: string): string {
     // The editor drops the backslash of \{ and takes ${ and #{ for tab stops.
     stop ? `\${${stop}}` : brace ? `\\\\${brace}` : sign ? `${sign}\\{` : all,
   );
-  return /\$[1-9]/.test(text) && !text.includes('$0') ? `${out}\${0}` : out;
+  // Without a place to end, the cursor goes after the text.
+  return text.includes('$0') ? out : `${out}\${0}`;
 }

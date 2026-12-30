@@ -158,9 +158,10 @@ export function labelsOf(src: string, file: string, files: string[], folders: st
   const text = mask(src);
   const open: { env: string; from: number }[] = [];
   let heading = '';
+  let under = 'section';
   let lineOf = lineCounter(src);
   const token =
-    /\\(?:begin\s*\{([^}]{1,500})\}|end\s*\{([^}]{1,500})\}|label\s*(?:<[^>\n]{0,40}>|\[[^\]]{0,500}\])?\{([^}]{1,500})\}|(?:part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{))/g;
+    /\\(?:begin\s*\{([^}]{1,500})\}|end\s*\{([^}]{1,500})\}|label\s*(?:<[^>\n]{0,40}>|\[[^\]]{0,500}\])?\{([^}]{1,500})\}|(part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{))/g;
   for (const m of text.matchAll(token)) {
     const end = m.index + m[0].length;
     if (m[1]) {
@@ -169,10 +170,10 @@ export function labelsOf(src: string, file: string, files: string[], folders: st
     } else if (m[2]) {
       const i = open.findLastIndex((x) => x.env === m[2]);
       if (i >= 0) open.length = i;
-    } else if (!m[3]) heading = argAt(src, end);
+    } else if (!m[3]) [heading, under] = [argAt(src, end), /^(part|chapter)$/.test(m[4]) ? m[4] : 'section'];
     else {
       const at = open.findLast((x) => !PLAIN.test(x.env));
-      const label: Label = { name: m[3], file, line: lineOf(m.index), kind: 'section', text: short(heading.replace(/\\label\s*\{[^}]*\}/g, ''), 300) };
+      const label: Label = { name: m[3], file, line: lineOf(m.index), kind: under, text: short(heading.replace(/\\label\s*\{[^}]*\}/g, ''), 300) };
       if (at) {
         const near = text.slice(at.from, at.from + 20_000);
         const stop = near.indexOf(`\\end{${at.env}}`);
