@@ -240,8 +240,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     half_error_line: '238',
     openout_any: 'p',
     // Paranoid mode: documents can't read or write files by absolute path or with '..'.
-    // Newer LuaLaTeX versions can't start that way; there the sandbox alone keeps other files out.
-    openin_any: opts.engine === 'lualatex' && sandboxed() ? 'a' : 'p',
+    // Newer LuaLaTeX versions can't start that way. There the sandbox alone keeps other files out, unless the admin allowed it without one.
+    openin_any: opts.engine === 'lualatex' ? 'a' : 'p',
     TEXMFOUTPUT: outDir,
     TMPDIR: tmp,
     ...formatEnv(opts.buildDir),

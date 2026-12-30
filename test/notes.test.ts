@@ -174,7 +174,7 @@ test('a reviewer rewrites a paragraph from the page, and it waits as small sugge
   // The place is known although the PDF still has the old words.
   assert.match(covered(list[0]), /results agree/);
   await compile();
-  assert.match(covered((await notes()).find((n) => n.inserted === 'confirm')!), /results confirm the theory/);
+  assert.match(covered((await notes()).find((n) => n.inserted === 'confirm')!), /results con(fi|\x1c)rm the theory/);
   // The old text is gone now.
   await assert.rejects(guest.call('POST', url('/paragraph'), sent), (e: any) => status(409)(e) && /changed this paragraph/.test(e.data.error));
 });

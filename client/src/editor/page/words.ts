@@ -13,6 +13,9 @@ const SKIP = /[\s\u00ad\u2010-\u2015\u2212-]/;
 /** One letter as it counts for the search: no accent, no ligature, no case. Spaces, hyphens and loose accents are nothing. */
 function plain(c: string): string {
   if (SKIP.test(c) || /[\u00a8\u00af\u00b4\u00b8\u02c6\u02c7\u02d8-\u02dd`^~]/.test(c)) return '';
+  // Fonts made of dots don't say which letters they hold, and their ligatures come as these codes.
+  const joined = ['ff', 'fi', 'fl', 'ffi', 'ffl'][c.charCodeAt(0) - 0x1b];
+  if (joined) return joined;
   return c
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')

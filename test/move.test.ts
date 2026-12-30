@@ -50,7 +50,8 @@ test('one drop brings every project, makes the PDFs and says what is wrong with 
   assert.equal(by('My Thesis').verdict?.text, 'PDF made, 1 page', say);
   assert.match(by('Font paper').verdict!.text, /The font Garamond Nowhere is missing/, say);
   assert.equal(by('Style').verdict?.text, 'The package nosuchthing is missing', say);
-  assert.match(by('Code').verdict!.text, /minted runs other programs/, say);
+  // minted 3 gets by without running anything that TeX does not allow.
+  assert.match(by('Code').verdict!.text, /minted runs other programs|^PDF made, 1 page$/, say);
   assert.equal(by('Lua').verdict?.text, 'PDF made, 1 page', say);
   assert.equal(by('Bad').state, 'failed', say);
   assert.match(by('Bad').why!, /not a zip/);

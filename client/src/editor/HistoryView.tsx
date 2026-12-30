@@ -77,9 +77,9 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
     if (!ok) return;
     try {
       await post(`${url}/restore`, { sha: from.sha, path });
-      toast(path ? `${file} is back` : `The paper is back at "${nameOf(from)}"`, 'success');
       setOther('before');
       await load((list) => setSha(list[0].sha));
+      toast(path ? `${file} is back` : `The paper is back at "${nameOf(from)}"`, 'success');
     } catch (e) {
       toastError(e);
     }

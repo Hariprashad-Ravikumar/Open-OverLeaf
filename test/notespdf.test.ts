@@ -3,18 +3,22 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Note, NotesAnswer } from '../shared/notes.js';
 import { client, signedIn, startServer, type Client } from './helpers.js';
 import { dragged, wordsOf, type Word } from './paper.js';
+
+/** Without such a font the list names the letters by their numbers. */
+const hasChinese = !!spawnSync('fc-list', [':lang=zh-cn', 'family']).stdout?.toString().trim();
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
 let emmy: Client;
 
 before(async () => {
-  // Some machines keep poppler in a box of its own, which can't stand inside the sandbox.
-  srv = await startServer({ sandbox: 'off' });
+  // Some machines keep poppler in a box of its own, which can't stand inside the sandbox. GitHub's don't.
+  srv = await startServer(process.env.CI ? {} : { sandbox: 'off' });
   ada = await signedIn(srv.base, 'ada');
 });
 after(() => srv.stop());
@@ -145,7 +149,7 @@ test('remarks and suggestions are highlights on their words, with names and text
     'Page 1',
     '2 Results on x^2',
     'The second one.',
-    '这里的',
+    ...(hasChinese ? ['这里的'] : []),
     'Почему',
     'Take out: from this sentence',
     'stays whole.',

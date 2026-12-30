@@ -1,6 +1,7 @@
 /** Words on the page and the source that made them, with papers set by real TeX. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { flowOf, indexOf, locate, macrosIn, offsetOf, readable, wordsAt, type Facts } from '../shared/pagetext.js';
 import { pdfToSource } from '../shared/synctex.js';
 import { drag, paper, type Paper } from './paper.js';
@@ -131,7 +132,8 @@ test('two columns, a long line of source and words broken at the end of a line',
   assert.ok(right >= 57, `${right} of 60`);
 });
 
-test('a thesis in several files, and French with accents as commands and as letters', async () => {
+test('a thesis in several files, and French with accents as commands and as letters', async (t) => {
+  if (!spawnSync('kpsewhich', ['french.ldf']).stdout?.toString().trim()) return t.skip('French is not installed for babel');
   const p = await paper({
     'main.tex': `\\documentclass{report}
 \\usepackage[T1]{fontenc}

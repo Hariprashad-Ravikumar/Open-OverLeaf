@@ -617,6 +617,8 @@ export function macrosIn(sources: string[]): Record<string, Macro> {
 
 // ---------------------------------------------------------------- comparing
 const SAME: Record<string, string> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i', ȷ: 'j', ħ: 'h', ϕ: 'φ', ϵ: 'ε', ς: 'σ' };
+// Fonts made of dots don't say which letters they hold, and their ligatures come as these codes.
+'ff fi fl ffi ffl'.split(' ').forEach((s, i) => (SAME[String.fromCharCode(0x1b + i)] = s));
 const folded = new Map<string, string>();
 /** The letters and digits that count when two texts are compared: no case, no accents, no ligatures, no signs, no spaces. */
 function foldChar(c: string): string {
