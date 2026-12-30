@@ -1,0 +1,1 @@
+{ "name": "Book", "description": "Parts, chapters in separate files, a preface and an index.", "group": "Theses and books", "main": "main.tex", "order": 3.1 }

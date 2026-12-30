@@ -1,0 +1,56 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+
+\newcommand{\course}{Course 101}
+\newcommand{\due}{\today}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{{{AUTHOR}}}
+\chead{\course}
+\rhead{\due}
+\cfoot{\thepage}
+\setlength{\headheight}{14pt}
+
+\newcounter{problem}
+\newcommand{\problem}[1]{%
+  \stepcounter{problem}%
+  \section*{Problem \theproblem}
+  \emph{#1}\par\medskip}
+
+\begin{document}
+
+\begin{center}
+  {\Large {{TITLE}}}
+\end{center}
+
+\problem{Show that the sum of the first $n$ odd numbers is $n^2$.}
+
+\begin{proof}
+For $n = 1$ the sum is $1 = 1^2$. Suppose it holds for some $n$. The next odd number is $2n + 1$, and
+\begin{equation*}
+  n^2 + (2n + 1) = (n + 1)^2 ,
+\end{equation*}
+so it holds for $n + 1$ as well.
+\end{proof}
+
+\problem{A ball is thrown straight up at 12~m/s. How high does it get, and when is it back?}
+
+\begin{enumerate}[label=(\alph*)]
+  \item At the top the speed is zero, so $v^2 = 2 g h$ gives
+  \begin{equation*}
+    h = \frac{v^2}{2g} = \frac{(12~\text{m/s})^2}{2 \cdot 9.81~\text{m/s}^2} \approx 7.3~\text{m} .
+  \end{equation*}
+  \item Going up takes $v/g \approx 1.2$~s, and coming down takes just as long. The ball is back after about 2.4~s.
+\end{enumerate}
+
+\problem{Write the next problem here.}
+
+And its answer here.
+
+\end{document}

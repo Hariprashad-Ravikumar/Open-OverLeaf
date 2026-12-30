@@ -1,0 +1,1 @@
+{ "name": "Exam", "description": "Questions with points, a grading table, and answers you can switch on.", "group": "Teaching and lab work", "main": "main.tex", "order": 5.2 }

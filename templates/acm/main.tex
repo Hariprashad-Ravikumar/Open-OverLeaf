@@ -1,0 +1,69 @@
+% Options: sigconf for most conferences, acmsmall for most journals, and
+% "manuscript, review, anonymous" for a version to send to reviewers.
+\documentclass[sigconf, nonacm]{acmart}
+
+% With nonacm the notice about rights stays away. Take it out for the final version
+% and put in the lines that ACM sends you, like these:
+% \setcopyright{acmlicensed}
+% \acmDOI{10.1145/nnnnnnn.nnnnnnn}
+% \acmConference[Short name]{Name of the conference}{Month 2027}{City, Country}
+
+\begin{document}
+
+\title{{{TITLE}}}
+
+\author{{{AUTHOR}}}
+\email{you@example.org}
+\affiliation{%
+  \institution{Your university}
+  \city{City}
+  \country{Country}}
+
+\begin{abstract}
+Say what the problem is, what you did about it and what came out, in one paragraph.
+\end{abstract}
+
+% Pick concepts at https://dl.acm.org/ccs and paste the code it gives you.
+\ccsdesc[500]{Human-centered computing~User studies}
+\keywords{first keyword, second keyword, third keyword}
+
+\maketitle
+
+\section{Introduction}
+Start with the reader's problem. Cite the work you build on~\cite{lamport1978}, and end with a list of what is new here.
+
+\section{Method}
+\label{sec:method}
+Describe what you did so that someone else can do it again. An inline formula looks like $T(n) = O(n \log n)$, and one with a number like this:
+\begin{equation}
+  \label{eq:mean}
+  \bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i .
+\end{equation}
+
+\section{Results}
+Table~\ref{tab:results} gives the numbers behind Equation~\eqref{eq:mean}. ACM puts the caption above a table and below a figure.
+
+\begin{table}[ht]
+  \caption{Time to finish each task}
+  \label{tab:results}
+  \begin{tabular}{lrr}
+    \toprule
+    Task & Before (s) & After (s) \\
+    \midrule
+    Find a file & 41 & 12 \\
+    Fix a mistake & 95 & 60 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Discussion}
+Say what the results mean, and where they may not hold.
+
+\begin{acks}
+Thank the people and the funders who helped. This part hides itself in an anonymous version.
+\end{acks}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}

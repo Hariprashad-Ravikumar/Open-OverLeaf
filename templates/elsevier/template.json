@@ -1,0 +1,1 @@
+{ "name": "Elsevier journal (elsarticle)", "description": "Front matter with affiliations and keywords, for Elsevier journals.", "group": "Papers", "main": "main.tex", "order": 2.4 }

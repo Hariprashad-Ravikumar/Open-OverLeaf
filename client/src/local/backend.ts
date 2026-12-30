@@ -8,6 +8,7 @@ import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEd
 import { bibFiles, planAdd } from '../../../shared/references';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
 import { distinctNames, type DeskPaper, type LastCompile } from '../../../shared/desk';
+import { GUIDE, guideNotes } from '../../../shared/example';
 import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
@@ -53,6 +54,9 @@ export interface TemplateSource {
   name: string;
   description: string;
   main: string;
+  group: string;
+  /** It has notes in it and a button of its own. */
+  example?: boolean;
   files: Record<string, string>;
 }
 
@@ -404,6 +408,17 @@ export class Backend {
     this.metas.set(meta.id, meta);
     await this.snapshot(await this.project(meta.id), message);
     return meta;
+  }
+
+  /** A suggestion and two remarks that show in the example how these work. */
+  private async addGuide(id: string, file: string) {
+    const p = await this.project(id);
+    const doc = await this.doc(id, file);
+    for (const note of guideNotes(doc)) {
+      const cid = newId();
+      p.comments.push({ ...note, id: cid, threadId: cid, file, createdAt: Date.now(), resolved: 0, userId: '', userName: GUIDE.name });
+    }
+    await this.save({ [`comments/${id}`]: p.comments, [`doc/${id}/${file}`]: Y.encodeStateAsUpdate(doc) });
   }
 
   private async fromZip(name: string, zip: Uint8Array): Promise<Meta> {
@@ -1027,7 +1042,7 @@ export class Backend {
         await this.save({ person: this.person });
         return { ok: true };
       case 'GET /api/templates':
-        return this.templates.map(({ files: _files, ...t }) => t);
+        return this.templates.filter((t) => !t.example).map(({ files: _files, example: _example, ...t }) => t);
       case 'GET /api/projects':
         return this.list();
       case 'GET /api/projects.zip': {
@@ -1045,7 +1060,9 @@ export class Backend {
         const name = String(json.name ?? 'Untitled');
         const author = this.person.name === 'You' ? 'Your name' : this.person.name;
         const files = Object.entries(t.files).map(([p, text]) => [p, fillTemplate(text, name, author)] as [string, string]);
-        return { id: (await this.create(name, t.main, files, `Create ${name}`)).id };
+        const { id } = await this.create(name, t.main, files, `Create ${name}`);
+        if (t.example) await this.addGuide(id, t.main);
+        return { id };
       }
       case 'POST /api/projects/import-zip':
         if (!(body instanceof Uint8Array)) throw new HttpError(400, 'Send the zip file as the request body');

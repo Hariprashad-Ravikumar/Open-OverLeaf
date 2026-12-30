@@ -1060,7 +1060,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       const rows = db
         .prepare(
           `SELECT c.id, c.thread_id AS threadId, c.file, c.anchor, c.quote, c.body, c.created_at AS createdAt, c.resolved,
-                  u.id AS userId, u.name AS userName
+                  iif(c.author IS NULL, u.id, '') AS userId, coalesce(c.author, u.name) AS userName
            FROM comments c JOIN users u ON u.id = c.user_id WHERE c.project_id = ? ORDER BY c.created_at`,
         )
         .all(pid(req)) as { body: string }[];

@@ -1,0 +1,34 @@
+\documentclass[11pt, openany]{book}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a5paper, inner=2.1cm, outer=1.7cm, top=2.1cm, bottom=2.2cm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{makeidx}
+\usepackage[hidelinks]{hyperref}
+\makeindex
+
+\title{{{TITLE}}}
+\author{{{AUTHOR}}}
+\date{}
+
+\begin{document}
+
+% Pages with Roman numbers.
+\frontmatter
+\maketitle
+\tableofcontents
+\include{chapters/preface}
+
+% Chapters with Arabic numbers. Each one is a file, so that you can compile the one you work on.
+\mainmatter
+\part{Beginnings}
+\include{chapters/first}
+\include{chapters/second}
+
+\backmatter
+\bibliographystyle{plain}
+\bibliography{references}
+\printindex
+
+\end{document}

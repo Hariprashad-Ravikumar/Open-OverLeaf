@@ -146,13 +146,15 @@ test('documents cannot read files outside the project', async () => {
   assert.ok(!text.includes('SQLite format'), 'database was not read');
 });
 
-test('the journal, conference and CV templates compile without errors', async () => {
-  for (const template of ['revtex', 'ieee', 'cv']) {
+for (const template of fs.readdirSync('templates'))
+  test(`the ${template} template compiles without errors and has a picture`, async () => {
     const { id } = await c.call('POST', '/api/projects', { name: `Test & ${template}`, template });
-    const r = await c.call('POST', `/api/projects/${id}/compile`);
-    assert.equal(r.status, 'success', `${template}: ${JSON.stringify(r.entries.filter((e: any) => e.severity === 'error'))}`);
-  }
-});
+    const r = await c.call('POST', `/api/projects/${id}/compile`, {});
+    assert.equal(r.status, 'success', JSON.stringify(r.entries.filter((e: any) => e.severity === 'error')));
+    assert.ok(!r.entries.some((e: any) => /undefined|not found/i.test(e.message)), JSON.stringify(r.entries));
+    // The example has a button of its own and is not in the list of templates.
+    if (template !== 'example') assert.ok(fs.existsSync(`client/public/templates/${template}.webp`), 'run scripts/template-pictures.py');
+  });
 
 test('a main document in a subfolder finds its files next to it, and from the top folder', async () => {
   const { id: sid } = await c.call('POST', '/api/projects', { name: 'Subfolder', template: 'blank' });

@@ -24,6 +24,8 @@ function templates(): TemplateSource[] {
       name: String(info.name),
       description: String(info.description),
       main: String(info.main ?? 'main.tex'),
+      group: String(info.group ?? 'More'),
+      example: !!info.example,
     }));
 }
 

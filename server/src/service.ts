@@ -16,6 +16,8 @@ import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
+import { GUIDE, guideNotes } from '../../shared/example.js';
+import { listChanges } from '../../shared/tracking.js';
 import { colorFor, EventHub } from './events.js';
 import { Waiting } from './waiting.js';
 import { Facts } from './facts.js';
@@ -50,6 +52,8 @@ export interface TemplateInfo {
   name: string;
   description: string;
   main: string;
+  /** The heading it stands under when someone chooses. */
+  group: string;
 }
 
 export function listTemplates(): TemplateInfo[] {
@@ -61,7 +65,16 @@ export function listTemplates(): TemplateInfo[] {
     .map((d) => {
       try {
         const meta = JSON.parse(fs.readFileSync(path.join(dir, d.name, 'template.json'), 'utf8'));
-        return { id: d.name, name: meta.name, description: meta.description, main: meta.main ?? 'main.tex', order: meta.order ?? 99 };
+        // The example has a button of its own.
+        if (meta.example) return null;
+        return {
+          id: d.name,
+          name: meta.name,
+          description: meta.description,
+          main: meta.main ?? 'main.tex',
+          group: meta.group ?? 'More',
+          order: meta.order ?? 99,
+        };
       } catch {
         return null;
       }
@@ -337,8 +350,27 @@ export class Workspace {
       }
       writeFileAtomic(path.join(dir, e.path), data);
     }
+    if (meta.example) this.addGuide(project.id, owner);
     await G.commitAll(dir, `Create ${project.name}`, this.authorFor(owner));
     return project;
+  }
+
+  /** A suggestion and two remarks that show in the example how these work. */
+  private addGuide(projectId: string, owner: UserRow) {
+    const file = this.project(projectId).main_file;
+    const doc = this.docs.open(projectId, file);
+    const add = this.db.prepare(
+      'INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    for (const { body, quote, anchor } of guideNotes(doc.ydoc)) {
+      const id = newId(9);
+      add.run(id, projectId, id, file, anchor, quote, owner.id, body, Date.now(), GUIDE.name);
+    }
+    // They are part of the example and no news for the list of what waits.
+    doc.watchSuggestions();
+    this.facts.suggestions(projectId, file, listChanges(doc.ydoc).length);
+    doc.persist();
+    doc.flush(true);
   }
 
   async importZip(owner: UserRow, name: string, zip: Uint8Array): Promise<ProjectRow> {

@@ -1,6 +1,7 @@
 /** The part of the server that lives in the page, in the edition that has no server. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as Y from 'yjs';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { Backend, FileAnswer, type Compiler, type Others, type TemplateSource } from '../client/src/local/backend';
@@ -13,8 +14,24 @@ import { splitLetter } from '../shared/reply';
 import { fromBytes } from '../shared/zip';
 
 const templates: TemplateSource[] = [
-  { id: 'blank', name: 'Blank', description: '', main: 'main.tex', files: { 'main.tex': '\\title{{{TITLE}}}\\author{{{AUTHOR}}}' } },
-  { id: 'two', name: 'Two', description: '', main: 'main.tex', files: { 'main.tex': '\\label{a}\\input{ch/one}\n', 'ch/one.tex': 'One two three\n' } },
+  { id: 'blank', name: 'Blank', description: '', group: 'Papers', main: 'main.tex', files: { 'main.tex': '\\title{{{TITLE}}}\\author{{{AUTHOR}}}' } },
+  {
+    id: 'two',
+    name: 'Two',
+    description: '',
+    group: 'Papers',
+    main: 'main.tex',
+    files: { 'main.tex': '\\label{a}\\input{ch/one}\n', 'ch/one.tex': 'One two three\n' },
+  },
+  {
+    id: 'example',
+    name: 'Example',
+    description: '',
+    group: 'More',
+    main: 'main.tex',
+    example: true,
+    files: { 'main.tex': readFileSync('templates/example/main.tex', 'utf8') },
+  },
 ];
 const pdf = strToU8('%PDF-1.5');
 class Fake implements Compiler {
@@ -578,4 +595,26 @@ test('some projects come as one zip of zips', async () => {
   assert.ok(unzipSync(out['Paper _ co.zip'])['ch/one.tex']);
   await assert.rejects(s.call('GET', '/api/projects.zip?ids='), /Select a paper/);
   await assert.rejects(s.call('GET', '/api/projects.zip?ids=nothere'), /not in this browser/);
+});
+
+test('the example has a suggestion and two remarks in it here too, and they are there after a reload', async () => {
+  const s = await start();
+  assert.deepEqual(
+    (await s.call('GET', '/api/templates')).map((t: { id: string }) => t.id),
+    ['blank', 'two'],
+  );
+  const p = await make(s, 'example');
+  const look = async (x: typeof s) => {
+    const [row] = await x.call('GET', '/api/projects');
+    assert.deepEqual([row.suggestions, row.remarks], [1, 2]);
+    const remarks = await x.call('GET', `${p}/comments`);
+    assert.deepEqual(
+      remarks.map((c: { userName: string }) => c.userName),
+      ['Open-OverLeaf', 'Open-OverLeaf'],
+    );
+    assert.match(await text(x, p, 'main.tex'), /half of its extra warmth/);
+  };
+  await look(s);
+  await s.b.flush();
+  await look(await start(s.store));
 });

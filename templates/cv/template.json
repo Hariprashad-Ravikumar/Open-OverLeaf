@@ -1,1 +1,1 @@
-{"name": "CV", "description": "One column, no special class.", "main": "main.tex", "order": 6}
+{ "name": "CV", "description": "One column, no special class.", "group": "Letters and CV", "main": "main.tex", "order": 6.1 }

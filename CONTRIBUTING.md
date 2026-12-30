@@ -66,9 +66,10 @@ The [Architecture](README.md#architecture) section of the README shows how the p
 
 ## Adding a template
 
-1. Make a folder in `templates/` with a `main.tex` and a `template.json` like the ones already there. `{{TITLE}}` and `{{AUTHOR}}` are filled in when someone creates a project.
+1. Make a folder in `templates/` with a `main.tex` and a `template.json` like the ones already there. `group` is the heading it stands under in the list. `{{TITLE}}` and `{{AUTHOR}}` are filled in when someone creates a project.
 2. Write the sample text yourself. Use a document class that TeX Live already has, so no class file has to be copied into this repository.
-3. Add the folder's name to the template test in `test/compile.test.ts`.
+3. Make its picture: `python3 scripts/template-pictures.py your-folder` (it needs Pillow and pdftoppm).
+4. Run `node --test --import tsx test/compile.test.ts`. It compiles every folder in `templates/`.
 
 ## Pull requests
 
