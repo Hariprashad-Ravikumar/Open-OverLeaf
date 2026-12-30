@@ -21,6 +21,10 @@ export interface RefFinding {
   fix?: string;
   /** The DOI of a notice or a published version, to read more. */
   doi?: string;
+  /** The entry is printed, because something cites it. */
+  cited?: boolean;
+  /** What an entry of its kind needs and this one hasn't got, such as "journal". */
+  lacks?: string[];
 }
 
 export interface RefReport {
@@ -312,6 +316,7 @@ function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
       file: e.file,
       line: e.line,
       text,
+      cited: used(e),
       ...(rest.fix && !rest.edits ? {} : rest),
     });
   };
@@ -336,6 +341,7 @@ function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
       level: 'problem',
       key,
       title: '',
+      cited: true,
       file: at.file,
       line: at.line,
       text: elsewhere.has(key)
@@ -397,7 +403,10 @@ function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
     }
     // Inherits what it lacks from another entry.
     const lacks = f.crossref || f.xdata ? [] : (NEEDS[e.type] ?? []).filter((need) => !need.split('|').some((n) => plain(f[n])));
-    if (lacks.length) add('fields', 'advice', e, `An @${e.type} needs ${lacks.length > 1 ? 'these fields' : 'this field'}: ${and(lacks.map(called))}.`);
+    if (lacks.length)
+      add('fields', 'advice', e, `An @${e.type} needs ${lacks.length > 1 ? 'these fields' : 'this field'}: ${and(lacks.map(called))}.`, {
+        lacks: lacks.map(called),
+      });
 
     if (f.doi?.trim()) {
       const doi = doiIn(f.doi);

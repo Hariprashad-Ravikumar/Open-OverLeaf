@@ -3,18 +3,22 @@ import { get, timeAgo, type User } from '../api';
 import { Icon, Spinner } from '../components/ui';
 import { Reply } from '../reply/Reply';
 import type { FullReport } from '../../../shared/report';
+import type { Finding } from '../../../shared/submit';
 import { usePersisted } from './hooks';
 import { Switch } from './SettingsDialog';
 import { notANumber, ANY_JOURNAL, anonymousPdf, lengths, packText, packUrl, sortReport, verdict, type Journal, type Row } from './submission';
 
 export type SubmitPart = 'check' | 'reply';
 type Open = (file: string, line?: number) => void;
+type Go = (to: NonNullable<Finding['goTo']>) => void;
 
 interface Props {
   projectId: string;
   readOnly: boolean;
   me: Pick<User, 'id' | 'name'>;
   onOpen: Open;
+  /** Opens the check of the references, or the list of notes. */
+  onGo: Go;
   /** Which part shows first. */
   start?: SubmitPart;
   /** Goes up when someone changes a point of the reply. */
@@ -22,7 +26,7 @@ interface Props {
 }
 
 /** The last stage of a paper: the check before it goes out, and the answers when the reviews are in. */
-export function SubmitView({ projectId, readOnly, me, onOpen, start, replyVersion = 0 }: Props) {
+export function SubmitView({ projectId, readOnly, me, onOpen, onGo, start, replyVersion = 0 }: Props) {
   const [kept, setKept] = usePersisted<SubmitPart>(`ool.submitpart.${projectId}`, 'check');
   const [part, setPart] = useState(start ?? kept);
   useEffect(() => void (start && setPart(start)), [start]);
@@ -40,7 +44,7 @@ export function SubmitView({ projectId, readOnly, me, onOpen, start, replyVersio
         </div>
       </div>
       {part === 'check' ? (
-        <CheckPaper projectId={projectId} onOpen={onOpen} />
+        <CheckPaper projectId={projectId} onOpen={onOpen} onGo={onGo} />
       ) : (
         <Reply projectId={projectId} version={replyVersion} readOnly={readOnly} me={me} onOpen={onOpen} />
       )}
@@ -52,7 +56,7 @@ export function SubmitView({ projectId, readOnly, me, onOpen, start, replyVersio
 const reports = new Map<string, { report: FullReport; at: number }>();
 
 /** Looks the paper over before it goes to arXiv or a journal, and packs its source. */
-function CheckPaper({ projectId, onOpen }: { projectId: string; onOpen: Open }) {
+function CheckPaper({ projectId, onOpen, onGo }: { projectId: string; onOpen: Open; onGo: Go }) {
   const [journal, setJournal] = usePersisted<Journal>(`ool.submit.${projectId}`, ANY_JOURNAL);
   const { blind } = journal;
   const [found, setFound] = useState(reports.get(projectId) ?? null);
@@ -97,7 +101,7 @@ function CheckPaper({ projectId, onOpen }: { projectId: string; onOpen: Open }) 
   return (
     <div className="submit-sheet">
       <div className="submit-page">
-        <Report projectId={projectId} report={found.report} busy={busy} journal={journal} setJournal={setJournal} onOpen={onOpen}>
+        <Report projectId={projectId} report={found.report} busy={busy} journal={journal} setJournal={setJournal} onOpen={onOpen} onGo={onGo}>
           <div className="submit-again">
             <span className="muted small" role="status">
               {error ? `The check did not finish: ${error}` : busy ? 'Checking again' : `Checked ${timeAgo(found.at)}`}
@@ -122,10 +126,11 @@ interface ReportProps {
   journal: Journal;
   setJournal: (change: (j: Journal) => Journal) => void;
   onOpen: Open;
+  onGo: Go;
   children: React.ReactNode;
 }
 
-function Report({ projectId, report, busy, journal, setJournal, onOpen, children }: ReportProps) {
+function Report({ projectId, report, busy, journal, setJournal, onOpen, onGo, children }: ReportProps) {
   const [comments, setComments] = useState(false);
   const [all, setAll] = useState(false);
   const set = (change: Partial<Journal>) => setJournal((j) => ({ ...j, ...change }));
@@ -175,8 +180,8 @@ function Report({ projectId, report, busy, journal, setJournal, onOpen, children
         <p className="muted small journal-has">{lengths(measures, measures !== report.measures)}</p>
       </section>
 
-      {sorted.fix.length > 0 && <Findings title="To fix" list={sorted.fix} onOpen={onOpen} />}
-      {sorted.look.length > 0 && <Findings title="Worth a look" list={sorted.look} onOpen={onOpen} />}
+      {sorted.fix.length > 0 && <Findings title="To fix" list={sorted.fix} onOpen={onOpen} onGo={onGo} />}
+      {sorted.look.length > 0 && <Findings title="Worth a look" list={sorted.look} onOpen={onOpen} onGo={onGo} />}
       {sorted.handled.length > 0 && <Findings title="Taken out of the anonymous package" list={sorted.handled} onOpen={onOpen} />}
       {blind && <BlindNote changes={report.blind.changes} />}
       {sorted.fine.length > 0 && (
@@ -268,18 +273,18 @@ const LOOK = {
   ok: { icon: 'check', says: 'Fine' },
 };
 
-function Findings({ title, list, onOpen }: { title: string; list: Row[]; onOpen: Open }) {
+function Findings({ title, list, onOpen, onGo }: { title: string; list: Row[]; onOpen: Open; onGo?: Go }) {
   return (
     <section className="findings">
       <h2>{title}</h2>
       {list.map((f) => (
-        <FindingRow key={f.area + f.title} f={f} onOpen={onOpen} />
+        <FindingRow key={f.area + f.title} f={f} onOpen={onOpen} onGo={onGo} />
       ))}
     </section>
   );
 }
 
-function FindingRow({ f, onOpen }: { f: Row; onOpen: Open }) {
+function FindingRow({ f, onOpen, onGo }: { f: Row; onOpen: Open; onGo?: Go }) {
   const look = f.handled ? 'ok' : f.level;
   return (
     <div className={`finding ${look}`}>
@@ -287,6 +292,11 @@ function FindingRow({ f, onOpen }: { f: Row; onOpen: Open }) {
       <div>
         <b>{f.title}</b>
         {f.level !== 'ok' && f.detail && <p>{withCode(f.detail)}</p>}
+        {f.goTo && onGo && (
+          <button className="link small" onClick={() => onGo(f.goTo!)}>
+            {f.goTo === 'references' ? 'Open the check of the references' : 'Open the notes'}
+          </button>
+        )}
         {f.names && (
           <p className="finding-names">
             {f.names.map((n) => (

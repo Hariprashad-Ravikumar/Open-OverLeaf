@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import { stripComments, checkSubmission, type Finding } from '../shared/submit.js';
-import { anonymousReport } from '../shared/report.js';
+import { checkReferences } from '../shared/refcheck.js';
+import { anonymousReport, openWork } from '../shared/report.js';
 import { client, png, startServer, signedIn, type Client } from './helpers.js';
 
 test('comments go, and everything TeX would print stays the same', () => {
@@ -71,6 +72,48 @@ test('the check names what arXiv turns papers away for', () => {
   assert.match(t, /problem: minted/);
   assert.match(t, /advice: The date will change/);
   assert.equal(r.unused.join(), 'old.tex');
+});
+
+test('notes to co-authors that are printed are named, and definitions and hidden ones are not', () => {
+  const check = (text: string) =>
+    checkSubmission({
+      mainFile: 'main.tex',
+      compiler: 'pdflatex',
+      status: 'success',
+      entries: [],
+      files: files({ 'main.tex': text }),
+      used: ['main.tex'],
+      bbl: null,
+    });
+  const has = (text: string) =>
+    check(text)
+      .arxiv.find((f) => /to yourselves/.test(f.title))
+      ?.places?.map((p) => p.line);
+  assert.deepEqual(
+    has('\\newcommand{\\todo}[1]{\\textcolor{red}{#1}}\nA\\todo{Hans: check}\n\\fixme{x} TODO\nIt is TODO.\n% TODO later\n\\missingfigure{plot}'),
+    [2, 3, 4, 6],
+  );
+  assert.equal(has('\\usepackage[disable]{todonotes}\n\\todo{x}'), undefined);
+  assert.equal(has('\\label{TODO} \\input{todo/list} The TODOs.'), undefined);
+  assert.equal(check('A\\todo{x}').arxiv.find((f) => /to yourselves/.test(f.title))!.level, 'problem');
+});
+
+test('what waits in the references and the comments gets a line each', () => {
+  const bib = `@article{a, author={A. Bee}, title={One thing}, journal={J}, year=2020, doi={10.1000/x}}
+@article{b, author={A. Bee}, title={One thing}, journal={J}, year=2020, doi={10.1000/x}}
+@article{c, author={C. Dee}, title={Another}, year=2021}
+@article{d, title={Not cited}}`;
+  const refs = (tex: string) =>
+    checkReferences({
+      files: [
+        { path: 'main.tex', text: `${tex}\\bibliography{refs}` },
+        { path: 'refs.bib', text: bib },
+      ],
+    });
+  const [r, c] = openWork(refs('\\cite{a,b,c}'), 2);
+  assert.equal(r.title, 'References: 1 duplicate, 1 entry without a journal');
+  assert.deepEqual([r.level, r.goTo, c.title, c.goTo], ['advice', 'references', '2 comments are still open', 'notes']);
+  assert.deepEqual(titles(openWork(refs('\\cite{a}'), 0)), ['ok: References: nothing to fix'], 'entries that nothing cites are not printed');
 });
 
 test('suggestions nobody decided about are named', () => {

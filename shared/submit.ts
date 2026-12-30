@@ -11,6 +11,10 @@ export interface Finding {
   names?: string[];
   /** The anonymous package takes care of it. */
   handled?: boolean;
+  /** Only about arXiv, where a paper under blind review does not go yet. */
+  arxivOnly?: boolean;
+  /** Where someone settles it: the check of the references, or the list of notes. */
+  goTo?: 'references' | 'notes';
 }
 
 export interface SubmissionInput {
@@ -121,6 +125,30 @@ export function codeOnly(src: string): string {
 
 const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Notes that authors leave for each other and that TeX prints. */
+function leftNotes(texts: { path: string; code: string }[]): { file: string; line: number }[] {
+  // The option that hides them all.
+  if (texts.some((t) => /\\usepackage\s*\[[^\]]*\b(?:disable|final)\b[^\]]*\]\s*\{(?:todonotes|fixme|changes)\}/.test(t.code))) return [];
+  const out: { file: string; line: number }[] = [];
+  for (const { path, code } of texts) {
+    const lines = new Set<number>();
+    for (const m of code.matchAll(
+      /\\(?:todo|TODO|fixme|FIXME|missingfigure|listoftodos|fx(?:note|warning|error|fatal))\b|(?<![\\\w])(?:TODO|FIXME|XXX)(?!\w)/g,
+    )) {
+      // Where the command is made, or named as something to load.
+      if (
+        /\\(?:(?:re)?new|provide)command\*?\s*\{?\s*$|\\(?:let|def)\s*$|\\(?:usepackage|label|ref|input|include)\s*(?:\[[^\]]*\])?\{[^}]*$/.test(
+          code.slice(Math.max(0, m.index - 80), m.index),
+        )
+      )
+        continue;
+      lines.add(code.slice(0, m.index).split('\n').length);
+    }
+    out.push(...[...lines].map((line) => ({ file: path, line })));
+  }
+  return out;
+}
+
 export function checkSubmission(input: SubmissionInput): SubmissionReport {
   const { files, mainFile } = input;
   const used = new Set(input.used);
@@ -161,6 +189,17 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
       'advice',
       `${s(input.undecided, 'suggestion is', 'suggestions are')} not decided`,
       'The PDF and the package read as if all of them were accepted. Decide about them first.',
+      { goTo: 'notes' },
+    );
+
+  const left = leftNotes(texts.filter((t) => /\.(tex|ltx|tikz)$/i.test(t.path)));
+  if (left.length)
+    add(
+      arxiv,
+      'problem',
+      `${s(left.length, 'note to yourselves is', 'notes to yourselves are')} still in the text`,
+      'Commands such as \\todo and words such as TODO are printed in the paper. Settle them and take them out.',
+      { places: left },
     );
 
   const odd = inside.filter((p) => !/^[\w+\-.,=/]+$/.test(p));
@@ -217,6 +256,7 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
   if (today.length || (/\\maketitle/.test(main) && !/\\date\b/.test(all) && /\\documentclass(\[[^\]]*\])?\{(article|report|amsart)\}/.test(main)))
     add(arxiv, 'advice', 'The date will change', 'arXiv rebuilds papers now and then, and \\today changes with it. Write the date in \\date{...}.', {
       places: today,
+      arxivOnly: true,
     });
 
   const eps = input.compiler === 'pdflatex' ? inside.filter((p) => /\.e?ps$/i.test(p)) : [];
@@ -227,6 +267,7 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
   if (wide.length)
     add(arxiv, 'advice', 'Set up for referees', 'Double spacing and line numbers are for referees. Take them out for arXiv.', {
       places: wide,
+      arxivOnly: true,
     });
 
   const size = files.filter((f) => used.has(f.path)).reduce((n, f) => n + f.size, 0);

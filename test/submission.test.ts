@@ -33,6 +33,9 @@ test('names count only when reviewers must not see them, and limits only when th
   assert.deepEqual(titles(s.fix), ['7 pages before the references, and the limit is 6', 'A font is missing']);
   assert.deepEqual(titles(s.look), ['Your own earlier work', 'A suggestion is not decided']);
   assert.deepEqual(titles(s.handled), ['The author block']);
+  const arxiv = [f('advice', 'The date will change', { arxivOnly: true })];
+  assert.deepEqual(titles(sortReport(report({ arxiv }), { ...ANY_JOURNAL, blind: true }).look), ['Your own earlier work'], 'nothing about arXiv');
+  assert.deepEqual(titles(sortReport(report({ arxiv }), ANY_JOURNAL).look), ['The date will change']);
 });
 
 test('the pages of the anonymous copy are the ones that count, and what is wrong with it comes first', () => {

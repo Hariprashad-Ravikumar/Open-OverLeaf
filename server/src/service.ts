@@ -1333,6 +1333,12 @@ export class Workspace {
     }
   }
 
+  /** Comments that nobody settled. */
+  openComments(projectId: string): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM comments WHERE project_id = ? AND id = thread_id AND resolved = 0').get(projectId);
+    return (row as { n: number }).n;
+  }
+
   /** The source as a journal or arXiv wants it. */
   async submissionZip(projectId: string, opts: PackOptions): Promise<Uint8Array> {
     const { report, bbl } = await this.submission(projectId);

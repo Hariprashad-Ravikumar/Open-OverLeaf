@@ -6,11 +6,12 @@ import { openApp } from './ui-page.js';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
+let id: string;
 let page: Awaited<ReturnType<typeof openApp>>;
 before(async () => {
   srv = await startServer();
   ada = await signedIn(srv.base);
-  const { id } = await ada.call('POST', '/api/projects', { name: 'Paper' });
+  ({ id } = await ada.call('POST', '/api/projects', { name: 'Paper' }));
   const src = String.raw`\documentclass{article}
 \title{Engines}\author{Ada Lovelace}
 \begin{document}\maketitle
@@ -57,6 +58,27 @@ test('limits and the double-blind switch change the list and the package', async
   assert.match(page.text(page.$('#journal-bad')), /whole number/);
   page.click(own.querySelector('.places button'));
   await page.until(() => !page.$('.submit-view') && page.w.__oolView, 'the text');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the line about references leads to their check, and the one about comments to the notes', async () => {
+  const p = `/api/projects/${id}`;
+  await ada.call('PUT', `${p}/upload?path=refs.bib`, '@article{b, author={A. Bee}, title={One}, year=2020}', true);
+  await ada.call(
+    'PUT',
+    `${p}/upload?path=main.tex`,
+    '\\documentclass{article}\\begin{document}\\cite{b}\\bibliographystyle{plain}\\bibliography{refs}\\end{document}',
+    true,
+  );
+  await ada.call('POST', `${p}/notes`, { body: 'Is this all?' });
+  await page.press('.modes button', 'Submit');
+  const line = await page.until(() => page.byText('.finding.advice', /References: 1 entry without a journal/), 'the references', 60_000);
+  page.click(line.querySelector('button.link'));
+  await page.until(() => page.$('#refs-tab-check')?.getAttribute('aria-selected') === 'true', 'the check');
+  await page.press('.modes button', 'Submit');
+  const open = await page.until(() => page.byText('.finding.advice', /1 comment is still open/), 'the comment');
+  page.click(open.querySelector('button.link'));
+  await page.until(() => /Is this all/.test(page.text(page.$('.left-column'))), 'the notes');
   assert.deepEqual(page.errors, []);
 });
 

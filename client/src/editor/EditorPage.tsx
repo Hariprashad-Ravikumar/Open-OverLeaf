@@ -32,7 +32,7 @@ import { PdfPane } from './PdfPane';
 import type { PdfBox, PdfViewerHandle } from './PdfViewer';
 import { usePlace } from './place';
 import { nextProblem, problemsOf } from './problems';
-import { References } from './references/References';
+import { References, type RefsTab } from './references/References';
 import { SearchPanel, type SearchHit } from './SearchPanel';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { ShareDialog } from './ShareDialog';
@@ -104,6 +104,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
   /** The half of Submit someone asked for by name. */
   const [submitPart, setSubmitPart] = useState<SubmitPart>();
+  const [refsStart, setRefsStart] = useState<RefsTab>();
   const [presenting, setPresenting] = useState(false);
   const [asked, setAsked] = useState(0);
 
@@ -242,7 +243,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     if (p === 'chat') setUnread(0);
     if (p === 'search') setAsked((n) => n + 1);
   };
+  /** Opens what Submit points to. */
+  const fromSubmit = (to: 'references' | 'notes') => {
+    setRefsStart(to === 'references' ? 'check' : undefined);
+    openPanel(to === 'references' ? 'refs' : 'notes');
+  };
   const closePanel = () => {
+    setRefsStart(undefined);
     setPanel(null);
     if (phone) setSmallColumn(false);
     if (writes) editor.current?.focus();
@@ -709,6 +716,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           suggesting={tracking}
           symbols={symbols.current}
           version={treeVersion}
+          start={refsStart}
+          key={refsStart}
           onCite={cite}
           onOpen={(f, l) => goTo(f, l)}
         />
@@ -994,7 +1003,15 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           </main>
         ) : mode === 'submit' ? (
           <main className="stage" data-region="page">
-            <SubmitView projectId={projectId} readOnly={locked} me={project.me} replyVersion={replyVersion} start={submitPart} onOpen={goTo} />
+            <SubmitView
+              projectId={projectId}
+              readOnly={locked}
+              me={project.me}
+              replyVersion={replyVersion}
+              start={submitPart}
+              onOpen={goTo}
+              onGo={fromSubmit}
+            />
           </main>
         ) : mode === 'read' ? (
           <ReadView

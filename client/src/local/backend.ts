@@ -19,7 +19,7 @@ import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery
 import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
 import { hidePdfAuthor } from '../../../shared/blind';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../../shared/reply';
-import { anonymousReport, fullReport, packFiles, type FullReport } from '../../../shared/report';
+import { anonymousReport, fullReport, openWork, packFiles, type FullReport } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges, wordEdits } from '../../../shared/tracking';
@@ -1535,7 +1535,10 @@ export class Backend {
       case 'GET /download.zip':
         return new FileAnswer(this.zip(p), 'application/zip', `${safeName(p.meta.name)}.zip`);
       case 'GET /submission':
-        return q.get('blind') === '1' ? await this.anonymous(p) : (await this.submission(p)).report;
+        return {
+          ...(q.get('blind') === '1' ? await this.anonymous(p) : (await this.submission(p)).report),
+          work: openWork(checkReferences(this.refInput(p)), p.comments.filter((c) => c.id === c.threadId && !c.resolved).length),
+        };
       case 'GET /submission.pdf': {
         if (p.anonymous?.of !== this.stamp(p)) await this.anonymous(p);
         if (!p.anonymous?.pdf) throw new HttpError(400, 'The anonymous copy has no PDF, because it did not compile. Submit says what went wrong.');

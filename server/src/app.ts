@@ -25,6 +25,7 @@ import { LinkedFiles } from './linked.js';
 import { Notes } from './notes.js';
 import { Replies } from './reply.js';
 import { AnonymousCopies } from './submit.js';
+import { openWork } from '../../shared/report.js';
 import { Assistant, type AiTask } from './ai.js';
 
 import { colorFor } from './events.js';
@@ -664,7 +665,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/submission',
     h(async (req) => {
       read(req);
-      const { report } = await core.submission(pid(req));
+      const { report: checked } = await core.submission(pid(req));
+      const report = { ...checked, work: openWork(refs.check(pid(req)), core.openComments(pid(req))) };
       if (req.query.blind !== '1') return report;
       return { ...report, anonymous: (await anonymous.make(pid(req))).report };
     }),
