@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { macrosOf, paragraphAt, passagesOf, pointName, relocate, ReplyBook, splitLetter, type NewPoint } from '../shared/reply.js';
-import { letterMarkdown, letterTex } from '../shared/letter.js';
+import { letterInput, letterMarkdown, letterTex, type LetterInput } from '../shared/letter.js';
 
 /** One line for each point: who, which part, the reviewer's own number, and how it starts. */
 const outline = (letter: string, words = 4) =>
@@ -206,6 +206,62 @@ How does it compare with steam?`;
     'Reviewer aB3d | Weaknesses | 2 | No theory.',
     'Reviewer aB3d | Questions | How does it compare',
   ]);
+});
+
+test('a web form pasted with headings and text on one line, ratings apart and sign-offs left out', () => {
+  const letter = `Official Review of Submission12 by Reviewer aB3d
+Summary: The paper is ok.
+Weaknesses: Not novel.
+Questions: None
+Rating: 3
+Confidence: 4
+
+Official Review of Submission12 by Reviewer Xy9z
+**Summary:** Engines are studied.
+**Soundness:** 3 good
+**Weaknesses:**
+1. No baseline.
+2. No theory.
+**Questions:** How does it scale?
+Does it halt?
+**Flag For Ethics Review:** No ethics review needed.
+**Rating:**
+6: marginally above the acceptance threshold
+**Confidence:** 4
+**Code Of Conduct:** Yes`;
+  assert.deepEqual(outline(letter), [
+    'Reviewer aB3d | Summary | The paper is ok.',
+    'Reviewer aB3d | Weaknesses | Not novel.',
+    'Reviewer Xy9z | Summary | Engines are studied.',
+    'Reviewer Xy9z | Weaknesses | 1 | No baseline.',
+    'Reviewer Xy9z | Weaknesses | 2 | No theory.',
+    'Reviewer Xy9z | Questions | How does it scale?',
+  ]);
+  const { points, ratings } = splitLetter(letter);
+  assert.equal(points.at(-1)!.text, 'How does it scale?\nDoes it halt?');
+  assert.deepEqual(
+    ratings.map((r) => `${r.reviewer}: ${r.text}`),
+    [
+      'Reviewer aB3d: Rating: 3',
+      'Reviewer aB3d: Confidence: 4',
+      'Reviewer Xy9z: Soundness: 3 good',
+      'Reviewer Xy9z: Rating: 6: marginally above the acceptance threshold',
+      'Reviewer Xy9z: Confidence: 4',
+    ],
+  );
+  const journal = splitLetter(`Reviewer 1
+1. Shorten it.
+2. The significance: it is unclear to me.
+We look forward to receiving your revised manuscript.
+
+Yours sincerely,
+The Editors
+Journal of Engines`);
+  assert.deepEqual(
+    journal.points.map((p) => p.text),
+    ['Shorten it.', 'The significance: it is unclear to me.'],
+  );
+  assert.equal(splitLetter('Reviewer 1\nBest regards,\nA\n\n1. Point one.\n2. Point two.').points.length >= 2, true, 'text after a sign-off is not lost');
 });
 
 test('Nature and PLOS: long headings, and answers to a form that are no points', () => {
@@ -485,6 +541,34 @@ test('the letter has every point, answer and quotation, and says what has no ans
   assert.match(md, /## Reviewer 1\n/);
   assert.match(md, /### Major comments, point 1\n\n> First\.\n>\n> Second paragraph\.\n/);
   assert.match(md, /\*\*Taken out\*\* \(main\.tex/);
+});
+
+test('citations and references in the letter carry the numbers of the paper', () => {
+  const answer = (text: string, input: Partial<LetterInput>) => {
+    const b = new ReplyBook([], () => 'p1');
+    b.add([{ reviewer: 'Reviewer 1', part: '', label: '1', text: 'Why?' }]);
+    b.change('p1', 1, { answer: text }, 'Ada');
+    return { tex: letterTex(b.points, { title: 'T', ...input }), md: letterMarkdown(b.points, { title: 'T', ...input }) };
+  };
+  const aux = `\\bibcite{smith2020}{3}
+\\bibcite{lee_x}{1}
+\\newlabel{eq:1}{{4.2}{7}{Engines}{equation.4.2}{}}
+\\newlabel{sec:a}{{2}{3}}`;
+  const input = letterInput('T', '', [], { aux: [aux], bbl: null });
+  const text =
+    'See \\cite{smith2020,lee_x}, \\citep[see][p.~5]{smith2020}, \\cite[Fig. 2]{gone_key}, Eq.~\\eqref{eq:1} on page~\\pageref{eq:1} in Sec.~\\ref{sec:a}, \\ref{new_one}.';
+  const { tex, md } = answer(text, input);
+  assert.ok(tex.includes('See [3, 1], [see 3, p.~5], [gone\\_key, Fig. 2], Eq.~(4.2) on page~7 in Sec.~2, (new\\_one).'), tex.split('Why?')[1]);
+  assert.ok(md.includes('See [3, 1], [see 3, p.~5], [gone_key, Fig. 2], Eq.~(4.2) on page~7'), md);
+
+  const entry = (key: string, fields: string) => `  \\entry{${key}}{article}{}\n${fields}  \\endentry\n`;
+  const names = (...list: string[]) =>
+    `    \\name{author}{${list.length}}{}{%\n${list.map((n) => `      {{hash=X}{%\n         family={${n}},\n         familyi={X\\bibinitperiod}}}%\n`).join('')}    }\n`;
+  const bbl = `\\datalist[entry]{nty/global//global/global}\n${entry('b', `${names('Lee')}    \\field{labelalpha}{Lee21}\n    \\field{year}{2021}\n`)}${entry('a', `${names('Zee', 'Yu', 'Bo')}    \\field{labelalpha}{ZYB20}\n    \\field{year}{2020}\n`)}\\enddatalist\n`;
+  const cites = (options: string) => Object.fromEntries(letterInput('T', '', [`\\usepackage[${options}]{biblatex}`], { aux: [], bbl }).cites!);
+  assert.deepEqual(cites('backend=biber'), { b: '1', a: '2' });
+  assert.deepEqual(cites('style=alphabetic'), { b: 'Lee21', a: 'ZYB20' });
+  assert.deepEqual(cites('style=authoryear-comp'), { b: 'Lee, 2021', a: 'Zee et al., 2020' });
 });
 
 test('a line is quoted with its paragraph', () => {

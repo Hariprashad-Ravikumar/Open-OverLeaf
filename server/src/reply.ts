@@ -4,7 +4,7 @@ import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../shar
 import { flatten } from '../../shared/project.js';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../shared/reply.js';
 import { listChanges } from '../../shared/tracking.js';
-import { compile, servedDir } from './compile.js';
+import { compile, madeFile, outputBase, servedDir, type Made } from './compile.js';
 import type { Config } from './config.js';
 import type { DB, UserRow } from './db.js';
 import { rmrf, writeFileAtomic } from './fsutil.js';
@@ -123,7 +123,19 @@ export class Replies {
     } catch {
       // Chapters that hold each other. The name of the project will do for a title.
     }
-    return { points, stale, input: letterInput(project.name, main, macros) };
+    return { points, stale, input: letterInput(project.name, main, macros, this.made(projectId, project.main_file)) };
+  }
+
+  /** What the last compile knows about citations and labels. */
+  private made(projectId: string, mainFile: string): { aux: string[]; bbl: string | null } | undefined {
+    const dir = this.core.buildDir(projectId);
+    try {
+      const { aux } = JSON.parse(fs.readFileSync(madeFile(dir, mainFile), 'utf8')) as Made;
+      const bbl = path.join(dir, `${outputBase(mainFile)}.bbl`);
+      return { aux, bbl: fs.existsSync(bbl) ? fs.readFileSync(bbl, 'utf8') : null };
+    } catch {
+      return undefined;
+    }
   }
 
   markdown(projectId: string): string {

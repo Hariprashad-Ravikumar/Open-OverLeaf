@@ -1173,6 +1173,13 @@ export class Backend {
     return { id: cid, threadId: root?.id ?? cid };
   }
 
+  /** What the last compile knows about citations and labels. */
+  private made(p: Open): { aux: string[]; bbl: string | null } | undefined {
+    if (!p.build) return undefined;
+    const files = (ext: string) => [...p.build!.aux].filter(([f]) => f.endsWith(ext)).map(([, data]) => new TextDecoder().decode(data));
+    return { aux: files('.aux'), bbl: files('.bbl')[0] ?? null };
+  }
+
   // ---------------------------------------------------------------- answers to reviewers
   private letter(p: Open) {
     if (!p.reply.length) throw new HttpError(400, 'Paste the decision letter first');
@@ -1186,7 +1193,7 @@ export class Backend {
     } catch {
       // Chapters that hold each other. The name of the project will do for a title.
     }
-    return { points, stale, input: letterInput(p.meta.name, main, texts) };
+    return { points, stale, input: letterInput(p.meta.name, main, texts, this.made(p)) };
   }
 
   private async replies(p: Open, method: string, rest: string, q: URLSearchParams, json: Record<string, unknown>): Promise<unknown> {

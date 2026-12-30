@@ -178,3 +178,16 @@ test('everything can be cleared for the next round, and goes with the project', 
   assert.deepEqual(await points(), []);
   await assert.rejects(ada.call('GET', `${p}/reply/letter.md`), /Paste the decision letter/);
 });
+
+test('a citation in an answer prints with the number it has in the compiled paper', async () => {
+  const q = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Cited' })).id}`;
+  const src = String.raw`\documentclass{article}\begin{document}\cite{two}\begin{thebibliography}{9}\bibitem{one} A.\bibitem{two} B.\end{thebibliography}\end{document}`;
+  await ada.call('PUT', `${q}/upload?path=main.tex`, src, true);
+  await ada.call('POST', `${q}/reply`, { points: [{ reviewer: 'Reviewer 1', text: 'Why?' }] });
+  const [x] = (await ada.call('GET', `${q}/reply`)).points;
+  await ada.call('PATCH', `${q}/reply/${x.id}`, { version: 1, answer: 'See \\cite{two,new}.' });
+  const letter = async () => (await ada.fetchRaw(`${q}/reply/letter.md`)).text();
+  assert.match(await letter(), /See \[two, new\]\./, 'before the first compile the keys stand in');
+  await ada.call('POST', `${q}/compile`, {});
+  assert.match(await letter(), /See \[2, new\]\./);
+});

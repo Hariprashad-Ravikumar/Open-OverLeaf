@@ -301,7 +301,7 @@ export function Reply({ projectId, version, readOnly, me, onOpen }: Props) {
 function PasteLetter({ onUse }: { onUse: (points: NewPoint[]) => Promise<unknown> }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const { points, before } = useMemo(() => splitLetter(text), [text]);
+  const { points, before, ratings } = useMemo(() => splitLetter(text), [text]);
   const reviewers = reviewersOf(points.map((p, i) => ({ ...p, id: String(i) }) as ReplyPoint));
   const use = async () => {
     setBusy(true);
@@ -336,6 +336,20 @@ function PasteLetter({ onUse }: { onUse: (points: NewPoint[]) => Promise<unknown
               </b>
               {lines > 0 && <span className="muted"> The start of the letter, {count(lines, 'line')}, is left out.</span>}
             </p>
+            {ratings.length > 0 && (
+              <p className="muted small">
+                Ratings are left out:{' '}
+                {[...new Set(ratings.map((r) => r.reviewer))]
+                  .map(
+                    (who) =>
+                      `${who}, ${ratings
+                        .filter((r) => r.reviewer === who)
+                        .map((r) => r.text)
+                        .join(', ')}`,
+                  )
+                  .join('; ')}
+              </p>
+            )}
             <div className="paste-list">
               {reviewers.map((r) => (
                 <div key={r.name}>
