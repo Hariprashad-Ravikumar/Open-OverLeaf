@@ -149,6 +149,7 @@ export class Workspace {
     this.folders = new FolderSync(config.syncDir, db, this);
     this.timers.push(setInterval(() => void this.snapshotTick(), 30_000));
     this.timers.push(setInterval(() => this.docs.sweep(), 10 * 60_000));
+    this.timers.push(setInterval(() => this.sweepPreviews(), 60 * 60_000));
   }
 
   private closing = false;
@@ -776,6 +777,16 @@ export class Workspace {
     } finally {
       this.compileActive--;
       this.compileWaiters.shift()?.();
+    }
+  }
+
+  /** Chapters and drafts are looked at once. Those nobody made again for a day only take up room. */
+  sweepPreviews(now = Date.now()) {
+    for (const [key, r] of this.lastCompile) {
+      const [projectId, userId] = key.split(':');
+      if (!userId || this.compiles.has(key) || now - parseInt(r.buildId, 36) < 24 * 60 * 60_000) continue;
+      rmrf(this.partDir(projectId, userId));
+      this.lastCompile.delete(key);
     }
   }
 

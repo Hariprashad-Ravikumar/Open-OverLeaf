@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
+import { numbersMoved, parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
 import { joinAux } from '../../shared/outline.js';
 import { chapterOf, NO_PICTURES } from '../../shared/project.js';
 import { rmrf, walk, writeFileAtomic } from './fsutil.js';
@@ -334,6 +334,15 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
 
   const pdfPath = path.join(outDir, `${base}.pdf`);
+  // A preview folder holds one thing at a time: a chapter, or a draft. Pages of another one are no stand-in when this one fails.
+  const kindFile = path.join(outDir, 'kind.json');
+  const kind = JSON.stringify([opts.mainFile, opts.engine, only, !!opts.draft]);
+  const another = outDir !== opts.buildDir && !(fs.existsSync(kindFile) && fs.readFileSync(kindFile, 'utf8') === kind);
+  if (another) {
+    rmrf(servedDir(outDir));
+    rmrf(pdfPath);
+    fs.writeFileSync(kindFile, kind);
+  }
   const pdfBefore = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
   const texOpts = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', opts.shellEscape ? '-shell-escape' : '-no-shell-escape'];
   if (opts.stopOnError) texOpts.push('-halt-on-error');
@@ -348,6 +357,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     for (const e of walk(opts.buildDir)) {
       if (e.type !== 'file' || !AUX.test(e.path) || /^(preamble|part-|served|tmp|texmf)/.test(e.path)) continue;
       const to = path.join(outDir, e.path);
+      // What the last run of this chapter wrote is newer than an older full compile.
+      if (!another && (fs.statSync(to, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= e.mtime) continue;
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.copyFileSync(path.join(opts.buildDir, e.path), to);
     }
@@ -359,8 +370,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     ];
     for (let pass = 0; pass < 2; pass++) {
       output += (await run(opts.engine, args)).out;
-      const text = readLog(outDir, base);
-      if (!/Rerun to get/.test(text)) break;
+      if (!numbersMoved(readLog(outDir, base))) break;
     }
   } else {
     if (opts.engine === 'lualatex' && sandboxed()) await seedLuaCache(opts, env, signal);
@@ -378,8 +388,9 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
         ...(frozen ? FROM_FORMAT.map((o) => `-latexoption=${o}`) : []),
         `-outdir=${outDir}`,
         ...(opts.stopOnError ? [] : ['-f']),
-        // The folder may hold a chapter from before, which latexmk would take for the finished draft.
-        ...(opts.draft ? ['-g', `-usepretex=${NO_PICTURES}`] : []),
+        // latexmk would take a chapter from before for the finished draft.
+        ...(another ? ['-g'] : []),
+        ...(opts.draft ? [`-usepretex=${NO_PICTURES}`] : []),
         opts.mainFile,
       ];
       const r = await run('latexmk', args, (s) => {

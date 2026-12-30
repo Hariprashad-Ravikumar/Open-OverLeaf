@@ -14,6 +14,7 @@
   "exclude": [
     "../test/browser-tex.test.ts",
     "../test/drop.test.ts",
+    "../test/local-compile.test.ts",
     "../test/local.test.ts",
     "../test/notes-local.test.ts",
     "../test/shell.test.ts",

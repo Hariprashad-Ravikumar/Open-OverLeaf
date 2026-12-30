@@ -212,6 +212,9 @@ function dedupe(entries: LogEntry[]): LogEntry[] {
   });
 }
 
+/** Whether another run would print other numbers. Packages also ask for one because of contents and bookmarks. */
+export const numbersMoved = (log: string) => /(Label|Citation)\(s\) may have changed|Table widths have changed/.test(log);
+
 /** Reads BibTeX (.blg) or Biber logs. */
 export function parseBibLog(log: string, kind: 'bibtex' | 'biber'): LogEntry[] {
   const out: LogEntry[] = [];

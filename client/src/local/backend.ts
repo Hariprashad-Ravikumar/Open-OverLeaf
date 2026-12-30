@@ -112,6 +112,8 @@ interface Build {
   read: string[];
   /** The source that the PDF was made from. Compiles from before 0.3 don't have it. */
   texts?: Record<string, string>;
+  /** What a preview shows: which chapter, and whether it has pictures. */
+  kind?: string;
 }
 /** A file copied from another project here. */
 interface Copied {
@@ -219,7 +221,11 @@ export class Backend {
   private writing: Promise<void> | null = null;
   /** What went out while an older write was still under way. */
   private overtook = new Set<string>();
-  private compiling = new Map<string, { again: boolean; running: Promise<CompileResult> }>();
+  /** For each project the compile that was asked for last, and those that have not begun. */
+  private compiling = new Map<
+    string,
+    { last: Promise<CompileResult> | null; waiting: Map<string, { opts: CompileOptions; result: Promise<CompileResult> }> }
+  >();
   private person: Person = { name: 'You' };
   private library: LocalLibrary;
   /** Told when a save fails, since the edit that caused it is long done. */
@@ -814,22 +820,30 @@ export class Backend {
   }
 
   // ---------------------------------------------------------------- compile
-  private async compile(p: Open, opts: CompileOptions): Promise<CompileResult> {
+  private compile(p: Open, opts: CompileOptions): Promise<CompileResult> {
     const id = p.meta.id;
-    const busy = this.compiling.get(id);
-    if (busy) {
-      // One more run after this one covers everything asked for in the meantime.
-      busy.again = true;
-      await busy.running.catch(() => {});
-      return this.compile(p, opts);
+    const what = opts.only || opts.draft ? 'preview' : 'whole';
+    const queue = this.compiling.get(id) ?? { last: null, waiting: new Map() };
+    this.compiling.set(id, queue);
+    // One more run after this one covers everything asked for in the meantime.
+    const next = queue.waiting.get(what);
+    if (next) {
+      next.opts = opts;
+      return next.result;
     }
-    const running = this.compileNow(p, opts);
-    this.compiling.set(id, { again: false, running });
-    try {
-      return await running;
-    } finally {
-      this.compiling.delete(id);
-    }
+    const before = queue.last;
+    const turn = { opts, result: null as unknown as Promise<CompileResult> };
+    const run = async () => {
+      if (before) {
+        await before.catch(() => {});
+        queue.waiting.delete(what);
+      }
+      return this.compileNow(p, turn.opts);
+    };
+    const result = run().finally(() => queue.last === result && this.compiling.delete(id));
+    turn.result = queue.last = result;
+    if (before) queue.waiting.set(what, turn);
+    return result;
   }
 
   private async compileNow(p: Open, opts: CompileOptions): Promise<CompileResult> {
@@ -862,7 +876,10 @@ export class Backend {
           `${opts.only} is not a chapter of ${p.meta.main}.`,
           'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
         );
-      build = this.toBuild(p, built, started, mine ? p.part : p.build, files);
+      const kind = JSON.stringify([p.meta.main, built.part, !!opts.draft]);
+      // Pages of another chapter are no stand-in when this one fails.
+      const last = !mine ? p.build : p.part?.kind === kind ? p.part : null;
+      build = { ...this.toBuild(p, built, started, last, files), kind };
       build.result.draft = !!opts.draft;
     } catch (e) {
       if (e instanceof Stopped) return this.problem(p, 'The compile was stopped.', 'Press Compile to run it again.');
