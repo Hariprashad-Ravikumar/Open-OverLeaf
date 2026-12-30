@@ -187,6 +187,7 @@ export function Reply({ projectId, version, readOnly, me, onOpen }: Props) {
         </nav>
       </aside>
       <section className="reply-main" aria-label="Answers">
+        <h1 className="visually-hidden">Reply to the reviewers</h1>
         <div className="reply-tools">
           <div className="seg small" role="group" aria-label="Which points to show">
             <button className={open ? '' : 'active'} aria-pressed={!open} onClick={() => setOpen(false)}>
@@ -301,11 +302,13 @@ export function Reply({ projectId, version, readOnly, me, onOpen }: Props) {
 function PasteLetter({ onUse }: { onUse: (points: NewPoint[]) => Promise<unknown> }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState('');
   const { points, before, ratings } = useMemo(() => splitLetter(text), [text]);
   const reviewers = reviewersOf(points.map((p, i) => ({ ...p, id: String(i) }) as ReplyPoint));
   const use = async () => {
     setBusy(true);
-    await onUse(points).catch(toastError);
+    setRefused('');
+    await onUse(points).catch((e: Error) => setRefused(e.message));
     setBusy(false);
   };
   const lines = before.split('\n').filter((l) => l.trim()).length;
@@ -367,6 +370,11 @@ function PasteLetter({ onUse }: { onUse: (points: NewPoint[]) => Promise<unknown
             </div>
           </>
         )}
+        {refused && (
+          <p className="field-error" role="alert">
+            {refused}
+          </p>
+        )}
         <button className="primary" disabled={!points.length || busy} onClick={use}>
           {busy && <Spinner size={13} />} {points.length ? `Use ${points.length === 1 ? 'this point' : `these ${points.length} points`}` : 'Use the points'}
         </button>
@@ -386,6 +394,9 @@ function useHeight(value: string) {
   }, [value]);
   return ref;
 }
+
+/** Something in a card went away, and the focus with it. The card itself takes it. */
+const toCard = (id: string) => setTimeout(() => document.getElementById(`point-${id}`)?.focus({ preventScroll: true }), 0);
 
 /** Runs a deletion and offers to take it back. */
 async function removed(desk: ReplyDesk, ids: string[], deleting: Promise<unknown>, says: string) {
@@ -446,6 +457,16 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
     (cards[at + 1] ?? cards[at - 1])?.focus();
     await removed(desk, [point.id], desk.remove(point.id), `${name} deleted`);
   };
+  const joinUp = async () => {
+    const above = document.getElementById(`point-${point.id}`)?.previousElementSibling?.id.replace(/^point-/, '');
+    await desk.send(point.id);
+    try {
+      await desk.merge(point.id);
+      if (above) toCard(above);
+    } catch (e) {
+      toastError(e);
+    }
+  };
   const rename = async () => {
     const label = await askText({
       title: 'Number of this point',
@@ -499,7 +520,7 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
                   <Icon name="edit" /> Edit or split the text
                 </button>
                 {!first && (
-                  <button onClick={() => (close(), flush(), act(desk.merge(point.id)))}>
+                  <button onClick={() => (close(), void joinUp())}>
                     <Icon name="arrowUp" /> Join to the point above
                   </button>
                 )}
@@ -514,7 +535,7 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
           </Menu>
         )}
       </header>
-      {editing ? <EditText point={point} desk={desk} onClose={() => setEditing(false)} /> : <blockquote>{point.text}</blockquote>}
+      {editing ? <EditText point={point} desk={desk} onClose={() => (setEditing(false), toCard(point.id))} /> : <blockquote>{point.text}</blockquote>}
 
       {mine !== undefined ? (
         <div className="point-clash" role="alert">
@@ -560,7 +581,7 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
                   className="icon-btn tiny"
                   aria-label={`Remove the link to ${place(l)}`}
                   title="Remove"
-                  onClick={() => setLinks(point.links.filter((x) => x !== l))}
+                  onClick={() => (setLinks(point.links.filter((x) => x !== l)), toCard(point.id))}
                 >
                   <Icon name="close" size={12} />
                 </button>
@@ -594,6 +615,7 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
 /** The reviewer's own words, to correct them or to cut a point in two. */
 function EditText({ point, desk, onClose }: { point: ReplyPoint; desk: ReplyDesk; onClose: () => void }) {
   const [text, setText] = useState(point.text);
+  const [refused, setRefused] = useState('');
   const box = useHeight(text);
   const run = async (split: boolean) => {
     // The server cuts spaces off the front, which moves everything behind them.
@@ -603,12 +625,17 @@ function EditText({ point, desk, onClose }: { point: ReplyPoint; desk: ReplyDesk
       if (split) await desk.split(point.id, at);
       onClose();
     } catch (e) {
-      toastError(e);
+      setRefused((e as Error).message);
     }
   };
   return (
     <div className="point-edit">
       <textarea autoFocus ref={box} value={text} onChange={(e) => setText(e.target.value)} aria-label="Text of the reviewer" />
+      {refused && (
+        <p className="field-error" role="alert">
+          {refused}
+        </p>
+      )}
       <div className="row">
         <button className="small primary" disabled={!text.trim()} onClick={() => void run(false)}>
           Save the text

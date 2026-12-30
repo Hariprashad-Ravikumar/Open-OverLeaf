@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { get, post } from '../../api';
 import { Icon, Spinner, toastError } from '../../components/ui';
 import { isPaperId } from '../../../../shared/references';
-import { AddTo, Empty, Failed, PaperRow, saveToLibrary, useAdd, useRefs } from './shared';
+import { AddTo, count, Empty, Failed, PaperRow, saveToLibrary, useAdd, useRefs } from './shared';
 
 interface Paper {
   id: string;
@@ -101,7 +101,7 @@ export function FindPapers() {
       {canAdd && (one || !!list?.length) && <AddTo />}
       {error && <Failed message={error} onRetry={() => void search()} />}
       {searching && (
-        <p className="muted refs-wait">
+        <p className="muted refs-wait" role="status">
           <Spinner /> {source === 'arxiv' && !isPaperId(words) ? 'Asking arXiv. It allows one search every 3 seconds.' : 'Searching'}
         </p>
       )}
@@ -115,6 +115,10 @@ export function FindPapers() {
           <p>Try fewer words, or search {source === 'arxiv' ? 'Crossref' : 'arXiv'}.</p>
         </Empty>
       )}
+      {/* What came back, for someone who does not see the list appear. */}
+      <p className="visually-hidden" role="status">
+        {!searching && (one ? `Found ${one.title}` : list?.length ? `${count(list.length, 'paper')} found` : '')}
+      </p>
       {one && (
         <div className="refs-one">
           <b>{one.title}</b>
@@ -123,6 +127,7 @@ export function FindPapers() {
           </div>
           <pre className="refs-code">{one.bibtex}</pre>
           <Actions
+            of={one.title}
             canAdd={canAdd}
             busy={busy}
             onAdd={(cite) => void add({ bibtex: one.bibtex }, cite)}
@@ -139,6 +144,7 @@ export function FindPapers() {
             tag={p.retracted && <span className="tag refs-gone">Retracted</span>}
           >
             <Actions
+              of={p.title}
               canAdd={canAdd}
               busy={picked === p.id || busy}
               onAdd={(cite) => void take(p, (bibtex) => add({ bibtex }, cite))}
@@ -151,18 +157,19 @@ export function FindPapers() {
   );
 }
 
-function Actions({ canAdd, busy, onAdd, onSave }: { canAdd: boolean; busy: boolean; onAdd: (cite: boolean) => void; onSave: () => void }) {
+/** `of` is the title of the paper, since every row has the same buttons. */
+function Actions({ of, canAdd, busy, onAdd, onSave }: { of: string; canAdd: boolean; busy: boolean; onAdd: (cite: boolean) => void; onSave: () => void }) {
   return (
     <div className="refs-actions">
       {canAdd && (
         <>
-          <button className="small" disabled={busy} onClick={() => onAdd(true)}>
+          <button className="small" disabled={busy} onClick={() => onAdd(true)} aria-label={`Add and cite ${of}`}>
             Add and cite
           </button>
-          <button className="small" disabled={busy} onClick={() => onAdd(false)}>
+          <button className="small" disabled={busy} onClick={() => onAdd(false)} aria-label={`Add to references: ${of}`}>
             Add to references
           </button>
-          <button className="small" disabled={busy} onClick={onSave}>
+          <button className="small" disabled={busy} onClick={onSave} aria-label={`Save to your library: ${of}`}>
             Save to your library
           </button>
         </>

@@ -24,6 +24,7 @@ export function Check() {
   const [busy, setBusy] = useState('');
   const [checking, setChecking] = useState(false);
   const alive = useRef(true);
+  const sum = useRef<HTMLDivElement>(null);
   const base = `/api/projects/${projectId}/refs`;
   const canFix = role !== 'viewer';
 
@@ -82,6 +83,7 @@ export function Check() {
   };
 
   const fix = async (list: RefFinding[], ask?: string) => {
+    const after = document.activeElement?.closest('.refs-finding')?.nextElementSibling?.querySelector('code')?.textContent;
     if (
       ask &&
       !(await askFirst({
@@ -102,13 +104,19 @@ export function Check() {
     } finally {
       await check();
       setBusy('');
+      // The button that was pressed is gone, so the focus goes to the finding that was below it, or to the top.
+      setTimeout(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const next = [...document.querySelectorAll<HTMLElement>('.refs-finding')].find((f) => after && f.querySelector('code')?.textContent === after);
+        (next?.querySelector<HTMLElement>('button') ?? sum.current)?.focus();
+      }, 0);
     }
   };
 
   if (error && !report) return <Failed message={error} onRetry={() => void check()} />;
   if (!report)
     return (
-      <p className="muted refs-wait">
+      <p className="muted refs-wait" role="status">
         <Spinner /> Checking the references
       </p>
     );
@@ -122,8 +130,8 @@ export function Check() {
   const looks = report.findings.filter((f) => f.level === 'advice').length;
   return (
     <>
-      <div className="refs-sum">
-        <div>
+      <div className="refs-sum" ref={sum} tabIndex={-1}>
+        <div role="status">
           <b>{problems ? `${count(problems, 'thing')} to fix` : 'No problems found'}</b>
           <span className="muted small">
             {count(report.entries, 'entry', 'entries')}, {report.cited} cited{looks ? `, ${looks} worth a look` : ''}

@@ -119,12 +119,15 @@ function Page({ item, mark }: { item: MoveItem; mark?: string }) {
   );
 }
 
+/** The button goes away once it is pressed, so its row keeps the focus. */
+const toRow = (e: React.MouseEvent) => e.currentTarget.closest('li')?.focus();
+
 function Row({ item, run }: { item: MoveItem; run: MoveRun }) {
   const v = item.verdict;
   const look = item.state === 'failed' ? 'bad' : item.state === 'done' ? (v?.kind ?? 'ok') : item.state;
   const icon = ({ ok: 'check', partly: 'info', bad: 'alert', skipped: 'copy' } as Record<string, string>)[look];
   return (
-    <li className={`move-row ${look}`}>
+    <li className={`move-row ${look}`} tabIndex={-1}>
       <Page item={item} mark={icon} />
       <div className="move-what">
         {item.id ? (
@@ -141,12 +144,12 @@ function Row({ item, run }: { item: MoveItem; run: MoveRun }) {
         {v?.todo && <span className="move-todo">{v.todo}</span>}
       </div>
       {item.state === 'skipped' && item.before !== undefined && (
-        <button className="small" onClick={() => run.bringAgain([item])} aria-label={`Bring ${item.name} over again`}>
+        <button className="small" onClick={(e) => (toRow(e), run.bringAgain([item]))} aria-label={`Bring it again: ${item.name}`}>
           Bring it again
         </button>
       )}
       {run.canRetry(item) && (
-        <button className="small" onClick={() => run.retry(item)}>
+        <button className="small" onClick={(e) => (toRow(e), run.retry(item))} aria-label={`Try again: ${item.name}`}>
           Try again
         </button>
       )}

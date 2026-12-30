@@ -110,7 +110,7 @@ export function Links() {
     <>
       {error && <Failed message={error} onRetry={() => void load()} />}
       {!list && !error && (
-        <p className="muted refs-wait">
+        <p className="muted refs-wait" role="status">
           <Spinner /> Looking for linked libraries
         </p>
       )}

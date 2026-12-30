@@ -52,7 +52,9 @@ export function YourLibrary() {
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Author, title, year or journal" aria-label="Search your library" />
       </div>
       <div className="refs-bar">
-        <span className="muted small">{answer ? count(total, 'entry', 'entries') : ''}</span>
+        <span className="muted small" role="status">
+          {answer ? `${query && answer.entries.length < total ? `${answer.entries.length} of ` : ''}${count(total, 'entry', 'entries')}` : ''}
+        </span>
         <span className="spacer" />
         {total > 0 && (
           <a className="small" href="/api/library.bib" download="library.bib">
@@ -66,7 +68,7 @@ export function YourLibrary() {
       {adding && <AddEntries onDone={(changed) => (setAdding(false), changed && again())} />}
       {error && <Failed message={error} onRetry={again} />}
       {!answer && !error && (
-        <p className="muted refs-wait">
+        <p className="muted refs-wait" role="status">
           <Spinner /> Opening your library
         </p>
       )}
