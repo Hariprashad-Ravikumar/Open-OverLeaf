@@ -42,7 +42,9 @@ export function SubmitView({ projectId, readOnly, me, onOpen, onGo, start, reply
             data-region-start={part === 'check' || undefined}
             onClick={() => go('check')}
           >
-            Check <span className="rest">the paper</span>
+            <span>
+              Check <span className="rest">the paper</span>
+            </span>
           </button>
           <button
             className={part === 'claims' ? 'active' : ''}
@@ -58,7 +60,9 @@ export function SubmitView({ projectId, readOnly, me, onOpen, onGo, start, reply
             data-region-start={part === 'reply' || undefined}
             onClick={() => go('reply')}
           >
-            Reply <span className="rest">to reviewers</span>
+            <span>
+              Reply <span className="rest">to reviewers</span>
+            </span>
           </button>
         </div>
       </div>

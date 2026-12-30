@@ -57,8 +57,12 @@ after(async () => {
 });
 
 const openClaims = async () => {
-  page.w.dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
-  page.type(await page.until(() => page.$('.palette input'), 'the command box'), '>compare the num');
+  // The keys work a moment after the screen is there.
+  const box = () => {
+    if (!page.$('.palette input')) page.w.dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+    return page.$('.palette input');
+  };
+  page.type(await page.until(box, 'the command box'), '>compare the num');
   await page.until(() => page.byText('.palette-item[aria-selected="true"]', /Compare the numbers/), 'the command');
   page.$('.palette input').dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   await page.until(() => page.$('.claims h1'), 'the comparison');
