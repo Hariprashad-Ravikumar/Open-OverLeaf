@@ -1,6 +1,6 @@
 import { flowOf, indexOf, locate, macrosIn, offsetOf, readable, spotOf, wordsAt, foldText, type Facts, type Flow, type Index } from './pagetext.js';
 import { outlineOf, type OutlineEntry } from './outline.js';
-import { closest, passageAt, type Passage } from './passage.js';
+import { passageAt, type Passage } from './passage.js';
 import { cleanRelPath } from './paths.js';
 import { HttpError } from './errors.js';
 import { numbersOf } from './project.js';
@@ -90,15 +90,26 @@ export function pointed(q: Record<string, unknown>): Pointed | null {
   return { page, x, y, ...said };
 }
 
-/** Where the text of a paragraph that somebody rewrote stands now. */
-export function placeOld(now: string | null, file: string, body: Record<string, unknown>): number {
+/**
+ * Where the text of a paragraph that somebody rewrote stands now. `place` finds the anchor that came with
+ * it, which stays on its paragraph while others type. The same words somewhere else are another paragraph.
+ */
+export function placeOld(
+  now: string | null,
+  file: string,
+  body: Record<string, unknown>,
+  version: (text: string) => string,
+  place: (anchor: string) => { from: number } | null,
+): number {
   const { old, text } = body;
   if (typeof old !== 'string' || !old || typeof text !== 'string') throw new HttpError(400, 'The old or the new text is missing');
   if (Math.max(old.length, text.length) > 200_000) throw new HttpError(413, 'That is too long for one paragraph. Change it in Write.');
   if (now === null) throw new HttpError(404, `There is no ${file} in this project any more`);
-  const near = number(body.from);
-  const at = closest(now, old, near && Number.isFinite(near) ? near : 0);
-  if (at < 0)
+  const held = typeof body.anchor === 'string' && body.anchor.length < 4000 ? place(body.anchor) : null;
+  // Without an anchor only a file that nobody touched, or the very same place in it, will do.
+  const same = held || body.version === undefined || body.version === version(now);
+  const at = held?.from ?? number(body.from) ?? 0;
+  if (!same || !(at >= 0) || !now.startsWith(old, at))
     throw new HttpError(409, 'Someone changed this paragraph while you were writing. Copy your text, open the paragraph again and put your change in.');
   return at;
 }

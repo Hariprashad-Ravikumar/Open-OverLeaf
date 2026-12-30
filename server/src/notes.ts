@@ -219,13 +219,19 @@ export class Notes {
     const paper = await this.paper(id);
     const p = paper.passage(at);
     if (!p) throw new HttpError(404, 'The source of this place was not found. Compile again, or open the text in Write.');
-    return { ...p, version: version(this.core.docs.readText(id, p.file) ?? '') };
+    return { ...p, ...this.stand(id, p.file, p.from, p.to) };
+  }
+
+  /** What a paragraph is known by when somebody saves it later: its place, which moves with the text, and the file as it is now. */
+  private stand(id: string, file: string, from: number, to: number) {
+    return { version: version(this.core.docs.readText(id, file) ?? ''), anchor: anchorAt(this.core.docs.open(id, file).ydoc, from, to) };
   }
 
   /** Puts another text in place of a paragraph: a few words at a time, and as suggestions for whoever may only suggest. */
   async rewrite(id: string, user: UserRow, role: Role, body: Record<string, unknown>) {
     const file = cleanRelPath(body.file);
-    const find = () => placeOld(isTextPath(file) ? this.core.docs.readText(id, file) : null, file, body);
+    const now = () => (isTextPath(file) ? this.core.docs.readText(id, file) : null);
+    const find = () => placeOld(now(), file, body, version, (anchor) => readAnchor(this.core.docs.open(id, file).ydoc, anchor));
     let at = find();
     let suggested = role === 'reviewer' || !!this.core.project(id).track_all || !!body.suggest;
     const { old, text } = body as { old: string; text: string };
@@ -236,8 +242,8 @@ export class Notes {
       }
       suggested = this.core.editFiles(id, user, role, new Map([[file, wordEdits(old, text, at)]]), !!body.suggest);
     }
-    const now = this.core.docs.readText(id, file) ?? '';
-    return { file, line: lineAt(now, at), from: at, to: at + text.length, text, version: version(now), suggested };
+    const to = at + text.length;
+    return { file, line: lineAt(now() ?? '', at), from: at, to, text, ...this.stand(id, file, at, to), suggested };
   }
 
   // ---------------------------------------------------------------- "I have read it"

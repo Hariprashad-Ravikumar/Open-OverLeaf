@@ -199,6 +199,25 @@ test('an editor changes the text itself, also when it moved, with a point in the
   await assert.rejects(paragraph(editor, {}), status(400));
 });
 
+test('a paragraph with the same words somewhere else is never taken for the one that was open', async () => {
+  const twins = `\\documentclass{article}\n\\begin{document}\n\\section{A}\nWe thank the referee.\n\n\\section{B}\nWe thank the referee.\n\\end{document}\n`;
+  await put('twins.tex', twins);
+  const open = (line: number) => paragraph(editor, { file: 'twins.tex', line });
+  const save = (p: any, text: string) => editor.call('POST', url('/paragraph'), { ...p, old: p.text, text });
+  const [a, b] = [await open(4), await open(7)];
+  await put('twins.tex', twins.replace('We thank', 'We warmly thank'));
+  // The first one is not there any more, and the second is somebody else's.
+  await assert.rejects(save(a, 'We thank reviewer 1.'), (e: any) => status(409)(e) && /changed this paragraph/.test(e.data.error));
+  await assert.rejects(save({ ...a, anchor: undefined }, 'We thank reviewer 1.'), status(409));
+  await assert.rejects(save({ ...a, anchor: '{"from":1}' }, 'We thank reviewer 1.'), status(409));
+  // The second one moved, and is still itself.
+  const saved = await save(b, 'We thank reviewer 2.');
+  assert.equal(await source('twins.tex'), twins.replace('We thank', 'We warmly thank').replace('B}\nWe thank the referee', 'B}\nWe thank reviewer 2'));
+  const next = await save(saved, 'We thank reviewer 3.');
+  assert.equal(next.line, 7);
+  await ada.call('DELETE', url('/files?path=twins.tex'));
+});
+
 test('"I have read it" reaches the owner with the number of new remarks', async () => {
   const first = await guest.call<Finished>('POST', url('/finished'), { body: 'Nearly there.' });
   assert.ok(first.remarks >= 5, String(first.remarks));

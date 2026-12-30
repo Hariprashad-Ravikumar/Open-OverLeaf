@@ -1016,7 +1016,11 @@ export class Backend {
   private async notes(p: Open, method: string, rest: string, q: URLSearchParams, json: Record<string, unknown>): Promise<unknown> {
     const id = p.meta.id;
     const paper = await this.paper(p);
-    const version = (file: string) => blobName(this.text(p, file) ?? '');
+    /** What a paragraph is known by when it is saved later. */
+    const stand = async (file: string, from: number, to: number) => ({
+      version: blobName(this.text(p, file) ?? ''),
+      anchor: anchorAt(await this.doc(id, file), from, to),
+    });
     switch (`${method} ${rest}`) {
       case 'GET /outline':
         return paper.outline(p.meta.main);
@@ -1044,23 +1048,24 @@ export class Backend {
         if (!at) throw new HttpError(400, 'Say which place: a page with x and y, or a file with a line');
         const passage = paper.passage(at);
         if (!passage) throw new HttpError(404, 'The source of this place was not found. Compile again, or open the text in Write.');
-        return { ...passage, version: version(passage.file) };
+        return { ...passage, ...(await stand(passage.file, passage.from, passage.to)) };
       }
       case 'POST /paragraph': {
         const file = cleanRelPath(json.file);
-        const find = () => placeOld(isTextPath(file) ? this.text(p, file) : null, file, json);
+        const held = isTextPath(file) && p.files.has(file) ? await this.doc(id, file) : null;
+        const find = () => placeOld(held && this.text(p, file), file, json, blobName, (anchor) => readAnchor(held!, anchor));
         if (p.links.some((l) => l.path === file)) throw new HttpError(409, COPY_NOTE);
         let at = find();
         const suggested = p.meta.trackAll || !!json.suggest;
         const { old, text } = json as { old: string; text: string };
         if (text !== old) {
           if (!suggested) await this.snapshot(p, `Before a change in ${file}`);
-          await this.doc(id, file);
           at = find();
           await this.change(p, file, wordEdits(old, text, at), suggested);
           this.emit(id, { type: 'tree' });
         }
-        return { file, line: lineAt(this.text(p, file) ?? '', at), from: at, to: at + text.length, text, version: version(file), suggested };
+        const to = at + text.length;
+        return { file, line: lineAt(this.text(p, file) ?? '', at), from: at, to, text, ...(await stand(file, at, to)), suggested };
       }
       // Nobody else reads a paper that stays in this browser.
       case 'GET /finished':

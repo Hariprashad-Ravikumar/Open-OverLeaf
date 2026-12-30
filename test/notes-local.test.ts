@@ -93,6 +93,13 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   assert.deepEqual((await notes()).map((n) => [n.kind, n.deleted, n.inserted]).at(-1), ['suggestion', 'tiny', 'little']);
   assert.deepEqual(await call('GET', `${p}/finished`), []);
 
+  // Two paragraphs with the same words, and the open one changes meanwhile.
+  await call('POST', `${p}/files`, { path: 'twins.tex', content: 'A\n\nThank you.\n\nB\n\nThank you.\n' });
+  const [a, z] = [await call('GET', `${p}/paragraph?file=twins.tex&line=3`), await call('GET', `${p}/paragraph?file=twins.tex&line=7`)];
+  await call('POST', `${p}/paragraph`, { ...a, old: a.text, text: 'Many thanks.' });
+  await assert.rejects(call('POST', `${p}/paragraph`, { ...a, old: a.text, text: 'Thanks.' }), (e: any) => e.status === 409);
+  assert.equal((await call('POST', `${p}/paragraph`, { ...z, old: z.text, text: 'Thanks, B.' })).line, 7);
+
   await call('POST', `${p}/compile`, {});
   const md = await call<FileAnswer>('GET', `${p}/notes.md`);
   assert.match(String(md.data), /3 remarks|2 remarks and 1 suggestion/);
