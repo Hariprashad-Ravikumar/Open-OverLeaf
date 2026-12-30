@@ -723,7 +723,7 @@ export function grouped<T extends { kind: RefKind; level: RefFinding['level'] }>
 }
 
 export function reportText(report: RefReport): string {
-  const out = [`References: ${report.entries} entries, ${report.cited} cited`];
+  const out = [`References: ${report.entries} ${report.entries === 1 ? 'entry' : 'entries'}, ${report.cited} cited`];
   if (report.skipped.length) out.push(`Left out, because the paper does not load it: ${report.skipped.join(', ')}`);
   for (const [kind, list] of grouped(report.findings)) {
     out.push('', `${KINDS[kind]} (${list.length})`);

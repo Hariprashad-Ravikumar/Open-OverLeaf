@@ -178,7 +178,7 @@ export function Check() {
 function Online({ online, busy, onPress }: { online: LookupProgress | null; busy: boolean; onPress: (stop: boolean) => void }) {
   if (online?.running)
     return (
-      <div className="refs-online" role="status">
+      <div className="refs-online">
         <progress max={Math.max(1, online.total)} value={online.done} aria-label="Entries looked up" />
         <div className="refs-bar">
           <span className="small">
