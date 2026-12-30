@@ -567,7 +567,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     projectId,
     file,
     tree,
-    version: `${treeVersion} ${c.pdf?.build}`,
+    // What co-authors wrote in the other files counts again each time that the list opens.
+    version: `${treeVersion} ${panel === 'writing'}`,
     prefs: prefs.prose ?? NO_PROSE,
     setPrefs: (prose) => setPrefs((p) => ({ ...p, prose })),
     editor,

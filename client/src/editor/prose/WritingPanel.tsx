@@ -89,9 +89,10 @@ export function WritingPanel({ prose, file, ed, onClose }: { prose: Prose; file:
       );
     if (state.stage === 'loading')
       return (
-        <div className="writing-start" role="status">
+        <div className="writing-start">
           <p>
-            <Spinner /> Getting the writing checker{state.fetched ? `, ${Math.round(state.fetched * 100)} percent` : ''}. It is {SIZE} and comes only once.
+            <Spinner /> <span role="status">Getting the writing checker, {SIZE}. It comes only once.</span>
+            {!!state.fetched && <span aria-hidden> {Math.round(state.fetched * 100)} percent</span>}
           </p>
         </div>
       );
@@ -110,7 +111,7 @@ export function WritingPanel({ prose, file, ed, onClose }: { prose: Prose; file:
               </button>
             ))}
           </div>
-          <span className="muted small" role="status">
+          <span className="muted small">
             {reading ? (
               <>
                 <Spinner size={11} /> Reading, {Math.round(state.done * 100)} percent

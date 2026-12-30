@@ -247,6 +247,11 @@ interface File {
 }
 /** Paragraphs whose answer is kept. */
 const KEPT = 8000;
+/** The share of the small words that English can't do without. Harper's guess is thrown off by many names and symbols. */
+const smallWords = (s: string) => {
+  const words = s.toLowerCase().match(/\p{L}+/gu) ?? [];
+  return words.filter((w) => /^(the|of|and|is|are|to|in|that|we|with|for|by|this|it|as|on|be|was|from|which|an|can)$/.test(w)).length / (words.length || 1);
+};
 /** Letters of which the language is guessed. */
 const GUESS = 2000;
 
@@ -391,7 +396,7 @@ export class Desk {
           .map(([, f]) => f.prose.text.replaceAll(HOLE, ''))
           .join('\n')
           .slice(0, GUESS);
-        this.english = sample.length < 200 || (await this.linter!.isLikelyEnglish(sample));
+        this.english = sample.length < 200 || smallWords(sample) > 0.2 || (await this.linter!.isLikelyEnglish(sample));
         this.tell({ type: 'english', yes: this.english });
       }
       if (!this.english) return;
