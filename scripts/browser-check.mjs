@@ -113,6 +113,62 @@ await step('the submission check compiles from scratch', async () => {
   await page.locator('[data-mode=write]').click();
   await page.waitForSelector('.cm-content');
 });
+/** A PDF of one page with this line on it. */
+const onePage = (line) => {
+  const parts = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 400]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>',
+    null,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+  ];
+  const text = `BT /F 10 Tf 20 300 Td 14 TL ${line
+    .match(/.{1,90}(?: |$)/g)
+    .map((l) => `(${l.replace(/[()\\]/g, '\\$&')}) Tj T*`)
+    .join(' ')} ET`;
+  parts[3] = `<</Length ${text.length}>>\nstream\n${text}\nendstream`;
+  let out = '%PDF-1.4\n';
+  const at = parts.map((p, i) => {
+    const from = out.length;
+    out += `${i + 1} 0 obj\n${p}\nendobj\n`;
+    return from;
+  });
+  const xref = out.length;
+  return Buffer.from(
+    `${out}xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`,
+    'latin1',
+  );
+};
+await step('the numbers of a paper are compared, and nothing leaves the page', async () => {
+  const outside = [];
+  const note = (r) => !r.url().startsWith(`http://localhost:${port}/`) && !/^(blob|data):/.test(r.url()) && outside.push(r.url());
+  page.on('request', note);
+  const before = await page.evaluate(() => window.__oolView.state.doc.toString());
+  await type('\\end{abstract}', ' We find $x = 1.246(11)$. ');
+  await type('Written without', 'The fit gives $x = 1.246(28)$. Others had $m = 3.251(18)$~kg~\\cite{planted}. ');
+  await page.locator('[data-mode=submit]').click();
+  await page.locator('.submit-parts button', { hasText: 'Claims' }).click();
+  await page.locator('.claim.problem', { hasText: 'The abstract gives 1.246(11). The text gives 1.246(28), with another error.' }).waitFor();
+  const row = page.locator('.cited-row', { hasText: 'planted' });
+  await row.getByText('Needs a PDF').waitFor();
+  await row.locator('input[type=file]').setInputFiles({
+    name: 'cited.pdf',
+    mimeType: 'application/pdf',
+    buffer: onePage(`${'Some words about the samples and the scale. '.repeat(8)}The mass of the sample is 3.251(81) kg in the end.`),
+  });
+  await page.locator('.claim', { hasText: 'You write 3.251(18) kg' }).waitFor({ timeout: 30_000 });
+  await row.getByText('Read from your PDF').waitFor();
+  await picture('claims');
+  assert.deepEqual(outside, []);
+  page.off('request', note);
+  await page.locator('.claim.problem .link').first().click();
+  await page.waitForFunction(() => window.__oolView);
+  await page.evaluate((text) => {
+    const v = window.__oolView;
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+  }, before);
+  await compiled();
+});
 await step('the source and the PDF can be downloaded', async () => {
   await page.locator('.project-title').click();
   for (const [label, name] of [
