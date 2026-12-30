@@ -257,6 +257,7 @@
   font-weight: 500;
   color: var(--ink-3);
   padding: 9px 14px;
+  white-space: nowrap;
 }
 .project-table td {
   padding: 8px 14px;

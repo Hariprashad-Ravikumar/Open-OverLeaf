@@ -73,6 +73,10 @@
   max-height: 42%;
   border-bottom: 1px solid var(--line);
 }
+.ed.phone .editor-foot,
+.ed.phone .palette-item kbd {
+  display: none;
+}
 .ed.phone .cm-content {
   font-size: 15px;
 }
@@ -190,6 +194,12 @@
   .icon-btn {
     min-width: 36px;
     min-height: 36px;
+  }
+  .palette kbd {
+    display: none;
+  }
+  .tree-row .main-badge {
+    margin-right: 34px;
   }
   .tree-row,
   .outline-item {
