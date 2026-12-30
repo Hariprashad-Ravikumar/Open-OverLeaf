@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import type { NoteBox } from '../notes/model';
 import { under, type PageSize } from './geometry';
@@ -28,8 +28,8 @@ export interface Met {
 interface Props {
   doc: pdfjs.PDFDocumentProxy;
   num: number;
-  /** How many pages there are. */
-  count: number;
+  /** "Page 4 of 9", for people who hear the paper. */
+  name: string;
   size: PageSize;
   scale: number;
   root: RefObject<HTMLDivElement | null>;
@@ -81,8 +81,9 @@ function useHeard(doc: pdfjs.PDFDocumentProxy, num: number, needed: boolean): st
 }
 
 /** One page. It is drawn when it comes near the screen. */
-export function Page({ doc, num, count, size, scale, root, flash, find, active, onDrawn, onDoubleClick, onPoint, onLink, over, onLaid }: Props) {
+export function Page({ doc, num, name, size, scale, root, flash, find, active, onDrawn, onDoubleClick, onPoint, onLink, over, onLaid }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const heading = useId();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -193,8 +194,9 @@ export function Page({ doc, num, count, size, scale, root, flash, find, active, 
   return (
     <div
       className="pdf-page"
-      role="region"
-      aria-label={`Page ${num} of ${count}`}
+      role="group"
+      aria-labelledby={heading}
+      tabIndex={-1}
       data-page={num}
       ref={ref}
       style={{ width: size.width * scale, height: size.height * scale, ['--total-scale-factor' as string]: scale }}
@@ -206,6 +208,9 @@ export function Page({ doc, num, count, size, scale, root, flash, find, active, 
       }}
       onMouseMove={links.length ? onMove : undefined}
     >
+      <h2 id={heading} className="visually-hidden">
+        {name}
+      </h2>
       <canvas ref={canvasRef} style={{ width: size.width * scale, height: size.height * scale }} />
       <div className="textLayer" ref={textRef} />
       {heard && <div className="visually-hidden">{heard}</div>}

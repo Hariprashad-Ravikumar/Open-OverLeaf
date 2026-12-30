@@ -7,15 +7,19 @@ import { anchorAt, anchorsIn, readAnchor } from '../../shared/anchor.js';
 import { HttpError } from '../../shared/errors.js';
 import {
   kept,
+  keptSpot,
+  pagesOld,
   placeOld,
   pointed,
   lineAt,
+  newText,
   placing,
   Paper,
   type Finished,
   type Message,
   type Note,
   type NotesAnswer,
+  type PagesAge,
   type PaperBuild,
   type Placed,
   type Pointed,
@@ -25,13 +29,14 @@ import { filesInOrder, type OutlineEntry } from '../../shared/outline.js';
 import { mentionedIn, keepMentions } from '../../shared/people.js';
 import { reading, type Sync } from '../../shared/synctex.js';
 import { listChanges, wordEdits, type Change } from '../../shared/tracking.js';
-import { madeFile, type Made } from './compile.js';
+import { filesRead, madeFile, type Made } from './compile.js';
 import type { DB, Role, UserRow } from './db.js';
 import { rmrf } from './fsutil.js';
 import { annotate, type AnnotateInput } from './notespdf.js';
 import { KeyedMutex } from './mutex.js';
 import { newId } from './security.js';
-import { colorFor } from './events.js';
+import { colorIn } from './colors.js';
+import { versionAt } from './git.js';
 import { inTurns, pause } from './turns.js';
 import { cleanRelPath, isTextPath } from './paths.js';
 import type { Workspace } from './service.js';
@@ -147,7 +152,7 @@ export class Notes {
   private messages(id: string, resolved: boolean, thread?: string): Message[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.thread_id AS threadId, c.file, c.quote, c.body, c.created_at AS createdAt, c.resolved, c.source,
+        `SELECT c.id, c.thread_id AS threadId, c.file, c.quote, c.body, c.created_at AS createdAt, c.resolved, c.source, c.spot,
                 iif(c.author IS NULL, u.id, '') AS userId, coalesce(c.author, u.name) AS userName
          FROM comments c JOIN users u ON u.id = c.user_id
          WHERE c.project_id = ? AND (? OR c.resolved = 0) AND (? IS NULL OR c.thread_id = ?) ORDER BY c.created_at, c.rowid`,
@@ -197,7 +202,7 @@ export class Notes {
       changes,
       since,
       me,
-      color: colorFor,
+      color: (user) => colorIn(this.core.db, id, user),
       order: filesInOrder(this.core.project(id).main_file, (rel) => this.core.docs.readText(id, rel)),
       anchor: (thread) => {
         const row = anchors.get(id, thread) as { file: string; anchor: string } | undefined;
@@ -238,7 +243,8 @@ export class Notes {
         const doc = this.core.docs.open(id, found.file).ydoc;
         const place = { file: found.file, anchor: anchorAt(doc, found.from, found.to), quote: quote || paper.place(found.file, found.from, found.to).quote };
         ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, ...place }));
-        this.db.prepare('UPDATE comments SET source = ? WHERE id = ?').run(kept(paper.source(found.file, found.from, found.to)), thread);
+        const spot = keptSpot(at, paper.boxes(found.file, found.from, found.to));
+        this.db.prepare('UPDATE comments SET source = ?, spot = ? WHERE id = ?').run(kept(paper.source(found.file, found.from, found.to)), spot, thread);
       } else {
         if (at?.file !== undefined) throw new HttpError(404, `There is no ${at.file} in this project`);
         // Nobody loses what they wrote because the page came from somewhere else than the source.
@@ -247,6 +253,43 @@ export class Notes {
       const { placed } = await this.placed(id, { all: true, thread });
       return { note: placed[0].note, exact: found ? found.exact && !found.part : !at, ...(found?.part && { part: true }) };
     });
+  }
+
+  // ---------------------------------------------------------------- how old the pages are
+  /** When the pages that people see were made, and whether the text is another one by now. */
+  async pages(id: string): Promise<PagesAge> {
+    return this.turns.get(id).run(async () => {
+      const { build } = await this.paper(id);
+      const { main_file } = this.core.project(id);
+      const pdf = fs.statSync(this.core.pdfPath(id), { throwIfNoEntry: false });
+      if (!pdf) return { at: null, old: false };
+      const began = (b: string) => parseInt(b.split('-')[0], 36);
+      // Pages from before 0.3 don't say what they were made from.
+      const at = build ? began(build.id) : pdf.mtimeMs;
+      const last = this.core.lastResult(id);
+      const since = Math.max(at, last?.pdf && last.status !== 'error' ? began(last.buildId) : 0);
+      const read = new Set(filesRead(this.core.dir(id), this.core.buildDir(id), main_file));
+      const files = this.core.tree(id).filter((e) => e.type === 'file');
+      return { at, old: pagesOld(build?.texts ?? {}, read, (f) => (isTextPath(f) ? this.core.docs.readText(id, f) : null), files, since) };
+    });
+  }
+
+  /** Where some words of a file stand on the pages now. Null when they are no longer there. */
+  async place(id: string, query: Record<string, unknown>) {
+    const at = pointed({ file: query.file, quote: query.quote });
+    if (!at?.quote?.trim()) throw new HttpError(400, 'Say which words, and in which file');
+    return this.turns.get(id).run(async () => (await this.toFind(id, at)).placeOfWords(at.file!, at.quote!));
+  }
+
+  /** The version that someone read last, if the text has changed since: when they said they were done, or else at the time they give. */
+  async since(id: string, user: UserRow, asked: unknown): Promise<{ version: string; at: number } | null> {
+    const done = this.db.prepare('SELECT at, version FROM finished WHERE project_id = ? AND user_id = ?').get(id, user.id) as
+      { at: number; version: string | null } | undefined;
+    const at = done?.at ?? (Number(asked) || 0);
+    if (!at) return null;
+    const version = done?.version ?? (await versionAt(this.core.dir(id), at));
+    const changed = version ? await this.core.changedSince(id, version).catch(() => []) : [];
+    return changed.length ? { version: version!, at } : null;
   }
 
   // ---------------------------------------------------------------- the source of a paragraph
@@ -272,7 +315,8 @@ export class Notes {
     const find = () => placeOld(now(), file, body, version, (anchor) => readAnchor(this.core.docs.open(id, file).ydoc, anchor));
     let at = find();
     let suggested = role === 'reviewer' || !!this.core.project(id).track_all || !!body.suggest;
-    const { old, text } = body as { old: string; text: string };
+    const { old } = body as { old: string };
+    const text = newText(body, !!user.guest);
     if (text !== old) {
       if (!suggested) {
         await this.core.takeSnapshot(id, `Before a change in ${file}`);
@@ -285,7 +329,9 @@ export class Notes {
   }
 
   // ---------------------------------------------------------------- "I have read it"
-  finish(id: string, user: UserRow, typed: unknown): Finished {
+  async finish(id: string, user: UserRow, typed: unknown): Promise<Finished> {
+    // What they have read is kept as a version, to show them later what changed since.
+    const version = (await this.core.history(id, 1).catch(() => []))[0]?.sha ?? null;
     const body = keepMentions(
       String(typed ?? '')
         .trim()
@@ -306,17 +352,17 @@ export class Notes {
       n +
       this.changes(id, this.changed(id)).reduce((sum, c) => sum + c.list.filter((x) => x.user === user.id && x.time > last).length, 0);
     // What they say about the whole paper stands with the other comments, so that it can be answered.
-    if (body) this.core.addComment(id, user, { body }, true);
+    if (body) this.db.prepare('UPDATE comments SET closing = 1 WHERE id = ?').run(this.core.addComment(id, user, { body }, true).id);
     const at = Date.now();
     this.db
       .prepare(
-        `INSERT INTO finished (project_id, user_id, at, remarks, body) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(project_id, user_id) DO UPDATE SET at = excluded.at, remarks = excluded.remarks, body = excluded.body`,
+        `INSERT INTO finished (project_id, user_id, at, remarks, body, version) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(project_id, user_id) DO UPDATE SET at = excluded.at, remarks = excluded.remarks, body = excluded.body, version = excluded.version`,
       )
-      .run(id, user.id, at, remarks, body);
+      .run(id, user.id, at, remarks, body, version);
     this.core.waiting.add(owner, id, 'finished', user.id, { text: body, count: remarks });
     this.core.events.emit(id, { type: 'finished' });
-    return { user: { id: user.id, name: user.name || user.username, color: colorFor(user.id) }, at, remarks, body };
+    return { user: { id: user.id, name: user.name || user.username, color: colorIn(this.core.db, id, user.id) }, at, remarks, body };
   }
 
   finished(id: string, me: string): Finished[] {
@@ -327,7 +373,7 @@ export class Notes {
       )
       .all(id) as { user: string; name: string; at: number; remarks: number; body: string }[];
     return rows.map((r) => ({
-      user: { id: r.user, name: r.name, color: colorFor(r.user) },
+      user: { id: r.user, name: r.name, color: colorIn(this.core.db, id, r.user) },
       at: r.at,
       remarks: r.remarks,
       body: r.body,
@@ -367,8 +413,8 @@ export class Notes {
     });
   }
 
-  /** The finished PDF with every open comment and suggestion marked, and a list of them behind the last page. */
-  async pdf(id: string): Promise<Buffer> {
+  /** The finished PDF with every open comment and suggestion marked, and a list of them behind the last page. `range` takes some of the pages. */
+  async pdf(id: string, range?: { from: number; to: number }): Promise<Buffer> {
     const file = this.core.pdfPath(id);
     if (!fs.existsSync(file)) throw new HttpError(404, 'There is no PDF yet. Compile first.');
     const { data, input } = await this.turns.get(id).run(async () => {
@@ -383,9 +429,9 @@ export class Notes {
         return notes;
       };
       const pages = Math.max(0, ...(paper.build?.sync?.pages.keys() ?? []));
-      return { data: await fs.promises.readFile(file), input: { name, notes: await inTurns(guessed()), outline: paper.outline(main_file), pages } };
+      return { data: await fs.promises.readFile(file), input: { name, notes: await inTurns(guessed()), outline: paper.outline(main_file), pages, range } };
     });
-    if (!input.notes.length) return data;
+    if (!input.notes.length && !range) return data;
     const work = path.join(this.core.config.dataDir, 'builds', `${id}-notes-${newId(6)}`);
     try {
       return await this.core.compileSlot((signal) => annotate(work, data, input, this.core.config.compileTimeout, signal), id);

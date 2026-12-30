@@ -1,5 +1,5 @@
-import { plain } from './bibtex.js';
-import { resolveInput } from './project.js';
+import { parseBib, plain } from './bibtex.js';
+import { partsOf } from './project.js';
 import { codeOnly, stripComments, type Finding } from './submit.js';
 
 /**
@@ -51,19 +51,78 @@ const PLACE =
   /\b(universi\w*|institut\w*|department|dept|school|college|faculty|laborator\w*|lab|cent(?:er|re)|research|hospital|academy|affiliation|address|email|street|road|inc|ltd|gmbh|corp\w*|company|usa|uk|china|germany|france|japan|india|italy|spain|canada)\b/i;
 const NOBODY = /\banonym|^(?:author|name|first author|second author|firstname lastname)s?$|^under review/i;
 
+/** Commands that name the authors: how many arguments they take, which of them hold names, and what stands there in the copy. */
+const AUTHORS: Record<string, { n: number; names: number[]; put: string }> = Object.fromEntries(
+  (
+    [
+      ['author', 1, [0], '\\author{Anonymous authors}'],
+      // ICML
+      ['icmlauthor', 2, [0], '\\icmlauthor{Anonymous authors}{anonymous}'],
+      // Interspeech and ICASSP. The newer Interspeech gives the family name a group of its own.
+      ['name', 1, [0], '\\name{Anonymous authors}'],
+      ['twoauthors', 4, [0, 2], '\\twoauthors{Anonymous authors}{}{}{}'],
+      // MDPI
+      ['Author', 1, [0], '\\Author{Anonymous authors}'],
+      ['AuthorNames', 1, [0], '\\AuthorNames{Anonymous authors}'],
+      ['IEEEauthorblockN', 1, [0], '\\IEEEauthorblockN{Anonymous authors}'],
+      ['aistatsauthor', 1, [0], '\\aistatsauthor{Anonymous authors}'],
+      ['coltauthor', 1, [0], '\\coltauthor{Anonymous authors}'],
+      ['addauthor', 3, [0], '\\addauthor{Anonymous authors}{}{1}'],
+      ['authorinfo', 3, [0], '\\authorinfo{Anonymous authors}{}{}'],
+      ['authors', 1, [0], '\\authors{Anonymous authors}'],
+    ] as [string, number, number[], string][]
+  ).map(([name, n, names, put]) => [name, { n, names, put }]),
+);
+const DEFINED = /\\(?:new|renew|provide)command\*?\s*\{?\s*$|\\(?:let|def)\s*$|\\let\\\w+\s*$/;
+
+/** Commands without arguments that a paper made for itself. `\\name` is often the name of a method. */
+function ownWords(texts: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  for (const t of texts)
+    for (const m of t.matchAll(/\\(?:(?:new|renew|provide)command\*?\s*\{?\s*\\([A-Za-z]+)\s*\}?(?!\s*\[)|def\s*\\([A-Za-z]+)\s*(?!#))\s*\{/g))
+      out.add(m[1] ?? m[2]);
+  return out;
+}
+
+/** Every place in a file that is there to name the authors, also where it names nobody. */
+function authorBlocks(s: string, own: Set<string>): { from: number; to: number; put: string; texts: string[]; blank: boolean }[] {
+  const out = [];
+  const top = /\\maketitle\b|\\begin\s*\{abstract\}|\\section\b/.exec(s)?.index ?? s.length;
+  for (const m of s.matchAll(/\\([A-Za-z]+)\b\*?/g)) {
+    if (!Object.hasOwn(AUTHORS, m[1]) || own.has(m[1])) continue;
+    const { n, names, put } = AUTHORS[m[1]];
+    if (m[1] === 'name' && m.index > top) continue;
+    if (DEFINED.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
+    let a = args(s, m.index + m[0].length, n);
+    if (!a) continue;
+    const split = m[1] === 'name' && s[a.end] === '{';
+    if (split) a = args(s, m.index + m[0].length, 2) ?? a;
+    const list = a.list.map(({ from, to }) => s.slice(from, to));
+    const texts = split ? [list.join(' ')] : names.flatMap((i) => list[i] ?? []);
+    out.push({
+      from: m.index,
+      to: a.end,
+      put: split ? '\\name{Anonymous}{authors}' : put,
+      texts,
+      blank: texts.every((t) => !t.trim() || NOBODY.test(t.trim())),
+    });
+  }
+  return out;
+}
+
+const TITLES =
+  /^(?:(?:(?:Prof|Dr|Priv|Doz|Dipl|Ing|Mag|Univ|habil|rer|nat|phil|med|h|c|em|Mr|Mrs|Ms|Mx)\.[\s-]*)|(?:Professor|Doctor|Prof|Dr|PD|Sir|Dame)\s+)+(?=\p{Lu})/u;
+
 /** The people named in the author commands of a document. */
-export function authorNames(src: string): string[] {
+export function authorNames(src: string, own: Set<string> = ownWords([src])): string[] {
   const s = codeOnly(src);
   const out: string[] = [];
-  for (const m of s.matchAll(/\\author\b\*?/g)) {
-    const a = args(s, m.index + m[0].length);
-    if (!a) continue;
-    let text = s.slice(a.list[0].from, a.list[0].to);
+  for (let text of authorBlocks(s, own).flatMap((b) => b.texts)) {
     const blocks = [...text.matchAll(/\\IEEEauthorblockN\s*/g)].map((b) => args(text, b.index + b[0].length)?.list[0]).filter((x) => !!x);
     if (blocks.length) text = blocks.map((b) => text.slice(b.from, b.to)).join(' \\and ');
     text = dropCommands(
       text,
-      /\\(?:thanks|footnote|footnotemark|inst|corref|fnref|orcid\w*|orcidlink|email|ead|texttt|url|IEEEauthorrefmark|authormark|thanksref|cormark|fnmark|affil|textsuperscript|sup|href|IEEEmembership|vspace|hspace)\b\*?/g,
+      /\\(?:thanks|footnote|footnotemark|inst|corref|fnref|orcid\w*|orcidlink|email|Email|ead|texttt|url|IEEEauthorrefmark|sthanks|addr|authormark|thanksref|cormark|fnmark|affil|textsuperscript|sup|href|IEEEmembership|vspace|hspace)\b\*?/g,
     )
       .replace(/\$[^$]*\$/g, ' ')
       .replace(/~/g, ' ');
@@ -75,7 +134,8 @@ export function authorNames(src: string): string[] {
             .replace(/[*†‡§¶\d]+/g, ' ')
             .replace(/\s+/g, ' ')
             .replace(/^(?:and|&)\s+/, '')
-            .trim();
+            .trim()
+            .replace(TITLES, '');
           if (!name || NOBODY.test(name) || PLACE.test(name) || /@/.test(name)) continue;
           const words = name.split(' ');
           const looks = /^\p{Lu}/u.test(name) && words.length <= 6 && (words.length > 1 || !i) && name.length > 2;
@@ -120,12 +180,14 @@ const KIND = String.raw`(?:University|Universit(?:ät|aet|é|à|y|eit|et|etet|at
 export function workplaces(src: string, names: string[]): string[] {
   const s = codeOnly(src);
   const lines: string[] = [];
-  const own = /\\(?:author|affil|affiliation|institution|institute|address|altaffiliation|curraddr|presentaddress|IEEEauthorblockA)\b\*?/g;
+  const own =
+    /\\(?:author|affil|affiliation|institution|institute|address|altaffiliation|curraddr|presentaddress|IEEEauthorblockA|icmlaffiliation|addinstitution|aistatsaddress)\b\*?/g;
   for (const m of s.matchAll(own)) {
-    const a = args(s, m.index + m[0].length);
+    const a = args(s, m.index + m[0].length, /icml/.test(m[0]) ? 2 : 1);
     if (!a) continue;
     // Each line, each part between commas and each inner command stands for itself.
-    const text = s.slice(a.list[0].from, a.list[0].to).replace(/\\(?:thanks|email|ead|texttt|url|href|orcid\w*)\b\*?\s*\{[^{}]*\}/g, '\n');
+    const { from, to } = a.list.at(-1)!;
+    const text = s.slice(from, to).replace(/\\(?:thanks|email|ead|texttt|url|href|orcid\w*)\b\*?\s*\{[^{}]*\}/g, '\n');
     lines.push(
       ...text
         .split(/\\\\(?:\[[^\]]*\])?|\\(?:and|And|AND|newline|quad|qquad|institution|city|IEEEauthorblock[AN]|inst|affiliation)\b|[,;\n]/)
@@ -162,12 +224,19 @@ const ORDINARY =
 const EXTRA: Record<string, number> = Object.fromEntries(
   (
     'affil affiliation address email ead thanks orcid homepage altaffiliation altaffilmark institute institution authorrunning shortauthors shortauthor ' +
-    'cortext corref fntext collaboration authornote authoremail emailAdd correspondingauthor presentaddress curraddr urladdr preprint authorinfo ' +
-    'IEEEspecialpapernotice authors emailauthor contrib'
+    'cortext corref fntext collaboration authornote authoremail emailAdd correspondingauthor presentaddress curraddr urladdr preprint ' +
+    'IEEEspecialpapernotice emailauthor contrib corres AuthorCitation aistatsaddress IEEEauthorblockA'
   )
     .split(' ')
     .map((c) => [c, 1]),
 );
+
+/** The same for commands that a class can't do without. */
+const EXTRA_PUT: Record<string, { n: number; put: string }> = {
+  icmlaffiliation: { n: 2, put: '\\icmlaffiliation{anonymous}{Anonymous}' },
+  icmlcorrespondingauthor: { n: 2, put: '\\icmlcorrespondingauthor{Anonymous}{anonymous@example.com}' },
+  addinstitution: { n: 1, put: '\\addinstitution{Anonymous}' },
+};
 
 const ACK = String.raw`acknowledg(?:e?ments?|ing)|funding(?: information| statement)?|financial support|author(?:s|'s|s')? contributions?|credit author(?:ship)? contribution statement|about the authors?|author information|biograph(?:y|ies)`;
 const HEAD = new RegExp(
@@ -184,7 +253,7 @@ const ACK_FILE = /(?:^|\/)(?:acknowledg\w*|acks?|thanks|funding|biograph\w*|bios
 const STOP = String.raw`\\(?:bibliography|bibliographystyle|printbibliography|appendix|backmatter|clearpage|newpage|balance)\b|\\begin\{(?:thebibliography|appendix|appendices|figure|table|references)\*?\}|\\end\{(?:document|appendices)\}|\\(?:input|include|subfile)\s*\{(?![^}]*(?:ack|thank|fund|bio)[^}]*\})`;
 
 /** Everything in one file that can go. `s` is its text with comments and verbatim passages blanked. */
-function cuts(s: string, acm: boolean): Cut[] {
+function cuts(s: string, acm: boolean, own: Set<string>): Cut[] {
   const out: Cut[] = [];
   /** A line that held nothing else goes too. */
   const whole = (from: number, to: number): [number, number] => {
@@ -198,17 +267,15 @@ function cuts(s: string, acm: boolean): Cut[] {
     out.push({ from: a, to: b, insert: '', what });
   };
 
-  let authors = 0;
-  for (const m of s.matchAll(/\\author\b\*?/g)) {
-    const a = args(s, m.index + m[0].length);
-    if (!a || NOBODY.test(s.slice(a.list[0].from, a.list[0].to).trim())) continue;
-    if (/\\(?:new|renew|provide)command\*?\s*\{?\s*$|\\(?:let|def)\s*$|\\let\\\w+\s*$/.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
-    if (authors++) drop(m.index, a.end, 'author');
-    else {
-      const extra = acm ? '\n\\affiliation{\\institution{Anonymous}\\country{Anonymous}}' : '';
-      out.push({ from: m.index, to: a.end, insert: `\\author{Anonymous authors}${extra}`, what: 'author' });
-    }
-  }
+  const done = new Set<string>();
+  /** The first one stands for all of them, in what the class prints. */
+  const instead = (from: number, to: number, put: string, what: Cut['what'], extra = '') => {
+    if (done.has(put)) return drop(from, to, what);
+    done.add(put);
+    out.push({ from, to, insert: put + extra, what });
+  };
+  for (const b of authorBlocks(s, own))
+    if (!b.blank) instead(b.from, b.to, b.put, 'author', acm ? '\n\\affiliation{\\institution{Anonymous}\\country{Anonymous}}' : '');
   for (const m of s.matchAll(/\\([A-Za-z]+)\b\*?/g)) {
     if (m[1] === 'markboth') {
       const a = args(s, m.index + m[0].length, 2);
@@ -216,11 +283,21 @@ function cuts(s: string, acm: boolean): Cut[] {
         out.push({ from: m.index, to: a.end, insert: '\\markboth{}{}', what: 'extra' });
       continue;
     }
-    if (!Object.hasOwn(EXTRA, m[1]) || /\\(?:new|renew|provide)command\*?\s*\{?\s*$|\\(?:let|def)\s*$/.test(s.slice(Math.max(0, m.index - 40), m.index)))
+    if (own.has(m[1]) || DEFINED.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
+    if (Object.hasOwn(EXTRA_PUT, m[1])) {
+      const { n, put } = EXTRA_PUT[m[1]];
+      const a = args(s, m.index + m[0].length, n);
+      if (a && !/\banonym/i.test(s.slice(a.list.at(-1)!.from - 1, a.end) + s.slice(a.list[0].from, a.list[0].to))) instead(m.index, a.end, put, 'extra');
       continue;
+    }
+    if (!Object.hasOwn(EXTRA, m[1])) continue;
     const a = args(s, m.index + m[0].length, EXTRA[m[1]]);
     if (a && s.slice(a.list[0].from, a.list[0].to).trim()) drop(m.index, a.end, 'extra');
   }
+
+  // MDPI keeps the ORCID of each author in a command.
+  for (const m of s.matchAll(/(\\newcommand\*?\{\\orcidauthor[A-Z]\}\{)(?!0{4}-0{4})([^{}]+)\}/g))
+    out.push({ from: m.index + m[1].length, to: m.index + m[0].length - 1, insert: '0000-0000-0000-0000', what: 'extra' });
 
   // ---------------- what the PDF says about itself
   for (const m of s.matchAll(/\bpdfauthor\s*=\s*/g)) {
@@ -253,12 +330,12 @@ function cuts(s: string, acm: boolean): Cut[] {
   }
   for (const m of s.matchAll(RUN_IN))
     out.push({ from: m.index, to: until(m.index + m[0].length, String.raw`\n[ \t]*\n|\\(?:part|${LEVEL.join('|')})\b|${STOP}`), insert: '', what: 'ack' });
-  for (const m of s.matchAll(/(?<![{\w])\\(?:acknowledge?ments?|ack)\b(?!\s*\}|@)/gi)) {
-    if (/\\(?:new|renew|provide)command\*?\s*$|\\(?:let|def)\s*$/.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
+  for (const m of s.matchAll(/(?<![{\w])\\(?:acknowledge?ments?|ack|(funding|authorcontributions))\b(?!\s*\}|@)/gi)) {
+    if (DEFINED.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
     const at = m.index + m[0].length;
     const a = /^\s*\{/.test(s.slice(at, at + 20)) ? args(s, at) : null;
     if (a) drop(m.index, a.end, 'ack');
-    else out.push({ from: m.index, to: until(at, String.raw`\\(?:part|${LEVEL.join('|')})\b|${STOP}`), insert: '', what: 'ack' });
+    else if (!m[1]) out.push({ from: m.index, to: until(at, String.raw`\\(?:part|${LEVEL.join('|')})\b|${STOP}`), insert: '', what: 'ack' });
   }
   for (const m of s.matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g)) if (ACK_FILE.test(m[1].trim())) drop(m.index, m.index + m[0].length, 'ack');
 
@@ -294,20 +371,44 @@ function liner(s: string): (i: number) => number {
 }
 const isTex = (p: string) => /\.(tex|ltx)$/i.test(p);
 
-/** The files that the main document brings in, and what they bring in. */
-function reached(main: string, read: (p: string) => string | undefined): Set<string> {
-  const seen = new Set<string>();
-  const visit = (rel: string) => {
-    if (seen.has(rel) || seen.size > 500) return;
-    seen.add(rel);
-    for (const m of codeOnly(read(rel) ?? '').matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g)) {
-      const at = resolveInput(main, m[1].trim(), (p) => read(p) !== undefined);
-      if (at) visit(at);
+/** What programs for references write for themselves. No style prints it. */
+const PRIVATE =
+  /^(?:file|annote|annotation|owner|timestamp|groups|local-url|pdf|bdsk-.*|date-(?:added|modified)|creationdate|modificationdate|comment|review|__markedentry|username)$/;
+function blindBib(text: string): { text: string; gone: string[] } {
+  const gone = new Set<string>();
+  const list: { from: number; to: number }[] = [];
+  for (const e of parseBib(text))
+    for (const [name, { from, to }] of Object.entries(e.spans)) {
+      if (!PRIVATE.test(name)) continue;
+      gone.add(name);
+      const near = Math.max(0, from - 300);
+      let before = near + text.slice(near, from).search(/[A-Za-z][\w:.+-]*\s*=\s*$/);
+      while (text[before - 1] === ' ' || text[before - 1] === '\t') before--;
+      const after = to + /^\s*,?[ \t]*\r?\n?/.exec(text.slice(to, to + 300))![0].length;
+      list.push({ from: before, to: after });
     }
-  };
-  visit(main);
-  return seen;
+  // JabRef keeps the folders of the files and the names of the groups in comments.
+  for (const m of text.matchAll(/@comment\s*(?=\{)/gi)) {
+    const to = closing(text, m.index + m[0].length);
+    if (to < 0 || list.some((c) => m.index < c.to && to > c.from)) continue;
+    gone.add('comments');
+    list.push({ from: m.index, to });
+  }
+  list.sort((a, b) => a.from - b.from);
+  let out = '';
+  let at = 0;
+  for (const c of list) {
+    if (c.from < at) continue;
+    out += text.slice(at, c.from);
+    at = c.to;
+  }
+  return { text: out + text.slice(at), gone: [...gone] };
 }
+/** The list that Biber makes repeats some of it. */
+export const blindBbl = (text: string) =>
+  text
+    .replace(/^[ \t]*\\verb\{file\}\r?\n(?:[ \t]*\\verb [^\n]*\n)*[ \t]*\\endverb\r?\n/gm, '')
+    .replace(/^[ \t]*\\field\{(?:annotation|annote)\}.*\r?\n/gm, '');
 
 /** The text files of a copy without the authors, what to leave out of it, and a list of what was changed. */
 export function blindCopy(files: Map<string, string>, mainFile: string, used: string[]): { files: Map<string, string>; drop: string[]; changes: string[] } {
@@ -315,11 +416,17 @@ export function blindCopy(files: Map<string, string>, mainFile: string, used: st
   const changes: string[] = [];
   let comments = 0;
   const acm = /\\documentclass\s*(?:\[[^\]]*\])?\s*\{acmart\}/.test(files.get(mainFile) ?? '');
+  const own = ownWords([...files].flatMap(([p, t]) => (/\.(tex|ltx|sty)$/i.test(p) && used.includes(p) ? [codeOnly(t)] : [])));
   for (const [path, text] of files) {
+    if (used.includes(path) && /\.bib$/i.test(path)) {
+      const { text: next, gone } = blindBib(text);
+      if (gone.length) changes.push(`${path}: took out ${gone.join(', ')}, which can hold your folders and notes`);
+      out.set(path, next);
+    }
     if (!used.includes(path) || !/\.(tex|ltx|sty|cls)$/i.test(path)) continue;
     const mask = codeOnly(text);
     // A style file defines these commands, so only what it tells the PDF is about this paper.
-    const list = cuts(mask, acm).filter((c) => isTex(path) || c.what === 'meta');
+    const list = cuts(mask, acm, own).filter((c) => isTex(path) || c.what === 'meta');
     const cut = apply(text, list);
     const plainText = isTex(path) ? stripComments(cut) : cut;
     if (isTex(path) && plainText !== cut) comments++;
@@ -349,8 +456,8 @@ export function blindCopy(files: Map<string, string>, mainFile: string, used: st
   const uses = (list: string[], p: string) =>
     list.some((x) => p === x || p.endsWith(`/${x}`) || p.replace(/\.\w+$/, '') === x || p.replace(/\.\w+$/, '').endsWith(`/${x}`));
   const portraits = used.filter((p) => !files.has(p) && uses(had, p) && !uses(has, p));
-  const before = reached(mainFile, (p) => files.get(p));
-  const now = reached(mainFile, (p) => out.get(p));
+  const before = partsOf(mainFile, (p) => files.get(p) ?? null);
+  const now = partsOf(mainFile, (p) => out.get(p) ?? null);
   const drop = [...[...before].filter((p) => !now.has(p)), ...portraits];
   for (const p of drop) {
     out.delete(p);
@@ -428,7 +535,8 @@ export interface BlindInput {
 export function checkBlind(input: BlindInput): BlindReport {
   const texts = new Map(input.files.filter((f) => f.text !== undefined).map((f) => [f.path, f.text!]));
   const tex = [...texts].filter(([p]) => isTex(p) && input.used.includes(p));
-  const names = [...new Set(tex.flatMap(([, t]) => authorNames(t)))];
+  const own = ownWords([...texts].flatMap(([p, t]) => (/\.(tex|ltx|sty)$/i.test(p) && input.used.includes(p) ? [codeOnly(t)] : [])));
+  const names = [...new Set(tex.flatMap(([, t]) => authorNames(t, own)))];
   const surnames = [...new Set(names.map(surname).filter((s) => s !== null))];
   const { changes } = blindCopy(texts, input.mainFile, input.used);
   const findings: Finding[] = [];
@@ -463,7 +571,7 @@ export function checkBlind(input: BlindInput): BlindReport {
   for (const [file, text] of tex) {
     const mask = codeOnly(text);
     const lineOf = liner(text);
-    const list = cuts(mask, false);
+    const list = cuts(mask, false, own);
     for (const c of list) found[c.what].push({ file, line: lineOf(c.from + (/^\s*/.exec(text.slice(c.from))?.[0].length ?? 0)), text: '' });
     // Only what the copy would still hold counts from here on.
     const left = apply(
@@ -503,7 +611,17 @@ export function checkBlind(input: BlindInput): BlindReport {
       found.author,
       { handled: true },
     );
-  else findings.push({ level: 'ok', title: 'The author block names nobody', detail: '' });
+  else if (tex.some(([, t]) => authorBlocks(codeOnly(t), own).length)) findings.push({ level: 'ok', title: 'The author block names nobody', detail: '' });
+  else {
+    const main = codeOnly(texts.get(input.mainFile) ?? '');
+    const at = [main.search(/\\maketitle\b|\\begin\s*\{titlepage\}/), main.indexOf('\\begin{document}'), 0].find((i) => i >= 0);
+    add(
+      'advice',
+      'No author block was found',
+      'This check does not know how this paper names its authors. Look at the first page yourself, and at the text that makes it.',
+      [{ file: input.mainFile, line: main.slice(0, at).split('\n').length, text: '' }],
+    );
+  }
   if (found.extra.length)
     add('problem', 'Addresses, thanks or running heads name you', 'Commands such as \\thanks, \\email and \\affiliation are filled in.', found.extra, {
       handled: true,

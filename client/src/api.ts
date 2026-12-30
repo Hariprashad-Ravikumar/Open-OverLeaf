@@ -179,7 +179,7 @@ export interface LogEntry {
 }
 
 /** A message as a person would say it. The severity already says it is an error. */
-export const plain = (e: LogEntry) => e.message.replace(/^(LaTeX|Package \S+|Class \S+) Error: /, '');
+export const plain = (e: LogEntry) => e.message.replace(/^(LaTeX|Package \S+|Class \S+) Error: /, '').replace(/`([^`']*)'/g, '“$1”');
 
 export interface CompileResult {
   status: 'success' | 'failure' | 'timeout' | 'error';

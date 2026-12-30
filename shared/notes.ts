@@ -22,10 +22,11 @@ import { passageAt, type Passage } from './passage.js';
 import { cleanRelPath } from './paths.js';
 import { HttpError } from './errors.js';
 import { numbersOf } from './project.js';
-import { guessWords, pageOfLine, passageToPdf, pdfToSource, type PdfBox, type Sync } from './synctex.js';
+import { guessWords, pageOfLine, pagesOfLine, passageToPdf, pdfToSource, type PdfBox, type Sync } from './synctex.js';
 import { placeMap } from './textdiff.js';
 import type { Change } from './tracking.js';
 import { closeOf } from './latex.js';
+import { typedText } from './typed.js';
 
 /** Comments and suggested changes, wherever they show: beside the source, on the page, in the PDF and in a list. */
 export interface NoteUser {
@@ -65,10 +66,17 @@ export interface Note {
   words: string;
   /** Set when something was taken out between `words`: how many of their letters and digits stand before that spot. */
   gap?: number;
+  /** The point on the page that someone chose where there are no words, such as one in a figure. */
+  spot?: Spot;
   /** The text here has changed, and no longer has the words that the comment is about. They are what `quote` says. */
   moved?: boolean;
   /** Came after the person who asks last said they had read the paper. */
   since?: boolean;
+}
+export interface Spot {
+  page: number;
+  x: number;
+  y: number;
 }
 /** How much source is kept with a comment, to tell later whether it changed. */
 const KEPT = 2000;
@@ -140,6 +148,48 @@ export function placeOld(
   if (!same || !(at >= 0) || !now.startsWith(old, at))
     throw new HttpError(409, 'Someone changed this paragraph while you were writing. Copy your text, open the paragraph again and put your change in.');
   return at;
+}
+
+/** What to put in place of `old`. What a person typed who doesn't write LaTeX counts as words, whatever signs are in it. */
+export function newText({ old, text, latex }: Record<string, unknown>, guest = false): string {
+  if (typeof old !== 'string' || typeof text !== 'string' || !(latex === false || (guest && latex !== true))) return String(text);
+  const typed = typedText(old, text);
+  if (typed.broken) throw new HttpError(400, typed.broken);
+  return typed.text;
+}
+
+/** How far a point is from the lines that a comment holds on to. A figure moves with its caption, and the point with both. Null for words. */
+export function keptSpot(at: Pointed | null, boxes: PdfBox[]): string | null {
+  const b = boxes[0];
+  if (!b || !at?.page || at.quote?.trim() || b.page !== at.page) return null;
+  return JSON.stringify([Math.round((at.x ?? 0) - b.h), Math.round((at.y ?? 0) - b.v + b.height)]);
+}
+function spotNow(kept: string | null | undefined, boxes: PdfBox[]): Spot | null {
+  const b = boxes[0];
+  if (!b || !kept) return null;
+  const [x, y] = JSON.parse(kept) as [number, number];
+  return { page: b.page, x: Math.max(0, b.h + x), y: Math.max(0, b.v - b.height + y) };
+}
+
+/** When the pages were made, and whether the text has changed since TeX read it. */
+export interface PagesAge {
+  at: number | null;
+  old: boolean;
+}
+/**
+ * Whether the text is another one than TeX read. `read` names the files that TeX opened, as far as that is known. `since` is
+ * when the last compile began, for pictures and other files that are only known by the time they changed.
+ */
+export function pagesOld(
+  texts: Record<string, string>,
+  read: Set<string>,
+  now: (file: string) => string | null,
+  files: { path: string; mtime: number }[],
+  since: number,
+): boolean {
+  const same = (s: string | null) => s?.replace(/\r\n?/g, '\n');
+  if (Object.entries(texts).some(([f, was]) => (!read.size || read.has(f)) && same(now(f)) !== same(was))) return true;
+  return files.some((f) => texts[f.path] === undefined && f.mtime > since && (read.has(f.path) || /\.(bib|bst)$/i.test(f.path)));
 }
 
 /** One compile of the whole document: where everything went, and the source as it was then. */
@@ -278,7 +328,8 @@ export class Paper {
     const flow = this.flow(file)?.flow;
     if (!flow) return { words: '' };
     const own = to > from ? readable(flow, from, to) : '';
-    if (foldText(own).length > 2) return { words: own.slice(0, 3000) };
+    // One or two letters stand on a page many times, so those who mark them look only in their line.
+    if (foldText(own)) return { words: own.slice(0, 3000) };
     const { words, before } = wordsAt(flow, from);
     return { words: (words || own).slice(0, 3000), ...(to === from && words && { gap: before }) };
   }
@@ -304,16 +355,20 @@ export class Paper {
   outline(main: string): OutlineEntry[] {
     const lines = new Map<string, Lines>();
     const linesIn = (file: string, text: string) => lines.get(file) ?? lines.set(file, new Lines(text)).get(file)!;
+    const place =
+      <T>(find: (sync: Sync, file: string, line: number) => T, none: T) =>
+      (file: string, pos: number): T => {
+        const was = this.build?.texts[file];
+        const b = was === undefined ? null : this.built(file);
+        return b && this.build?.sync ? find(this.build.sync, file, linesIn(file, was!).at(b.back(pos))) : none;
+      };
     return outlineOf({
       main,
       read: this.read,
       macros: this.facts.is.macros,
       aux: this.build ? this.build.aux.join('\n') : null,
-      page: (file, pos) => {
-        const was = this.build?.texts[file];
-        const b = was === undefined ? null : this.built(file);
-        return b && this.build?.sync ? pageOfLine(this.build.sync, file, linesIn(file, was!).at(b.back(pos))) : null;
-      },
+      page: place<number | null>(pageOfLine, null),
+      pages: place<number[]>(pagesOfLine, []),
     });
   }
 
@@ -348,6 +403,12 @@ export class Paper {
     if (!start) return null;
     const p = passageAt(this.read(start.file) ?? '', start.pos);
     return { file: start.file, from: p?.from ?? start.pos, to: p?.to ?? start.pos, exact: false };
+  }
+
+  /** The first line that these very words of a file stand on, or null when they are no longer there. */
+  placeOfWords(file: string, quote: string): PdfBox | null {
+    const at = quote.trim() ? this.within(file, { quote }, null, true) : null;
+    return at && (this.boxes(file, at.from, at.to)[0] ?? null);
   }
 
   private within(file: string, at: Pointed, near: number | null, same = false): (Found & { sure: number }) | null {
@@ -392,8 +453,8 @@ export class Paper {
     return best;
   }
 
-  /** The paragraph, heading, item, caption or formula around what someone points at. `words` is where the very words stand in its text. */
-  passage(at: Pointed): (Passage & { file: string; line: number; text: string; words?: Passage }) | null {
+  /** The paragraph, heading, item, caption or formula around what someone points at. `words` is where the very words stand in its text, and `part` is set when some of them stand somewhere else. */
+  passage(at: Pointed): (Passage & { file: string; line: number; text: string; words?: Passage; part?: true }) | null {
     const f = this.find(at);
     const text = f && this.read(f.file);
     if (!f || text === null) return null;
@@ -401,7 +462,15 @@ export class Paper {
     if (!p) return null;
     const words = { from: Math.max(f.from, p.from) - p.from, to: Math.min(f.to, p.to) - p.from };
     const found = f.exact && !!at.quote?.trim() && words.to > words.from;
-    return { file: f.file, line: lineAt(text, p.from), from: p.from, to: p.to, text: text.slice(p.from, p.to), ...(found && { words }) };
+    return {
+      file: f.file,
+      line: lineAt(text, p.from),
+      from: p.from,
+      to: p.to,
+      text: text.slice(p.from, p.to),
+      ...(found && { words }),
+      ...(found && (f.part || f.to > p.to) && { part: true as const }),
+    };
   }
 }
 
@@ -458,6 +527,8 @@ export interface Message {
   names?: Record<string, string>;
   /** What stood there when it was written. Comments from Write and from before 0.3 don't have it. */
   source?: string | null;
+  /** What `keptSpot` made. */
+  spot?: string | null;
 }
 
 /** Whether the words that a comment is about are gone from its place. */
@@ -516,6 +587,7 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
     const user = (m: Message) => ({ id: m.userId, name: m.userName, color: input.color(m.userId) });
     const at = anchors.get(id)!;
     const p = at && root.file ? paper.place(root.file, at.from, at.to) : null;
+    const spot = p && spotNow(root.spot, p.boxes);
     const gone = !!p && moved(root.quote, root.source ?? null, paper.source(root.file!, at!.from, at!.to), p.words);
     out.push({
       from: at?.from ?? -1,
@@ -523,7 +595,7 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
       note: {
         ...{ id, kind: 'comment', file: root.file || null, ...nobody },
         ...(p && { line: p.line, column: p.column, boxes: p.boxes, words: p.words }),
-        ...(gone && { moved: true }),
+        ...(gone ? { moved: true } : spot && { spot }),
         ...{ user: user(root), at: root.createdAt, quote: (!gone && p?.quote) || root.quote, body: root.body, names: root.names },
         replies: rest.map((m) => ({ id: m.id, user: user(m), at: m.createdAt, body: m.body, names: m.names })),
         resolved: !!root.resolved,

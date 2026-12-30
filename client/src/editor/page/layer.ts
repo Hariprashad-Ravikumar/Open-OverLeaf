@@ -52,10 +52,32 @@ export function rectsIn(range: Range, page: Element): Rect[] {
   return out;
 }
 
+const lettersIn = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '');
+/** A word of one or two letters stands on a page many times. It counts where it is a word of its own in the lines of the note, and only once. */
+function shortWord(t: TextPieces, word: string, boxes: NoteBox[], scale: number, page: Element): Rect[] {
+  const hits: Rect[][] = [];
+  t.strs.forEach((s, piece) => {
+    for (const m of s.matchAll(/[\p{L}\p{N}]+/gu)) {
+      if (m[0] !== word) continue;
+      const range = rangeOf(t, { from: { piece, offset: m.index }, to: { piece, offset: m.index + word.length } });
+      const rects = range ? rectsIn(range, page) : [];
+      const [r] = rects;
+      const inside = (b: NoteBox) => {
+        const [x, y] = [(r.left + r.width / 2) / scale, (r.top + r.height / 2) / scale];
+        return x > b.h - 3 && x < b.h + b.width + 3 && y > b.v - b.height - 3 && y < b.v + 3;
+      };
+      if (r && boxes.some(inside)) hits.push(rects);
+    }
+  });
+  return hits.length === 1 ? hits[0] : [];
+}
+
 const texts = new WeakMap<TextPieces, ReturnType<typeof flatten>>();
 
 /** The words of a note where they stand on the page, or nothing when they can't be found near its place. */
 export function markWords(t: TextPieces, words: string, boxes: NoteBox[], scale: number, page: Element): Rect[] {
+  const letters = lettersIn(words);
+  if (letters.length < 3) return shortWord(t, letters, boxes, scale, page);
   if (!texts.has(t)) texts.set(t, flatten(t.strs));
   const found = findWords(t.strs, words, texts.get(t));
   let best: Rect[] = [];

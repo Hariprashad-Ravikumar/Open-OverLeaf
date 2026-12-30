@@ -38,6 +38,7 @@ const web = http.createServer((req, res) => {
       return res.end(Array.from({ length: n }, (_, i) => `@article{item${start + i},\n\ttitle = {Paper ${start + i}},\n\tyear = {2020}\n}`).join('\n\n'));
     }
     if (url.pathname === '/refs.bib') return res.end('@book{knuth, title = {The {\\TeX}book}, author = "Donald E. Knuth", year = 1984}');
+    if (url.pathname === '/old.bib') return res.end(Buffer.from('@book{p, title = {M\xe9thodes}, author = "Poincar\xe9", year = 1892}', 'latin1'));
     if (url.pathname === '/hop') return (res.writeHead(302, { location: 'http://127.0.0.1:1/' }), res.end());
     if (url.pathname === '/v1/chat/completions') return json({ choices: [{ message: { content: '<think>hm</think>```latex\nBetter text.\n```' } }] });
     res.statusCode = 404;
@@ -191,6 +192,12 @@ test('someone replaces their old zotero.bib in the panel, with the key from the 
   } finally {
     page.close();
   }
+});
+
+test('a .bib from before UTF-8 comes in from its address with its accents', async () => {
+  await ada.call('POST', `/api/projects/${id}/refs`, { kind: 'url', url: `${base}/old.bib`, file: 'old.bib' });
+  const text = await ada.fetchRaw(`/api/projects/${id}/raw?path=old.bib`).then((r) => r.text());
+  assert.match(text, /Méthodes.*Poincaré/);
 });
 
 test('a .bib address works, and an existing file is never overwritten', async () => {

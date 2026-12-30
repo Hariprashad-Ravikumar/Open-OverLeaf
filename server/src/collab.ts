@@ -9,6 +9,7 @@ import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
 import { diskTrouble, walk, writeFileAtomic } from './fsutil.js';
 import { Decisions } from './decisions.js';
+import { Follow } from './follow.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
@@ -19,6 +20,7 @@ import { isGuestName } from '../../shared/people.js';
 import {
   applyPlain,
   applyTracked,
+  deletionMap,
   evenLines,
   hasInsertions,
   listChanges,
@@ -44,6 +46,8 @@ export const CLOSE_DOC_GONE = 4404;
 export const CLOSE_DOC_REPLACED = 4409;
 export const CLOSE_FORBIDDEN = 4403;
 export const CLOSE_SUGGEST_ONLY = 4410;
+/** The reason that goes with it when the change came with the first words of a connection. See `NOT_YET` in client/src/texts.ts. */
+const NOT_YET = 'Not yet';
 
 export interface ConnUser {
   id: string;
@@ -64,6 +68,8 @@ interface Conn {
   awarenessIds: Set<number>;
   /** An update of theirs was turned away. */
   refused?: boolean;
+  /** What their window had before it connected is in. */
+  caughtUp?: boolean;
 }
 
 export interface DocHooks {
@@ -115,6 +121,7 @@ class SharedDoc {
   /** Whose edits came in since the last look. Null for a change that no person made. */
   private by: string | null = null;
   private lookTimer: NodeJS.Timeout | null = null;
+  private follow: Follow;
   closed = false;
   /** When the people in the file last heard that it is not saved, or 0 while all is well. */
   private troubleAt = 0;
@@ -131,6 +138,9 @@ class SharedDoc {
     readonly docId: string,
   ) {
     this.text = this.ydoc.getText('content');
+    this.follow = new Follow(this.text);
+    const struck = deletionMap(this.ydoc);
+    struck.observe((e) => this.follow.struck(e.keysChanged, (id) => struck.has(id)));
     this.awareness = new awarenessProtocol.Awareness(this.ydoc);
     this.awareness.setLocalState(null);
     this.ydoc.on('update', (update: Uint8Array, origin: unknown) => this.onUpdate(update, origin));
@@ -169,12 +179,14 @@ class SharedDoc {
     this.lookTimer = null;
     this.kept = keep(this.ydoc, listChanges(this.ydoc));
     this.suggestions = new Set(this.kept.flatMap((k) => k.change.ids));
+    this.follow.start(this.kept);
   }
 
   /** Says whose edit comes next. What was decided before it belongs to the one before. */
   turn(userId: string | null) {
     if (this.by === userId) return;
-    if (this.lookTimer && this.suggestions.size) this.lookAtSuggestions();
+    if (this.lookTimer && this.follow.news) this.lookAtSuggestions();
+    else this.follow.refresh();
     this.by = userId;
   }
 
@@ -206,6 +218,7 @@ class SharedDoc {
     const gone = this.kept.filter((k) => !k.change.ids.some((id) => now.has(id)));
     this.suggestions = now;
     this.kept = keep(this.ydoc, list);
+    this.follow.start(this.kept);
     if (!fresh.size && now.size === known.size) return;
     try {
       this.manager.hooks.onSuggestions(this.projectId, this.relPath, count, fresh);
@@ -798,8 +811,9 @@ export class DocManager {
       if (conn.user.canWrite) doc.decisions.take(update, conn.ws, live);
       else if (update.length > 2 && !doc.suggest(update, conn, live)) {
         conn.refused = true;
-        conn.ws.close(CLOSE_SUGGEST_ONLY, 'Reviewers can only suggest changes');
-      }
+        // After a power cut a reviewer's window can hold words of others that are gone here. They come back with the others.
+        conn.ws.close(CLOSE_SUGGEST_ONLY, conn.caughtUp ? 'Reviewers can only suggest changes' : NOT_YET);
+      } else if (!live) conn.caughtUp = true;
     } else if (type === MSG_AWARENESS) {
       // A cursor carries the name of whoever sends it, not the name they say they have.
       const update = awarenessProtocol.modifyAwarenessUpdate(decoding.readVarUint8Array(dec), (state) =>

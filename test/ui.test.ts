@@ -57,7 +57,7 @@ const labelInput = (label: RegExp) => {
 };
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({ localGit: true });
   const code = await bundleClient();
   dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
     url: srv.base + '/',
@@ -222,7 +222,7 @@ test('comments attach to selected text', async () => {
   const box = await until(() => $('.cm-notes .note-card.new textarea'), 'comment box');
   type(box, 'Cite a source for this?');
   await sleep(30);
-  await press('.note-card.new button', 'Add comment');
+  await press('.note-card.new button', 'Comment');
   await until(() => byText('.cm-notes .comment-body', 'Cite a source for this?'), 'the comment in the margin');
   assert.match($('.cm-comment-mark').textContent, /Gaussian integral/);
   assert.match(byText('.modes button', /Read/).textContent, /1 open note$/);

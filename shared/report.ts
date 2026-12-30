@@ -1,4 +1,4 @@
-import { blindCopy, checkBlind, hidePdfAuthor, pdfAuthors, type BlindReport } from './blind.js';
+import { blindBbl, blindCopy, checkBlind, hidePdfAuthor, pdfAuthors, type BlindReport } from './blind.js';
 import { HttpError } from './errors.js';
 import { abstractWords, layoutFindings, pictureSize, printedPictures, referencesStart, type FontInfo, type ImageInfo, type Measures } from './limits.js';
 import { flatten } from './project.js';
@@ -53,7 +53,7 @@ export function openWork(refs: RefReport, comments: number): Finding[] {
     out.push({
       level: 'advice',
       title: `${count(comments, 'comment is', 'comments are')} still open`,
-      detail: 'They are not printed, but someone may have asked for a change that is not made yet.',
+      detail: 'Comments are not printed, but someone may have asked for a change that is not made yet.',
       goTo: 'notes',
     });
   return out;
@@ -65,7 +65,7 @@ export interface AnonymousReport {
   error?: string;
   pdf: boolean;
   measures: Measures;
-  /** Authors whose full name still stands on the first page. */
+  /** Authors, and people of the project, whose full name still stands on the first page. */
   names: string[];
 }
 
@@ -73,6 +73,7 @@ export interface AnonymousReport {
 export function anonymousReport(
   report: FullReport,
   built: { status: string; entries: SubmissionInput['entries']; pages?: number; pdf: boolean; log: string; toc: string; texts?: string[]; first?: string },
+  people: string[] = [],
 ): AnonymousReport {
   const first = (built.texts?.[0] ?? built.first ?? '').replace(/\s+/g, ' ');
   return {
@@ -84,7 +85,8 @@ export function anonymousReport(
       refs: built.pages ? referencesStart(built.texts ?? null, built.toc, built.log) : null,
       abstract: report.measures.abstract,
     },
-    names: report.blind.names.filter((n) => first.includes(n)),
+    // One word can be anything. A first and a last name are a person.
+    names: [...new Set([...report.blind.names, ...people.filter((n) => /\S\s+\S/.test(n.trim()))])].filter((n) => first.includes(n)),
   };
 }
 
@@ -159,7 +161,7 @@ function asLetters(b: Uint8Array): { text: string; back: (s: string) => Uint8Arr
 export function packFiles(
   report: SubmissionReport,
   mainFile: string,
-  bbl: { name: string; text: string } | null,
+  bbl: { name: string; data: Uint8Array } | null,
   data: (path: string) => Uint8Array,
   opts: PackOptions,
 ): Record<string, Uint8Array> {
@@ -167,7 +169,7 @@ export function packFiles(
   for (const f of opts.all && !opts.blind ? [...report.used, ...report.unused] : report.used) out[f] = data(f);
   if (opts.blind) {
     const texts = new Map<string, ReturnType<typeof asLetters>>();
-    for (const [p, b] of Object.entries(out)) if (/\.(tex|ltx|sty|cls)$/i.test(p)) texts.set(p, asLetters(b));
+    for (const [p, b] of Object.entries(out)) if (/\.(tex|ltx|sty|cls|bib)$/i.test(p)) texts.set(p, asLetters(b));
     const copy = blindCopy(new Map([...texts].map(([p, t]) => [p, t.text])), mainFile, report.used);
     for (const [p, text] of copy.files) out[p] = texts.get(p)!.back(text);
     for (const p of copy.drop) delete out[p];
@@ -179,7 +181,10 @@ export function packFiles(
       const next = old ? text : stripComments(text);
       if (next !== text) out[p] = back(next);
     }
-  if (bbl) out[bbl.name] = new TextEncoder().encode(bbl.text);
+  if (bbl) {
+    const { text, back } = asLetters(bbl.data);
+    out[bbl.name] = opts.blind ? back(blindBbl(text)) : bbl.data;
+  }
   if (!Object.keys(out).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
   return out;
 }

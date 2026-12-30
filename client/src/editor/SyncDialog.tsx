@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '../router';
 import { del, get, post, timeAgo, type SyncStatus, type SyncSummary } from '../api';
-import { askFirst, Icon, Modal, Spinner, toast, toastError } from '../components/ui';
+import { useKeptFocus } from '../components/focus';
+import { askFirst, Icon, Modal, Spinner, toast, unlessBusy } from '../components/ui';
 
 interface Props {
   projectId: string;
@@ -12,6 +13,14 @@ interface Props {
   onStatus: (s: SyncStatus) => void;
 }
 
+/** What is going on, for someone who can't see the spinner. */
+const DOING: Record<string, string> = {
+  sync: 'Syncing with GitHub',
+  pull: 'Bringing in the commits of your co-authors',
+  fetch: 'Checking the repository',
+  finish: 'Finishing the merge',
+  abort: 'Cancelling the merge',
+};
 const CHANGE_LABEL: Record<string, string> = { added: 'new', modified: 'edited', deleted: 'deleted', renamed: 'renamed', conflict: 'conflict' };
 
 export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFile, onStatus }: Props) {
@@ -19,6 +28,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [result, setResult] = useState<SyncSummary | null>(null);
+  const [error, setError] = useState('');
 
   const apply = (s: SyncStatus) => {
     setSt(s);
@@ -29,7 +39,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
     try {
       apply(await get<SyncStatus>(`/api/projects/${projectId}/sync${fetch ? '?fetch=1' : ''}`));
     } catch (e) {
-      toastError(e);
+      setError((e as Error).message);
     }
   };
 
@@ -39,10 +49,11 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
+    setError('');
     try {
       await fn();
     } catch (e) {
-      toastError(e);
+      setError((e as Error).message);
     } finally {
       setBusy(null);
       load();
@@ -59,12 +70,27 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
       }
     });
 
+  const same = st && !st.changes.length && !st.behind && !st.ahead;
+  // The conflicts and the errors speak for themselves.
+  const says = busy ? DOING[busy] : !st?.linked || st.merging || error ? '' : (st.fetchError ?? (same ? 'This project and the repository are the same.' : ''));
   return (
     <Modal title="GitHub sync" onClose={onClose} wide>
+      <p className="visually-hidden" role="status">
+        {says}
+      </p>
+      {error && (
+        <div className="banner error inline" role="alert">
+          <Icon name="alert" /> <span>{error}</span>
+        </div>
+      )}
       {!st ? (
-        <p className="muted" role="status">
-          <Spinner /> Checking the repository
-        </p>
+        error ? (
+          <button onClick={() => (setError(''), void load(true))}>Try again</button>
+        ) : (
+          <p className="muted" role="status">
+            <Spinner /> Checking the repository
+          </p>
+        )
       ) : !st.linked ? (
         <LinkForm projectId={projectId} projectName={projectName} hasToken={st.hasToken} readOnly={readOnly} onLinked={(s) => apply(s)} />
       ) : st.merging ? (
@@ -90,7 +116,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
             </div>
           )}
 
-          {!st.changes.length && !st.behind && !st.ahead ? (
+          {same ? (
             <p className="sync-same">
               <Icon name="check" /> This project and the repository are the same.
             </p>
@@ -138,13 +164,13 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
                 <span className="muted small">Your co-authors read this as the commit message.</span>
               </label>
               <div className="row wrap">
-                <button className="primary" onClick={() => sync(true)} disabled={!!busy}>
+                <button className="primary" {...unlessBusy(!!busy, () => void sync(true))}>
                   {busy === 'sync' && <Spinner />} Commit, pull and push
                 </button>
-                <button onClick={() => sync(false)} disabled={!!busy} title="Bring in co-authors' commits without pushing yours">
+                <button {...unlessBusy(!!busy, () => void sync(false))} title="Bring in co-authors' commits without pushing yours">
                   {busy === 'pull' && <Spinner />} Pull only
                 </button>
-                <button className="ghost" onClick={() => run('fetch', () => load(true))} disabled={!!busy}>
+                <button className="ghost" {...unlessBusy(!!busy, () => void run('fetch', () => load(true)))}>
                   {busy === 'fetch' && <Spinner />} Check again
                 </button>
               </div>
@@ -158,11 +184,10 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
                 </span>
                 <button
                   className="danger-outline small"
-                  disabled={!!busy}
-                  onClick={async () => {
+                  {...unlessBusy(!!busy, async () => {
                     const ok = await askFirst({ title: 'Unlink the repository?', body: 'Nothing is deleted on GitHub or here.', action: 'Unlink' });
                     if (ok) void run('unlink', () => del(`/api/projects/${projectId}/sync/link`));
-                  }}
+                  })}
                 >
                   Unlink
                 </button>
@@ -199,6 +224,7 @@ function LinkForm({
   );
   const [priv, setPriv] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [repos, setRepos] = useState<{ fullName: string; private: boolean; defaultBranch: string }[] | null>(null);
 
   useEffect(() => {
@@ -212,11 +238,12 @@ function LinkForm({
 
   const link = async () => {
     setBusy(true);
+    setError('');
     try {
       onLinked(await post<SyncStatus>(`/api/projects/${projectId}/sync/link`, { remote, branch }));
       toast('Linked. Sync to push your work or bring in theirs.', 'success');
     } catch (e) {
-      toastError(e);
+      setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -224,16 +251,24 @@ function LinkForm({
 
   const create = async () => {
     setBusy(true);
+    setError('');
     try {
       const r = await post<SyncSummary>(`/api/projects/${projectId}/sync/create-repo`, { name, private: priv });
       toast(r.message, 'success');
       onLinked(await get<SyncStatus>(`/api/projects/${projectId}/sync`));
     } catch (e) {
-      toastError(e);
+      setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+
+  const bad = { 'aria-invalid': !!error, 'aria-describedby': 'link-error' };
+  const wrong = (
+    <p id="link-error" className={error ? 'field-error' : 'visually-hidden'} role="alert">
+      {error}
+    </p>
+  );
 
   return (
     <div className="link-form">
@@ -242,10 +277,10 @@ function LinkForm({
         committed under your name, and theirs are merged in.
       </p>
       <div className="seg" role="group" aria-label="Which repository">
-        <button className={mode === 'new' ? 'active' : ''} aria-pressed={mode === 'new'} onClick={() => setMode('new')}>
+        <button className={mode === 'new' ? 'active' : ''} aria-pressed={mode === 'new'} onClick={() => (setMode('new'), setError(''))}>
           Create a new one on GitHub
         </button>
-        <button className={mode === 'existing' ? 'active' : ''} aria-pressed={mode === 'existing'} onClick={() => setMode('existing')}>
+        <button className={mode === 'existing' ? 'active' : ''} aria-pressed={mode === 'existing'} onClick={() => (setMode('existing'), setError(''))}>
           Use an existing repository
         </button>
       </div>
@@ -254,13 +289,14 @@ function LinkForm({
           <>
             <label>
               Repository name
-              <input value={name} onChange={(e) => setName(e.target.value)} />
+              <input value={name} onChange={(e) => (setName(e.target.value), setError(''))} {...bad} />
             </label>
+            {wrong}
             <label className="check">
               <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> Private repository
             </label>
             <div className="row end">
-              <button className="primary" onClick={create} disabled={busy || !name}>
+              <button className="primary" disabled={!name} {...unlessBusy(busy, () => void create())}>
                 {busy && <Spinner />} Create it and push
               </button>
             </div>
@@ -275,8 +311,14 @@ function LinkForm({
         <>
           <label>
             Repository
-            <input value={remote} onChange={(e) => setRemote(e.target.value)} placeholder="owner/repo, https://..., or git@host:owner/repo.git" />
+            <input
+              value={remote}
+              onChange={(e) => (setRemote(e.target.value), setError(''))}
+              placeholder="owner/repo, https://..., or git@host:owner/repo.git"
+              {...bad}
+            />
           </label>
+          {wrong}
           <label>
             Branch
             <input value={branch} onChange={(e) => setBranch(e.target.value)} />
@@ -309,7 +351,7 @@ function LinkForm({
             GitHub on the projects page.
           </p>
           <div className="row end">
-            <button className="primary" onClick={link} disabled={busy || !remote.trim()}>
+            <button className="primary" disabled={!remote.trim()} {...unlessBusy(busy, () => void link())}>
               {busy && <Spinner />} Link repository
             </button>
           </div>
@@ -338,8 +380,20 @@ function ConflictView({
     run(`${choice}:${path}`, async () => {
       await post(`/api/projects/${projectId}/sync/resolve`, { path, choice });
     });
+  const n = st.conflicts.length;
+  const list = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const finish = useRef<HTMLButtonElement>(null);
+  // The buttons that were here are gone, and this is what came in their place.
+  useEffect(() => heading.current?.focus(), []);
+  useKeptFocus(list, () => finish.current, '.conflict-row', 'button');
   return (
-    <div className="conflict-view">
+    <div className="conflict-view" ref={list}>
+      <div role="status">
+        <h3 ref={heading} tabIndex={-1}>
+          {n ? `${n === 1 ? '1 file needs' : `${n} files need`} a decision` : 'All files are decided'}
+        </h3>
+      </div>
       <div className="banner warn inline">
         <Icon name="alert" /> Your edits and a co-author's edits changed the same lines. For each file, keep your version, keep theirs, or open it and combine
         both by hand.
@@ -349,19 +403,19 @@ function ConflictView({
           {st.conflicts.map((f) => (
             <div key={f} className="conflict-row">
               <span className="mono">{f}</span>
-              <button className="small" onClick={() => resolve(f, 'ours')} disabled={!!busy}>
+              <button className="small" aria-label={`Keep mine, ${f}`} {...unlessBusy(!!busy, () => void resolve(f, 'ours'))}>
                 Keep mine
               </button>
-              <button className="small" onClick={() => resolve(f, 'theirs')} disabled={!!busy}>
+              <button className="small" aria-label={`Keep theirs, ${f}`} {...unlessBusy(!!busy, () => void resolve(f, 'theirs'))}>
                 Keep theirs
               </button>
-              <button className="small" onClick={() => onOpenFile(f)}>
+              <button className="small" aria-label={`Open it, ${f}`} onClick={() => onOpenFile(f)}>
                 Open it
               </button>
               <button
                 className="small"
-                onClick={() => resolve(f, 'edited')}
-                disabled={!!busy}
+                aria-label={`Mark fixed, ${f}`}
+                {...unlessBusy(!!busy, () => void resolve(f, 'edited'))}
                 title="Use the file as it is now. Remove the <<<<<<< ======= >>>>>>> markers first."
               >
                 Mark fixed
@@ -374,33 +428,35 @@ function ConflictView({
           </p>
         </div>
       ) : (
-        <p>All files are resolved.</p>
+        <p>Finish the merge to send the result to your co-authors.</p>
       )}
       <div className="row end">
         <button
           className="ghost"
-          onClick={async () => {
+          {...unlessBusy(!!busy, async () => {
             const ok = await askFirst({
               title: 'Cancel the merge?',
               body: 'Your files go back to how they were before the sync. Your commit stays, so you can sync again later.',
               action: 'Cancel the merge',
             });
             if (ok) void run('abort', () => post(`/api/projects/${projectId}/sync/abort`));
-          }}
-          disabled={!!busy}
+          })}
         >
           Cancel the merge
         </button>
         <button
           className="primary"
-          disabled={!!busy || st.conflicts.length > 0}
-          onClick={() =>
-            run('finish', async () => {
-              const r = await post<SyncSummary>(`/api/projects/${projectId}/sync/finish`);
-              onDone(r);
-              toast(r.message, 'success');
-            })
-          }
+          ref={finish}
+          disabled={n > 0}
+          {...unlessBusy(
+            !!busy,
+            () =>
+              void run('finish', async () => {
+                const r = await post<SyncSummary>(`/api/projects/${projectId}/sync/finish`);
+                onDone(r);
+                toast(r.message, 'success');
+              }),
+          )}
         >
           {busy === 'finish' && <Spinner />} Finish the merge and push
         </button>

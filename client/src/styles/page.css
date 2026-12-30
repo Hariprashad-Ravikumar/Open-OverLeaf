@@ -29,6 +29,12 @@
 span.read-by {
   padding: 0 8px;
 }
+.read-age {
+  max-width: 640px;
+  margin: 0 auto 8px;
+  color: var(--ink-2);
+  text-align: center;
+}
 /* What became of the notes that someone left. */
 .read-outcome {
   max-width: 640px;
@@ -97,6 +103,37 @@ span.read-by {
     opacity: 1;
   }
 }
+/* The buttons for words that were found stand below the field where there is no room beside it. */
+.pdf-find-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+@container pdf (max-width: 680px) {
+  .pdf-find {
+    right: 12px;
+    flex-wrap: wrap;
+  }
+  .pdf-find > .icon {
+    display: none;
+  }
+  .pdf-find input {
+    flex: 1 1 110px;
+    min-width: 110px;
+    width: auto;
+  }
+  .pdf-find-acts {
+    flex-basis: 100%;
+  }
+}
+/* It takes the focus when someone comes there from a heading or a link. */
+.pdf-page:focus {
+  outline: none;
+}
+.pdf-page:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 /* Marks and links let the pointer through to the words, so that a selection can begin on them. */
 .page-link,
 .page-mark {
@@ -141,6 +178,19 @@ span.read-by {
   border: none;
   border-radius: 0;
   mix-blend-mode: multiply;
+}
+/* A point in a figure, where there are no words to mark. */
+.page-mark.pin,
+.page-mark.pin:hover:not(:disabled) {
+  border: 1.5px solid #6b4e00;
+  border-radius: 50%;
+  background: #f2bd1d;
+  box-shadow: 0 0 0 2px #fff;
+  mix-blend-mode: normal;
+}
+.page-mark.pin.on {
+  background: #ffd34d !important;
+  box-shadow: 0 0 0 4px rgba(236, 184, 20, 0.5);
 }
 /* The page is white in both themes, so these are the colors for paper. */
 .page-mark.comment,
@@ -236,6 +286,13 @@ span.read-by {
 }
 .source-label + p {
   margin: 4px 0;
+}
+.source-signs {
+  margin: 6px 0;
+  color: var(--ink-2);
+}
+.source-signs p {
+  margin: 0 0 4px;
 }
 .source-field {
   font: 13px/1.6 var(--mono);
@@ -338,6 +395,7 @@ span.read-by {
   .page-pop,
   .page-mark,
   .read-hint,
+  .read-age,
   .read-outcome,
   .toasts,
   .divider,

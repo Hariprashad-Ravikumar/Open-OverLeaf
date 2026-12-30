@@ -3,7 +3,8 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HistoryEntry } from '../server/src/git.js';
 import { startServer, signedIn, type Client } from './helpers.js';
-import { openApp } from './ui-page.js';
+import { openApp, openPage, withPages } from './ui-page.js';
+import { bundleClient } from './ui-bundle.js';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
@@ -93,4 +94,29 @@ test('any two versions are compared, and a file or all of them come back', async
   await page.until(() => page.byText('.toast', /The paper is back at "Sent to Emmy"/), 'the news');
   assert.match(await (await ada.fetchRaw(`${p}/raw?path=main.tex`)).text(), /long period/);
   assert.deepEqual(page.errors, []);
+});
+
+test('someone who comes back to read sees what changed since they were done', async () => {
+  const id = (await ada.call('POST', '/api/projects', { name: 'Second round', template: 'blank' })).id;
+  const at = (path: string) => `/api/projects/${id}${path}`;
+  const write = (words: string) => ada.call('PUT', at('/upload?path=main.tex'), paper(words), true);
+  await write('It was three hundredths.');
+  await ada.call('POST', '/api/admin/users', { username: 'emmy', name: 'Emmy', password: 'correct horse' });
+  await ada.call('POST', at('/members'), { username: 'emmy', role: 'viewer' });
+  const emmy = await signedIn(srv.base, 'emmy', false);
+  await emmy.call('POST', at('/finished'), {});
+  await write('It was five hundredths.');
+  await ada.call('GET', at('/history'));
+  await write('It was five hundredths of it.');
+  await ada.call('POST', at('/compile'), {});
+  const app = openPage(srv.base, await bundleClient({ pages: true }), `/project/${id}`, emmy.cookie, (w) => withPages(w, 1400));
+  await app.press('.read-outcome button', 'See what changed');
+  const compared = await app.until(() => app.$('.history-bar select'), 'the versions');
+  assert.match(compared.selectedOptions[0].textContent, /Today/, 'the version they had read');
+  if (app.byText('.history-bar button', 'Text')) await app.press('.history-bar button', 'Text');
+  await app.until(() => app.$$('.diff-line ins').length, 'the changes');
+  assert.match(app.$$('.diff-line del').map(app.text).join(' '), /three/);
+  assert.match(app.$$('.diff-line ins').map(app.text).join(' '), /five.*of it/);
+  assert.deepEqual(app.errors, []);
+  app.close();
 });

@@ -35,6 +35,11 @@ export function boxTop(boxes: NoteBox[] | undefined, tops: number[], scale: numb
   return b && top !== undefined ? top + (b.v - b.height) * scale : null;
 }
 
+/** Where a note stands in the PDF: its first line, or a small box around the point that was chosen on a figure. */
+export function noteBox(n: { boxes?: NoteBox[]; spot?: { page: number; x: number; y: number } }): NoteBox | undefined {
+  return n.spot ? { page: n.spot.page, h: n.spot.x - 6, v: n.spot.y + 6, width: 12, height: 12 } : n.boxes?.[0];
+}
+
 /** Only addresses that a link in a paper has any business with. */
 export function safeLink(url: unknown): string | null {
   if (typeof url !== 'string') return null;
@@ -74,5 +79,5 @@ export function under<T extends Box>(boxes: T[], x: number, y: number): T | null
   return best;
 }
 
-/** The room beside the pages for notes. It gives way a little before it goes. */
-export const columnFor = (width: number) => (width >= 860 ? 324 : width >= 780 ? 292 : 0);
+/** The room beside the pages for notes. It gives way a little, and it goes before a page becomes smaller than it is on paper. */
+export const columnFor = (width: number) => (width >= 960 ? 324 : width >= 920 ? 292 : 0);

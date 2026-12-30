@@ -221,6 +221,9 @@ test('focus leaves only the text, and the keys move between the parts', async ()
   assert.equal(view(a), v);
 
   const region = () => a.w.document.activeElement.closest('[data-region]').dataset.region;
+  // A message is a part of its own while it is there.
+  for (const x of a.$$('[aria-label="Close this message"]')) a.click(x);
+  await a.until(() => !a.$('.toast'), 'the messages to go');
   v.focus();
   const seen = [region()];
   for (let i = 0; i < 6 && (i === 0 || region() !== 'text'); i++) {

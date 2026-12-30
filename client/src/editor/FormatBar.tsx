@@ -59,11 +59,24 @@ export function FormatBar({ tex, visual, palette, phone, onVisual, onWrap, onPal
       {label}
     </button>
   );
-  const choices = (label: string, title: string, items: (close: () => void) => ReactNode) => (
+  const choices = (label: string, title: string, items: (close: () => void) => ReactNode, icon?: string) => (
     <Menu
       trigger={(open, isOpen) => (
-        <button className={`ghost small ${isOpen ? 'on' : ''}`} onClick={open} title={title} aria-haspopup="menu" aria-expanded={isOpen}>
-          {label} <Icon name="chevronDown" size={12} />
+        <button
+          className={`${icon ? 'icon-btn' : 'ghost small'} ${isOpen ? 'on' : ''}`}
+          onClick={open}
+          title={title}
+          aria-label={icon && label}
+          aria-haspopup="menu"
+          aria-expanded={isOpen}
+        >
+          {icon ? (
+            <Icon name={icon} />
+          ) : (
+            <>
+              {label} <Icon name="chevronDown" size={12} />
+            </>
+          )}
         </button>
       )}
     >
@@ -92,6 +105,7 @@ export function FormatBar({ tex, visual, palette, phone, onVisual, onWrap, onPal
         <>
           {tool(<Icon name="undo" />, 'Undo', onUndo)}
           {tool(<Icon name="redo" />, 'Redo', onRedo)}
+          {tool(<Icon name="comment" />, 'Comment', onComment)}
         </>
       )}
       {tex && (
@@ -109,23 +123,28 @@ export function FormatBar({ tex, visual, palette, phone, onVisual, onWrap, onPal
               {tool(<i className="glyph serif">I</i>, 'Italic', () => onWrap('\\textit{', '}'), '', 'Mod+I')}
             </>
           )}
-          {choices('Insert', 'Insert a figure, a table or an equation', (close) => (
-            <>
-              <button onClick={() => (close(), onTable())}>
-                <Icon name="table" /> Table
-              </button>
-              {INSERTS.map(([icon, name, before, after]) => (
-                <button key={name} onClick={() => (close(), onWrap(before, after))}>
-                  <Icon name={icon} /> {name}
+          {choices(
+            'Insert',
+            'Insert a figure, a table or an equation',
+            (close) => (
+              <>
+                <button onClick={() => (close(), onTable())}>
+                  <Icon name="table" /> Table
                 </button>
-              ))}
-            </>
-          ))}
+                {INSERTS.map(([icon, name, before, after]) => (
+                  <button key={name} onClick={() => (close(), onWrap(before, after))}>
+                    <Icon name={icon} /> {name}
+                  </button>
+                ))}
+              </>
+            ),
+            phone ? 'plus' : undefined,
+          )}
           {word('Cite', onReferences, 'hide-xs', 'Cite a paper')}
           {word('Symbols', onPalette, `hide-s ${palette ? 'on' : ''}`, 'Math symbols')}
         </>
       )}
-      {word('Comment', onComment, '', `Comment on the selection (${keys('Mod+Shift+C')})`)}
+      {!phone && word('Comment', onComment, '', `Comment on the selection (${keys('Mod+Shift+C')})`)}
       <span className="spacer" />
       {children}
     </div>

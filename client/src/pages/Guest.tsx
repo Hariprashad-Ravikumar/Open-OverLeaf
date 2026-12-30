@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { DeskPaper } from '../../../shared/desk';
+import { dayOf } from '../../../shared/outcome';
 import { bareName } from '../../../shared/people';
+import { sayNews } from '../../../shared/waiting';
 import { get, patch, post, timeAgo, type User } from '../api';
 import { Icon, Modal, Spinner, toast, toastError } from '../components/ui';
-import { WaitingList } from '../components/WaitingList';
+import { useWaiting, WaitingList } from '../components/WaitingList';
 import { Link, navigate } from '../router';
 import type { Session } from '../main';
 import { AppHeader } from './AppHeader';
@@ -17,6 +19,7 @@ export function GuestPage({ session }: { session: Session }) {
   const [projects, setProjects] = useState<DeskPaper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState(bareName(user.name));
+  const { items: news } = useWaiting();
 
   const load = () =>
     get('/api/projects').then(
@@ -28,12 +31,14 @@ export function GuestPage({ session }: { session: Session }) {
     void load();
   }, []);
   const open = projects?.filter((p) => !p.trashed);
+  const newsOf = (id: string) => sayNews((news ?? []).filter((i) => i.project.id === id));
 
   return (
     <div className="page">
       <AppHeader session={session} />
       <main className="narrow">
         <h1>Shared with you</h1>
+        <WaitingList quiet />
         {error ? (
           <div className="banner error inline" role="alert">
             <Icon name="alert" />
@@ -58,14 +63,15 @@ export function GuestPage({ session }: { session: Session }) {
                     {p.name}
                   </Link>
                   <span className="muted">
-                    {p.owner}, {timeAgo(p.updatedAt)}
+                    {p.owner}, changed {timeAgo(p.updatedAt)}
                   </span>
+                  {p.finishedAt && <span className="muted">You finished on {dayOf(p.finishedAt)}</span>}
+                  {newsOf(p.id) && <b className="guest-news">{newsOf(p.id)}</b>}
                 </div>
               </li>
             ))}
           </ul>
         )}
-        <WaitingList quiet />
 
         <Part title="Your name" lead="Others see it on your comments and suggestions.">
           <form
@@ -119,6 +125,11 @@ function AccountForm({
 }) {
   const [form, setForm] = useState({ username: '', password: '' });
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (change: Partial<typeof form>) => (setForm({ ...form, ...change }), setError(''));
+  // The server says one thing at a time, and names the password when that is it.
+  const wrong = error && (/password/i.test(error) ? 'password' : 'username');
+  const bad = (field: string) => ({ 'aria-invalid': wrong === field, 'aria-describedby': wrong === field ? 'account-error' : undefined });
   return (
     <form
       onSubmit={async (e) => {
@@ -128,7 +139,7 @@ function AccountForm({
           await send(form);
           await onDone();
         } catch (err) {
-          toastError(err);
+          setError((err as Error).message);
           setBusy(false);
         }
       }}
@@ -136,7 +147,7 @@ function AccountForm({
       <div className="grid2">
         <label>
           Username
-          <input autoComplete="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
+          <input autoComplete="username" value={form.username} onChange={(e) => set({ username: e.target.value })} required {...bad('username')} />
         </label>
         <label>
           Password, at least 8 characters
@@ -144,12 +155,16 @@ function AccountForm({
             type="password"
             autoComplete="new-password"
             value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            onChange={(e) => set({ password: e.target.value })}
             minLength={8}
             required
+            {...bad('password')}
           />
         </label>
       </div>
+      <p id="account-error" className={error ? 'field-error' : 'visually-hidden'} role="alert">
+        {error}
+      </p>
       <div className="row">
         <button className="primary" disabled={busy}>
           {busy && <Spinner />} {action}

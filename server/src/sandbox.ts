@@ -53,7 +53,21 @@ syscall($RESTRICT, $set, 0) == 0 or die "sandbox: restrict: $!\n";
 exec { $ARGV[0] } @ARGV or die "sandbox: $ARGV[0]: $!\n";
 `;
 
-const SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc', '/opt', '/nix', '/var/lib/texmf', '/var/cache/fonts', '/var/cache/fontconfig'];
+const SYSTEM = [
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/lib',
+  '/lib32',
+  '/lib64',
+  '/etc',
+  '/opt',
+  '/nix',
+  '/var/lib/texmf',
+  '/var/cache/fonts',
+  '/var/cache/fontconfig',
+  '/var/lib/ghostscript',
+];
 
 const KEEP_ENV =
   /^(PATH|HOME|LANG|LC_\w+|TZ|TEX\w*|TEXMF\w*|BIBINPUTS|BSTINPUTS|OSFONTDIR|FONTCONFIG_\w+|SystemRoot|COMSPEC|PATHEXT|APPDATA|LOCALAPPDATA|USERPROFILE|ProgramData|TEMP|TMP)$/i;

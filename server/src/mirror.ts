@@ -143,7 +143,8 @@ export class FolderSync {
       if (isTextPath(rel) && data.length < 4_000_000) writeFileAtomic(baseText(rel), data);
     };
     const toFolder = (rel: string, data: Buffer) => writeFileAtomic(resolveInside(folder, rel), data);
-    const incoming: { rel: string; data: Buffer | null }[] = [];
+    /** `from` is what the project had, by its hash. Merging takes a moment, and people go on typing. */
+    const incoming: { rel: string; data: Buffer | null; from?: string; merged?: boolean }[] = [];
 
     for (const rel of paths) {
       const a = ours.get(rel);
@@ -174,8 +175,7 @@ export class FolderSync {
         }
         const data = b ? fs.readFileSync(path.join(folder, rel)) : null;
         if (data && data.length > this.core.config.maxUpload) continue;
-        incoming.push({ rel, data });
-        done.in.push(rel);
+        incoming.push({ rel, data, from: a });
       } else if (!a || !b) {
         // Deleted on one side and edited on the other: the edit wins.
         const data = fs.readFileSync(path.join(a ? dir : folder, rel));
@@ -187,11 +187,8 @@ export class FolderSync {
         const mine = fs.readFileSync(path.join(dir, rel));
         const other = fs.readFileSync(path.join(folder, rel));
         const merged = isTextPath(rel) && fs.existsSync(baseText(rel)) ? await merge3(this.baseDir(projectId), mine, baseText(rel), other) : null;
-        if (merged) {
-          incoming.push({ rel, data: merged });
-          toFolder(rel, merged);
-          done.in.push(rel);
-        } else {
+        if (merged) incoming.push({ rel, data: merged, from: hash(mine), merged: true });
+        else {
           const copy = conflictName(rel);
           incoming.push({ rel: copy, data: other });
           toFolder(copy, other);
@@ -203,10 +200,16 @@ export class FolderSync {
     }
     if (incoming.length) {
       if (incoming.some((f) => !f.data)) await this.core.takeSnapshot(projectId, 'Before changes from the synced folder');
-      for (const { rel, data } of incoming) {
+      const ready = (await this.core.saved(projectId, 500)) ? incoming : [];
+      for (const { rel, data, from, merged } of ready) {
+        this.core.docs.flushProject(projectId);
+        // Someone typed meanwhile. Both sides stay as they are, and the next round starts from there.
+        if (hashOf(path.join(dir, rel)) !== from) continue;
         if (data) this.core.fill(projectId, user, rel, data);
-        else if (fs.existsSync(path.join(dir, rel))) this.core.remove(projectId, user, rel);
+        else if (from) this.core.remove(projectId, user, rel);
+        if (data && merged) toFolder(rel, data);
         agree(rel, data);
+        done.in.push(rel);
       }
       if (done.conflicts.length)
         this.core.events.emit(projectId, { type: 'notice', text: `Folder sync saved the folder's version as ${done.conflicts.join(', ')}` });
@@ -216,17 +219,26 @@ export class FolderSync {
   }
 }
 
-async function merge3(tmp: string, ours: Buffer, baseFile: string, theirs: Buffer): Promise<Buffer | null> {
-  const a = path.join(tmp, 'ours.tmp');
-  const b = path.join(tmp, 'theirs.tmp');
-  fs.writeFileSync(a, ours);
-  fs.writeFileSync(b, theirs);
+function hashOf(file: string): string | undefined {
   try {
-    const r = await git(tmp, ['merge-file', '-p', '-q', a, baseFile, b], { check: false });
+    return hash(fs.readFileSync(file));
+  } catch {
+    return undefined;
+  }
+}
+
+async function merge3(tmp: string, ours: Buffer, baseFile: string, theirs: Buffer): Promise<Buffer | null> {
+  // The first edit here gives a file from Windows other line ends, and then every line of it would count as changed.
+  const all = [ours, fs.readFileSync(baseFile), theirs];
+  const windows = all.map((b) => b.includes('\r\n'));
+  const texts = windows.includes(true) && windows.includes(false) ? all.map((b) => Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) : all;
+  const files = ['ours.tmp', 'base.tmp', 'theirs.tmp'].map((f) => path.join(tmp, f));
+  try {
+    for (const [i, f] of files.entries()) fs.writeFileSync(f, texts[i]);
+    const r = await git(tmp, ['merge-file', '-p', '-q', ...files], { check: false });
     return r.code === 0 ? r.buf! : null;
   } finally {
-    fs.rmSync(a, { force: true });
-    fs.rmSync(b, { force: true });
+    for (const f of files) fs.rmSync(f, { force: true });
   }
 }
 

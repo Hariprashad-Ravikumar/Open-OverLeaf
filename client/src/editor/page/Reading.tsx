@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useState } from 'react';
-import { dayOf, sayOutcome, type Outcome } from '../../../../shared/outcome';
+import { dayOf, sayOutcome, type Decided, type Outcome } from '../../../../shared/outcome';
 import type { WaitingItem } from '../../../../shared/waiting';
 import { ApiError, get, post, timeAgo } from '../../api';
 import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../../components/Mentions';
 import { Icon, Modal, toast } from '../../components/ui';
 import { useKept } from '../notes/kept';
-import { clip, type Note } from '../notes/model';
+import { clip, type Note, type NoteBox } from '../notes/model';
 import type { NoteTools } from '../notes/NoteCard';
 
 interface Reader {
@@ -207,25 +207,68 @@ const heard = (projectId: string) =>
     () => {},
   );
 
-/** Above the pages: what happened to the notes that this person left, since they read the paper. */
-export function OutcomeLine({ projectId, outcome, open, onOpen }: { projectId: string; outcome: Outcome; open: boolean; onOpen: (on: boolean) => void }) {
+/** Goes to the words of a suggestion that was decided. Those that were taken out are nowhere. */
+const wordsOf = (d: Decided) => (d.accepted ? d.inserted : d.deleted).replace(/\s+/g, ' ').trim();
+async function find(projectId: string, d: Decided, onShow: (page: number, y: number) => void) {
+  const at = await get<NoteBox | null>(`/api/projects/${projectId}/place?${new URLSearchParams({ file: d.file, quote: wordsOf(d) })}`).catch(() => null);
+  if (at) onShow(at.page, at.v - at.height);
+  else toast('These words are not on the pages any more.');
+}
+
+/** Above the pages: what happened to the notes that this person left, and to the text, since they read the paper. */
+export function OutcomeLine({
+  projectId,
+  outcome,
+  open,
+  onOpen,
+  onShow,
+  since,
+  onChanges,
+}: {
+  projectId: string;
+  outcome: Outcome;
+  open: boolean;
+  onOpen: (on: boolean) => void;
+  onShow: (page: number, y: number) => void;
+  /** Set when the text has changed since they read it, at that time. */
+  since: number | null;
+  onChanges: () => void;
+}) {
   const list = useId();
-  const says = sayOutcome(outcome);
+  const notes = sayOutcome(outcome);
+  const says = notes ?? (since ? `The text has changed since you read it on ${dayOf(since)}.` : null);
+  const { decided, deleted = [] } = outcome;
+  const some = decided.length + deleted.length > 0;
   useEffect(() => {
-    if (open && says) heard(projectId);
-  }, [open, !!says]);
+    if (open && notes) heard(projectId);
+  }, [open, !!notes]);
   if (!says) return null;
   return (
     <div className="read-outcome">
       <p>
         {says}{' '}
-        <button className="link" aria-expanded={open} aria-controls={outcome.decided.length ? list : undefined} onClick={() => onOpen(!open)}>
-          {open ? 'Hide them' : 'Show them'}
-        </button>
+        {notes && (
+          <button className="link" aria-expanded={open} aria-controls={some ? list : undefined} onClick={() => onOpen(!open)}>
+            {open ? 'Hide them' : 'Show them'}
+          </button>
+        )}{' '}
+        {since && (
+          <button className="link" onClick={onChanges}>
+            See what changed
+          </button>
+        )}
       </p>
-      {open && outcome.decided.length > 0 && (
+      {open && some && (
         <ul id={list}>
-          {outcome.decided.map((d) => (
+          {deleted.map((d) => (
+            <li key={d.id}>
+              Deleted{d.quote && ` on “${clip(d.quote, 40)}”`}: {clip(d.body, 160)}{' '}
+              <span className="muted small">
+                {d.by}, {timeAgo(d.at)}
+              </span>
+            </li>
+          ))}
+          {decided.map((d) => (
             <li key={d.id}>
               <span className={d.accepted ? 'accepted' : 'rejected'}>{d.accepted ? 'Accepted' : 'Rejected'}</span>{' '}
               <span className="note-change">
@@ -244,7 +287,12 @@ export function OutcomeLine({ projectId, outcome, open, onOpen }: { projectId: s
               </span>{' '}
               <span className="muted small">
                 {d.by}, {timeAgo(d.at)}
-              </span>
+              </span>{' '}
+              {wordsOf(d).length > 3 && (
+                <button className="link small" aria-label={`Show “${clip(wordsOf(d), 40)}” on the page`} onClick={() => void find(projectId, d, onShow)}>
+                  Show it
+                </button>
+              )}
             </li>
           ))}
         </ul>
