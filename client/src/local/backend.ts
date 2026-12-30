@@ -21,7 +21,7 @@ import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
 import { LocalLibrary } from './library';
 import type { Store } from './store';
-import { parseSync, pdfToSource, sourceToPdf, type Sync } from './synctex';
+import { parseSync, pdfToSource, sourceToPdf, type Sync } from '../../../shared/synctex';
 import type { Files } from './tex/engine';
 import type { Built, Job } from './tex/latexmk';
 

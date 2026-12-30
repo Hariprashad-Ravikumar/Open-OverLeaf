@@ -9,7 +9,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { nodeEngine } from '../client/src/local/tex/node';
 import { latexmk, type Built } from '../client/src/local/tex/latexmk';
-import { parseSync, pdfToSource, sourceToPdf } from '../client/src/local/synctex';
+import { parseSync, pdfToSource, sourceToPdf } from '../shared/synctex';
 import type { Files } from '../client/src/local/tex/engine';
 import { parseTexLog } from '../shared/logparser';
 import { fillTemplate } from '../shared/project';
