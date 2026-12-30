@@ -263,6 +263,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['share_links', 'guests', 'INTEGER NOT NULL DEFAULT 0'],
   // The link a guest came through. Their access ends with it.
   ['members', 'link', 'TEXT'],
+  // When a point was deleted. It can be brought back for a while.
+  ['reply_points', 'gone', 'INTEGER'],
   ['projects', 'word_goal', 'INTEGER'],
   ['projects', 'word_goal_kind', 'TEXT'],
   // Set for the remarks in the example paper, which nobody here wrote.

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { api, ApiError, post, saveFile } from '../api';
-import { askFirst, askText, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
+import { api, ApiError, post, saveFile, type User } from '../api';
+import { textsOf } from '../keep';
+import { askFirst, askText, copyText, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
 import { pointName, splitLetter, type NewPoint, type PointLink, type PointState, type ReplyPoint } from '../../../shared/reply';
-import { isAnswered, progress, ReplyDesk, reviewersOf, sameLink } from './desk';
+import { isAnswered, progress, ReplyDesk, reviewersOf, sameLink, type Drawer } from './desk';
 import { LinkPicker } from './LinkPicker';
 
 interface Props {
@@ -10,8 +11,10 @@ interface Props {
   /** Goes up when someone changes a point. */
   version: number;
   readOnly: boolean;
+  me: Me;
   onOpen: (file: string, line?: number) => void;
 }
+type Me = Pick<User, 'id' | 'name'>;
 
 const STATE: Record<PointState, { label: string; icon: string }> = {
   todo: { label: 'To do', icon: 'edit' },
@@ -22,11 +25,30 @@ const LETTER = 'response-to-reviewers.tex';
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const place = (l: PointLink) => `${l.file}${l.line ? `, line ${l.line}` : ''}`;
 
+/** Answers that are typed stay on this device until the server has them. */
+const drawerFor = (projectId: string, me: Me): Drawer => ({
+  load: async () => (await textsOf(me)).answers(projectId),
+  save: async (id, answer) => (await textsOf(me)).keepAnswer(projectId, id, answer),
+});
+
 /** Every point of a decision letter with its answer, and the response letter that comes out of them. */
-export function Reply({ projectId, version, readOnly, onOpen }: Props) {
-  const desk = useMemo(() => new ReplyDesk((method, path, body) => api(method, `/api/projects/${projectId}${path}`, body)), [projectId]);
+export function Reply({ projectId, version, readOnly, me, onOpen }: Props) {
+  const desk = useMemo(
+    () => new ReplyDesk((method, path, body) => api(method, `/api/projects/${projectId}${path}`, body), drawerFor(projectId, me)),
+    [projectId, me.id],
+  );
   useSyncExternalStore(desk.watch, () => desk.version);
   useEffect(() => void desk.load(), [desk, version]);
+  // Leaving the page must not lose the last words.
+  useEffect(() => {
+    const leave = () => document.visibilityState === 'hidden' && desk.sendAll();
+    document.addEventListener('visibilitychange', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', leave);
+      desk.stop();
+      desk.sendAll();
+    };
+  }, [desk]);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -75,13 +97,20 @@ export function Reply({ projectId, version, readOnly, onOpen }: Props) {
   const clear = async () => {
     const ok = await askFirst({
       title: 'Delete all points?',
-      body: 'All points and answers go, for everyone on this project, and cannot be brought back. Write the letter first if you want to keep it.',
+      body: 'All points and answers go, for everyone on this project.',
       action: 'Delete all points',
       danger: true,
     });
-    if (ok) await desk.clear().catch(toastError);
+    if (ok)
+      await removed(
+        desk,
+        points!.map((x) => x.id),
+        desk.clear(),
+        'All points deleted',
+      );
   };
 
+  const lost = <LostAnswers desk={desk} />;
   if (!points)
     return (
       <div className="submit-sheet">
@@ -104,6 +133,7 @@ export function Reply({ projectId, version, readOnly, onOpen }: Props) {
   if (!points.length)
     return (
       <section className="submit-sheet" aria-label="Reply to reviewers">
+        {lost}
         {readOnly ? (
           <div className="empty">
             <Icon name="chat" size={28} />
@@ -213,6 +243,11 @@ export function Reply({ projectId, version, readOnly, onOpen }: Props) {
             )}
           </Menu>
         </div>
+        {/* One place says how saving goes, so that thirty points don't all speak. */}
+        <div className="visually-hidden" role="status">
+          {desk.offline ? 'Your answers could not be saved. They are kept on this device and sent when the server is back.' : ''}
+        </div>
+        {lost}
         {stale.length > 0 && (
           <div className="banner warn reply-stale" role="status">
             <Icon name="alert" />
@@ -338,6 +373,38 @@ function useHeight(value: string) {
   return ref;
 }
 
+/** Runs a deletion and offers to take it back. */
+async function removed(desk: ReplyDesk, ids: string[], deleting: Promise<unknown>, says: string) {
+  try {
+    await deleting;
+    toast(says, 'info', 12_000, { label: 'Undo', run: () => void desk.restore(ids).catch(toastError) });
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+/** Answers whose point is gone, until someone decides what becomes of them. */
+function LostAnswers({ desk }: { desk: ReplyDesk }) {
+  return [...desk.lost].map(([id, answer]) => (
+    <div key={id} className="point-clash" role="alert">
+      <b>Your answer could not be saved, because its point was deleted or joined to another one</b>
+      <div>
+        <span>Your answer</span>
+        <p>{answer}</p>
+      </div>
+      <button className="small primary" onClick={() => void desk.bringBack(id).catch(toastError)}>
+        Bring the point back
+      </button>
+      <button className="small" onClick={() => copyText(answer)}>
+        Copy the answer
+      </button>
+      <button className="small" onClick={() => desk.letGo(id)}>
+        Delete the answer
+      </button>
+    </div>
+  ));
+}
+
 interface CardProps {
   point: ReplyPoint;
   first: boolean;
@@ -348,52 +415,22 @@ interface CardProps {
 }
 
 function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProps) {
-  /** What is typed and not yet saved. */
-  const [draft, setDraft] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [linking, setLinking] = useState(false);
-  const typed = useRef<string | null>(null);
-  const seen = useRef('');
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const answer = draft ?? point.answer;
+  const answer = desk.answerOf(point.id);
   const box = useHeight(answer);
   const name = pointName(point);
-
-  const flush = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    const text = typed.current;
-    if (text === null) return;
-    desk.change(point.id, { answer: text }, seen.current).then(() => {
-      seen.current = text;
-      if (typed.current !== text) return;
-      typed.current = null;
-      setDraft(null);
-    }, toastError);
-  };
-  const write = (text: string) => {
-    if (typed.current === null) seen.current = point.answer;
-    typed.current = text;
-    setDraft(text);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 700);
-  };
-  const last = useRef(flush);
-  last.current = flush;
-  // Leaving the page must not lose the last words.
-  useEffect(() => {
-    const leave = () => document.visibilityState === 'hidden' && last.current();
-    document.addEventListener('visibilitychange', leave);
-    return () => {
-      document.removeEventListener('visibilitychange', leave);
-      last.current();
-    };
-  }, []);
+  const flush = () => void desk.send(point.id);
 
   const mine = desk.clashes.get(point.id);
   const act = (p: Promise<unknown>) => void p.catch(toastError);
   const remove = async () => {
-    if (await askFirst({ title: `Delete ${name.toLowerCase()}?`, body: 'Its answer goes too.', action: 'Delete', danger: true })) act(desk.remove(point.id));
+    await desk.send(point.id);
+    // The focus goes on to the next point, or to the one before the last.
+    const cards = [...document.querySelectorAll<HTMLElement>('.point')];
+    const at = cards.findIndex((c) => c.id === `point-${point.id}`);
+    (cards[at + 1] ?? cards[at - 1])?.focus();
+    await removed(desk, [point.id], desk.remove(point.id), `${name} deleted`);
   };
   const rename = async () => {
     const label = await askText({
@@ -411,8 +448,14 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
     <article className={`point ${point.state}`} id={`point-${point.id}`} tabIndex={-1} aria-label={`${point.reviewer}, ${name}`}>
       <header>
         <h3>{name}</h3>
-        <span className="muted small point-saved" role="status">
-          {draft !== null || desk.saving.has(point.id) ? 'Saving' : point.by ? `Saved, last by ${point.by}` : ''}
+        <span className="muted small point-saved">
+          {desk.isTyped(point.id) && desk.offline
+            ? 'Kept on this device'
+            : desk.isTyped(point.id) || desk.saving.has(point.id)
+              ? 'Saving'
+              : point.by
+                ? `Saved, last by ${point.by}`
+                : ''}
         </span>
         <div className="seg small" role="group" aria-label={`State of ${name.toLowerCase()}`}>
           {(Object.keys(STATE) as PointState[]).map((s) => (
@@ -485,7 +528,7 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
           readOnly={readOnly}
           aria-label={`Answer to ${name.toLowerCase()}`}
           placeholder={readOnly ? 'There is no answer yet' : 'Your answer. LaTeX such as $x^2$ works.'}
-          onChange={(e) => write(e.target.value)}
+          onChange={(e) => desk.write(point.id, e.target.value)}
           onBlur={flush}
         />
       )}

@@ -87,7 +87,12 @@ test('points are split, joined and deleted, and stay in order after a restart of
   await ada.call('POST', `${p}/reply/${list[3].id}/merge`, { version: list[3].version });
   list = await points();
   assert.equal(list[2].text, 'Say more about α & β,\n\n100% of it.');
-  await ada.call('DELETE', `${p}/reply/${list[4].id}`);
+  await assert.rejects(ada.call('DELETE', `${p}/reply/${list[4].id}`), /409/);
+  await ada.call('DELETE', `${p}/reply/${list[4].id}?version=${list[4].version}`);
+  await ada.call('POST', `${p}/reply/restore`, { ids: [list[4].id] });
+  assert.deepEqual(await points(), list, 'back as it was');
+  await assert.rejects(ada.call('POST', `${p}/reply/restore`, { ids: [list[4].id] }), /404/);
+  await ada.call('DELETE', `${p}/reply/${list[4].id}?version=${list[4].version}`);
   await ada.call('POST', `${p}/reply`, { points: [{ reviewer: 'Reviewer 1', text: 'One more.' }] });
   assert.deepEqual(
     (await points()).map((x) => x.text.split(/\s/)[0]),
@@ -104,6 +109,7 @@ test('people who only read, and people outside, change nothing', async () => {
     ['POST', `/reply/${first.id}/merge`, { version: first.version }],
     ['DELETE', `/reply/${first.id}`, undefined],
     ['DELETE', '/reply', undefined],
+    ['POST', '/reply/restore', { ids: [first.id] }],
     ['POST', '/reply/export', { file: 'x.tex' }],
   ] as const)
     await assert.rejects(eve.call(method, `${p}${url}`, body), /403/, `${method} ${url}`);
@@ -111,7 +117,10 @@ test('people who only read, and people outside, change nothing', async () => {
   await assert.rejects(eve.call('GET', `${other}/reply`), /404/);
   // A point of one project can't be reached through another.
   await assert.rejects(ada.call('PATCH', `${other}/reply/${first.id}`, { version: first.version, answer: 'x' }), /404/);
-  await ada.call('DELETE', `${other}/reply/${first.id}`);
+  await assert.rejects(ada.call('DELETE', `${other}/reply/${first.id}?version=${first.version}`), /404/);
+  await ada.call('DELETE', `${p}/reply/${first.id}?version=${first.version}`);
+  await assert.rejects(ada.call('POST', `${other}/reply/restore`, { ids: [first.id] }), /404/);
+  await ada.call('POST', `${p}/reply/restore`, { ids: [first.id] });
   assert.equal((await points())[0].id, first.id);
 });
 

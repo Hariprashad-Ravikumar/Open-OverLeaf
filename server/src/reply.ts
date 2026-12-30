@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../shared/letter.js';
 import { flatten } from '../../shared/project.js';
-import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../shared/reply.js';
+import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../shared/reply.js';
 import { listChanges } from '../../shared/tracking.js';
 import { compile, servedDir } from './compile.js';
 import type { Config } from './config.js';
@@ -16,6 +16,11 @@ interface Row extends Omit<ReplyPoint, 'links' | 'by'> {
   by_name: string | null;
 }
 
+/** Deleted points can come back for this long. */
+const KEEP_GONE = 30 * 24 * 3600_000;
+const COLUMNS = 'id, reviewer, part, label, text, answer, state, links, version, by_name, at';
+const pointOf = ({ by_name, links, ...r }: Row): ReplyPoint => ({ ...r, by: by_name, links: JSON.parse(links) });
+
 /** More than this in a list, and nobody finds anything in it. */
 const MOST = 400;
 
@@ -28,10 +33,12 @@ export class Replies {
   ) {}
 
   list(projectId: string): ReplyPoint[] {
-    const rows = this.db
-      .prepare('SELECT id, reviewer, part, label, text, answer, state, links, version, by_name, at FROM reply_points WHERE project_id = ? ORDER BY ord')
-      .all(projectId) as unknown as Row[];
-    return rows.map(({ by_name, links, ...r }) => ({ ...r, by: by_name, links: JSON.parse(links) }));
+    const rows = this.db.prepare(`SELECT ${COLUMNS} FROM reply_points WHERE project_id = ? AND gone IS NULL ORDER BY ord`).all(projectId);
+    return (rows as unknown as Row[]).map(pointOf);
+  }
+  private gone(projectId: string): GonePoint[] {
+    const rows = this.db.prepare(`SELECT ${COLUMNS}, ord FROM reply_points WHERE project_id = ? AND gone IS NOT NULL ORDER BY ord`).all(projectId);
+    return (rows as unknown as (Row & { ord: number })[]).map(({ ord, ...r }) => ({ point: pointOf(r), ord }));
   }
 
   /** Runs a change on all points and writes down what is different. Nothing else happens in between, since none of it waits. */
@@ -40,6 +47,8 @@ export class Replies {
     const book = new ReplyBook(
       [...before.values()].map((x) => x.p),
       () => newId(9),
+      Date.now,
+      this.gone(projectId),
     );
     fn(book, user.name || user.username);
     this.db.exec('BEGIN');
@@ -48,7 +57,7 @@ export class Replies {
         `INSERT INTO reply_points (id, project_id, ord, reviewer, part, label, text, answer, state, links, version, by_name, at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET ord = excluded.ord, reviewer = excluded.reviewer, part = excluded.part, label = excluded.label, text = excluded.text,
-           answer = excluded.answer, state = excluded.state, links = excluded.links, version = excluded.version, by_name = excluded.by_name, at = excluded.at`,
+           answer = excluded.answer, state = excluded.state, links = excluded.links, version = excluded.version, by_name = excluded.by_name, at = excluded.at, gone = NULL`,
       );
       for (const [ord, p] of book.points.entries()) {
         const old = before.get(p.id);
@@ -56,8 +65,14 @@ export class Replies {
         if (old?.p === p && old.ord === ord) continue;
         put.run(p.id, projectId, ord, p.reviewer, p.part, p.label, p.text, p.answer, p.state, JSON.stringify(p.links), p.version, p.by, p.at);
       }
-      const gone = this.db.prepare('DELETE FROM reply_points WHERE project_id = ? AND id = ?');
-      for (const id of before.keys()) gone.run(projectId, id);
+      const deleted = new Map(book.gone.map((g) => [g.point.id, g.ord]));
+      const mark = this.db.prepare('UPDATE reply_points SET gone = ?, ord = ? WHERE project_id = ? AND id = ?');
+      const remove = this.db.prepare('DELETE FROM reply_points WHERE project_id = ? AND id = ?');
+      for (const id of before.keys()) {
+        if (deleted.has(id)) mark.run(Date.now(), deleted.get(id)!, projectId, id);
+        else remove.run(projectId, id);
+      }
+      this.db.prepare('DELETE FROM reply_points WHERE project_id = ? AND gone < ?').run(projectId, Date.now() - KEEP_GONE);
       this.db.exec('COMMIT');
     } catch (e) {
       this.db.exec('ROLLBACK');

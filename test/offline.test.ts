@@ -100,6 +100,37 @@ test('without a connection a known file opens, and an unknown one leaves the ope
   p.close();
 });
 
+test('an answer to a reviewer goes out when the connection is back, from another tab too', async () => {
+  const points = ['Too long.', 'Too short.'].map((text, i) => ({ reviewer: 'Reviewer 1', label: `${i + 1}`, text }));
+  await c.call('POST', `/api/projects/${id}/reply`, { points });
+  const answers = async () => (await c.call('GET', `/api/projects/${id}/reply`)).points.map((x: any) => x.answer);
+  const store = memoryStore();
+  const reply = async () => {
+    const p = visit(`/project/${id}`, store);
+    await opened(p, 'documentclass');
+    await p.press('.modes button', /Submit/);
+    await p.press('.submit-parts button', 'Reply to reviewers');
+    await p.until(() => p.$$('.point textarea').length === 2, 'the points');
+    return p;
+  };
+  const p = await reply();
+  await down();
+  await p.type(p.$$('.point textarea')[0], 'We cut it.');
+  await p.type(p.$$('.point textarea')[1], 'We added to it.');
+  await p.until(() => p.byText('.point-saved', 'Kept on this device'), 'the truth about where it is');
+  await up();
+  await waitFor(async () => (await answers()).join() === 'We cut it.,We added to it.', 20_000);
+  await p.until(() => p.byText('.point-saved', /Saved, last by Ada/), 'the news');
+  await down();
+  await p.type(p.$$('.point textarea')[0], 'We cut it by half.');
+  p.close();
+  await up();
+  const q = await reply();
+  await waitFor(async () => (await answers())[0] === 'We cut it by half.', 15_000);
+  assert.deepEqual(q.errors, []);
+  q.close();
+});
+
 test('losing access clears this device, and signing out does too', async () => {
   await c.call('POST', '/api/admin/users', { username: 'bob', name: 'Bob', password: 'correct horse' });
   const bob = client(base);

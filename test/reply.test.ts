@@ -371,11 +371,22 @@ test('points are added, changed, split, merged and removed, and an old copy is r
   assert.throws(() => b.merge('p1', b.points[0].version, 'Ada'), /first/);
   assert.throws(() => b.merge('p3', 1, 'Ada'), /first/, 'not across reviewers');
 
-  b.remove('p2');
+  assert.throws(() => b.remove('p1', 1), /changed this point/, 'someone wrote an answer since');
+  const p2 = b.points[1];
+  b.remove('p2', p2.version);
   assert.deepEqual(
     b.points.map((p) => p.id),
     ['p1', 'p3'],
   );
+  b.restore(['p2']);
+  assert.deepEqual(b.points[1], p2, 'with its answer, where it stood');
+  assert.throws(() => b.restore(['p2']), /cannot be brought back/);
+  assert.throws(() => b.restore(['p4']), /joined to another/);
+  const all = b.points;
+  b.clear();
+  assert.deepEqual(b.points, []);
+  b.restore(all.map((p) => p.id));
+  assert.deepEqual(b.points, all);
 });
 
 test('links keep the passage they show, and find it again when lines have moved', () => {

@@ -297,12 +297,20 @@ function cleanLinks(v: unknown): PointLink[] {
   return out;
 }
 
+/** A deleted point, and where it stood. */
+export interface GonePoint {
+  point: ReplyPoint;
+  ord: number;
+}
+
 /** The points of one project. It checks and changes them; the server and the page keep them in their own ways. */
 export class ReplyBook {
   constructor(
     public points: ReplyPoint[],
     private newId: () => string,
     private now: () => number = Date.now,
+    /** What was deleted and can still come back. */
+    public gone: GonePoint[] = [],
   ) {}
 
   private find(id: string, version: unknown): number {
@@ -390,8 +398,26 @@ export class ReplyBook {
     this.points.splice(i, 1);
   }
 
-  remove(id: string): void {
-    this.points = this.points.filter((p) => p.id !== id);
+  /** Deletes a point as this person saw it. Someone may be writing an answer to it. */
+  remove(id: string, version: unknown): void {
+    const i = this.find(id, version);
+    this.gone.push({ point: this.points[i], ord: i });
+    this.points = this.points.filter((_, k) => k !== i);
+  }
+
+  clear(): void {
+    this.gone.push(...this.points.map((point, ord) => ({ point, ord })));
+    this.points = [];
+  }
+
+  /** Puts deleted points back where they stood. They keep their version, so an answer that was on its way still fits. */
+  restore(ids: unknown): void {
+    const want = new Set(Array.isArray(ids) ? ids : []);
+    const back = this.gone.filter((g) => want.has(g.point.id)).sort((a, b) => a.ord - b.ord);
+    if (!back.length) throw new HttpError(404, 'This point cannot be brought back. It was joined to another one, or deleted long ago.');
+    this.gone = this.gone.filter((g) => !want.has(g.point.id));
+    this.points = [...this.points];
+    for (const g of back) this.points.splice(Math.min(g.ord, this.points.length), 0, g.point);
   }
 }
 

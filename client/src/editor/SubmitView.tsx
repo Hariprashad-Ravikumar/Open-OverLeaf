@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { get, timeAgo } from '../api';
+import { get, timeAgo, type User } from '../api';
 import { Icon, Spinner } from '../components/ui';
 import { Reply } from '../reply/Reply';
 import type { FullReport } from '../../../shared/report';
@@ -13,6 +13,7 @@ type Open = (file: string, line?: number) => void;
 interface Props {
   projectId: string;
   readOnly: boolean;
+  me: Pick<User, 'id' | 'name'>;
   onOpen: Open;
   /** Which part shows first. */
   start?: SubmitPart;
@@ -21,7 +22,7 @@ interface Props {
 }
 
 /** The last stage of a paper: the check before it goes out, and the answers when the reviews are in. */
-export function SubmitView({ projectId, readOnly, onOpen, start, replyVersion = 0 }: Props) {
+export function SubmitView({ projectId, readOnly, me, onOpen, start, replyVersion = 0 }: Props) {
   const [kept, setKept] = usePersisted<SubmitPart>(`ool.submitpart.${projectId}`, 'check');
   const [part, setPart] = useState(start ?? kept);
   useEffect(() => void (start && setPart(start)), [start]);
@@ -41,7 +42,7 @@ export function SubmitView({ projectId, readOnly, onOpen, start, replyVersion = 
       {part === 'check' ? (
         <CheckPaper projectId={projectId} onOpen={onOpen} />
       ) : (
-        <Reply projectId={projectId} version={replyVersion} readOnly={readOnly} onOpen={onOpen} />
+        <Reply projectId={projectId} version={replyVersion} readOnly={readOnly} me={me} onOpen={onOpen} />
       )}
     </div>
   );

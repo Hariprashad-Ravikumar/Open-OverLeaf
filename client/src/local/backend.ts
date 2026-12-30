@@ -17,7 +17,7 @@ import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
 import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
-import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../../shared/reply';
+import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../../shared/reply';
 import { fullReport, packFiles } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
@@ -127,6 +127,8 @@ interface Open {
   links: Copied[];
   /** Answers to the reviewers. */
   reply: ReplyPoint[];
+  /** Deleted points, until the project is closed. */
+  goneReply: GonePoint[];
   files: Map<string, Entry>;
   docs: Map<string, Y.Doc>;
   comments: Comment[];
@@ -393,6 +395,7 @@ export class Backend {
       comments: comments ?? [],
       links: links ?? [],
       reply: reply ?? [],
+      goneReply: [],
       build: build ?? null,
       part: null,
       sync: null,
@@ -1202,17 +1205,19 @@ export class Backend {
       this.emit(id, { type: 'tree' });
       return { path: file, open: points.filter((x) => !x.answer.trim()).length, stale };
     }
-    const book = new ReplyBook([...p.reply], newId);
+    const book = new ReplyBook([...p.reply], newId, Date.now, p.goneReply);
     const [, point, act] = /^\/reply\/(\w+)(?:\/(split|merge))?$/.exec(rest) ?? [];
     const by = this.person.name;
     if (rest === '/reply' && method === 'POST') book.add(json.points);
-    else if (rest === '/reply' && method === 'DELETE') book.points = [];
+    else if (rest === '/reply' && method === 'DELETE') book.clear();
+    else if (rest === '/reply/restore' && method === 'POST') book.restore(json.ids);
     else if (point && act === 'split') book.split(point, json.version, json.at, by);
     else if (point && act === 'merge') book.merge(point, json.version, by);
     else if (point && method === 'PATCH') book.change(point, json.version, json, by);
-    else if (point && method === 'DELETE') book.remove(point);
+    else if (point && method === 'DELETE') book.remove(point, Number(q.get('version')));
     else throw new HttpError(404, 'Not found');
     p.reply = book.points;
+    p.goneReply = book.gone;
     await this.save({ [`reply/${id}`]: p.reply });
     this.emit(id, { type: 'reply' });
     return { points: p.reply };

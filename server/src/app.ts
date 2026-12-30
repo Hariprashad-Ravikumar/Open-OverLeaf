@@ -808,7 +808,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
   P.delete(
     '/reply',
-    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => (b.points = [])))),
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.clear()))),
+  );
+  P.post(
+    '/reply/restore',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.restore(req.body?.ids)))),
   );
   P.get(
     '/reply/changes',
@@ -863,7 +868,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
   P.delete(
     '/reply/:pointId',
-    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.remove(String(req.params.pointId))))),
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.remove(String(req.params.pointId), Number(req.query.version))))),
   );
 
   // ---------------- remarks and changes on the page

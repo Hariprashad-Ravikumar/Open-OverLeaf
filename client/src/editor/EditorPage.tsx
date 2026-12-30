@@ -994,7 +994,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           </main>
         ) : mode === 'submit' ? (
           <main className="stage" data-region="page">
-            <SubmitView projectId={projectId} readOnly={locked} replyVersion={replyVersion} start={submitPart} onOpen={goTo} />
+            <SubmitView projectId={projectId} readOnly={locked} me={project.me} replyVersion={replyVersion} start={submitPart} onOpen={goTo} />
           </main>
         ) : mode === 'read' ? (
           <ReadView
