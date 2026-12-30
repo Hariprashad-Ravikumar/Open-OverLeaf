@@ -1,5 +1,6 @@
 import { JSDOM } from 'jsdom';
 import WebSocket from 'ws';
+import { bundleClient } from './ui-bundle.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -12,7 +13,9 @@ export function openPage(base: string, code: string, path = '/', cookie = '') {
     runScripts: 'outside-only',
   });
   const w = dom.window as any;
-  const page = { w, errors, cookie, $, $$, byText, until, press, click, type, key, close: () => w.close() };
+  // Requests go through the fetch below, which has the cookie.
+  w.XMLHttpRequest = undefined;
+  const page = { w, errors, cookie, $, $$, text, byText, until, press, click, type, choose, field, key, sleep, close: () => w.close() };
   w.__oolTest = true;
   w.fetch = async (input: any, init: any = {}) => {
     const body = init.body instanceof w.Blob ? new Uint8Array(await init.body.arrayBuffer()) : init.body;
@@ -53,10 +56,13 @@ export function openPage(base: string, code: string, path = '/', cookie = '') {
   function $$(sel: string): any[] {
     return [...w.document.querySelectorAll(sel)];
   }
-  function byText(sel: string, text: string | RegExp) {
-    return $$(sel).find((e) => (typeof text === 'string' ? e.textContent.trim() === text : text.test(e.textContent)));
+  function text(el: any): string {
+    return el.textContent.replace(/\s+/g, ' ').trim();
   }
-  async function until<T>(fn: () => T | null | undefined | false, what: string, ms = 12_000): Promise<T> {
+  function byText(sel: string, what: string | RegExp) {
+    return $$(sel).find((e) => (typeof what === 'string' ? text(e) === what : what.test(text(e))));
+  }
+  async function until<T>(fn: () => T | null | undefined | false, what: string, ms = 15_000): Promise<T> {
     const end = Date.now() + ms;
     while (Date.now() < end) {
       const v = fn();
@@ -82,6 +88,16 @@ export function openPage(base: string, code: string, path = '/', cookie = '') {
     el.dispatchEvent(new w.Event('input', { bubbles: true }));
     await sleep(20);
   }
+  function choose(el: any, value: string) {
+    Object.getOwnPropertyDescriptor(w.HTMLSelectElement.prototype, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new w.Event('change', { bubbles: true }));
+  }
+  /** The field that belongs to a label, by its words. */
+  function field(label: string | RegExp): any {
+    const inside = byText('label', label)?.querySelector('input, textarea, select');
+    const says = (e: any) => e.getAttribute('aria-label') ?? '';
+    return inside ?? $$('input, textarea, select').find((e) => (typeof label === 'string' ? says(e) === label : label.test(says(e))));
+  }
   async function key(el: any, k: string, extra = {}) {
     el.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }));
     await sleep(20);
@@ -89,3 +105,9 @@ export function openPage(base: string, code: string, path = '/', cookie = '') {
   return page;
 }
 export type Page = ReturnType<typeof openPage>;
+
+let code: Promise<string> | undefined;
+/** The same for someone who is signed in already. */
+export async function openApp(base: string, cookie: string, at = '/') {
+  return openPage(base, await (code ??= bundleClient()), at, cookie);
+}

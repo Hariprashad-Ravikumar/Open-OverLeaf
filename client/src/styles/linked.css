@@ -1,0 +1,65 @@
+/* Files that are copies from a web address or another project. */
+.link-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--ink-3);
+}
+.link-mark.newer {
+  color: var(--accent-ink);
+}
+.link-mark.broken {
+  color: var(--amber);
+}
+.linked-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.linked-bar span {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.add-from .seg {
+  margin-bottom: 14px;
+}
+.pick-list {
+  max-height: 220px;
+  overflow: auto;
+  margin: 8px 0 14px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+.pick-list button {
+  width: 100%;
+  justify-content: flex-start;
+  border: none;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pick-list button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.pick-list button.active,
+.pick-list button.active:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.pick-list p {
+  margin: 8px 10px;
+}
+.field-error {
+  margin: -6px 0 12px;
+  color: var(--red);
+  font-size: 13px;
+}

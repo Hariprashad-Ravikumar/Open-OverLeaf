@@ -7,6 +7,9 @@ import { Backend, FileAnswer, type Compiler, type Others, type TemplateSource } 
 import { memoryStore, type Store } from '../client/src/local/store';
 import type { Built } from '../client/src/local/tex/latexmk';
 import { unifiedDiff } from '../shared/textdiff';
+import { MoveRun } from '../client/src/move/run';
+import { splitLetter } from '../shared/reply';
+import { fromBytes } from '../shared/zip';
 
 const templates: TemplateSource[] = [
   { id: 'blank', name: 'Blank', description: '', main: 'main.tex', files: { 'main.tex': '\\title{{{TITLE}}}\\author{{{AUTHOR}}}' } },
@@ -427,4 +430,95 @@ test('references: the check, its fixes, new entries and a library, all without a
 
   const q = await make(s, 'blank');
   assert.deepEqual((await s.call('POST', `${q}/refs/add`, { bibtex: '@misc{m, title={M}, year=2001}' })).file, 'references.bib');
+});
+
+test('everything from Overleaf comes in here too, one project after another', async () => {
+  const s = await start();
+  const bundle = zipSync({
+    'Thesis.zip': zipSync({ 'main.tex': strToU8('\\documentclass{article}') }),
+    'Fonts.zip': zipSync({ 'paper.tex': strToU8('\\documentclass{article}\\usepackage{fontspec}') }),
+  });
+  const run = new MoveRun({
+    send: async (name, zip) => s.call('POST', `/api/projects/import-zip?name=${encodeURIComponent(name)}`, await zip.read(0, zip.size)),
+    compile: (id) => s.call('POST', `/api/projects/${id}/compile`, {}),
+  });
+  await run.add([{ name: 'Overleaf Projects (2 items).zip', data: fromBytes(bundle) }]);
+  while (run.busy) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(
+    run.items.map((i) => [i.name, i.state, i.verdict?.text]),
+    [
+      ['Thesis', 'done', 'PDF made, 2 pages'],
+      ['Fonts', 'done', 'XeLaTeX does not run in the browser.'],
+    ],
+  );
+  const info = await s.call('GET', `/api/projects/${run.items[1].id}`);
+  assert.deepEqual([info.mainFile, info.compiler], ['paper.tex', 'xelatex']);
+});
+
+test('a file from another project here is a copy that can be fetched again', async () => {
+  const s = await start();
+  const paper = await make(s, 'blank');
+  const shared = await make(s, 'blank');
+  const from = shared.split('/').pop();
+  await s.call('PUT', `${shared}/upload?path=all.bib`, strToU8('@book{one}'));
+  const [link] = await s.call('POST', `${paper}/links`, { kind: 'project', project: from, file: 'all.bib', path: 'refs/all.bib' });
+  assert.equal(link.label, 'Paper & co, all.bib');
+  assert.equal(await text(s, paper, 'refs/all.bib'), '@book{one}');
+  await new Promise((r) => setTimeout(r, 5));
+  await s.call('PUT', `${shared}/upload?path=all.bib`, strToU8('@book{two}'));
+  assert.equal((await s.call('GET', `${paper}/links`))[0].newer, true);
+  await s.call('POST', `${paper}/links/${link.id}/refresh`);
+  assert.equal(await text(s, paper, 'refs/all.bib'), '@book{two}');
+  await assert.rejects(s.call('PUT', `${paper}/upload?path=refs/all.bib`, strToU8('mine')), /copy/);
+  await s.call('POST', `${paper}/rename`, { from: 'refs', to: 'lit' });
+  const again = await start(s.store);
+  assert.equal((await again.call('GET', `${paper}/links`))[0].path, 'lit/all.bib');
+  await again.call('DELETE', shared);
+  await assert.rejects(again.call('POST', `${paper}/links/${link.id}/refresh`), /no longer in this browser/);
+  assert.equal(await text(again, paper, 'lit/all.bib'), '@book{two}');
+  assert.deepEqual(await again.call('DELETE', `${paper}/links/${link.id}`), []);
+  await again.call('PUT', `${paper}/upload?path=lit/all.bib`, strToU8('mine'));
+  await assert.rejects(again.call('POST', `${paper}/links`, { kind: 'url', url: 'https://example.org/a', path: 'a' }), /server/);
+});
+
+test('the check before submitting measures and hides names here too', async () => {
+  const s = await start();
+  const p = await make(s, 'blank');
+  await s.call(
+    'PUT',
+    `${p}/upload?path=main.tex`,
+    strToU8('\\documentclass{article}\\author{Ada Lovelace}\n% Ada\n\\begin{document}\\begin{abstract}A b c.\\end{abstract}Text\\end{document}'),
+  );
+  s.tex.answer = { log: '[1] (./main.bbl [2])\nOutput written on main.pdf (2 pages, 100 bytes).' };
+  const r = await s.call('GET', `${p}/submission`);
+  assert.deepEqual(r.measures, { pages: 2, refs: { page: 2, alone: false }, abstract: 3 });
+  assert.deepEqual(r.blind.names, ['Ada Lovelace']);
+  const zip = await s.call<FileAnswer>('GET', `${p}/submission.zip?blind=1`);
+  assert.equal(zip.name, 'anonymous-source.zip');
+  const main = strFromU8(unzipSync(zip.data as Uint8Array)['main.tex']);
+  assert.match(main, /\\author\{Anonymous authors\}/);
+  assert.doesNotMatch(main, /Ada/);
+});
+
+test('answers to reviewers are kept in the browser, linked to changes and written as a letter', async () => {
+  const s = await start();
+  const p = await make(s);
+  const { points } = await s.call('POST', `${p}/reply`, { points: splitLetter('Reviewer 1\n1. Fix it.\n2. Explain it.').points });
+  assert.equal(points.length, 2);
+  const [first] = await s.call('GET', `${p}/history`);
+  await s.call('POST', `${p}/replace`, { query: 'two', replacement: '2' });
+  const [change] = await s.call('GET', `${p}/reply/passages?from=${first.sha}`);
+  assert.deepEqual(change, { file: 'ch/one.tex', line: 1, quote: 'One 2 three', was: 'One two three' });
+  await s.call('POST', `${p}/replace`, { query: '2', replacement: 'II', suggest: true });
+  assert.deepEqual(await s.call('GET', `${p}/reply/changes`), [{ file: 'ch/one.tex', line: 1, quote: 'II', was: '2', by: 'You' }]);
+  await s.call('PATCH', `${p}/reply/${points[0].id}`, { version: 1, answer: 'Done.', links: [{ kind: 'version', ...change }] });
+  await assert.rejects(s.call('PATCH', `${p}/reply/${points[0].id}`, { version: 1, answer: 'x' }), /changed this point/);
+  const again = await start(s.store);
+  assert.equal((await again.call('GET', `${p}/reply`)).points[0].answer, 'Done.');
+  assert.deepEqual(await again.call('POST', `${p}/reply/export`, { file: 'response.tex' }), { path: 'response.tex', open: 1, stale: ['Reviewer 1, point 1'] });
+  assert.match(await text(again, p, 'response.tex'), /One 2 three/);
+  assert.equal((await again.call<FileAnswer>('GET', `${p}/reply/letter.pdf`)).type, 'application/pdf');
+  assert.match(String((await again.call<FileAnswer>('GET', `${p}/reply/letter.md`)).data), /## Reviewer 1/);
+  await again.call('DELETE', p);
+  assert.deepEqual(await s.store.keys('reply/'), []);
 });

@@ -9,6 +9,8 @@ import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
 import { writeFileAtomic } from './fsutil.js';
 import { newId } from './security.js';
+import { HttpError } from '../../shared/errors.js';
+import { COPY_NOTE } from '../../shared/linked.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
 import { isGuestName } from '../../shared/people.js';
 import { applyPlain, applyTracked, hasInsertions, listChanges, namesOf, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
@@ -51,6 +53,8 @@ export interface DocHooks {
   onSuggestions(projectId: string, relPath: string, waiting: Map<string, number>, fresh: Set<string>): void;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
+  /** True for a file that is a copy from elsewhere and only changes when it is fetched again. */
+  locked(projectId: string, relPath: string): boolean;
 }
 
 class SharedDoc {
@@ -376,6 +380,7 @@ export class DocManager {
 
   /** Changes a file as this person, whether or not anyone has it open. Positions are in the text as `readText` gives it. */
   edit(projectId: string, relPath: string, edits: Edit[], user: TrackedUser, suggest: boolean) {
+    if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
     const doc = this.open(projectId, relPath);
     doc.ydoc.transact(
       () => (suggest ? applyTracked(doc.ydoc, edits, { id: user.id, name: user.name }) : applyPlain(doc.ydoc, edits, hasInsertions(doc.ydoc))),
@@ -532,6 +537,7 @@ export class DocManager {
       const enc = encoding.createEncoder();
       encoding.writeVarUint(enc, MSG_SYNC);
       const subtype = decoding.peekVarUint(dec);
+      if (subtype !== syncProtocol.messageYjsSyncStep1 && this.hooks.locked(doc.projectId, doc.relPath)) return;
       if (!conn.user.canWrite && subtype !== syncProtocol.messageYjsSyncStep1) {
         // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
         if (!conn.user.canSuggest) return;

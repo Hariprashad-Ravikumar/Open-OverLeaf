@@ -28,6 +28,7 @@ import { CommentsPanel } from './CommentsPanel';
 import { ExplainDialog } from './ExplainDialog';
 import { FileTree } from './FileTree';
 import { FormatBar, INSERTS } from './FormatBar';
+import { LinkedBar, useLinks } from './LinkedFiles';
 import { HistoryView } from './HistoryView';
 import { Palette, type Command } from './Palette';
 import { PdfPane } from './PdfPane';
@@ -45,6 +46,7 @@ import { TopBar, type Presence, type View } from './TopBar';
 import { dragger, usePersisted, usePhone } from './hooks';
 import { usePlace } from './place';
 import { parseOutline } from './latex';
+import { Reply } from '../reply/Reply';
 import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
 
@@ -85,7 +87,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [pdfPart, setPdfPart] = useState(false);
   const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
+  /** What stands in place of the text and the PDF. */
+  const [full, setFull] = useState<null | 'history' | 'reply'>(null);
+  const showHistory = full === 'history';
+  const setShowHistory = (on: boolean) => setFull(on ? 'history' : null);
+  const [replyVersion, setReplyVersion] = useState(0);
   const [asked, setAsked] = useState(0);
   const [reviewTab, setReviewTab] = useState<'changes' | 'comments'>('changes');
   const [changes, setChanges] = useState<Change[]>([]);
@@ -125,6 +131,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const meRef = useRef<string | undefined>(undefined);
   meRef.current = project?.me.id;
   const fileEntry = tree.find((e) => e.path === file);
+  const links = useLinks(projectId, treeVersion, tree);
+  /** The open file is a copy from elsewhere, so it is not edited here. */
+  const copied = links.at(file);
 
   // ------------------------------------------------------------ loading
   const loadProject = useCallback(async () => {
@@ -213,6 +222,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         loadComments();
         setTreeVersion((n) => n + 1);
         setChatVersion((v) => v + 1);
+        setReplyVersion((v) => v + 1);
       };
       ws.onmessage = (m) => {
         const ev = JSON.parse(m.data);
@@ -241,6 +251,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             break;
           case 'comments':
             loadComments();
+            break;
+          case 'reply':
+            setReplyVersion((v) => v + 1);
             break;
           case 'chat':
             setChatVersion((v) => v + 1);
@@ -667,19 +680,19 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     await saveFile(`/api/projects/${projectId}/export?to=${to}`).then((name) => toast(`Saved ${name}`, 'success'), toastError);
   };
 
-  const togglePanel = (p: Panel) => (panel === p && !showHistory ? setPanel(null) : openPanel(p));
+  const togglePanel = (p: Panel) => (panel === p && !full ? setPanel(null) : openPanel(p));
   const railItems: RailItem[] = [
-    { id: 'files', icon: 'files', label: 'Files', on: !showHistory && panel === 'files', onClick: () => togglePanel('files') },
-    { id: 'search', icon: 'search', label: 'Search', on: !showHistory && panel === 'search', shortcut: 'Mod+Shift+F', onClick: () => togglePanel('search') },
+    { id: 'files', icon: 'files', label: 'Files', on: !full && panel === 'files', onClick: () => togglePanel('files') },
+    { id: 'search', icon: 'search', label: 'Search', on: !full && panel === 'search', shortcut: 'Mod+Shift+F', onClick: () => togglePanel('search') },
     {
       id: 'review',
       icon: 'comment',
       label: 'Suggestions and comments',
-      on: !showHistory && panel === 'review',
+      on: !full && panel === 'review',
       count: waiting,
       onClick: () => togglePanel('review'),
     },
-    { id: 'chat', icon: 'chat', label: 'Chat', on: !showHistory && panel === 'chat', count: unread, onClick: () => togglePanel('chat') },
+    { id: 'chat', icon: 'chat', label: 'Chat', on: !full && panel === 'chat', count: unread, onClick: () => togglePanel('chat') },
     { id: 'refs', icon: 'book', label: 'References', onClick: () => setDialog('refs') },
     { id: 'github', icon: syncBusy ? 'sync' : 'github', label: 'GitHub sync', count: toSync, busy: syncBusy, onClick: () => setDialog('sync') },
   ];
@@ -723,6 +736,14 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       label: 'Check before you submit',
       words: 'arxiv journal package accessibility alt text',
       run: () => setDialog('submit'),
+    },
+    {
+      id: 'reply',
+      group: 'Commands',
+      icon: 'chat',
+      label: 'Reply to reviewers',
+      words: 'referee response letter rebuttal decision points',
+      run: () => setFull('reply'),
     },
     { id: 'words', group: 'Commands', icon: 'list', label: 'Count words', run: () => setDialog('words') },
     { id: 'share', group: 'Commands', icon: 'share', label: 'Share the project', words: 'invite people members', run: () => setDialog('share') },
@@ -815,6 +836,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             mainFile={project.mainFile}
             readOnly={locked}
             dirtyPaths={dirty}
+            links={links}
             onOpen={(p) => goTo(p)}
             onSetMain={async (p) => {
               await patch(`/api/projects/${projectId}`, { mainFile: p }).catch(toastError);
@@ -915,7 +937,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           }
         />
       )}
-      {fileEntry?.text && !readOnly && (
+      {fileEntry && copied && <LinkedBar link={copied} links={links} readOnly={locked} />}
+      {fileEntry?.text && !readOnly && !copied && (
         <FormatBar
           tex={isTex}
           visual={visual}
@@ -962,7 +985,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             ref={editor}
             projectId={projectId}
             path={file}
-            readOnly={readOnly}
+            readOnly={readOnly || !!copied}
             user={{ id: project.me.id, name: project.me.name, color: project.me.color }}
             tracking={tracking}
             colorOf={(id) => members.find((m) => m.id === id)?.color ?? '#64748b'}
@@ -1102,6 +1125,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             <button onClick={() => (close(), setDialog('submit'))}>
               <Icon name="shield" /> Check before you submit
             </button>
+            <button onClick={() => (close(), setFull('reply'))}>
+              <Icon name="chat" /> Reply to reviewers
+            </button>
             <button onClick={() => (close(), setDialog('words'))}>
               <Icon name="list" /> Word count
             </button>
@@ -1137,7 +1163,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
       <div className="ed-body" ref={bodyRef}>
         {!phone && <Rail top={railTop} bottom={railBottom} />}
-        {showHistory ? (
+        {full === 'reply' ? (
+          <Reply projectId={projectId} version={replyVersion} readOnly={locked} onOpen={goTo} onClose={() => setFull(null)} />
+        ) : showHistory ? (
           <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} onClose={() => setShowHistory(false)} />
         ) : (
           <>
@@ -1210,8 +1238,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         <PhoneBar
           items={[
             { ...railTop[0] },
-            { id: 'text', icon: 'edit', label: 'Edit', on: !panel && !showHistory && view === 'editor', onClick: () => chooseView('editor') },
-            { id: 'pdf', icon: 'pdf', label: 'PDF', on: !panel && !showHistory && view === 'pdf', count: errorCount, onClick: () => chooseView('pdf') },
+            { id: 'text', icon: 'edit', label: 'Edit', on: !panel && !full && view === 'editor', onClick: () => chooseView('editor') },
+            { id: 'pdf', icon: 'pdf', label: 'PDF', on: !panel && !full && view === 'pdf', count: errorCount, onClick: () => chooseView('pdf') },
             { ...railTop[2], label: 'Review' },
             { id: 'more', icon: 'more', label: 'More', onClick: () => setCommands('only') },
           ]}
@@ -1267,6 +1295,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         />
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
+      {links.dialog}
       {dialog === 'submit' && <SubmitDialog projectId={projectId} onOpen={(f, l) => (setDialog(null), goTo(f, l))} onClose={() => setDialog(null)} />}
       {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}
       {assist && (

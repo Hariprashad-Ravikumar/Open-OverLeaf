@@ -203,7 +203,7 @@ export class FolderSync {
     if (incoming.length) {
       if (incoming.some((f) => !f.data)) await this.core.takeSnapshot(projectId, 'Before changes from the synced folder');
       for (const { rel, data } of incoming) {
-        if (data) this.core.upload(projectId, user, rel, data);
+        if (data) this.core.fill(projectId, user, rel, data);
         else if (fs.existsSync(path.join(dir, rel))) this.core.remove(projectId, user, rel);
         agree(rel, data);
       }

@@ -20,6 +20,8 @@ import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { entryIn, Library } from './library.js';
 import { References } from './refs.js';
+import { LinkedFiles } from './linked.js';
+import { Replies } from './reply.js';
 import { Assistant, type AiTask } from './ai.js';
 
 import { colorFor } from './events.js';
@@ -90,6 +92,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.use(auth.middleware);
   const refs = new References(config, db, core);
   const library = new Library(db);
+  const linked = new LinkedFiles(config, db, core);
+  const replies = new Replies(config, db, core);
   const assistant = new Assistant(config, db, core.secrets);
   const people = new People(config, db, core, auth);
 
@@ -373,7 +377,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req) => {
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the zip file as the request body');
       const p = await core.importZip(req.user!, String(req.query.name ?? 'Imported project'), req.body);
-      return { id: p.id };
+      return { id: p.id, main: p.main_file, compiler: p.compiler };
     }),
   );
 
@@ -639,9 +643,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/submission.zip',
     h(async (req, res) => {
       const { project } = read(req);
-      const data = await core.submissionZip(project.id, { comments: req.query.comments === '1', all: req.query.all === '1' });
+      const blind = req.query.blind === '1';
+      const data = await core.submissionZip(project.id, { comments: req.query.comments === '1', all: req.query.all === '1', blind });
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-source.zip`);
+      // The name of a project often holds a name.
+      const name = blind ? 'anonymous-source.zip' : `${encodeURIComponent(safeName(project.name))}-source.zip`;
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${name}`);
       res.end(Buffer.from(data));
     }),
   );
@@ -745,6 +752,95 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.delete(
     '/refs/:refId',
     h((req) => (write(req), refs.unlink(pid(req), String(req.params.refId)), refs.list(pid(req)))),
+  );
+
+  // ---------------- files from elsewhere
+  P.get(
+    '/links',
+    h((req) => (read(req), linked.list(pid(req), req.user!))),
+  );
+  P.post(
+    '/links',
+    json,
+    h((req) => (write(req), linked.add(pid(req), req.user!, req.body ?? {}))),
+  );
+  P.post(
+    '/links/:linkId/refresh',
+    h((req) => (write(req), linked.refresh(pid(req), req.user!, String(req.params.linkId)))),
+  );
+  P.delete(
+    '/links/:linkId',
+    h((req) => (write(req), linked.unlink(pid(req), req.user!, String(req.params.linkId)))),
+  );
+
+  // ---------------- answers to the reviewers of a journal
+  P.get(
+    '/reply',
+    h((req) => (read(req), { points: replies.list(pid(req)) })),
+  );
+  P.post(
+    '/reply',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.add(req.body?.points)))),
+  );
+  P.delete(
+    '/reply',
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => (b.points = [])))),
+  );
+  P.get(
+    '/reply/changes',
+    h((req) => (read(req), replies.changes(pid(req)))),
+  );
+  P.get(
+    '/reply/passages',
+    h((req) => (read(req), replies.passages(pid(req), String(req.query.from ?? '')))),
+  );
+  P.post(
+    '/reply/export',
+    json,
+    h((req) => (write(req), replies.exportTex(pid(req), req.user!, cleanRelPath(req.body?.file), !!req.body?.replace))),
+  );
+  P.get(
+    '/reply/letter.md',
+    h((req, res) => {
+      const { project } = read(req);
+      const text = replies.markdown(project.id);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-response.md`);
+      res.type('text/markdown').send(text);
+    }),
+  );
+  P.get(
+    '/reply/letter.pdf',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const data = await replies.pdf(project.id);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-response.pdf`);
+      res.end(data);
+    }),
+  );
+  P.patch(
+    '/reply/:pointId',
+    json,
+    h((req) => {
+      write(req);
+      const { version, ...change } = req.body ?? {};
+      return replies.edit(pid(req), req.user!, (b, by) => b.change(String(req.params.pointId), version, change, by));
+    }),
+  );
+  P.post(
+    '/reply/:pointId/split',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b, by) => b.split(String(req.params.pointId), req.body?.version, req.body?.at, by)))),
+  );
+  P.post(
+    '/reply/:pointId/merge',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b, by) => b.merge(String(req.params.pointId), req.body?.version, by)))),
+  );
+  P.delete(
+    '/reply/:pointId',
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.remove(String(req.params.pointId))))),
   );
 
   // ---------------- folder sync and writing help
@@ -1119,7 +1215,13 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
               : 502
             : ((err as { status?: number }).status ?? 500);
     if (status >= 500) console.error(err);
-    const message = err instanceof Error ? err.message : 'Something went wrong';
+    const { type, limit } = err as { type?: string; limit?: number };
+    const message =
+      type === 'entity.too.large' && limit === config.maxUpload
+        ? `That file is larger than this server takes, which is ${Math.round(limit / 1024 / 1024)} MB. Whoever runs it can raise OPEN_OVERLEAF_MAX_UPLOAD_MB.`
+        : err instanceof Error
+          ? err.message
+          : 'Something went wrong';
     if (!res.headersSent)
       res
         .status(status)

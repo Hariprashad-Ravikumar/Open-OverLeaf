@@ -5,6 +5,8 @@ import { Link, navigate } from '../router';
 import { askFirst, askText, Avatar, Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
 import { WaitingList } from '../components/WaitingList';
 import { usePersisted } from '../editor/hooks';
+import { chosen, filesOf, isMany, type Dropped } from '../move/drop';
+import { MoveIn, MoveStrip, useArrivals } from '../move/MoveIn';
 import type { Session } from '../main';
 
 interface ProjectRow {
@@ -124,6 +126,8 @@ export function Dashboard({ session }: { session: Session }) {
   const [dropping, setDropping] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const zipInput = useRef<HTMLInputElement>(null);
+  /** The window for moving projects over, with what was dropped on the page. */
+  const [moveIn, setMoveIn] = useState<{ start: Dropped | null } | null>(null);
   const pandoc = !!session.status.tex.pandoc;
 
   const load = () => get<ProjectRow[]>('/api/projects').then(setProjects).catch(toastError);
@@ -131,6 +135,7 @@ export function Dashboard({ session }: { session: Session }) {
     void load();
     document.title = 'Projects · Open-OverLeaf';
   }, []);
+  useArrivals(load);
 
   const live = useMemo(() => (projects ?? []).filter((p) => !p.trashed && !p.archived), [projects]);
   const inFilter = (p: ProjectRow, f: Filter) =>
@@ -178,17 +183,22 @@ export function Dashboard({ session }: { session: Session }) {
       setUploading(null);
     }
   };
+  const bring = async (d: Dropped, first?: File) => {
+    if (first && !(await isMany(d))) void uploadZip(first);
+    else if (d.files.length || d.refused.length) setMoveIn({ start: d });
+  };
   // Files dropped anywhere on the page start an import. Enter and leave fire for every element passed, so they are counted.
   const depth = useRef(0);
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
   const starts: { icon: string; name: string; note: string; run: () => void }[] = [
+    { icon: 'files', name: 'Move from Overleaf', note: 'All your projects, in one file', run: () => setMoveIn({ start: null }) },
     { icon: 'file', name: 'Blank project', note: 'One empty document', run: () => setDialog('new') },
     { icon: 'grid', name: 'From a template', note: 'Article, thesis, slides, letter and more', run: () => setDialog('template') },
     {
       icon: 'upload',
       name: pandoc ? 'Upload a .zip or Word file' : 'Upload a .zip',
-      note: 'For example, a project downloaded from Overleaf',
+      note: 'One project with its .tex files',
       run: () => zipInput.current?.click(),
     },
     ...(__BROWSER_EDITION__ ? [] : [{ icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') }]),
@@ -231,7 +241,8 @@ export function Dashboard({ session }: { session: Session }) {
         e.preventDefault();
         depth.current = 0;
         setDropping(false);
-        if (e.dataTransfer.files[0]) void uploadZip(e.dataTransfer.files[0]);
+        const first = e.dataTransfer.files[0];
+        void filesOf(e.dataTransfer).then((d) => bring(d, first), toastError);
       }}
     >
       <AppHeader session={session} />
@@ -242,6 +253,7 @@ export function Dashboard({ session }: { session: Session }) {
         </div>
       )}
       {__BROWSER_EDITION__ && <Kept some={!!projects?.length} />}
+      {!moveIn && <MoveStrip onOpen={() => setMoveIn({ start: null })} />}
       <main className="dashboard">
         <aside className="dash-side">
           <Menu
@@ -263,10 +275,10 @@ export function Dashboard({ session }: { session: Session }) {
             ref={zipInput}
             type="file"
             accept={`.zip,application/zip${pandoc ? ',.docx,.odt,.md,.markdown' : ''}`}
+            multiple
             hidden
             onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void uploadZip(f);
+              if (e.target.files?.[0]) void bring(chosen([...e.target.files]), e.target.files[0]);
               e.target.value = '';
             }}
           />
@@ -439,6 +451,7 @@ export function Dashboard({ session }: { session: Session }) {
           </div>
         </div>
       )}
+      {moveIn && <MoveIn start={moveIn.start} onClose={() => (setMoveIn(null), load())} />}
       {dialog === 'new' && <NewProjectDialog template="blank" onClose={() => setDialog(null)} />}
       {dialog === 'template' && <TemplateDialog onClose={() => setDialog(null)} />}
       {dialog === 'git' && <ImportGitDialog session={session} onClose={() => setDialog(null)} />}

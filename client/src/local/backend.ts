@@ -4,13 +4,19 @@ import { parseBib, tidy } from '../../../shared/bibtex';
 import { HttpError } from '../../../shared/errors';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
-import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
+import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
+import { detectSettings } from '../../../shared/moving';
+import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
-import { checkSubmission, latexDate, stripComments } from '../../../shared/submit';
+import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
+import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../../shared/reply';
+import { fullReport, packFiles } from '../../../shared/report';
+import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
+import { zipGuard } from '../../../shared/zip';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
 import { LocalLibrary } from './library';
 import type { Store } from './store';
@@ -85,8 +91,20 @@ interface Build {
   aux: Files;
   read: string[];
 }
+/** A file copied from another project here. */
+interface Copied {
+  id: string;
+  path: string;
+  project: string;
+  file: string;
+  lastAt: number;
+  error: string | null;
+}
 interface Open {
   meta: Meta;
+  links: Copied[];
+  /** Answers to the reviewers. */
+  reply: ReplyPoint[];
   files: Map<string, Entry>;
   docs: Map<string, Y.Doc>;
   comments: Comment[];
@@ -238,7 +256,7 @@ export class Backend {
         } catch (e) {
           // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
           const small = (k: string, v: unknown) =>
-            v === undefined || /^(project|doc|comments|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
+            v === undefined || /^(project|doc|comments|links|reply|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
           const list = Object.entries(changes);
           const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
           const lost: Record<string, unknown> = {};
@@ -319,16 +337,20 @@ export class Backend {
 
   private async load(id: string): Promise<Open> {
     const cut = `file/${id}/`.length;
-    const [files, comments, build] = await Promise.all([
+    const [files, comments, build, links, reply] = await Promise.all([
       this.store.list<Entry>(`file/${id}/`),
       this.store.get<Comment[]>(`comments/${id}`),
       this.store.get<Build>(`build/${id}`),
+      this.store.get<Copied[]>(`links/${id}`),
+      this.store.get<ReplyPoint[]>(`reply/${id}`),
     ]);
     return {
       meta: this.meta(id),
       files: new Map(files.map(([k, v]) => [k.slice(cut), v])),
       docs: new Map(),
       comments: comments ?? [],
+      links: links ?? [],
+      reply: reply ?? [],
       build: build ?? null,
       part: null,
       sync: null,
@@ -348,13 +370,13 @@ export class Backend {
     for (const d of p.docs.values()) d.destroy();
   }
 
-  private async create(name: string, main: string, files: [string, string | Uint8Array][], message: string): Promise<Meta> {
+  private async create(name: string, main: string, files: [string, string | Uint8Array][], message: string, compiler = 'pdflatex'): Promise<Meta> {
     const now = Date.now();
     const meta: Meta = {
       id: newId(),
       name: name.trim().slice(0, 150) || 'Untitled',
       main,
-      compiler: 'pdflatex',
+      compiler,
       trackAll: false,
       createdAt: now,
       updatedAt: now,
@@ -372,15 +394,8 @@ export class Backend {
 
   private async fromZip(name: string, zip: Uint8Array): Promise<Meta> {
     let files: Record<string, Uint8Array>;
-    let unpacked = 0;
     try {
-      files = unzipSync(zip, {
-        filter: (f) => {
-          unpacked += f.originalSize;
-          if (unpacked > 200 * 1024 * 1024) throw new HttpError(400, 'The archive is larger than 200 MB unpacked');
-          return true;
-        },
-      });
+      files = unzipSync(zip, { filter: zipGuard(200 * 1024 * 1024) });
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(400, 'That file is not a valid zip archive');
@@ -396,11 +411,8 @@ export class Backend {
     }
     if (!list.length) throw new HttpError(400, 'The zip archive is empty');
     const text = new Map(list.map(([p, d]) => [p, typeof d === 'string' ? d : legacy(d)]));
-    const main = pickMainFile(
-      list.map(([p]) => p).filter((p) => /\.(tex|ltx)$/i.test(p)),
-      (p) => String(text.get(p)),
-    );
-    return this.create(name, main, list, `Import ${name}`);
+    const { main, compiler } = detectSettings([...text.keys()], (p) => text.get(p) ?? '');
+    return this.create(name, main, list, `Import ${name}`, compiler);
   }
 
   private async remove(id: string) {
@@ -410,6 +422,8 @@ export class Backend {
       [`project/${id}`]: undefined,
       [`thumb/${id}`]: undefined,
       [`comments/${id}`]: undefined,
+      [`links/${id}`]: undefined,
+      [`reply/${id}`]: undefined,
       [`build/${id}`]: undefined,
     };
     for (const kind of ['file', 'doc', 'version', 'blob']) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
@@ -487,8 +501,63 @@ export class Backend {
       changes[`doc/${p.meta.id}/${f}`] = undefined;
     }
     if (!Object.keys(changes).length) throw new HttpError(404, 'File not found');
+    if (p.links.some((l) => changes[`file/${p.meta.id}/${l.path}`] === undefined && !p.files.has(l.path))) {
+      p.links = p.links.filter((l) => p.files.has(l.path));
+      changes[`links/${p.meta.id}`] = p.links;
+    }
     this.touch(p);
     await this.save(changes);
+  }
+
+  // ---------------------------------------------------------------- files from other projects
+  private async linkList(p: Open): Promise<LinkedFile[]> {
+    const out: LinkedFile[] = [];
+    for (const l of [...p.links].sort((a, b) => a.path.localeCompare(b.path))) {
+      const from = this.metas.has(l.project) ? await this.project(l.project) : null;
+      const label = from ? `${from.meta.name}, ${l.file}` : 'a project that is gone';
+      const newer = (from?.files.get(l.file)?.mtime ?? 0) > l.lastAt;
+      out.push({ id: l.id, path: l.path, kind: 'project', label, lastAt: l.lastAt, error: l.error, newer, mine: true });
+    }
+    return out;
+  }
+
+  /** Copies the file again. A project can only be read when it is still in this browser. */
+  private async fetchCopy(p: Open, l: Copied) {
+    if (!this.metas.has(l.project)) throw new HttpError(404, 'The project this file comes from is no longer in this browser');
+    const from = await this.project(l.project);
+    const f = from.files.get(l.file);
+    if (!f) throw new HttpError(404, `${l.file} is no longer in ${from.meta.name}`);
+    l.lastAt = Date.now();
+    l.error = null;
+    await this.put(p, l.path, f.data);
+  }
+
+  private async links(p: Open, method: string, rest: string, json: Record<string, unknown>): Promise<LinkedFile[]> {
+    const id = p.meta.id;
+    const [, linkId, again] = /^\/links\/(\w+)(\/refresh)?$/.exec(rest) ?? [];
+    const l = p.links.find((x) => x.id === linkId);
+    if (method === 'POST' && !linkId) {
+      if (json.kind !== 'project') throw new HttpError(400, 'Files from a web address need an Open-OverLeaf server');
+      const next: Copied = { id: newId(), path: cleanRelPath(json.path), project: String(json.project), file: cleanRelPath(json.file), lastAt: 0, error: null };
+      if (next.project === id) throw new HttpError(400, 'That file is already in this project');
+      if (this.exists(p, next.path)) throw new HttpError(409, `There is already something called ${next.path} in this project. Choose another name.`);
+      await this.fetchCopy(p, next);
+      p.links.push(next);
+    } else if (linkId && !l) throw new HttpError(404, 'That file is no longer linked');
+    else if (l && again) {
+      await this.snapshot(p, `Before fetching ${l.path} again`);
+      try {
+        await this.fetchCopy(p, l);
+      } catch (e) {
+        l.error = (e as Error).message;
+        throw e;
+      }
+    } else if (l && method === 'DELETE') p.links = p.links.filter((x) => x !== l);
+    if (method !== 'GET') {
+      await this.save({ [`links/${id}`]: p.links });
+      this.emit(id, { type: 'tree' });
+    }
+    return this.linkList(p);
   }
 
   private async rename(p: Open, from: string, to: string) {
@@ -517,8 +586,9 @@ export class Backend {
     }
     p.meta.main = moved(p.meta.main);
     for (const c of p.comments) c.file = moved(c.file);
+    for (const l of p.links) l.path = moved(l.path);
     this.touch(p);
-    await this.save({ ...changes, [`comments/${id}`]: p.comments });
+    await this.save({ ...changes, [`comments/${id}`]: p.comments, [`links/${id}`]: p.links });
     this.emit(id, { type: 'tree' });
     this.emit(id, { type: 'renamed', from, to });
   }
@@ -749,7 +819,8 @@ export class Backend {
     const bblData = built.aux.get(`${base}.bbl`);
     const bbl = bblData ? new TextDecoder().decode(bblData) : null;
     const { result } = this.toBuild(p, built, Date.now());
-    const report = checkSubmission({
+    const toc = built.aux.get(`${base}.toc`);
+    const report = fullReport({
       mainFile: p.meta.main,
       compiler: p.meta.compiler,
       status: result.status,
@@ -758,10 +829,95 @@ export class Backend {
       used: built.read,
       bbl,
       latex: latexDate(built.log),
+      log: built.log,
+      toc: toc ? new TextDecoder().decode(toc) : '',
+      pages: result.pages,
+      data: (rel) => bytes(p.files.get(rel)!.data),
       undecided: ((await this.handle('GET', `/api/projects/${p.meta.id}/changes`)) as { count: number }[]).reduce((n, c) => n + c.count, 0),
     });
     const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
+  }
+
+  // ---------------------------------------------------------------- answers to reviewers
+  private letter(p: Open) {
+    if (!p.reply.length) throw new HttpError(400, 'Paste the decision letter first');
+    const read = (rel: string) => this.text(p, rel);
+    const tex = [...p.files.keys()].filter((f) => /\.(tex|ltx)$/i.test(f)).sort();
+    const { points, stale } = refreshLinks(p.reply, tex, read);
+    const texts = [...p.files.keys()].filter((f) => /\.(tex|ltx|sty|cls)$/i.test(f)).map((f) => read(f) ?? '');
+    let main = '';
+    try {
+      main = flatten(p.meta.main, read);
+    } catch {
+      // Chapters that hold each other. The name of the project will do for a title.
+    }
+    return { points, stale, input: letterInput(p.meta.name, main, texts) };
+  }
+
+  private async replies(p: Open, method: string, rest: string, q: URLSearchParams, json: Record<string, unknown>): Promise<unknown> {
+    const id = p.meta.id;
+    if (method === 'GET')
+      switch (rest) {
+        case '/reply':
+          return { points: p.reply };
+        case '/reply/letter.md': {
+          const { points, input } = this.letter(p);
+          return new FileAnswer(letterMarkdown(points, input), 'text/markdown', `${safeName(p.meta.name)}-response.md`);
+        }
+        case '/reply/letter.pdf': {
+          const { points, input } = this.letter(p);
+          const files: Files = new Map([['response.tex', strToU8(letterTex(points, input))]]);
+          const { pdf } = await this.compiler.compile({ files, main: 'response.tex', aux: new Map() });
+          if (!pdf) throw new HttpError(400, 'The letter did not compile. Save it as .tex to see why.');
+          return new FileAnswer(pdf, 'application/pdf', `${safeName(p.meta.name)}-response.pdf`);
+        }
+        case '/reply/changes': {
+          const out: (Passage & { by: string })[] = [];
+          for (const { path } of (await this.handle('GET', `/api/projects/${id}/changes`)) as { path: string }[]) {
+            const doc = await this.doc(id, path);
+            const text = doc.getText('content').toString();
+            for (const c of listChanges(doc))
+              out.push({ file: path, line: text.slice(0, c.from).split('\n').length, quote: c.inserted, was: c.deleted, by: c.name });
+          }
+          return out.filter((c) => c.quote.trim() || c.was.trim());
+        }
+        case '/reply/passages': {
+          const from = q.get('from') ?? '';
+          if (!(await this.store.get<Version>(`version/${id}/${from}`))) throw new HttpError(400, 'There is no such version');
+          const changed = (await this.handle('GET', `/api/projects/${id}/history/changed?from=${encodeURIComponent(from)}`)) as { path: string }[];
+          const out: Passage[] = [];
+          for (const f of changed) if (/\.(tex|ltx|bib)$/i.test(f.path)) out.push(...passagesOf(f.path, await this.diff(p, from, 'WORKTREE', f.path)));
+          return out;
+        }
+      }
+    if (method === 'POST' && rest === '/reply/export') {
+      const file = cleanRelPath(json.file);
+      if (!/\.tex$/i.test(file)) throw new HttpError(400, 'The file name has to end in .tex');
+      if (file === p.meta.main) throw new HttpError(400, `${file} is the paper itself. Choose another name.`);
+      const { points, stale, input } = this.letter(p);
+      if (this.exists(p, file)) {
+        if (!json.replace) throw new HttpError(409, `${file} is already there`);
+        await this.snapshot(p, `Before writing ${file} again`);
+      }
+      await this.put(p, file, letterTex(points, input));
+      this.emit(id, { type: 'tree' });
+      return { path: file, open: points.filter((x) => !x.answer.trim()).length, stale };
+    }
+    const book = new ReplyBook([...p.reply], newId);
+    const [, point, act] = /^\/reply\/(\w+)(?:\/(split|merge))?$/.exec(rest) ?? [];
+    const by = this.person.name;
+    if (rest === '/reply' && method === 'POST') book.add(json.points);
+    else if (rest === '/reply' && method === 'DELETE') book.points = [];
+    else if (point && act === 'split') book.split(point, json.version, json.at, by);
+    else if (point && act === 'merge') book.merge(point, json.version, by);
+    else if (point && method === 'PATCH') book.change(point, json.version, json, by);
+    else if (point && method === 'DELETE') book.remove(point);
+    else throw new HttpError(404, 'Not found');
+    p.reply = book.points;
+    await this.save({ [`reply/${id}`]: p.reply });
+    this.emit(id, { type: 'reply' });
+    return { points: p.reply };
   }
 
   // ---------------------------------------------------------------- requests
@@ -867,14 +1023,17 @@ export class Backend {
   }
 
   /** A zip that holds one project, or a backup that holds one zip for each project. */
-  private async fromBackup(name: string, zip: Uint8Array): Promise<{ id: string | null; count: number }> {
+  private async fromBackup(name: string, zip: Uint8Array): Promise<{ id: string | null; count: number; main?: string; compiler?: string }> {
     const inside: string[] = [];
     try {
       unzipSync(zip, { filter: (f) => (/(^|\/)(__MACOSX|\.DS_Store)|\/$/.test(f.name) || inside.push(f.name), false) });
     } catch {
       // The next step says what is wrong with it.
     }
-    if (!inside.length || !inside.every((f) => /\.zip$/i.test(f))) return { id: (await this.fromZip(name, zip)).id, count: 1 };
+    if (!inside.length || !inside.every((f) => /\.zip$/i.test(f))) {
+      const { id, main, compiler } = await this.fromZip(name, zip);
+      return { id, main, compiler, count: 1 };
+    }
     for (const [f, data] of Object.entries(unzipSync(zip, { filter: (f) => inside.includes(f.name) })))
       await this.fromZip(
         f
@@ -941,6 +1100,8 @@ export class Backend {
       this.emit(id, { type: 'comments' });
       return { ok: true };
     }
+    if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
+    if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
     switch (`${method} ${rest}`) {
       case 'GET ': {
         const info: ProjectInfo = {
@@ -1000,6 +1161,7 @@ export class Backend {
       case 'PUT /upload': {
         const rel = cleanRelPath(q.get('path'));
         if (!p.files.has(rel) && this.exists(p, rel)) throw new HttpError(409, 'A folder with that name exists');
+        if (p.links.some((l) => l.path === rel)) throw new HttpError(409, COPY_NOTE);
         const data = body instanceof Uint8Array ? body : new Uint8Array();
         if (q.get('keep')) await this.snapshot(p, `Before replacing ${rel}`);
         await this.put(p, rel, isTextPath(rel) ? asText(data) : data);
@@ -1034,15 +1196,10 @@ export class Backend {
         return (await this.submission(p)).report;
       case 'GET /submission.zip': {
         const { report, bbl } = await this.submission(p);
-        const files: Record<string, Uint8Array> = {};
-        for (const f of q.get('all') === '1' ? [...report.used, ...report.unused] : report.used)
-          files[f] =
-            q.get('comments') !== '1' && /\.(tex|ltx|tikz)$/i.test(f) && typeof p.files.get(f)!.data === 'string'
-              ? strToU8(stripComments(read(f) ?? ''))
-              : bytes(p.files.get(f)!.data);
-        if (bbl) files[bbl.name] = strToU8(bbl.text);
-        if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
-        return new FileAnswer(zipSync(files, { level: 6 }), 'application/zip', `${safeName(p.meta.name)}-source.zip`);
+        const opts = { comments: q.get('comments') === '1', all: q.get('all') === '1', blind: q.get('blind') === '1' };
+        const files = packFiles(report, p.meta.main, bbl, (rel) => bytes(p.files.get(rel)!.data), opts);
+        const name = opts.blind ? 'anonymous-source.zip' : `${safeName(p.meta.name)}-source.zip`;
+        return new FileAnswer(zipSync(files, { level: 6 }), 'application/zip', name);
       }
       case 'POST /search': {
         const re = pattern(json as SearchQuery);
@@ -1067,7 +1224,7 @@ export class Backend {
         if (re) await this.snapshot(p, 'Before replacing in all files');
         if (re)
           for (const f of list) {
-            if (!isTextPath(f.path) || f.size > 5_000_000) continue;
+            if (!isTextPath(f.path) || f.size > 5_000_000 || p.links.some((l) => l.path === f.path)) continue;
             const edits = matches(re, read(f.path) ?? '', String(json.replacement ?? '').slice(0, 10_000), !!json.regex).map((h) => ({
               from: h.from,
               to: h.to,

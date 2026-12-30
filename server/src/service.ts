@@ -1,4 +1,3 @@
-import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,9 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync, strToU8 } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
-import { checkSubmission, latexDate, stripComments, type SubmissionReport } from '../../shared/submit.js';
+import { fullReport, packFiles, type FullReport, type PackOptions } from '../../shared/report.js';
+import { latexDate } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
+import { detectSettings } from '../../shared/moving.js';
+import { COPY_NOTE } from '../../shared/linked.js';
+import { zipGuard } from '../../shared/zip.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
@@ -23,6 +26,7 @@ import * as G from './git.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { exportAs, importDocument } from './convert.js';
 import { markedPdf } from './marked.js';
+import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
@@ -110,6 +114,7 @@ export class Workspace {
       onEdit: (projectId, userId) => this.noteEdit(projectId, userId),
       onSuggestions: (projectId, file, count, fresh) => this.waiting.suggestions(projectId, file, count, fresh),
       writesPaused: (id) => this.gitBusy.has(id),
+      locked: (id, rel) => this.copies(id).has(rel),
     });
     this.sandboxed = setupSandbox(config.dataDir, config.sandbox === 'off');
     this.folders = new FolderSync(config.syncDir, db, this);
@@ -278,16 +283,9 @@ export class Workspace {
 
   async importZip(owner: UserRow, name: string, zip: Uint8Array): Promise<ProjectRow> {
     let files: Record<string, Uint8Array>;
-    let unpacked = 0;
     try {
       // Check sizes before inflating anything, so a zip bomb cannot fill the memory.
-      files = unzipSync(zip, {
-        filter: (f) => {
-          unpacked += f.originalSize;
-          if (unpacked > 500 * 1024 * 1024) throw new HttpError(400, 'The archive is larger than 500 MB unpacked');
-          return true;
-        },
-      });
+      files = unzipSync(zip, { filter: zipGuard(500 * 1024 * 1024) });
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(400, 'That file is not a valid zip archive');
@@ -311,7 +309,7 @@ export class Workspace {
       }
       writeFileAtomic(resolveInside(dir, rel), data);
     }
-    this.setMainFile(project.id, detectMainFile(dir));
+    this.detectSettings(project.id);
     await G.commitAll(dir, `Import ${project.name}`, this.authorFor(owner));
     return this.project(project.id);
   }
@@ -360,8 +358,18 @@ export class Workspace {
       writeFileAtomic(path.join(dir, 'main.tex'), BLANK_DOC);
       await G.commitAll(dir, 'Start document', this.authorFor(owner));
     }
-    this.setMainFile(project.id, detectMainFile(dir));
+    this.detectSettings(project.id);
     return this.project(project.id);
+  }
+
+  /** The main document and the compiler, as the files of a project from elsewhere give them away. */
+  private detectSettings(projectId: string) {
+    const dir = this.dir(projectId);
+    const files = walk(dir)
+      .filter((e) => e.type === 'file')
+      .map((e) => e.path);
+    const { main, compiler } = detectSettings(files, (rel) => fs.readFileSync(resolveInside(dir, rel), 'utf8'));
+    this.db.prepare('UPDATE projects SET main_file = ?, compiler = ? WHERE id = ?').run(main, compiler, projectId);
   }
 
   async copyProject(user: UserRow, projectId: string, name: string): Promise<ProjectRow> {
@@ -449,7 +457,29 @@ export class Workspace {
     this.changed(projectId, user.id);
   }
 
+  /** The files that are copies from elsewhere, by project. Asked for with every keystroke, so it is remembered. */
+  private copiesOf = new Map<string, Set<string>>();
+  copies(projectId: string): Set<string> {
+    let set = this.copiesOf.get(projectId);
+    if (!set) {
+      const rows = this.db.prepare('SELECT path FROM file_sources WHERE project_id = ?').all(projectId) as unknown as { path: string }[];
+      this.copiesOf.set(projectId, (set = new Set(rows.map((r) => r.path))));
+    }
+    return set;
+  }
+
+  linksChanged(projectId: string) {
+    this.copiesOf.delete(projectId);
+    this.events.emit(projectId, { type: 'tree' });
+  }
+
+  /** What someone uploads by hand. A copy from elsewhere has to stop being one first. */
   upload(projectId: string, user: UserRow, rel: string, data: Buffer) {
+    if (this.copies(projectId).has(rel)) throw new HttpError(409, COPY_NOTE);
+    this.fill(projectId, user, rel, data);
+  }
+
+  fill(projectId: string, user: UserRow, rel: string, data: Buffer) {
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) throw new HttpError(409, 'A folder with that name exists');
     this.docs.flushProject(projectId, true);
@@ -480,6 +510,10 @@ export class Workspace {
     this.db
       .prepare("UPDATE waiting SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
       .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
+    this.db
+      .prepare("UPDATE file_sources SET path = ? || substr(path, ?) WHERE project_id = ? AND (path = ? OR substr(path, 1, ?) = ? || '/')")
+      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom.length + 1, cFrom);
+    this.copiesOf.delete(projectId);
     this.changed(projectId, user.id);
     this.events.emit(projectId, { type: 'renamed', from: cFrom, to: cTo });
   }
@@ -490,6 +524,10 @@ export class Workspace {
     const clean = cleanRelPath(rel);
     this.docs.forget(projectId, clean);
     rmrf(abs);
+    this.db
+      .prepare("DELETE FROM file_sources WHERE project_id = ? AND (path = ? OR substr(path, 1, ?) = ? || '/')")
+      .run(projectId, clean, clean.length + 1, clean);
+    this.copiesOf.delete(projectId);
     this.changed(projectId, user.id);
   }
 
@@ -525,6 +563,7 @@ export class Workspace {
     await this.takeSnapshot(projectId, 'Before replacing in all files');
     // Everything is found before anything changes, so a search that takes too long changes nothing.
     const work = this.textFiles(projectId)
+      .filter((e) => !this.copies(projectId).has(e.path))
       .map(({ path: file }) => {
         const text = this.docs.readText(projectId, file) ?? '';
         return { file, text, edits: find(text, replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! })) };
@@ -585,7 +624,7 @@ export class Workspace {
   }
 
   // ---------------------------------------------------------------- compile
-  private async compileSlot<T>(fn: () => Promise<T>): Promise<T> {
+  async compileSlot<T>(fn: () => Promise<T>): Promise<T> {
     while (this.compileActive >= this.compileSlots) await new Promise<void>((r) => this.compileWaiters.push(r));
     this.compileActive++;
     try {
@@ -1102,7 +1141,7 @@ export class Workspace {
 
   // ---------------------------------------------------------------- export
   private checks = new Map<string, ReturnType<Workspace['check']>>();
-  private submissions = new Map<string, { stamp: string; report: SubmissionReport; bbl: { name: string; text: string } | null }>();
+  private submissions = new Map<string, { stamp: string; report: FullReport; bbl: { name: string; text: string } | null }>();
 
   /** Builds the paper in an empty folder and looks it over. The answer holds until a file changes. */
   submission(projectId: string): ReturnType<Workspace['check']> {
@@ -1140,13 +1179,19 @@ export class Workspace {
       );
       const bblFile = path.join(buildDir, `${outputBase(p.main_file)}.bbl`);
       const bbl = fs.existsSync(bblFile) ? fs.readFileSync(bblFile, 'utf8') : null;
-      const report = checkSubmission({
+      const base = outputBase(p.main_file);
+      const report = fullReport({
         mainFile: p.main_file,
         compiler: p.compiler,
         status: r.status,
         entries: r.entries,
         files: list.map((e) => ({ path: e.path, size: e.size, text: isTextPath(e.path) ? (this.docs.readText(projectId, e.path) ?? undefined) : undefined })),
         used: filesRead(dir, buildDir, p.main_file),
+        log: r.log,
+        toc: readHead(path.join(buildDir, `${base}.toc`), 200_000),
+        pages: r.pages,
+        data: (rel) => fs.readFileSync(resolveInside(dir, rel)),
+        pdf: r.pages ? await lookInside(buildDir, `${base}.pdf`) : undefined,
         bbl,
         undecided,
         latex: latexDate(readHead(path.join(buildDir, `${outputBase(p.main_file)}.log`))),
@@ -1161,17 +1206,13 @@ export class Workspace {
   }
 
   /** The source as a journal or arXiv wants it. */
-  async submissionZip(projectId: string, opts: { comments?: boolean; all?: boolean }): Promise<Uint8Array> {
+  async submissionZip(projectId: string, opts: PackOptions): Promise<Uint8Array> {
     const { report, bbl } = await this.submission(projectId);
     const dir = this.dir(projectId);
-    const files: Record<string, Uint8Array> = {};
-    for (const f of opts.all ? [...report.used, ...report.unused] : report.used) {
-      const data = fs.readFileSync(resolveInside(dir, f));
-      files[f] = !opts.comments && /\.(tex|ltx|tikz)$/i.test(f) && isUtf8(data) ? strToU8(stripComments(data.toString('utf8'))) : data;
-    }
-    if (bbl) files[bbl.name] = strToU8(bbl.text);
-    if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
-    return zipSync(files, { level: 6 });
+    return zipSync(
+      packFiles(report, this.project(projectId).main_file, bbl, (f) => fs.readFileSync(resolveInside(dir, f)), opts),
+      { level: 6 },
+    );
   }
 
   zipProject(projectId: string): Uint8Array {
@@ -1197,9 +1238,9 @@ export class Workspace {
 }
 
 // ------------------------------------------------------------------ helpers
-function readHead(file: string): string {
+function readHead(file: string, most = 5000): string {
   try {
-    return fs.readFileSync(file, 'latin1').slice(0, 5000);
+    return fs.readFileSync(file, 'latin1').slice(0, most);
   } catch {
     return '';
   }

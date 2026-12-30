@@ -4,6 +4,8 @@
  * log far easier to read than the default 79-column wrapped output.
  */
 
+import { cause } from './moving.js';
+
 export type Severity = 'error' | 'warning' | 'typesetting';
 
 export interface LogEntry {
@@ -51,7 +53,7 @@ function hintFor(message: string, context = ''): string | undefined {
   if (/Reference `([^']+)'/.test(message)) return 'No \\label has this name. Check the spelling.';
   if (/There were undefined references/.test(message)) return 'Some \\ref or \\cite targets were not found.';
   if (/Emergency stop/.test(message)) return 'TeX stopped early. Is \\end{document} missing?';
-  return undefined;
+  return cause({ message })?.todo;
 }
 
 export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
