@@ -2,6 +2,25 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, signedIn, type Client } from './helpers.js';
 
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { readLog } from '../server/src/compile.js';
+import { parseTexLog } from '../server/src/logparser.js';
+
+test('TeX logs preserve UTF-8 diagnostics and tolerate legacy lines', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tex-log-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const message = 'LaTeX Error: Unicode character α (U+03B1)';
+  const data = Buffer.concat([Buffer.from(`./café.tex:7: ${message}\n\n`), Buffer.from('./old.tex:9: café\n', 'latin1')]);
+  fs.writeFileSync(path.join(dir, 'paper.log'), data);
+  const entries = parseTexLog(readLog(dir, 'paper'), dir);
+  assert.equal(entries[0].message, message);
+  assert.equal(entries[0].file, 'café.tex');
+  assert.equal(entries[0].line, 7);
+  assert.equal(entries[1].message, 'café');
+});
+
 let srv: Awaited<ReturnType<typeof startServer>>;
 let c: Client;
 let id: string;
