@@ -193,6 +193,18 @@ test('a mention in a comment leads to its thread', async () => {
   await owner.key(reply, 'Enter');
   await owner.until(() => owner.$$('.cm-notes .mention').some((m) => m.textContent === '@Emmy (guest)'), 'the reply');
   assert.deepEqual((await ada.call('GET', '/api/waiting')).items, []);
+  // One's own words can be put right, and nobody else's.
+  const pencils = owner.$$('.cm-notes [aria-label="Edit what you wrote"]');
+  assert.equal(pencils.length, 1);
+  owner.click(pencils[0]);
+  const edit = await owner.until(() => owner.$('.note-answer textarea'), 'the field');
+  assert.equal(edit.value, 'Yes, @Emmy (guest).');
+  await owner.type(edit, 'Yes, it is.');
+  await owner.key(edit, 'Escape');
+  assert.ok(owner.$('.note-answer textarea'), 'Escape keeps what was typed');
+  await owner.press('.note-answer button', 'Save');
+  await owner.until(() => owner.byText('.cm-notes .comment-body', 'Yes, it is.'), 'the new words');
+  assert.match(owner.text(owner.$$('.cm-notes .note-message')[1]), /, edited/);
 });
 
 test('a remark on the whole paper is among all notes, under the heading of the paper itself', async () => {
