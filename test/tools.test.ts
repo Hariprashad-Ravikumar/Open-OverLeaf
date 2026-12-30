@@ -154,8 +154,7 @@ test('a slide with a listing in minted compiles, with its colors', real, async (
     const text = `\\documentclass{beamer}\n\\usepackage{minted}\n\\begin{document}\n\\begin{frame}[fragile]{Code}\n${code}\n\\end{frame}\n\\end{document}\n`;
     await c.call('PUT', `/api/projects/${id}/upload?path=main.tex`, Buffer.from(text), true);
     const r = await c.call('POST', `/api/projects/${id}/compile`, {});
-    const log = String(await c.call('GET', `/api/projects/${id}/output.log`));
-    assert.equal(r.status, 'success', JSON.stringify([r.entries, log.slice(-4000)]));
+    assert.equal(r.status, 'success', String(r.output).slice(-6000));
     assert.equal(r.pages, 1);
     const files = fs.readdirSync(other.core.buildDir(id), { recursive: true, encoding: 'utf8' });
     assert.ok(
