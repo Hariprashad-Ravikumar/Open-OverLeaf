@@ -87,3 +87,42 @@ test('a move with citations that lead nowhere is not simply fine', () => {
   assert.deepEqual([v.kind, v.text], ['partly', 'PDF made, 3 pages. 2 citations are not in the list of references.']);
   assert.equal(verdict({ status: 'success', pdf: true, pages: 3, entries: [] }).kind, 'ok');
 });
+
+test('code listings may run latexminted inside the sandbox, and nothing else', async (t) => {
+  // TeX Live from 2024 on has it. A stand-in does here, in a folder that the sandbox lets TeX read.
+  const home = await tempDir();
+  fs.writeFileSync(path.join(home, 'latexminted'), '#!/bin/sh\necho "stand-in for $1"\n', { mode: 0o755 });
+  const before = { PATH: process.env.PATH, TEXMFHOME: process.env.TEXMFHOME };
+  Object.assign(process.env, { PATH: `${home}:${PATH}`, TEXMFHOME: home });
+  const other = await startServer();
+  try {
+    if (!other.core.sandboxed) return t.skip('there is no sandbox here');
+    const c = await signedIn(other.base);
+    const run = async (first: string) => {
+      const { id } = await c.call('POST', '/api/projects', { name: 'Listing', template: 'blank' });
+      const calls = ['latexminted config', 'touch pwned', 'kpsewhich article.cls', 'latexminted x; touch pwned'].map((x) => `\\immediate\\write18{${x}}`);
+      const text = `\\documentclass{article}\n${first}\n\\begin{document}\n${calls.join('\n')}\nHi\n\\end{document}\n`;
+      await c.call('PUT', `/api/projects/${id}/upload?path=main.tex`, Buffer.from(text), true);
+      await c.call('POST', `/api/projects/${id}/compile`, {});
+      const log = String(await c.call('GET', `/api/projects/${id}/output.log`));
+      const files = [other.core.dir(id), other.core.buildDir(id)].flatMap((d) => fs.readdirSync(d, { recursive: true, encoding: 'utf8' }));
+      assert.ok(!files.some((f) => f.endsWith('pwned')), files.join());
+      return [...log.matchAll(/runsystem\((.*?)\)\.\.\.(\w+)/g)].map((m) => [m[1], m[2]]);
+    };
+    assert.deepEqual(await run('% \\usepackage{minted}\n\\iffalse\\usepackage{minted}\\fi'), [
+      ['latexminted config', 'executed'],
+      ['touch pwned', 'disabled'],
+      ['kpsewhich article.cls', 'disabled'],
+      ['latexminted x; touch pwned', 'executed'],
+    ]);
+    assert.ok(
+      (await run('')).every(([, how]) => how === 'disabled'),
+      'a paper without listings runs nothing at all',
+    );
+  } finally {
+    await other.stop();
+    process.env.PATH = before.PATH;
+    if (before.TEXMFHOME === undefined) delete process.env.TEXMFHOME;
+    else process.env.TEXMFHOME = before.TEXMFHOME;
+  }
+});

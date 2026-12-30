@@ -258,6 +258,15 @@ const reader = (projectDir: string) => (rel: string) => {
   }
 };
 
+const usesMinted = (projectDir: string) =>
+  walk(projectDir).some(
+    (e) =>
+      e.type === 'file' &&
+      /\.(tex|ltx|sty|cls)$/i.test(e.path) &&
+      e.size < 5_000_000 &&
+      /\\(usepackage|RequirePackage)[^\n]*\bminted\b/.test(fs.readFileSync(path.join(projectDir, e.path), 'latin1')),
+  );
+
 function problem(message: string, hint: string): CompileResult {
   return {
     status: 'error',
@@ -300,7 +309,10 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   const tmp = path.join(outDir, 'tmp');
   fs.mkdirSync(tmp, { recursive: true });
 
+  // minted 3 has a program that is made for this: TeX runs it by its name alone, without a shell to add anything to it.
+  const listings = !opts.shellEscape && sandboxed() && installed('latexminted') && usesMinted(opts.projectDir);
   const env = texEnv({
+    ...(listings ? { shell_escape_commands: 'latexminted' } : {}),
     max_print_line: '10000',
     error_line: '254',
     half_error_line: '238',
@@ -365,7 +377,12 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     fs.writeFileSync(kindFile, kind);
   }
   const pdfBefore = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  const texOpts = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', opts.shellEscape ? '-shell-escape' : '-no-shell-escape'];
+  const texOpts = [
+    '-interaction=nonstopmode',
+    '-file-line-error',
+    '-synctex=1',
+    opts.shellEscape ? '-shell-escape' : listings ? '-shell-restricted' : '-no-shell-escape',
+  ];
   if (opts.stopOnError) texOpts.push('-halt-on-error');
   let output = '';
   let usedFormat = false;
