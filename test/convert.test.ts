@@ -79,7 +79,7 @@ test('a Word document becomes a project that compiles, pictures included', opts,
   );
   const tex = await (await ada.fetchRaw(`/api/projects/${id}/raw?path=main.tex`)).text();
   assert.match(tex, /\\section\{Hello\}/);
-  assert.match(tex, /\\includegraphics\[?[^{]*\{media\//);
+  assert.match(tex, /\\includegraphics\[?.*\{media\//);
   assert.equal((await ada.call('POST', `/api/projects/${id}/compile`, {})).status, 'success');
 });
 

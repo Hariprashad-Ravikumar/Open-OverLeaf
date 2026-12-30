@@ -232,7 +232,7 @@ try {
   await p.esc();
   await p.click('.project-title');
   await p.shot('25-project-menu');
-  await p.click('.menu button:has-text("Git clone")');
+  await p.click('.menu button:has-text("Work in your own")');
   await p.shot('26-git-access');
   await p.esc();
   await p.click('.project-title');
