@@ -9,6 +9,8 @@ import type { DB, ProjectRow, Role, UserRow } from './db.js';
 import { checkSubmission, latexDate, stripComments, type SubmissionReport } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
+import { detectSettings } from '../../shared/moving.js';
+import { zipGuard } from '../../shared/zip.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
@@ -269,16 +271,9 @@ export class Workspace {
 
   async importZip(owner: UserRow, name: string, zip: Uint8Array): Promise<ProjectRow> {
     let files: Record<string, Uint8Array>;
-    let unpacked = 0;
     try {
       // Check sizes before inflating anything, so a zip bomb cannot fill the memory.
-      files = unzipSync(zip, {
-        filter: (f) => {
-          unpacked += f.originalSize;
-          if (unpacked > 500 * 1024 * 1024) throw new HttpError(400, 'The archive is larger than 500 MB unpacked');
-          return true;
-        },
-      });
+      files = unzipSync(zip, { filter: zipGuard(500 * 1024 * 1024) });
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(400, 'That file is not a valid zip archive');
@@ -302,7 +297,7 @@ export class Workspace {
       }
       writeFileAtomic(resolveInside(dir, rel), data);
     }
-    this.setMainFile(project.id, detectMainFile(dir));
+    this.detectSettings(project.id);
     await G.commitAll(dir, `Import ${project.name}`, this.authorFor(owner));
     return this.project(project.id);
   }
@@ -351,8 +346,18 @@ export class Workspace {
       writeFileAtomic(path.join(dir, 'main.tex'), BLANK_DOC);
       await G.commitAll(dir, 'Start document', this.authorFor(owner));
     }
-    this.setMainFile(project.id, detectMainFile(dir));
+    this.detectSettings(project.id);
     return this.project(project.id);
+  }
+
+  /** The main document and the compiler, as the files of a project from elsewhere give them away. */
+  private detectSettings(projectId: string) {
+    const dir = this.dir(projectId);
+    const files = walk(dir)
+      .filter((e) => e.type === 'file')
+      .map((e) => e.path);
+    const { main, compiler } = detectSettings(files, (rel) => fs.readFileSync(resolveInside(dir, rel), 'utf8'));
+    this.db.prepare('UPDATE projects SET main_file = ?, compiler = ? WHERE id = ?').run(main, compiler, projectId);
   }
 
   async copyProject(user: UserRow, projectId: string, name: string): Promise<ProjectRow> {

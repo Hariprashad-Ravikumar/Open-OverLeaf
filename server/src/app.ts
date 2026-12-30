@@ -355,7 +355,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req) => {
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the zip file as the request body');
       const p = await core.importZip(req.user!, String(req.query.name ?? 'Imported project'), req.body);
-      return { id: p.id };
+      return { id: p.id, main: p.main_file, compiler: p.compiler };
     }),
   );
 

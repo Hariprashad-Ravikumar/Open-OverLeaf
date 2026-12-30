@@ -3,11 +3,13 @@ import * as Y from 'yjs';
 import { HttpError } from '../../../shared/errors';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
-import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
+import { detectSettings } from '../../../shared/moving';
+import { fillTemplate, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
 import { checkSubmission, latexDate, stripComments } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
+import { zipGuard } from '../../../shared/zip';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
 import type { Store } from './store';
 import { parseSync, pdfToSource, sourceToPdf, type Sync } from './synctex';
@@ -338,13 +340,13 @@ export class Backend {
     for (const d of p.docs.values()) d.destroy();
   }
 
-  private async create(name: string, main: string, files: [string, string | Uint8Array][], message: string): Promise<Meta> {
+  private async create(name: string, main: string, files: [string, string | Uint8Array][], message: string, compiler = 'pdflatex'): Promise<Meta> {
     const now = Date.now();
     const meta: Meta = {
       id: newId(),
       name: name.trim().slice(0, 150) || 'Untitled',
       main,
-      compiler: 'pdflatex',
+      compiler,
       trackAll: false,
       createdAt: now,
       updatedAt: now,
@@ -362,15 +364,8 @@ export class Backend {
 
   private async fromZip(name: string, zip: Uint8Array): Promise<Meta> {
     let files: Record<string, Uint8Array>;
-    let unpacked = 0;
     try {
-      files = unzipSync(zip, {
-        filter: (f) => {
-          unpacked += f.originalSize;
-          if (unpacked > 200 * 1024 * 1024) throw new HttpError(400, 'The archive is larger than 200 MB unpacked');
-          return true;
-        },
-      });
+      files = unzipSync(zip, { filter: zipGuard(200 * 1024 * 1024) });
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(400, 'That file is not a valid zip archive');
@@ -386,11 +381,8 @@ export class Backend {
     }
     if (!list.length) throw new HttpError(400, 'The zip archive is empty');
     const text = new Map(list.map(([p, d]) => [p, typeof d === 'string' ? d : legacy(d)]));
-    const main = pickMainFile(
-      list.map(([p]) => p).filter((p) => /\.(tex|ltx)$/i.test(p)),
-      (p) => String(text.get(p)),
-    );
-    return this.create(name, main, list, `Import ${name}`);
+    const { main, compiler } = detectSettings([...text.keys()], (p) => text.get(p) ?? '');
+    return this.create(name, main, list, `Import ${name}`, compiler);
   }
 
   private async remove(id: string) {
@@ -830,14 +822,17 @@ export class Backend {
   }
 
   /** A zip that holds one project, or a backup that holds one zip for each project. */
-  private async fromBackup(name: string, zip: Uint8Array): Promise<{ id: string | null; count: number }> {
+  private async fromBackup(name: string, zip: Uint8Array): Promise<{ id: string | null; count: number; main?: string; compiler?: string }> {
     const inside: string[] = [];
     try {
       unzipSync(zip, { filter: (f) => (/(^|\/)(__MACOSX|\.DS_Store)|\/$/.test(f.name) || inside.push(f.name), false) });
     } catch {
       // The next step says what is wrong with it.
     }
-    if (!inside.length || !inside.every((f) => /\.zip$/i.test(f))) return { id: (await this.fromZip(name, zip)).id, count: 1 };
+    if (!inside.length || !inside.every((f) => /\.zip$/i.test(f))) {
+      const { id, main, compiler } = await this.fromZip(name, zip);
+      return { id, main, compiler, count: 1 };
+    }
     for (const [f, data] of Object.entries(unzipSync(zip, { filter: (f) => inside.includes(f.name) })))
       await this.fromZip(
         f
