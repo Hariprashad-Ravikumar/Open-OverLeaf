@@ -369,8 +369,8 @@ try {
   await pick(p, 'Clock makers');
   await p.waitForSelector('.page-tools');
   await p.shot('35-read-words');
-  await p.click('.page-tools button:has-text("Remark")');
-  await p.shot('35-read-remark');
+  await p.click('.page-tools button:has-text("Comment")');
+  await p.shot('35-read-comment');
   await p.esc();
   await pick(p, 'Clock makers');
   await p.click('.page-tools button:has-text("Suggest a change")');
@@ -392,6 +392,15 @@ try {
       await guest.keyboard.press('Enter');
       await guest.waitForSelector('.pdf-page canvas');
       await guest.shot('37-read-guest');
+      await guest.click('.pdf-toolbar button:has-text("done")');
+      await guest.shot('37-read-done');
+      await guest.esc();
+      await guest.click('.project-title');
+      await guest.shot('37-guest-menu');
+      await guest.click('.menu button:has-text("Use another device")');
+      await guest.click('.device-link button');
+      await guest.waitForSelector('.device-link svg.qr');
+      await guest.shot('37-guest-device');
     },
     (e) => console.log('no guest', e.message),
   );
@@ -518,7 +527,9 @@ try {
     .waitFor({ timeout: 5000 })
     .then(
       async () => {
-        await p.locator('.page-mark').first().click();
+        // The words under a mark take the pointer, so this presses where the mark lies.
+        const mark = await p.locator('.page-mark').first().boundingBox();
+        await p.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
         await p.shot('81-phone-note');
         await p.click('.sheet-close');
       },

@@ -19,7 +19,7 @@ export class Outcomes {
   /** Somebody decided on suggestions. `back` are ids that are there again, as after an undo. */
   decided(projectId: string, file: string, by: string, list: { change: Change; accepted: boolean }[], back: Set<string>) {
     const again = back.size
-      ? (this.db.prepare('SELECT id, user_id, who, accepted FROM decided WHERE project_id = ? AND file = ?').all(projectId, file) as any[])
+      ? (this.db.prepare('SELECT id, user_id, who, accepted FROM decided WHERE project_id = ? AND at > ?').all(projectId, Date.now() - 86400_000) as any[])
       : [];
     let news = false;
     for (const d of again)

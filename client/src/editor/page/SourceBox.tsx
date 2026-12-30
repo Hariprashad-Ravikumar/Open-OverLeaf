@@ -80,7 +80,7 @@ export function SourceBox({ projectId, at, suggest, decides, onOpen, onSaved, on
   const old = par?.text.slice(part.from, part.to) ?? '';
   const text = typed?.text ?? old;
   const changed = !!par && text !== old;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = field.current;
     if (!par || !el) return;
     el.focus({ preventScroll: true });

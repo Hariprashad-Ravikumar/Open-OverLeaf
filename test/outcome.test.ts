@@ -7,7 +7,7 @@ import { WebsocketProvider } from 'y-websocket';
 import { applyTracked, listChanges, settle } from '../shared/tracking.js';
 import { keep, sayOutcome, verdict, type Outcome } from '../shared/outcome.js';
 import { placeOf, sayWaiting, type WaitingItem } from '../shared/waiting.js';
-import { startServer, signedIn, waitFor, sleep, type Client } from './helpers.js';
+import { client, startServer, signedIn, waitFor, sleep, type Client } from './helpers.js';
 
 const docOf = (text: string) => {
   const doc = new Y.Doc();
@@ -129,6 +129,7 @@ test('resolving a comment tells its author and keeps the answer they have not se
   assert.deepEqual((await bob.call('GET', url('/outcome'))).comments, { total: 3, resolved: 1, answered: 1 });
   assert.deepEqual((await ada.call('GET', url('/outcome'))).comments, { total: 0, resolved: 0, answered: 0 }, 'they are not hers');
 
+  await assert.rejects(client(srv.base).call('GET', url('/outcome')), (e: any) => e.status === 401);
   // Resolving one's own comment is no news.
   await bob.call('POST', url(`/comments/${two.threadId}/resolve`), { resolved: true });
   assert.ok((await say(bob)).filter((s) => /^resolved/.test(s)).length === 1);

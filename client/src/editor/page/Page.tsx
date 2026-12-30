@@ -200,6 +200,10 @@ export function Page({ doc, num, count, size, scale, root, flash, find, active, 
       style={{ width: size.width * scale, height: size.height * scale, ['--total-scale-factor' as string]: scale }}
       onDoubleClick={(e) => onDoubleClick?.(...at(e))}
       onClick={onClick}
+      onAuxClick={(e) => {
+        const link = e.button === 1 && linkUnder(e);
+        if (link && link.href) window.open(link.href, '_blank', 'noopener,noreferrer');
+      }}
       onMouseMove={links.length ? onMove : undefined}
     >
       <canvas ref={canvasRef} style={{ width: size.width * scale, height: size.height * scale }} />
