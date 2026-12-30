@@ -32,35 +32,30 @@
   left: 14px;
 }
 .ed.phone .ed-body {
-  padding: 0;
-  position: relative;
+  border-top: none;
 }
-.ed.phone .pane {
-  border-radius: 0;
-  box-shadow: none;
-}
-.ed.phone .side-pane {
+.ed.phone .left-column {
   position: absolute;
   inset: 0;
   z-index: 20;
-}
-.ed.phone .editor-pane {
-  flex: 1;
+  background: var(--canvas);
 }
 .ed.phone .topbar {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 0 8px;
   background: var(--surface);
   box-shadow: 0 1px 0 var(--line);
   z-index: 1;
 }
-.ed.phone .project-title span {
-  max-width: 46vw;
+.ed.phone .topbar-end {
+  grid-column: 2;
 }
 .ed.phone .palette-btn {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   justify-content: center;
-  justify-self: end;
   border-color: transparent;
 }
 .ed.phone .palette-btn span,
@@ -76,17 +71,40 @@
   max-height: 42%;
   border-bottom: 1px solid var(--line);
 }
-.ed.phone .editor-foot,
-.ed.phone .palette-item kbd {
+.ed.phone .palette-item kbd,
+.ed.phone .editor-foot .trail {
   display: none;
 }
 .ed.phone .cm-content {
   font-size: 15px;
 }
+.ed.phone .pdf-toolbar {
+  height: 44px;
+  padding: 0 8px;
+}
 
-@media (max-width: 1080px) and (min-width: 721px) {
-  .topbar .wide-only {
+/* A tablet or half a screen: the search is an icon, and the title gives way first. */
+@media (max-width: 1100px) and (min-width: 760px) {
+  .palette-btn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+  }
+  .palette-btn span,
+  .palette-btn kbd {
     display: none;
+  }
+  .modes {
+    gap: 0;
+  }
+  .topbar {
+    gap: 8px;
+  }
+}
+@media (max-width: 1280px) and (min-width: 1101px) {
+  .palette-btn {
+    width: 160px;
   }
   .palette-btn kbd {
     display: none;
@@ -281,8 +299,9 @@
     min-height: 38px;
   }
   button.small,
-  .review-tabs button,
   .seg.small button,
+  .note-actions button,
+  .column-tools button,
   .log-tabs [role='tab'] {
     min-height: 38px;
   }
@@ -309,13 +328,19 @@
   .tree-row .main-badge {
     margin-right: 40px;
   }
-  .tree-row,
-  .outline-item {
+  .tree-row {
     height: 38px;
+  }
+  .toc-line {
+    min-height: 40px;
+  }
+  .page-pop.pencil {
+    width: 40px;
+    min-height: 40px;
   }
   .row-menu,
   .tab-close,
-  .comment-head .icon-btn {
+  .note-head .icon-btn {
     opacity: 1;
   }
 }

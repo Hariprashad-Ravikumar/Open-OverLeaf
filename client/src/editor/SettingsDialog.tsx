@@ -45,6 +45,12 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Mod+K', 'Open a file or run a command'],
       ['Mod+Shift+F', 'Search the whole project'],
       ['Mod+Enter', 'Compile'],
+      [isMac ? 'Ctrl+1' : 'Alt+1', 'Write, and 2 to 4 for Read, History and Submit'],
+      ['Ctrl+\\', 'Show or hide the contents and files'],
+      ['Mod+Shift+Enter', 'Focus on the text, Escape to leave'],
+      ['F6', 'Move between the parts of the screen'],
+      ['F8', 'Next problem, with Shift the one before'],
+      ['F9', 'Next note, with Shift the one before'],
     ],
   ],
   [
@@ -73,7 +79,13 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Escape', 'Leave a cell as it was, then leave the table'],
     ],
   ],
-  ['In the PDF', [['Double-click', 'Go to that place in the source']]],
+  [
+    'On the page',
+    [
+      ['Double-click', 'Go to that place in the source, in Write'],
+      ['Mod+F', 'Find in the PDF'],
+    ],
+  ],
 ];
 
 export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, onAutoCompile, readOnly, start = 'project', onClose, onSaved }: Props) {

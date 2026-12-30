@@ -949,11 +949,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     pdf: r.pdf,
     pages: r.pages,
     part: r.part ?? null,
+    draft: !!r.draft,
     entries: r.entries,
     output: r.output,
   });
 
-  /** Each person's one-chapter preview is their own. */
+  /** Each person's preview of one chapter, or without pictures, is their own. */
   const partUser = (req: Request) => (req.query.part === '1' ? req.user!.id : undefined);
 
   P.post(
@@ -962,7 +963,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req) => {
       read(req);
       const only = typeof req.body?.only === 'string' && req.body.only ? { file: cleanRelPath(req.body.only), userId: req.user!.id } : undefined;
-      return compileSummary(await core.compile(pid(req), { stopOnError: !!req.body?.stopOnError, only }));
+      return compileSummary(
+        await core.compile(pid(req), { stopOnError: !!req.body?.stopOnError, only, draft: req.body?.draft === true ? { userId: req.user!.id } : undefined }),
+      );
     }),
   );
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { navigate, useLocation } from '../router';
+import { navigate, place as placeNow, useLocation } from '../router';
 
 /** Where in a project a link leads: a file, a comment thread in it, or something to open beside it. */
 export interface Place {
@@ -17,7 +17,15 @@ export function readPlace(loc: string): Place | null {
   return place.file || place.thread || place.open ? place : null;
 }
 
-/** Goes to the place in the address once the project is there. The address is plain again afterwards, so a reload stays put. */
+/** The address without the place. The mode stays in it. */
+export function withoutPlace(loc: string): string {
+  const [path, query] = loc.split('?');
+  const q = new URLSearchParams(query);
+  for (const k of ['file', 'thread', 'open']) q.delete(k);
+  return q.size ? `${path}?${q}` : path;
+}
+
+/** Goes to the place in the address once the project is there. The place leaves the address afterwards, so a reload stays put. */
 export function usePlace(ready: boolean, go: (p: Place) => void) {
   const loc = useLocation();
   const goRef = useRef(go);
@@ -25,7 +33,7 @@ export function usePlace(ready: boolean, go: (p: Place) => void) {
   useEffect(() => {
     const place = ready ? readPlace(loc) : null;
     if (!place) return;
-    navigate(loc.split('?')[0], true);
+    navigate(withoutPlace(placeNow()), true);
     goRef.current(place);
   }, [ready, loc]);
 }

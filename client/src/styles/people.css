@@ -162,10 +162,6 @@
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-.comment-thread.asked {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
 
 /* The papers of someone without an account. */
 .guest-projects {

@@ -29,7 +29,7 @@ async function person(username, name) {
   };
   await page.api('POST', username === 'ada' ? '/api/setup' : '/api/signup', { username, name, email: `${username}@example.com`, password: 'demo-password' });
   page.open = async (id, theme = 'light') => {
-    await page.goto(`${base}/project/${id}?theme=${theme}`);
+    await page.goto(`${base}/project/${id}?mode=write&theme=${theme}`);
     await page.waitForFunction(() => window.__oolView);
     await page.waitForSelector('.pdf-page canvas', { timeout: 60_000 });
   };
@@ -96,11 +96,12 @@ await ada.fill('.find-form input[aria-label="Replace with"]', 'oscillation');
 await ada.waitForSelector('.find-hit');
 await ada.shot('search');
 await ada.click('[data-rail=files]');
-await ada.click('.project-title');
-await ada.click('.menu button:has-text("Check before")');
+await ada.click('[data-mode=submit]');
+await ada.click('button:has-text("Check before you submit")');
 await ada.waitForSelector('.finding', { timeout: 60_000 });
 await ada.shot('check');
-await ada.click('[data-rail=files]');
+await ada.keyboard.press('Escape');
+await ada.click('[data-mode=write]');
 await ada.click('.project-title');
 await ada.click('.menu button:has-text("Work in your own")');
 await ada.waitForSelector('.modal');
@@ -118,12 +119,21 @@ await emmy.keyboard.press('End');
 await emmy.select(' The effect is small', true);
 await emmy.keyboard.type(' Huygens fixed it with curved cheeks.');
 await ada.select('\\begin{abstract}', true, 'top');
-await ada.click('[data-rail=review]');
-await ada.locator('.change-card', { hasText: 'curved cheeks' }).waitFor();
+await ada.locator('.cm-notes .note-line', { hasText: 'small swings' }).click();
 await ada.waitForSelector('.compile-status.success', { timeout: 60_000 });
 await ada.waitForTimeout(1500);
 await ada.shot('review');
-await ada.click('[data-rail=files]');
+
+// The same paper to read, with a remark that is being looked at.
+await emmy.select('Clock makers');
+await emmy.click('.format-bar button[aria-label="Comment"]');
+await emmy.fill('.note-card.new textarea', 'Which clock makers? A reference would help here.');
+await emmy.click('.note-card.new button:has-text("Add remark")');
+await ada.click('[data-mode=read]');
+await ada.locator('.page-notes .note-card.comment').click();
+await ada.waitForSelector('.page-mark.comment');
+await ada.shot('read');
+await ada.click('[data-mode=write]');
 
 const dark = await pendulum(ada, 'Pendulum paper (dark)');
 await ada.open(dark, 'dark');

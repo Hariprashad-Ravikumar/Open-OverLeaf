@@ -51,16 +51,16 @@ CI runs the same checks on Node 22 and 24, then drives several people through th
 
 ## Where things are
 
-| Folder             | What it holds                                                                                                                                                                       |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/src`       | The API (`app.ts`), projects and files (`service.ts`), live editing (`collab.ts`), compiling (`compile.ts`, `sandbox.ts`, `preamble.ts`), git (`git.ts`, `githttp.ts`, `github.ts`) |
-| `client/src`       | The React app. `pages/` has the project list and account pages, and `editor/` has the editor, PDF viewer and side panels                                                            |
-| `shared`           | Code that more than one side uses: BibTeX, tracked changes, search, TeX's log and the checks before submitting                                                                      |
-| `client/src/local` | What takes the server's place in the browser edition: projects in the browser's database, and TeX in a web worker                                                                   |
-| `browser`          | Builds that TeX: `engine/build.sh` compiles pdfTeX to WebAssembly, `pack.mjs` packs TeX Live, `serve.mjs` tries the result                                                          |
-| `templates`        | One folder for each template                                                                                                                                                        |
-| `test`             | Tests, run with Node's own test runner. `helpers.ts` starts a server and signs people in                                                                                            |
-| `scripts`          | Browser checks, screenshots and release checks                                                                                                                                      |
+| Folder             | What it holds                                                                                                                                                                                   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/src`       | The API (`app.ts`), projects and files (`service.ts`), live editing (`collab.ts`), compiling (`compile.ts`, `sandbox.ts`, `preamble.ts`), git (`git.ts`, `githttp.ts`, `github.ts`)             |
+| `client/src`       | The React app. `pages/` has the project list and account pages, and `editor/` has the screen of a project: `shell/` its frame, `notes/` remarks and suggestions, `page/` the PDF and reading it |
+| `shared`           | Code that more than one side uses: BibTeX, tracked changes, search, TeX's log and the checks before submitting                                                                                  |
+| `client/src/local` | What takes the server's place in the browser edition: projects in the browser's database, and TeX in a web worker                                                                               |
+| `browser`          | Builds that TeX: `engine/build.sh` compiles pdfTeX to WebAssembly, `pack.mjs` packs TeX Live, `serve.mjs` tries the result                                                                      |
+| `templates`        | One folder for each template                                                                                                                                                                    |
+| `test`             | Tests, run with Node's own test runner. `helpers.ts` starts a server and signs people in                                                                                                        |
+| `scripts`          | Browser checks, screenshots and release checks                                                                                                                                                  |
 
 The [Architecture](README.md#architecture) section of the README shows how the parts talk to each other.
 

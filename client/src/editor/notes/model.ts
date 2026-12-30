@@ -1,0 +1,128 @@
+import type { Comment, Member } from '../../api';
+import type { Change } from '../../../../shared/tracking';
+
+export interface NoteUser {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface NoteReply {
+  id: string;
+  user: NoteUser;
+  at: number;
+  body: string;
+  names?: Record<string, string>;
+}
+
+export interface NoteBox {
+  page: number;
+  h: number;
+  v: number;
+  width: number;
+  height: number;
+}
+
+/** A remark or a suggestion, the same wherever it shows: beside the source, beside the page and in the list. */
+export interface Note {
+  id: string;
+  kind: 'comment' | 'suggestion';
+  /** Null for a remark on the whole paper. */
+  file: string | null;
+  line?: number | null;
+  user: NoteUser;
+  at: number;
+  quote?: string;
+  body?: string;
+  names?: Record<string, string>;
+  replies?: NoteReply[];
+  resolved?: boolean | number;
+  inserted?: string;
+  deleted?: string;
+  /** The ids of the tracked changes that a suggestion is made of. */
+  ids?: string[];
+  /** Where it stands in the PDF, and the words to look for there. */
+  boxes?: NoteBox[];
+  words?: string;
+  /** Came after this person last said they had read the paper. */
+  since?: boolean;
+}
+
+const GRAY = '#64748b';
+const userOf = (id: string, name: string, members: Member[]): NoteUser => {
+  const m = members.find((x) => x.id === id);
+  return { id, name: m?.name ?? name, color: m?.color ?? GRAY };
+};
+
+/** Comment threads as notes, in the order they were started. */
+export function fromThreads(comments: Comment[], members: Member[]): Note[] {
+  const threads = new Map<string, Comment[]>();
+  for (const c of comments) threads.set(c.threadId, [...(threads.get(c.threadId) ?? []), c]);
+  return [...threads.values()].map(([root, ...rest]) => ({
+    id: root.threadId,
+    kind: 'comment',
+    file: root.file || null,
+    user: userOf(root.userId, root.userName, members),
+    at: root.createdAt,
+    quote: root.quote,
+    body: root.body,
+    names: root.names,
+    resolved: !!root.resolved,
+    replies: rest.map((c) => ({ id: c.id, user: userOf(c.userId, c.userName, members), at: c.createdAt, body: c.body, names: c.names })),
+  }));
+}
+
+/** The pending suggestions of one file as notes. */
+export const fromChanges = (changes: Change[], file: string, members: Member[]): Note[] =>
+  changes.map((c) => ({
+    id: c.ids.join(),
+    kind: 'suggestion',
+    file,
+    user: userOf(c.user, c.name, members),
+    at: c.time,
+    inserted: c.inserted,
+    deleted: c.deleted,
+    ids: c.ids,
+  }));
+
+const first = (name: string) => name.trim().split(/\s+/)[0] || 'someone';
+
+/** "Suggestion by Emmy": what a screen reader says for the whole note. */
+export const noteLabel = (n: Note) => `${n.kind === 'suggestion' ? 'Suggestion' : 'Remark'} by ${n.user.name}`;
+
+/** "Emmy's deletion": what a button acts on. */
+export function changeName(n: Note): string {
+  const what = n.inserted && n.deleted ? 'replacement' : n.deleted ? 'deletion' : 'insertion';
+  return `${first(n.user.name)}'s ${what}`;
+}
+
+/** Line ends as a sign, and the middle of a long passage left out. */
+export function clip(s: string, max = 180): string {
+  const one = s.replace(/\s*\n\s*/g, ' ↵ ');
+  return one.length > max ? `${one.slice(0, Math.ceil(max * 0.66))} … ${one.slice(-Math.floor(max * 0.22))}` : one;
+}
+
+export interface NoteFilter {
+  kind: 'all' | 'comment' | 'suggestion';
+  /** A person's id, or an empty string for everyone. */
+  user: string;
+  /** Only this file. Null for the whole project. */
+  file: string | null;
+  resolved: boolean;
+}
+export const filterNotes = (notes: Note[], f: NoteFilter) =>
+  notes.filter(
+    (n) =>
+      (f.kind === 'all' || n.kind === f.kind) &&
+      (!f.user || n.user.id === f.user || !!n.replies?.some((r) => r.user.id === f.user)) &&
+      (f.file === null || n.file === f.file) &&
+      (f.resolved || !n.resolved),
+  );
+
+/** The one after or before `at`, round the end. */
+export function step(ids: string[], at: string | null, by: 1 | -1): string | null {
+  if (!ids.length) return null;
+  const i = at === null ? -1 : ids.indexOf(at);
+  if (i < 0) return by > 0 ? ids[0] : ids[ids.length - 1];
+  return ids[(i + by + ids.length) % ids.length];
+}

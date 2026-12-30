@@ -142,6 +142,8 @@ export interface CompileResult {
   pages?: number;
   /** The chapter, when only one was set. */
   part?: string | null;
+  /** The pictures were left out. */
+  draft?: boolean;
   entries: LogEntry[];
   output: string;
 }

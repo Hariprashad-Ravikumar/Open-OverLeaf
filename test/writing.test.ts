@@ -45,14 +45,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** One person's browser with the project open. */
 async function openAs(who: Client, prefs: Record<string, unknown> = {}) {
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
-    url: `${srv.base}/project/${id}`,
+    url: `${srv.base}/project/${id}?mode=write`,
     pretendToBeVisual: true,
     runScripts: 'outside-only',
   });
   const w = dom.window as any;
   w.__oolTest = true;
   w.localStorage.setItem('ool.autoCompile', 'false');
-  w.localStorage.setItem('ool.view', '"editor"');
+  w.localStorage.setItem('ool.pageHidden', 'true');
   w.localStorage.setItem('ool.prefs', JSON.stringify({ fontSize: 14, vim: false, wrap: true, ...prefs }));
   w.fetch = async (input: any, init: any = {}) =>
     fetch(new URL(String(input), w.location.href), { ...init, headers: { ...(init.headers ?? {}), cookie: who.cookie }, signal: undefined });

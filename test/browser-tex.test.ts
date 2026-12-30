@@ -13,6 +13,7 @@ import { parseSync, pdfToSource, sourceToPdf } from '../shared/synctex';
 import type { Files } from '../client/src/local/tex/engine';
 import { parseTexLog } from '../shared/logparser';
 import { fillTemplate } from '../shared/project';
+import { png } from './helpers';
 
 const dir = process.env.OPEN_OVERLEAF_TEX;
 const opts = { skip: dir ? false : 'OPEN_OVERLEAF_TEX is not set' };
@@ -78,6 +79,18 @@ test('a paper in a folder finds its own files, and one chapter can be set alone'
   const part = await latexmk(await engine, { files: list, main: 'paper/main.tex', aux: whole.aux, only: 'paper/chapters/two.tex' });
   assert.equal(part.part, 'chapters/two');
   assert.doesNotMatch(part.log, /undefined references/);
+});
+
+test('a draft has boxes in place of the pictures', opts, async () => {
+  const list = files({
+    'main.tex': '\\documentclass{article}\\usepackage{graphicx}\\begin{document}Text \\includegraphics[width=2cm]{a.png}\\end{document}\n',
+  });
+  list.set('a.png', new Uint8Array(png(40, 40)));
+  const has = (b: Built) => /\/Subtype\s*\/Image/.test(Buffer.from(b.pdf!).toString('latin1'));
+  assert.ok(has(await latexmk(await engine, { files: list, main: 'main.tex', aux: new Map() })));
+  const draft = await latexmk(await engine, { files: list, main: 'main.tex', aux: new Map(), draft: true });
+  assert.deepEqual(errors(draft), []);
+  assert.ok(!has(draft));
 });
 
 test('the PDF and the source point to each other', opts, async () => {

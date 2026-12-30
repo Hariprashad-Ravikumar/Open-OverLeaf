@@ -1,4 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import * as Y from 'yjs';
 import { yUndoManagerKeymap } from 'y-codemirror.next';
 import { Compartment, EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
@@ -37,6 +38,7 @@ import type { WritingHost } from './host';
 import { lookupTools } from './lookupview';
 import { inMath } from './mathat';
 import { mathPreview } from './mathpreview';
+import { noteMargin, setActive, setAnchors, type Anchor, type NoteMargin } from './notes/margin';
 import { pasteTools } from './paste';
 import { allMacros } from './tablehost';
 import { collab, REVIEW_ORIGIN } from './tracked';
@@ -66,6 +68,8 @@ export interface CodeEditorHandle {
   opened(): string | null;
   gotoLine(line: number): void;
   selectRange(from: number, to: number): void;
+  /** Scrolls to a place without moving the cursor or the focus. */
+  reveal(pos: number): void;
   /** Selects part of a line. False while the file is still opening. */
   selectSpan(line: number, column: number, length: number): boolean;
   /** Returns an anchor for a comment on the current selection, or null when nothing is selected. */
@@ -100,7 +104,6 @@ interface Props {
   user: { id: string; name: string; color: string };
   /** Edits become suggestions. */
   tracking: boolean;
-  colorOf: (userId: string) => string;
   onChanges: (list: Change[]) => void;
   prefs: EditorPrefs;
   /** Show the text formatted instead of as source. */
@@ -109,6 +112,12 @@ interface Props {
   symbols: SymbolSource;
   entries: LogEntry[];
   comments: Comment[];
+  /** The words of a remark that is being written. */
+  draft: string | null;
+  /** Draws the notes in the column beside the text. */
+  notes: (margin: NoteMargin) => ReactNode;
+  activeNote: string | null;
+  onPickNote: (id: string | null) => void;
   onCompile: () => void;
   onComment: () => void;
   writing: WritingHost;
@@ -148,14 +157,13 @@ const baseTheme = EditorView.theme({
   '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--line)' },
   '.cm-searchMatch': { backgroundColor: 'var(--search-match)' },
   '.cm-ySelectionInfo': { fontFamily: 'var(--sans)', fontSize: '11px', padding: '1px 4px', opacity: '1', borderRadius: '3px 3px 3px 0' },
-  '.cm-suggested': {
-    color: 'color-mix(in srgb, var(--who) 78%, var(--ink))',
-    backgroundColor: 'color-mix(in srgb, var(--who) 11%, transparent)',
-    borderBottom: '2px solid var(--who)',
-  },
+  // Green and underlined is put in, red and struck is taken out. Whose it is stands in the note beside it.
+  '.cm-suggested': { color: 'var(--green)', textDecoration: 'underline 1.5px', textUnderlineOffset: '3px' },
   '.cm-suggested span': { color: 'inherit' },
-  '.cm-struck': { color: 'color-mix(in srgb, var(--who) 65%, var(--ink-2))', textDecorationColor: 'var(--who)', textDecorationThickness: '1.5px' },
-  '.cm-comment-mark': { backgroundColor: 'var(--comment-bg)', borderBottom: '2px solid var(--comment-line)' },
+  '.cm-struck': { color: 'var(--red)', textDecoration: 'line-through 1.5px' },
+  '.cm-change-now': { backgroundColor: 'var(--editor-match)' },
+  '.cm-comment-mark': { backgroundColor: 'var(--comment-bg)', boxShadow: 'inset 0 -1.5px 0 var(--comment-line)' },
+  '.cm-comment-mark.now': { boxShadow: 'inset 0 -3px 0 var(--comment-line)' },
 });
 
 function firstText(doc: string, from: number): number {
@@ -239,24 +247,6 @@ function selectionTools(actions: () => { label: string; run: () => void }[]) {
   });
 }
 
-const setComments = StateEffect.define<{ from: number; to: number }[]>();
-const commentField = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(deco, tr) {
-    deco = deco.map(tr.changes);
-    for (const e of tr.effects) {
-      if (e.is(setComments)) {
-        const b = new RangeSetBuilder<Decoration>();
-        const mark = Decoration.mark({ class: 'cm-comment-mark' });
-        for (const r of [...e.value].sort((a, z) => a.from - z.from)) if (r.to > r.from) b.add(r.from, r.to, mark);
-        deco = b.finish();
-      }
-    }
-    return deco;
-  },
-  provide: (f) => EditorView.decorations.from(f),
-});
-
 function encodeAnchor(ydoc: Y.Doc, ytext: Y.Text, from: number, to: number): string {
   const a = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, from));
   const b = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, to, -1));
@@ -292,6 +282,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     checks: new Compartment(),
   });
   const [loading, setLoading] = useState(true);
+  const [margin, setMargin] = useState<NoteMargin | null>(null);
   const [reopen, setReopen] = useState(0);
 
   useImperativeHandle(ref, () => ({
@@ -311,6 +302,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (!view) return;
       view.dispatch({ selection: EditorSelection.range(from, to), effects: EditorView.scrollIntoView(from, { y: 'center' }) });
       view.focus();
+    },
+    reveal(pos) {
+      const view = viewRef.current;
+      view?.dispatch({ effects: EditorView.scrollIntoView(Math.min(pos, view.state.doc.length), { y: 'center' }) });
     },
     selectSpan(line, column, length) {
       const view = viewRef.current;
@@ -548,9 +543,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         ]),
         collab(ytext, provider!.awareness, undoManager, {
           tracking: () => (propsRef.current.tracking ? { id: propsRef.current.user.id, name: propsRef.current.user.name } : null),
-          color: (id) => propsRef.current.colorOf(id),
-          onChanges: (list) => !disposed && propsRef.current.onChanges(list),
+          onChanges(list) {
+            if (disposed) return;
+            const anchors = list.map((c): Anchor => ({ id: c.ids.join(), kind: 'suggestion', from: c.from, to: c.to }));
+            viewRef.current?.dispatch({ effects: setAnchors.of({ kinds: ['suggestion'], list: anchors }) });
+            propsRef.current.onChanges(list);
+          },
         }),
+        noteMargin({ onReady: setMargin, onPick: (id) => propsRef.current.onPickNote(id) }),
         c.visual.of([]),
         c.preview.of([]),
         c.checks.of([]),
@@ -578,7 +578,6 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
         EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
         baseTheme,
-        commentField,
         errorField,
         EditorView.domEventHandlers({
           blur: (_e, v) => {
@@ -625,9 +624,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (view) {
         const { anchor, head } = view.state.selection.main;
         places.set(place, { anchor, head, top: view.lineBlockAtHeight(view.scrollDOM.scrollTop).from });
+        viewRef.current = null;
         view.destroy();
       }
-      viewRef.current = null;
       provider?.awareness.setLocalState(null);
       const end = () => {
         provider?.destroy();
@@ -730,17 +729,23 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     view.dispatch({ effects: setErrors.of([...notes].map(([line, text]) => ({ line, text }))) });
   }, [props.entries, props.path, loading]);
 
-  // Comment highlights.
+  // Where the remarks on this file stand, and the one that is being written.
   useEffect(() => {
     const view = viewRef.current;
     const y = yref.current;
     if (!view || !y) return;
-    const ranges = props.comments
-      .filter((c) => c.file === props.path && c.threadId === c.id && !c.resolved)
-      .map((c) => decodeAnchor(y.ydoc, c.anchor))
-      .filter((r): r is { from: number; to: number } => !!r && r.to <= view.state.doc.length);
-    view.dispatch({ effects: setComments.of(ranges) });
-  }, [props.comments, props.path, loading]);
+    const place = (id: string, kind: Anchor['kind'], anchor: string): Anchor => {
+      // Words that are gone altogether leave their remark at the top.
+      const r = decodeAnchor(y.ydoc, anchor);
+      return { id, kind, from: r?.from ?? 0, to: r?.to ?? 0 };
+    };
+    const threads = props.comments.filter((c) => c.file === props.path && c.threadId === c.id && !c.resolved).map((c) => place(c.id, 'comment', c.anchor));
+    const list = props.draft ? [...threads, place('draft', 'draft', props.draft)] : threads;
+    view.dispatch({ effects: setAnchors.of({ kinds: ['comment', 'draft'], list }) });
+  }, [props.comments, props.path, props.draft, loading]);
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setActive.of(props.activeNote) });
+  }, [props.activeNote, loading]);
 
   return (
     <div className="code-editor" ref={host}>
@@ -749,6 +754,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           <Spinner /> Opening {props.path}
         </div>
       )}
+      {margin && createPortal(props.notes(margin), margin.dom)}
     </div>
   );
 });

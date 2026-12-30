@@ -56,6 +56,9 @@ export function flatten(mainFile: string, read: Read): string {
   return put(mainFile, [mainFile]);
 }
 
+/** Goes before the document. graphicx then draws a frame with the name of each picture, and no file changes. */
+export const NO_PICTURES = String.raw`\PassOptionsToPackage{draft}{graphicx}`;
+
 /** The \\include'd file that holds `file`, directly or through \\input. */
 export function chapterOf(mainFile: string, file: string, read: Read): string | null {
   const targets = (rel: string, cmd: RegExp) => [...(read(rel) ?? '').split('\n').map(code).join('\n').matchAll(cmd)].map((m) => m[1].trim());

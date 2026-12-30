@@ -1,4 +1,4 @@
-/* The editor screen: a top bar, a rail, and panes that float on the canvas. */
+/* The editor screen: one header, and below it a column on the desk and sheets that run edge to edge. */
 .ed {
   height: 100dvh;
   display: flex;
@@ -7,22 +7,33 @@
 }
 .topbar {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) auto auto minmax(0, 1fr) auto;
-  grid-auto-flow: column;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
-  position: relative;
+  gap: 16px;
   height: 48px;
-  padding: 0 var(--gap);
+  padding: 0 12px;
   flex-shrink: 0;
+}
+.topbar-start,
+.topbar-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.topbar-end {
+  justify-content: flex-end;
+  gap: 12px;
+  grid-column: 3;
 }
 .topbar .brand {
   display: flex;
-  width: 40px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   align-items: center;
   justify-content: center;
-  border-radius: var(--r-m);
+  border-radius: var(--r-s);
+  flex-shrink: 0;
 }
 .topbar .brand:hover {
   background: var(--hover);
@@ -33,15 +44,17 @@
 .project-title {
   border-color: transparent;
   background: transparent;
-  font-size: 14.5px;
-  font-weight: 600;
+  font: 20px/1.2 var(--title);
   min-width: 0;
-  padding: 5px 8px;
+  max-width: 100%;
+  padding: 3px 8px;
+}
+[data-theme='dark'] .project-title {
+  font: 600 19px/1.2 var(--serif);
 }
 .project-title span {
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 26vw;
 }
 .project-title .icon {
   color: var(--ink-3);
@@ -51,28 +64,67 @@
   background: var(--hover);
   border-color: transparent;
 }
-.topbar .tag,
-.topbar .conn {
-  grid-row: 1;
-}
 .conn.down {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--amber);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.modes {
+  display: flex;
+  align-self: stretch;
+  gap: 8px;
+}
+.modes button {
+  position: relative;
+  min-height: 48px;
+  padding: 0 10px;
+  gap: 5px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 450;
+}
+.modes button:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+.modes button:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--r-m);
+}
+.modes button.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* The ink bar under the current stage. */
+.modes button.on::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px 0;
+  height: 3px;
+  background: var(--brand);
+}
+.mode-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
 }
 .palette-btn {
-  grid-column: 5;
-  grid-row: 1;
-  justify-self: center;
-  width: min(320px, 100%);
+  width: 200px;
+  flex-shrink: 1;
+  min-width: 0;
   justify-content: flex-start;
   color: var(--ink-3);
-  font-weight: 400;
-  background: var(--surface);
-  border-color: var(--line);
+  font-size: 13px;
+  font-weight: 450;
+  background: transparent;
+  border-color: var(--line-strong);
   padding: 4px 6px 4px 10px;
 }
 .palette-btn span {
@@ -81,30 +133,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.palette-btn kbd {
+  background: none;
+  border: none;
+  font-size: 12px;
+  padding: 0 2px;
+}
 .palette-btn:hover:not(:disabled) {
   background: var(--surface);
   color: var(--ink);
 }
-/* In the middle of the window, whatever stands beside it. */
-@media (min-width: 1081px) {
-  .palette-btn {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 320px;
-  }
-}
-.topbar-end {
-  grid-column: 6;
-  grid-row: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .presence {
   display: flex;
   align-items: center;
-  margin-right: 6px;
+  padding-left: 7px;
 }
 .avatar-btn {
   border: 2px solid var(--canvas);
@@ -115,8 +157,7 @@
   background: var(--canvas);
 }
 .avatar-btn:hover:not(:disabled) {
-  border-color: var(--canvas);
-  transform: translateY(-1px);
+  border-color: var(--accent);
 }
 .presence-more {
   font-size: 12px;
@@ -127,92 +168,76 @@
   flex: 1;
   min-height: 0;
   display: flex;
-  padding: 0 var(--gap) var(--gap) 0;
-}
-.rail {
-  width: 52px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding-top: 2px;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.rail-btn {
+  border-top: 1px solid var(--line);
   position: relative;
-  width: 38px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink-2);
-  flex-shrink: 0;
 }
-.rail-btn:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: transparent;
-  color: var(--ink);
-}
-.rail-btn.on,
-.rail-btn.on:hover:not(:disabled) {
-  background: var(--surface);
-  color: var(--accent-ink);
-  box-shadow: var(--shadow-pane);
-}
-.rail-btn .count {
-  position: absolute;
-  top: -1px;
-  right: -3px;
-  min-width: 16px;
-  height: 16px;
-  font-size: 10px;
-  padding: 0 4px;
-  box-shadow: 0 0 0 2px var(--canvas);
+.mode-read .ed-body {
+  border-top-color: transparent;
 }
 .pane {
   background: var(--surface);
-  border-radius: var(--r-l);
-  box-shadow: var(--shadow-pane);
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-.side-pane {
-  flex-shrink: 0;
-}
 .work {
   flex: 1;
   min-width: 0;
   display: flex;
 }
-.editor-pane {
+.work-text {
   flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+}
+.editor-pane {
+  flex: 1;
   container: editor / inline-size;
 }
 .pdf-pane {
   flex: 1;
   container: pdf / inline-size;
+  background: var(--pdf-bg);
 }
-/* The gap is the handle. */
+.read-pane {
+  flex: 1;
+  container: pdf / inline-size;
+  background: var(--canvas);
+}
+/* A hairline that is easier to grab than it looks. */
 .divider {
-  width: var(--gap);
+  width: 1px;
   flex-shrink: 0;
   cursor: col-resize;
   position: relative;
   touch-action: none;
+  background: var(--line);
+  z-index: 7;
+}
+.divider::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
 }
 .divider::after {
   content: '';
   position: absolute;
-  inset: 0 3px;
-  border-radius: 2px;
+  inset: 0 -1px;
   background: transparent;
-  transition: background 0.12s;
+}
+.divider.flat {
+  width: auto;
+  height: 1px;
+  margin: 0 16px;
+  cursor: row-resize;
+}
+.divider.flat::before {
+  inset: -5px 0;
+}
+.divider.flat::after {
+  inset: -1px 0;
 }
 .divider:hover::after,
 .divider:focus-visible::after,
@@ -222,12 +247,65 @@
 .divider:focus-visible {
   outline: none;
 }
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.submit-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.submit-start {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 24px;
+}
+.submit-start h1 {
+  margin: 0;
+}
+.submit-view [aria-label='Close the reply'] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ focus */
+.leave-focus {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 8;
+  opacity: 0.55;
+}
+.leave-focus:hover,
+.leave-focus:focus-visible {
+  opacity: 1;
+}
+.ed[class*='focus-'] .ed-body {
+  border-top: none;
+}
+.focus-text .cm-editor .cm-content {
+  max-width: 88ch;
+}
+/* In the middle of the window, with the line numbers beside it. */
+.focus-text .cm-editor .cm-scroller {
+  justify-content: safe center;
+}
+.focus-text .cm-editor .cm-gutters {
+  opacity: 0.6;
+}
+.focus-text .cm-editor .cm-content,
+.focus-both .cm-editor .cm-content {
+  padding-top: 48px;
+}
 
 /* ------------------------------------------------------------------ file tabs */
 .tabs {
   display: flex;
   align-items: stretch;
-  height: 38px;
+  height: 34px;
   flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -260,12 +338,12 @@
   min-width: 0;
   padding: 0 2px 0 12px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 450;
   border-radius: 0;
   gap: 7px;
 }
 .tab.active .tab-name {
-  font-weight: 500;
+  font-weight: 450;
 }
 .tab-name:hover:not(:disabled) {
   background: none;
@@ -317,8 +395,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  min-height: 42px;
-  padding: 0 8px;
+  height: 40px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
   overflow-x: auto;
@@ -328,13 +406,14 @@
   flex-shrink: 0;
 }
 .format-bar .seg {
-  margin-right: 4px;
+  margin-right: 8px;
   flex-shrink: 0;
 }
 .format-bar button.ghost {
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 450;
   gap: 3px;
-  padding: 3px 7px;
+  padding: 3px 8px;
 }
 .format-bar .icon-btn {
   border: none;
@@ -348,23 +427,14 @@
 .serif {
   font-family: var(--serif);
 }
-.bar-sep {
-  width: 1px;
-  height: 18px;
-  background: var(--line);
-  margin: 0 5px;
-  flex-shrink: 0;
-}
 .mode-select {
   width: auto;
   flex-shrink: 0;
   min-height: 28px;
   padding: 3px 26px 3px 10px;
-  font-size: 12.5px;
-  font-weight: 500;
-  border-color: var(--line);
+  font-size: 13px;
+  border-color: transparent;
   background-color: var(--surface);
-  margin-left: 2px;
   field-sizing: content;
   /* The bar can scroll sideways. How edits are made stays in sight. */
   position: sticky;
@@ -373,7 +443,7 @@
 }
 .mode-select:hover:not(:disabled) {
   background-color: var(--surface-2);
-  border-color: var(--line-strong);
+  border-color: transparent;
 }
 .mode-select.suggesting,
 .mode-select.suggesting:hover:not(:disabled) {
@@ -383,24 +453,14 @@
 .mode-select:disabled {
   opacity: 1;
 }
-@container editor (max-width: 720px) {
+@container editor (max-width: 620px) {
   .hide-s {
     display: none !important;
   }
 }
-@container editor (max-width: 610px) {
-  .hide-m {
-    display: none !important;
-  }
-}
-@container editor (max-width: 460px) {
+@container editor (max-width: 470px) {
   .hide-xs {
     display: none !important;
-  }
-}
-@container editor (max-width: 700px) {
-  .editor-pane .wide-only {
-    display: none;
   }
 }
 
@@ -632,12 +692,12 @@
 .editor-foot {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 28px;
-  padding: 0 10px;
+  gap: 16px;
+  height: 28px;
+  padding: 0 14px;
   border-top: 1px solid var(--line);
   font-size: 12px;
-  color: var(--ink-3);
+  color: var(--ink-2);
   white-space: nowrap;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -656,7 +716,7 @@
 .trail button + button::before {
   content: '/';
   margin: 0 7px;
-  color: var(--line-strong);
+  color: var(--ink-3);
 }
 .trail button,
 .foot-btn {
@@ -665,8 +725,8 @@
   padding: 2px 0;
   min-height: 0;
   font-size: 12px;
-  font-weight: 400;
-  color: var(--ink-3);
+  font-weight: 450;
+  color: var(--ink-2);
   border-radius: 3px;
   gap: 5px;
 }
@@ -674,6 +734,54 @@
 .foot-btn:hover:not(:disabled) {
   background: none;
   color: var(--ink);
+  text-decoration: underline;
+}
+.foot-btn.problems.error {
+  color: var(--red);
+  font-weight: 600;
+}
+.problem-list {
+  border-top: 1px solid var(--line);
+  max-height: 208px;
+  overflow: auto;
+  padding: 4px 6px;
+  flex-shrink: 0;
+}
+.problem {
+  width: 100%;
+  min-height: 28px;
+  height: auto;
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  white-space: normal;
+}
+.problem:disabled {
+  opacity: 1;
+}
+.problem:hover:not(:disabled) {
+  background: var(--hover);
+}
+.problem .icon {
+  align-self: center;
+  color: var(--amber);
+}
+.problem.error .icon {
+  color: var(--red);
+}
+.problem > span:first-of-type {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.problem-place {
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 .file-preview {
   flex: 1;
@@ -775,47 +883,16 @@
 .pdf-toolbar {
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 46px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--line);
+  gap: 4px;
+  height: 40px;
+  padding: 0 12px;
   flex-shrink: 0;
-}
-.compile-group {
-  display: flex;
-  flex-shrink: 0;
-}
-.compile-btn {
-  border-radius: var(--r-m) 0 0 var(--r-m);
-  min-width: 110px;
-  padding-inline: 11px;
-}
-.compile-more {
-  border-radius: 0 var(--r-m) var(--r-m) 0;
-  padding: 5px 6px;
-}
-button.compile-more {
-  border-left-color: color-mix(in srgb, var(--on-accent) 34%, var(--accent));
-}
-.compile-status {
-  gap: 5px;
-}
-button.compile-status.error,
-button.compile-status.error:hover:not(:disabled) {
-  color: var(--red);
-  font-weight: 600;
-}
-button.compile-status.success > .icon {
-  color: var(--green);
-}
-button.compile-status.warning > .icon {
-  color: var(--amber);
 }
 .pdf-pages {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -824,9 +901,13 @@ button.compile-status.warning > .icon {
   min-height: 26px;
   padding: 2px 4px;
   text-align: center;
-  font-size: 12.5px;
+  font-size: 13px;
   border-radius: var(--r-s);
-  border-color: var(--line);
+  border-color: transparent;
+  background: var(--hover);
+}
+.pdf-pages input:hover {
+  border-color: var(--line-strong);
 }
 .pdf-zoom {
   display: flex;
@@ -835,9 +916,63 @@ button.compile-status.warning > .icon {
 }
 button.zoom-label {
   font-variant-numeric: tabular-nums;
-  padding: 3px 3px;
+  padding: 3px;
   min-width: 42px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 450;
+}
+.pdf-return {
+  color: var(--accent-ink) !important;
+}
+/* What the compile says. It looks like text and opens the log. */
+.compile-status {
+  border: none;
+  background: none;
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+button.compile-status:hover:not(:disabled),
+button.compile-status.on {
+  background: var(--hover);
+  color: var(--ink);
+}
+.compile-status.error,
+button.compile-status.error:hover:not(:disabled) {
+  color: var(--red);
+  font-weight: 600;
+}
+.compile-group {
+  display: flex;
+  flex-shrink: 0;
+}
+.compile-group button {
+  background: transparent;
+  border-color: var(--line-strong);
+}
+.compile-group button:hover:not(:disabled) {
+  background: var(--hover);
+}
+button.compile-btn {
+  border-radius: var(--r-s) 0 0 var(--r-s);
+  min-width: 70px;
+}
+button.compile-more {
+  border-radius: 0 var(--r-s) var(--r-s) 0;
+  border-left: none;
+  padding: 3px 5px;
+}
+/* Ink only when there is something new and nobody else will compile it. */
+.compile-group.due .compile-btn,
+.compile-group.due .compile-btn:hover:not(:disabled) {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
 }
 .pdf-stage {
   flex: 1;
@@ -849,20 +984,25 @@ button.zoom-label {
 .pdf-scroll {
   flex: 1;
   overflow: auto;
-  background: var(--pdf-bg);
-  padding: 14px 16px;
+  padding-block: 0 16px;
   position: relative;
 }
 .pdf-scroll:focus-visible {
   outline-offset: -3px;
 }
+.pdf-row {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  width: max-content;
+  min-width: 100%;
+}
+/* The space between pages is PAGE_GAP in page/geometry.ts. */
 .pdf-page {
   position: relative;
-  margin: 0 auto 14px;
+  margin: 0 auto 16px;
   background: #fff;
-  box-shadow:
-    0 0 0 1px rgba(20, 26, 46, 0.07),
-    0 2px 10px rgba(20, 26, 46, 0.09);
+  box-shadow: var(--shadow-sheet);
 }
 .pdf-page.skeleton {
   background: var(--surface);
@@ -899,7 +1039,7 @@ button.zoom-label {
 }
 .pdf-progress {
   position: absolute;
-  top: 45px;
+  top: 38px;
   left: 0;
   right: 0;
   height: 2px;
@@ -912,7 +1052,6 @@ button.zoom-label {
   inset: 0;
   width: 35%;
   background: var(--accent);
-  border-radius: 2px;
   animation: slide 1.15s ease-in-out infinite;
 }
 @keyframes slide {
@@ -925,17 +1064,17 @@ button.zoom-label {
 }
 .pdf-find {
   position: absolute;
-  top: 10px;
-  right: 18px;
+  top: 8px;
+  left: 12px;
   z-index: 6;
   display: flex;
   align-items: center;
   gap: 4px;
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: var(--r-m);
   box-shadow: var(--shadow-pop);
   padding: 4px 5px 4px 10px;
-  max-width: calc(100% - 28px);
+  max-width: calc(100% - 24px);
 }
 .pdf-find > .icon {
   color: var(--ink-3);
@@ -949,6 +1088,9 @@ button.zoom-label {
 }
 .pdf-find input:focus-visible {
   outline: none;
+}
+.pdf-find:focus-within {
+  outline: 2px solid var(--accent);
 }
 .pdf-find [role='status'] {
   white-space: nowrap;
@@ -964,8 +1106,8 @@ button.zoom-label {
   background: var(--red-soft);
   color: var(--red);
   font-size: 13px;
-  border-bottom: 1px solid var(--line);
   flex-shrink: 0;
+  margin-bottom: 12px;
 }
 .error-strip-text {
   flex: 1;
@@ -994,13 +1136,14 @@ button.zoom-label {
   border-color: transparent;
   color: var(--red);
 }
-@container pdf (max-width: 520px) {
+@container pdf (max-width: 560px) {
   .pdf-pages .muted,
-  .pdf-find-btn {
+  .pdf-find-btn,
+  .log-tabs .wide-only {
     display: none;
   }
 }
-@container pdf (max-width: 450px) {
+@container pdf (max-width: 480px) {
   .pdf-zoom .icon-btn {
     display: none;
   }
@@ -1013,12 +1156,7 @@ button.zoom-label {
 }
 @container pdf (max-width: 390px) {
   .pdf-pages,
-  .compile-status.success .status-text {
-    display: none;
-  }
-}
-@container pdf (max-width: 560px) {
-  .log-tabs .wide-only {
+  .compile-status.success {
     display: none;
   }
 }

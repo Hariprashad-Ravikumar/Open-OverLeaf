@@ -48,7 +48,7 @@ export interface GridHost {
   /** Shows the source of the table. */
   code?(): void;
   /** A color for text that waits as a suggestion, and whether someone commented on it. */
-  marks?(from: number, to: number): { who?: string; comment?: boolean };
+  marks?(from: number, to: number): { suggested?: boolean; comment?: boolean };
   macros(): Record<string, string>;
 }
 
@@ -189,10 +189,9 @@ export class TableGrid {
     for (const td of this.body.querySelectorAll('td')) {
       const cell = cellAt(this.table!, Number(td.dataset.r), Number(td.dataset.c));
       const mark = cell && cell.to > cell.from ? this.host.marks!(now.at + cell.from, now.at + cell.to) : {};
-      td.classList.toggle('tg-suggested', !!mark.who);
+      td.classList.toggle('tg-suggested', !!mark.suggested);
       td.classList.toggle('tg-commented', !!mark.comment);
-      if (mark.who) td.style.setProperty('--who', mark.who);
-      td.title = [mark.who && 'Has a suggestion', mark.comment && 'Has a comment'].filter(Boolean).join('. ');
+      td.title = [mark.suggested && 'Has a suggestion', mark.comment && 'Has a comment'].filter(Boolean).join('. ');
     }
   }
 

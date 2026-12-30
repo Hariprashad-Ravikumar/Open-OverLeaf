@@ -33,7 +33,7 @@ after(async () => {
 test('the owner makes a link that needs no account', async () => {
   owner = open(`/project/${id}?open=share`, ada.cookie);
   await owner.until(() => owner.byText('.modal h2', 'Share'), 'the share dialog, from the address');
-  assert.equal(owner.w.location.search, '', 'a reload does not open it again');
+  assert.doesNotMatch(owner.w.location.search, /open/, 'a reload does not open it again');
   const rows = await owner.until(() => owner.$$('.invite-link').length === 3 && owner.$$('.invite-link'), 'three links');
   assert.ok(!owner.byText('.modal label', /no account needed/));
   owner.click(rows[2].querySelector('button'));
@@ -54,7 +54,12 @@ test('someone who has never been here is in the project after typing a name', as
   assert.equal(guest.$$('.auth-card button').length, 1);
   await guest.type(guest.$('.auth-card input'), 'Emmy');
   guest.$('form').dispatchEvent(new guest.w.Event('submit', { bubbles: true, cancelable: true }));
-  await guest.until(() => guest.w.location.pathname === `/project/${id}` && guest.$('.cm-content'), 'the editor');
+  await guest.until(() => guest.w.location.pathname === `/project/${id}` && guest.$('.read-pane'), 'the paper to read');
+  assert.deepEqual(
+    guest.$$('.modes button').map((b) => b.dataset.mode),
+    ['read'],
+    'someone who came to read sees one thing',
+  );
   emmy = client(srv.base, guest.cookie);
   assert.equal((await emmy.call('GET', '/api/me')).user.name, 'Emmy (guest)');
   assert.ok(!guest.$('[data-rail="github"]'));
@@ -99,6 +104,9 @@ test('a guest asks to suggest, and the owner says yes on the projects page', asy
   assert.match(list.textContent, /Emmy \(guest\) asks to suggest changes in this project/);
   await owner.press('.waiting button', 'Accept');
   await owner.until(() => !owner.$('.waiting'), 'the list to go when nothing waits');
+  await guest.until(() => guest.byText('.topbar .tag', 'View only') === undefined, 'the guest to hear of it');
+  guest.click(guest.$('.project-title'));
+  await guest.press('.menu button', 'Open the source');
   await guest.until(() => guest.byText('.mode-select', /Suggesting/), 'the guest can suggest without opening the project again');
   assert.equal((await emmy.call('GET', `/api/projects/${id}`)).role, 'reviewer');
 });
@@ -115,12 +123,15 @@ test('a mention in a comment leads to its thread', async () => {
   const line = await owner.until(() => owner.byText('.waiting-open', /mentioned you in a comment on main\.tex/), 'the mention');
   assert.match(line.textContent, /Is this right, @ADA\?/);
   owner.click(line);
-  const thread = await owner.until(() => owner.$('.comment-thread.asked'), 'the thread');
-  assert.equal(thread.id, `thread-${threadId}`);
-  const reply = thread.querySelector('.row input');
+  const thread = await owner.until(() => owner.$('.cm-notes .note-card.active'), 'the remark beside the text');
+  assert.equal(thread.dataset.note, threadId);
+  assert.equal(thread.getAttribute('aria-label'), 'Remark by Emmy (guest)');
+  assert.doesNotMatch(owner.w.location.search, /thread/);
+  owner.click(thread.querySelector('[aria-label="Reply to Emmy (guest)"]'));
+  const reply = await owner.until(() => owner.$('.note-answer textarea'), 'room for an answer');
   await owner.type(reply, 'Yes, @Emmy (guest).');
   await owner.key(reply, 'Enter');
-  await owner.until(() => owner.$$('.comment-thread .mention').some((m) => m.textContent === '@Emmy (guest)'), 'the reply');
+  await owner.until(() => owner.$$('.cm-notes .mention').some((m) => m.textContent === '@Emmy (guest)'), 'the reply');
   assert.deepEqual((await ada.call('GET', '/api/waiting')).items, []);
 });
 

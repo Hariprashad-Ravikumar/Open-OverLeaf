@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { get, post, timeAgo, type Member } from '../api';
 import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../components/Mentions';
 import { Avatar, Icon, toastError } from '../components/ui';
+import { PanelHead } from './PanelHead';
 
 export interface ChatMessage {
   id: string;
@@ -51,13 +52,8 @@ export function ChatPanel({
 
   return (
     <>
-      <div className="panel-head">
-        <h2>Chat</h2>
-        <button className="icon-btn" onClick={onClose} aria-label="Close chat">
-          <Icon name="close" />
-        </button>
-      </div>
-      <div className="comment-list" ref={list}>
+      <PanelHead title="Chat" onBack={onClose} />
+      <div className="chat-list" ref={list}>
         {messages.length === 0 && (
           <div className="empty small-empty">
             <Icon name="chat" size={26} />

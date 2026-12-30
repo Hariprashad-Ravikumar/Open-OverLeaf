@@ -124,8 +124,19 @@ async function person(who, { theme = 'light', width = 1440, height = 860, phone 
   };
   page.go = (url) => page.goto(base + url);
   page.open = async (id) => {
-    await page.go(`/project/${id}`);
+    await page.go(`/project/${id}?mode=write`);
     await page.waitForFunction(() => window.__oolView);
+  };
+  page.read = async (id) => {
+    await page.go(`/project/${id}?mode=read`);
+    await page.waitForSelector('.pdf-page canvas');
+    await page.waitForTimeout(600);
+  };
+  /** Runs something by its name. */
+  page.command = async (name) => {
+    await page.keyboard.press('Control+k');
+    await page.fill('.palette input', `>${name}`);
+    await page.keyboard.press('Enter');
   };
   page.shot = async (name) => {
     at = name;
@@ -201,23 +212,33 @@ try {
     await saved;
   }
 
-  // Someone suggests two edits and leaves a comment.
+  // Someone suggests two edits and leaves a remark.
   await emmy.open(id);
   await emmy.select('only when it swings a little');
   await emmy.keyboard.type('only for small swings');
   await emmy.select(' and compare it with theory');
   await emmy.keyboard.press('Delete');
   await emmy.select('Clock makers');
-  await emmy.click('button[aria-label="Comment"]');
-  await emmy.fill('.comment-thread.draft textarea', 'Which clock makers? A reference would help here.');
-  await emmy.click('.comment-thread.draft button.primary');
+  await emmy.click('.format-bar button[aria-label="Comment"]');
+  await emmy.fill('.note-card.new textarea', 'Which clock makers? A reference would help here.');
+  await emmy.shot('10-new-remark');
+  await emmy.click('.note-card.new button:has-text("Add remark")');
   await emmy.api('POST', `/api/projects/${id}/chat`, { body: 'I suggested two small edits in the introduction.' });
   await emmy.shot('10-reviewer');
 
   await p.open(id);
   await p.waitForSelector('.pdf-page canvas', { timeout: 60_000 });
   await p.waitForSelector('.compile-status.success', { timeout: 60_000 });
+  await p.waitForSelector('.cm-notes.wide .note-line');
   await p.shot('11-editor');
+  await p.click('.note-line.suggestion');
+  await p.shot('11-note-open');
+  await p.keyboard.press('F9');
+  await p.keyboard.press('F9');
+  await p.click('.note-actions button:has-text("Reply")');
+  await p.shot('11-note-reply');
+  await p.esc();
+  await p.esc();
   await p.select('Clock makers have known for centuries');
   await p.shot('12-selection');
   await p.keyboard.press('Control+k');
@@ -231,18 +252,20 @@ try {
   await p.waitForSelector('.find-hit');
   await p.shot('15-search');
   await p.click('[data-rail=review]');
-  await p.shot('16-suggestions');
-  await p.click('.review-tabs button:has-text("Comments")');
-  await p.shot('17-comments');
+  await p.shot('16-all-notes');
+  await p.selectOption('.note-filters select[aria-label="Kind"]', 'comment');
+  await p.shot('17-only-remarks');
+  await p.click('[data-rail=files]');
   await p.click('[data-rail=chat]');
   await p.shot('18-chat');
+  await p.click('[data-rail=files]');
   await p.click('[data-rail=refs]');
   await p.shot('19-references');
   for (const [i, t] of ['Library', 'Find', 'Check', 'Zotero'].entries()) {
     await p.click(`.refs-tabs button:has-text("${t}")`);
     await p.shot(`19-references-${i + 2}`);
   }
-  await p.esc();
+  await p.click('[data-rail=files]');
   await p.click('[data-rail=github]');
   await p.waitForSelector('.link-form');
   await p.shot('20-github');
@@ -262,45 +285,115 @@ try {
   await p.click('.menu button:has-text("Work in your own")');
   await p.shot('26-git-access');
   await p.esc();
-  await p.click('.project-title');
-  await p.click('.menu button:has-text("Check before")');
+  await p.click('[data-mode=submit]');
+  await p.shot('26-submit-start');
+  await p.command('Check before you submit');
   await p.waitForSelector('.finding', { timeout: 60_000 });
   await p.shot('26-submit');
   await p.click('.submit-parts button:has-text("Reply")');
   await p.waitForSelector('.paste-letter textarea');
   await p.shot('26-submit-reply');
-  await p.click('[data-rail=files]');
+  await p.esc();
+  await p.click('[data-mode=write]');
+  await p.waitForSelector('.cm-content');
   await p.click('.compile-more');
   await p.shot('27-compile-menu');
+  await p.esc();
+  await p.click('button[aria-label="More for the PDF"]');
+  await p.shot('27-page-menu');
   await p.esc();
   await p.click('button[aria-label="Find in the PDF"]');
   await p.fill('.pdf-find input', 'swing');
   await p.shot('28-pdf-find');
   await p.click('.pdf-find button[aria-label="Close search"]');
-  await p.click('button[aria-label="Symbols"]');
+  await p.click('.format-bar button[aria-label="Symbols"]');
   await p.shot('29-symbols');
   await p.click('button[aria-label="Close symbols"]');
   await p.getByText('Visual', { exact: true }).click();
   await p.locator('.v-math-block .katex').first().waitFor();
   await p.shot('30-visual');
   await p.getByText('Source', { exact: true }).click();
+  await p.click('.cm-content');
   await p.keyboard.press('Control+f');
   await p.shot('31-find');
   await p.esc();
   await p.click('.tree-row:has-text("references.bib")');
   await p.waitForTimeout(500);
   await p.shot('32-two-tabs');
-  await p.click('.topbar button:has-text("History")');
+  await p.click('.tree-row:has-text("main.tex")');
+  await p.waitForTimeout(500);
+  await p.command('Focus on the text');
+  await p.waitForTimeout(200);
+  await p.shot('32-focus');
+  await p.click('.leave-focus');
+  await p.command('Focus on the text and the page');
+  await p.shot('32-focus-both');
+  await p.click('.leave-focus');
+  await p.keyboard.press('Control+\\');
+  await p.click('button[aria-label="Hide the page"]');
+  await p.shot('32-text-only');
+  await p.click('button[aria-label="Show the page"]');
+  await p.keyboard.press('Control+\\');
+  await p.command('Present full screen');
+  await p.waitForSelector('.present canvas');
+  await p.shot('32-present');
+  await p.keyboard.press('Escape');
+  await p.click('[data-mode=history]');
   await p.waitForSelector('.diff-line, .diff.muted');
   await p.shot('33-history');
   await p.open(thesis);
   await p.waitForSelector('.pdf-page canvas');
   await p.shot('34-thesis');
 
+  // Reading: as the owner, as a reviewer, as a guest, and the pages alone.
+  await p.read(id);
+  await p.waitForSelector('.page-notes .note-card');
+  await p.shot('35-read');
+  await p.click('.page-notes .note-card.comment');
+  await p.shot('35-read-note');
+  /** Selects the first piece of text on the page that holds some words. */
+  const pick = (page, words) =>
+    page.evaluate((t) => {
+      const span = [...document.querySelectorAll('.textLayer span')].find((x) => x.textContent.includes(t));
+      getSelection().selectAllChildren(span);
+    }, words);
+  await pick(p, 'Clock makers');
+  await p.waitForSelector('.page-tools');
+  await p.shot('35-read-words');
+  await p.click('.page-tools button:has-text("Remark")');
+  await p.shot('35-read-remark');
+  await p.esc();
+  await pick(p, 'Clock makers');
+  await p.click('.page-tools button:has-text("Suggest a change")');
+  await p.waitForSelector('.source-field, .note-error');
+  await p.shot('35-read-source');
+  await p.click('.source-box button:has-text("Cancel")');
+  await p.read(thesis);
+  await p.shot('35-read-thesis');
+  await p.go(`/project/${id}?view=pages`);
+  await p.waitForSelector('.pdf-page canvas');
+  await p.shot('35-pages-alone');
+  await emmy.read(id);
+  await emmy.shot('36-read-reviewer');
+  await p.api('POST', `/api/projects/${id}/share-links`, { role: 'viewer', guests: true }).then(
+    async (link) => {
+      const guest = await person('guest');
+      await guest.go(`/join/${link.token}`);
+      await guest.fill('.auth-card input', 'Prof. Hilbert');
+      await guest.keyboard.press('Enter');
+      await guest.waitForSelector('.pdf-page canvas');
+      await guest.shot('37-read-guest');
+    },
+    (e) => console.log('no guest', e.message),
+  );
+
   await p.open(typo);
   await p.waitForSelector('.error-strip', { timeout: 60_000 });
   await p.click('.error-strip button.small');
   await p.shot('40-error');
+  await p.click('.editor-foot .problems');
+  await p.shot('40-problems');
+  await p.esc();
   await p.click('.compile-status');
   await p.shot('41-log');
   await p.open(broken);
@@ -356,17 +449,23 @@ try {
   await p.shot('60-dark-projects');
   await p.open(id);
   await p.waitForSelector('.pdf-page canvas');
+  await p.click('.note-line');
   await p.shot('61-dark-editor');
-  await p.click('[data-rail=review]');
+  await p.getByText('Visual', { exact: true }).click();
+  await p.locator('.v-math-block .katex').first().waitFor();
+  await p.shot('61-dark-visual');
+  await p.getByText('Source', { exact: true }).click();
   await p.keyboard.press('Control+k');
   await p.shot('62-dark-commands');
   await p.esc();
   await p.click('[data-rail=settings]');
   await p.shot('63-dark-settings');
   await p.esc();
-  await p.click('.topbar button:has-text("History")');
+  await p.click('[data-mode=history]');
   await p.waitForSelector('.diff-line, .diff.muted');
   await p.shot('64-dark-history');
+  await p.read(id);
+  await p.shot('64-dark-read');
   await p.open(typo);
   await p.waitForSelector('.error-strip');
   await p.click('.compile-status');
@@ -378,6 +477,12 @@ try {
   await p.open(id);
   await p.waitForSelector('.pdf-page canvas');
   await p.shot('70-tablet-editor');
+  await p.click('.note-mark');
+  await p.shot('70-tablet-marks');
+  await p.click('button[aria-label="Contents and files"]');
+  await p.shot('70-tablet-column');
+  await p.read(id);
+  await p.shot('70-tablet-read');
   await p.go('/');
   await p.waitForSelector('.project-card img');
   await p.shot('71-tablet-projects');
@@ -395,15 +500,29 @@ try {
   await p.go('/account');
   await p.waitForSelector('.part');
   await p.shot('80-phone-account');
-  await p.open(id);
-  await p.shot('81-phone-text');
-  await p.click('.phone-bar [data-rail=pdf]');
+  await p.go(`/project/${id}`);
   await p.waitForSelector('.pdf-page canvas');
-  await p.shot('82-phone-pdf');
-  await p.click('.phone-bar [data-rail=files]');
-  await p.shot('83-phone-files');
-  await p.click('.phone-bar [data-rail=review]');
-  await p.shot('84-phone-review');
+  await p.shot('81-phone-read');
+  await p
+    .locator('.page-mark')
+    .first()
+    .waitFor({ timeout: 5000 })
+    .then(
+      async () => {
+        await p.locator('.page-mark').first().click();
+        await p.shot('81-phone-note');
+        await p.click('.sheet-close');
+      },
+      () => console.log('no marks on the page'),
+    );
+  await p.click('.phone-bar [data-rail=write]');
+  await p.waitForSelector('.cm-content');
+  await p.shot('82-phone-text');
+  await p.click('.phone-bar [data-rail=contents]');
+  await p.shot('83-phone-contents');
+  await p.click('.phone-bar [data-rail=notes]');
+  await p.shot('84-phone-notes');
+  await p.click('.phone-bar [data-rail=notes]');
   await p.click('.phone-bar [data-rail=more]');
   await p.shot('85-phone-more');
   await p.click('.palette-item:has-text("Project settings")');

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, del, post, type TreeEntry } from '../api';
-import { askFirst, Icon, Menu, toast, toastError } from '../components/ui';
+import { askFirst, Icon, keys, Menu, toast, toastError } from '../components/ui';
 import { LinkMark, type Links } from './LinkedFiles';
 
 interface Node {
@@ -56,6 +56,9 @@ interface Props {
   dirtyPaths?: Set<string>;
   /** Files that are copies from elsewhere. */
   links?: Links;
+  folded: boolean;
+  onFold: () => void;
+  onSearch: () => void;
 }
 
 export async function uploadFiles(projectId: string, folder: string, files: FileList | File[], tree: TreeEntry[]) {
@@ -102,7 +105,7 @@ function NameInput({ initial, onDone }: { initial: string; onDone: (v: string) =
   );
 }
 
-export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen, onSetMain, dirtyPaths, links }: Props) {
+export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen, onSetMain, dirtyPaths, links, folded, onFold, onSearch }: Props) {
   const nodes = useMemo(() => build(tree), [tree]);
   const [open, setOpen] = useState<Set<string>>(() => {
     const s = new Set<string>();
@@ -349,59 +352,76 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
     });
 
   return (
-    <div className="file-tree">
+    <div className={`file-tree ${folded ? 'folded' : ''}`}>
       <div className="panel-head">
-        <h2>Files</h2>
-        {!readOnly && (
-          <div className="panel-actions">
-            <button className="icon-btn" title="New file" aria-label="New file" onClick={() => setCreating({ parent: '', type: 'file' })}>
-              <Icon name="plus" />
-            </button>
-            <button className="icon-btn" title="New folder" aria-label="New folder" onClick={() => setCreating({ parent: '', type: 'folder' })}>
-              <Icon name="folder" />
-            </button>
-            <button
-              className="icon-btn"
-              title="Upload files"
-              aria-label="Upload files"
-              onClick={() => {
-                uploadFolder.current = '';
-                uploadInput.current?.click();
-              }}
-            >
-              <Icon name="upload" />
-            </button>
-            {links && (
-              <button className="icon-btn" title="Add a file from elsewhere" aria-label="Add a file from elsewhere" onClick={() => links.add()}>
-                <Icon name="link" />
+        <h2>
+          <button className="fold" aria-expanded={!folded} onClick={onFold}>
+            Files
+          </button>
+        </h2>
+        <div className="panel-actions">
+          <button
+            className="icon-btn"
+            title={`Search in all files (${keys('Mod+Shift+F')})`}
+            aria-label="Search in all files"
+            onClick={onSearch}
+            data-rail="search"
+          >
+            <Icon name="search" />
+          </button>
+          {!readOnly && !folded && (
+            <>
+              <button className="icon-btn" title="New file" aria-label="New file" onClick={() => setCreating({ parent: '', type: 'file' })}>
+                <Icon name="plus" />
               </button>
-            )}
-          </div>
-        )}
+              <button className="icon-btn" title="New folder" aria-label="New folder" onClick={() => setCreating({ parent: '', type: 'folder' })}>
+                <Icon name="folder" />
+              </button>
+              <button
+                className="icon-btn"
+                title="Upload files"
+                aria-label="Upload files"
+                onClick={() => {
+                  uploadFolder.current = '';
+                  uploadInput.current?.click();
+                }}
+              >
+                <Icon name="upload" />
+              </button>
+              {links && (
+                <button className="icon-btn" title="Add a file from elsewhere" aria-label="Add a file from elsewhere" onClick={() => links.add()}>
+                  <Icon name="link" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
-      <div
-        className={`tree-body ${dropTarget === '' ? 'drop' : ''}`}
-        role="tree"
-        aria-label="Files"
-        ref={body}
-        onDragOver={(e) => {
-          if (readOnly) return;
-          e.preventDefault();
-          if (e.target === e.currentTarget) setDropTarget('');
-        }}
-        onDragLeave={(e) => e.target === e.currentTarget && setDropTarget(null)}
-        onDrop={(e) => onDrop(e, '')}
-      >
-        {render(nodes, 0)}
-        {creating?.parent === '' && (
-          <div className="tree-row" style={{ paddingLeft: 8 }}>
-            <span className="chev" />
-            <Icon name={creating.type === 'folder' ? 'folder' : 'file'} size={15} />
-            <NameInput initial={creating.type === 'file' ? 'untitled.tex' : 'folder'} onDone={create} />
-          </div>
-        )}
-        {!readOnly && nodes.length < 6 && <div className="tree-hint">Drop files here to add them</div>}
-      </div>
+      {!folded && (
+        <div
+          className={`tree-body ${dropTarget === '' ? 'drop' : ''}`}
+          role="tree"
+          aria-label="Files"
+          ref={body}
+          onDragOver={(e) => {
+            if (readOnly) return;
+            e.preventDefault();
+            if (e.target === e.currentTarget) setDropTarget('');
+          }}
+          onDragLeave={(e) => e.target === e.currentTarget && setDropTarget(null)}
+          onDrop={(e) => onDrop(e, '')}
+        >
+          {render(nodes, 0)}
+          {creating?.parent === '' && (
+            <div className="tree-row" style={{ paddingLeft: 8 }}>
+              <span className="chev" />
+              <Icon name={creating.type === 'folder' ? 'folder' : 'file'} size={15} />
+              <NameInput initial={creating.type === 'file' ? 'untitled.tex' : 'folder'} onDone={create} />
+            </div>
+          )}
+          {!readOnly && nodes.length < 6 && <div className="tree-hint">Drop files here to add them</div>}
+        </div>
+      )}
       <input
         ref={uploadInput}
         type="file"

@@ -1,13 +1,15 @@
-/* ------------------------------------------------------------------ visual editor */
+/* The visual editor looks like the paper: Latin Modern, the measure of an article, and headings in the sizes its class gives them. */
 .cm-visual .cm-scroller {
   font-family: var(--serif);
-  line-height: 1.7;
+  line-height: 1.5;
 }
+/* 345 points of text at 10 point type, about 70 letters to a line, and room around it. */
 .cm-visual .cm-content {
-  max-width: 46em;
+  max-width: calc(35em + 56px);
   margin: 0 auto;
-  padding: 18px 26px 40vh;
-  font-size: 1.12em;
+  padding: 24px 28px 40vh;
+  font-size: 1.25em;
+  font-weight: var(--serif-weight);
 }
 .cm-visual .cm-gutters {
   display: none !important;
@@ -26,20 +28,21 @@
 }
 .cm-visual .v-h {
   font-weight: 700;
-  line-height: 1.35;
-  padding-top: 0.7em;
+  line-height: 1.25;
+  padding-top: 0.9em;
+  padding-bottom: 0.3em;
 }
 .v-h1 {
-  font-size: 1.6em;
+  font-size: 2.07em;
 }
 .v-h2 {
-  font-size: 1.38em;
+  font-size: 1.44em;
 }
 .v-h3 {
-  font-size: 1.18em;
+  font-size: 1.2em;
 }
 .v-h4 {
-  font-size: 1.05em;
+  font-size: 1em;
 }
 .cm-visual .v-b {
   font-weight: 700;
@@ -94,13 +97,17 @@
   padding: 18px 0 14px;
 }
 .v-title-main {
-  font-size: 1.8em;
-  font-weight: 700;
+  font-family: var(--title);
+  font-size: 1.73em;
   line-height: 1.25;
 }
+[data-theme='dark'] .v-title-main {
+  font-family: var(--serif);
+  font-weight: 600;
+}
 .v-title-by {
-  color: var(--ink-2);
-  margin-top: 8px;
+  font-size: 1.2em;
+  margin-top: 12px;
 }
 .v-env {
   font-family: var(--sans);

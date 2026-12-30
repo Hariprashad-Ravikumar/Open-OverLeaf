@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
 import { joinAux } from '../../shared/outline.js';
-import { chapterOf } from '../../shared/project.js';
+import { chapterOf, NO_PICTURES } from '../../shared/project.js';
 import { rmrf, walk, writeFileAtomic } from './fsutil.js';
 import { sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
 import { dropFormat, FROM_FORMAT, formatEnv, prepareFormat, readyFormat } from './preamble.js';
@@ -23,6 +23,8 @@ export interface CompileOptions {
   stopOnError?: boolean;
   /** Set only the chapter this file belongs to. The folder keeps that preview apart from the full document. */
   only?: { file: string; dir: string };
+  /** Empty boxes in place of the pictures, in a folder of its own like a chapter. */
+  draft?: { dir: string };
   /** LuaLaTeX can read any file unless the sandbox stops it, so servers with several accounts need one. */
   allowUnsandboxedLua?: boolean;
   /** For a folder that is used once: skips the work that only makes later compiles faster. */
@@ -36,6 +38,8 @@ export interface CompileResult {
   after?: Promise<void>;
   /** Set when this is one chapter, not the document. */
   part?: string | null;
+  /** The pictures were left out. */
+  draft?: boolean;
   status: 'success' | 'failure' | 'timeout' | 'error';
   buildId: string;
   durationMs: number;
@@ -216,8 +220,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       `${opts.only.file} is not a chapter of ${opts.mainFile}.`,
       'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
     );
-  const outDir = opts.only ? opts.only.dir : opts.buildDir;
-  const texts = opts.only || opts.once ? null : textsOf(opts.projectDir);
+  const outDir = opts.only?.dir ?? opts.draft?.dir ?? opts.buildDir;
+  const texts = opts.only || opts.draft || opts.once ? null : textsOf(opts.projectDir);
   const made = (id: string) => (texts ? { id, texts } : undefined);
   fs.mkdirSync(outDir, { recursive: true });
   // \include{chapters/x} writes chapters/x.aux into the output folder; make the folders exist.
@@ -310,7 +314,12 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.copyFileSync(path.join(opts.buildDir, e.path), to);
     }
-    const args = [...texOpts, `-output-directory=${outDir}`, `-jobname=${base}`, `\\includeonly{${only}}\\input{${opts.mainFile}}`];
+    const args = [
+      ...texOpts,
+      `-output-directory=${outDir}`,
+      `-jobname=${base}`,
+      `${opts.draft ? NO_PICTURES : ''}\\includeonly{${only}}\\input{${opts.mainFile}}`,
+    ];
     for (let pass = 0; pass < 2; pass++) {
       output += (await run(opts.engine, args)).out;
       const text = readLog(outDir, base);
@@ -318,7 +327,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     }
   } else {
     if (opts.engine === 'lualatex' && sandboxed()) await seedLuaCache(opts, env);
-    const format = opts.engine === 'pdflatex' && !opts.shellEscape && readyFormat(opts.projectDir, opts.buildDir, opts.mainFile);
+    // A frozen preamble has loaded graphicx already, and with it the pictures.
+    const format = opts.engine === 'pdflatex' && !opts.shellEscape && !opts.draft && readyFormat(opts.projectDir, opts.buildDir, opts.mainFile);
     const latexmk = async (frozen: boolean) => {
       let runs = 0;
       let early = !fs.existsSync(path.join(servedDir(opts.buildDir), `${base}.pdf`));
@@ -329,14 +339,16 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
         ENGINE_FLAG[opts.engine],
         ...texOpts.map((o) => `-latexoption=${o}`),
         ...(frozen ? FROM_FORMAT.map((o) => `-latexoption=${o}`) : []),
-        `-outdir=${opts.buildDir}`,
+        `-outdir=${outDir}`,
         ...(opts.stopOnError ? [] : ['-f']),
+        // The folder may hold a chapter from before, which latexmk would take for the finished draft.
+        ...(opts.draft ? ['-g', `-usepretex=${NO_PICTURES}`] : []),
         opts.mainFile,
       ];
       const r = await run('latexmk', args, (s) => {
         runs += (s.match(/Run number \d+ of rule '(?:pdf|xe|lua)latex/g) ?? []).length;
         // The first run is done and references are being settled: show the pages now.
-        if (runs >= 2 && (early || Date.now() - started > 4000) && opts.onPartial && fs.existsSync(pdfPath)) {
+        if (!opts.draft && runs >= 2 && (early || Date.now() - started > 4000) && opts.onPartial && fs.existsSync(pdfPath)) {
           early = false;
           serve(opts.buildDir, base, made(`${buildId}-${runs}`));
           opts.onPartial(`${buildId}-${runs}`);
@@ -357,7 +369,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
 
   const log = readLog(outDir, base);
   const entries = parseTexLog(log, opts.projectDir);
-  const blg = path.join(opts.buildDir, `${base}.blg`);
+  const blg = path.join(only ? opts.buildDir : outDir, `${base}.blg`);
   if (fs.existsSync(blg)) {
     const text = fs.readFileSync(blg, 'utf8');
     entries.push(...parseBibLog(text, /biber/i.test(text.slice(0, 200)) ? 'biber' : 'bibtex'));
@@ -398,7 +410,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   // A run that made no pages leaves the PDF of an older source.
   if (pdf) serve(outDir, base, pdfNow !== pdfBefore || !ran ? made(buildId) : undefined);
   rmrf(tmp);
-  if (status === 'success' && ran && !only && !opts.once && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
+  if (status === 'success' && ran && !only && !opts.draft && !opts.once && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
     // In the background, so the person already has their PDF.
     fs.mkdirSync(tmp, { recursive: true });
     const quiet = async (cmd: string, args: string[]) => (await run(cmd, args)).code;
@@ -408,6 +420,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   return {
     after,
     part: only,
+    draft: !!opts.draft,
     status,
     buildId,
     durationMs: Date.now() - started,

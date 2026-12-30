@@ -1,623 +1,446 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  api,
-  del,
-  get,
-  patch,
-  post,
-  saveFile,
-  type Comment,
-  type CompileResult,
-  type LogEntry,
-  type Member,
-  type ProjectInfo,
-  type Symbols,
-  type SyncStatus,
-  type TreeEntry,
-} from '../api';
+import { api, get, patch, post, saveFile, type Comment, type LogEntry } from '../api';
 import { pictureOf, sendPicture } from '../firstpage';
-import { live, useFile, useHere, type EventLink } from '../live';
-import { navigate } from '../router';
+import { useHere } from '../live';
+import { navigate, useLocation } from '../router';
 import { heardWaiting } from '../components/WaitingList';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
 import { AssistDialog } from './AssistDialog';
-import { ChangesList } from './ChangesList';
 import { ChatPanel } from './ChatPanel';
-import { CodeEditor, type CodeEditorHandle, type EditorPrefs } from './CodeEditor';
-import { CommentsPanel } from './CommentsPanel';
+import type { CodeEditorHandle, EditorPrefs } from './CodeEditor';
+import { Contents } from './Contents';
 import { ExplainDialog } from './ExplainDialog';
 import { FileTree } from './FileTree';
-import { FormatBar, INSERTS } from './FormatBar';
-import { LinkedBar, useLinks } from './LinkedFiles';
 import { HistoryView } from './HistoryView';
-import { Palette, type Command } from './Palette';
+import { usePersisted, usePhone, useTablet, dragger } from './hooks';
+import { useLinks } from './LinkedFiles';
+import { modeKey, modesFor, MODES, type Mode } from './modes';
+import { AllNotes } from './notes/AllNotes';
+import { noteField, type NoteMargin } from './notes/margin';
+import { step, type Note } from './notes/model';
+import { NewNote, NoteCard, type NoteTools } from './notes/NoteCard';
+import { NotesMargin } from './notes/NotesMargin';
+import { useNotes } from './notes/useNotes';
+import { headingAt, headingOnPage, trailTo, type OutlineEntry } from './outline';
+import { PageTab } from './page/PageTab';
+import { ReadView } from './page/ReadView';
+import { Palette } from './Palette';
+import { PanelHead } from './PanelHead';
 import { PdfPane } from './PdfPane';
-import type { PdfBox } from './PdfViewer';
-import { PhoneBar, Rail, type Panel, type RailItem } from './Rail';
-import { ReferencesDialog } from './ReferencesDialog';
+import type { PdfBox, PdfViewerHandle } from './PdfViewer';
+import { usePlace } from './place';
+import { nextProblem, problemsOf } from './problems';
+import { References } from './references/References';
 import { SearchPanel, type SearchHit } from './SearchPanel';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { ShareDialog } from './ShareDialog';
+import { commandsFor } from './shell/commands';
+import { Divider } from './shell/Divider';
+import { LeftColumn, type Panel, type Tool } from './shell/LeftColumn';
+import { PhoneBar } from './shell/PhoneBar';
+import { ProjectMenu } from './shell/ProjectMenu';
+import { moveRegion } from './shell/regions';
+import { Sheet } from './shell/Sheet';
+import { StatusLine } from './shell/StatusLine';
+import { useCompile } from './shell/useCompile';
+import { useEvents, type News } from './shell/useEvents';
+import { useMode } from './shell/useMode';
+import { useOutline } from './shell/useOutline';
+import { useProject } from './shell/useProject';
 import { SubmitView, type SubmitPart } from './SubmitView';
-import { SymbolPalette } from './SymbolPalette';
 import { SyncDialog } from './SyncDialog';
-import { Tabs } from './Tabs';
-import { TopBar, type Presence, type View } from './TopBar';
-import { WordCountWindow, WritingCount } from './WritingCount';
+import { TopBar, type Presence } from './TopBar';
+import { WordCountWindow } from './WritingCount';
 import { useWriting } from './WritingTools';
-import { dragger, usePersisted, usePhone } from './hooks';
-import { usePlace } from './place';
-import { parseOutline } from './latex';
+import { isTexFile, WritePane } from './WritePane';
 import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
 
 const SOLO = __BROWSER_EDITION__;
+/** On a laptop this leaves 60 letters to a line, notes beside them, and a page that can be read. */
+const SPLIT = 0.6;
+const COLUMN = { min: 200, max: 520, refs: 360 };
 
 export default function EditorPage({ projectId, session }: { projectId: string; session: Session }) {
-  const [project, setProject] = useState<ProjectInfo | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [tree, setTree] = useState<TreeEntry[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [presence, setPresence] = useState<Presence[]>([]);
-  const [file, setFile] = usePersisted<string | null>(`ool.file.${projectId}`, null);
-  const [compileState, setCompileState] = useState<'idle' | 'running'>('idle');
-  const [result, setResult] = useState<CompileResult | null>(null);
-  const [pdfBuild, setPdfBuild] = useState<string | null>(null);
-  const [logs, setLogs] = useState(false);
+  const loc = useLocation();
+  // The pages alone, for a second screen.
+  if (new URLSearchParams(loc.split('?')[1]).get('view') === 'pages') return <PageTab projectId={projectId} />;
+  return <Project projectId={projectId} session={session} />;
+}
+
+/** A paper through its stages: Write, Read, History and Submit. */
+function Project({ projectId, session }: { projectId: string; session: Session }) {
+  const paper = useProject(projectId);
+  const { project, tree, treeVersion, members, comments, sync, symbols, file, setFile, tabs } = paper;
   const phone = usePhone();
-  const [wideView, setView] = usePersisted<View>('ool.view', 'split');
-  /** A phone shows one thing at a time. */
-  const view: View = phone && wideView === 'split' ? 'editor' : wideView;
-  const [sideWidth, setSideWidth] = usePersisted('ool.sideWidth', 260);
-  const [split, setSplit] = usePersisted('ool.split', 0.5);
-  /** One panel at a time beside the text. A phone starts with none, since the panel covers the text there. */
-  const [widePanel, setWidePanel] = usePersisted<Panel | null>('ool.panel', 'files');
-  const [phonePanel, setPhonePanel] = useState<Panel | null>(null);
-  const panel = phone ? phonePanel : widePanel;
-  const setPanel = phone ? setPhonePanel : setWidePanel;
-  const [tabs, setTabs] = usePersisted<string[]>(`ool.tabs.${projectId}`, []);
-  const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 14, vim: false, wrap: true });
-  const [autoCompile, setAutoCompile] = usePersisted('ool.autoCompile', true);
-  const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
-  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'refs' | 'access'>(null);
+  const tablet = useTablet();
+  const [mode, go] = useMode(project, projectId, phone);
+  const c = useCompile(projectId, file);
+  const [presence, setPresence] = useState<Presence[]>([]);
+  const [connected, setConnected] = useState(true);
+
+  // ------------------------------------------------------------ what is on screen
+  const [wideColumn, setWideColumn] = usePersisted('ool.column', true);
+  const [smallColumn, setSmallColumn] = useState(false);
+  /** A narrow window starts with more room for the text. */
+  const [column, setColumn] = tablet || phone ? [smallColumn, setSmallColumn] : [wideColumn, setWideColumn];
+  const [columnWidth, setColumnWidth] = usePersisted('ool.columnWidth', 232);
+  /** What stands in the column in place of the contents. */
+  const [panel, setPanel] = useState<Panel | null>(null);
+  // Before there were stages, this was a choice between three layouts.
+  const [pageHidden, setPageHidden] = usePersisted('ool.pageHidden', localStorage.getItem('ool.view') === '"editor"');
+  const [split, setSplit] = usePersisted('ool.split', SPLIT);
+  const [focus, setFocus] = useState<null | 'text' | 'both'>(null);
+  const [listing, setListing] = useState(false);
+  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'access'>(null);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [commands, setCommands] = useState<null | 'all' | 'only'>(null);
-  const [visual, setVisual] = usePersisted('ool.visual', false);
-  const [symbolBar, setSymbolBar] = usePersisted('ool.palette', false);
-  const [onlyChapter, setOnlyChapter] = usePersisted(`ool.only.${projectId}`, false);
-  const [pdfPart, setPdfPart] = useState(false);
   const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
-  /** What stands in place of the text and the PDF. */
-  const [full, setFull] = useState<null | 'history' | SubmitPart>(null);
-  const showHistory = full === 'history';
-  const setShowHistory = (on: boolean) => setFull(on ? 'history' : null);
-  const [replyVersion, setReplyVersion] = useState(0);
+  /** The half of Submit someone asked for by name. */
+  const [submitPart, setSubmitPart] = useState<SubmitPart>();
+  const [presenting, setPresenting] = useState(0);
   const [asked, setAsked] = useState(0);
-  const [reviewTab, setReviewTab] = useState<'changes' | 'comments'>('changes');
-  const [changes, setChanges] = useState<Change[]>([]);
+
+  // ------------------------------------------------------------ how someone writes
+  const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 13, vim: false, wrap: true });
+  const [visual, setVisual] = usePersisted('ool.visual', false);
+  const [symbolBar, setSymbolBar] = usePersisted('ool.palette', false);
   const [suggesting, setSuggesting] = usePersisted(`ool.suggesting.${projectId}`, false);
-  const [chatVersion, setChatVersion] = useState(0);
-  const [unread, setUnread] = useState(0);
-  const panelRef = useRef(panel);
-  panelRef.current = panel;
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [askedThread, setAskedThread] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ file: string; anchor: string; quote: string } | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 0 });
-  const [connected, setConnected] = useState(true);
   const [text, setText] = useState('');
-  const [highlight, setHighlight] = useState<{ boxes: PdfBox[]; nonce: number } | null>(null);
-  const [sync, setSync] = useState<SyncStatus | null>(null);
-  const [syncBusy, setSyncBusy] = useState(false);
-  const [treeVersion, setTreeVersion] = useState(0);
+  const [changes, setChanges] = useState<Change[]>([]);
   const [theme, toggleTheme] = useTheme();
   const editor = useRef<CodeEditorHandle>(null);
-  const symbolsRef = useRef<Symbols | null>(null);
-  const eventsRef = useRef<EventLink | null>(null);
-  const autoTimer = useRef<number | null>(null);
-  const lastEdit = useRef(0);
-  const compiling = useRef(false);
-  const textChangedSinceCompile = useRef(false);
+  const margin = useRef<NoteMargin | null>(null);
+  const viewer = useRef<PdfViewerHandle>(null);
+  const [highlight, setHighlight] = useState<{ boxes: PdfBox[]; nonce: number } | null>(null);
+  const [page, setPage] = useState(1);
+
+  const [chatVersion, setChatVersion] = useState(0);
+  const [unread, setUnread] = useState(0);
+  const [replyVersion, setReplyVersion] = useState(0);
+  const [syncBusy, setSyncBusy] = useState(false);
 
   const { problem: trouble } = useHere();
-  const readOnly = project?.role === 'viewer';
-  const isReviewer = project?.role === 'reviewer';
-  /** Reviewers can type, but only as suggestions; everything else that changes the project is closed to them. */
-  const locked = readOnly || isReviewer;
+  const base = `/api/projects/${projectId}`;
+  const role = project?.role ?? 'viewer';
+  const readOnly = role === 'viewer';
+  /** Reviewers can type, but only as suggestions. Everything else that changes the project is closed to them. */
+  const locked = readOnly || role === 'reviewer';
   /** Guests have no projects of their own, no GitHub and no tokens, so what needs those is left out. */
   const guest = !!project?.me.guest;
-  const mustSuggest = isReviewer || !!project?.trackAll;
+  const mustSuggest = role === 'reviewer' || !!project?.trackAll;
   const tracking = !readOnly && (mustSuggest || suggesting);
-  const meRef = useRef<string | undefined>(undefined);
-  meRef.current = project?.me.id;
-  const fileEntry = tree.find((e) => e.path === file);
+  const modes = modesFor({ role, guest });
+  const isTex = isTexFile(file);
+  const writes = mode === 'write';
+  /** The open file is in the editor now, which knows its suggestions better than the server. */
+  const editing = writes && !!tree.find((e) => e.path === file)?.text;
   const links = useLinks(projectId, treeVersion, tree);
-  /** The open file is a copy from elsewhere, so it is not edited here. */
-  const copied = links.at(file);
 
-  // ------------------------------------------------------------ loading
-  const loadProject = useCallback(async () => {
-    try {
-      const p = await get<ProjectInfo>(`/api/projects/${projectId}`);
-      setProject(p);
-      setTree(p.tree);
-      setMembers(p.members);
-      document.title = `${p.name} · Open-OverLeaf`;
-      setFile((f) =>
-        f && p.tree.some((e) => e.path === f) ? f : p.tree.some((e) => e.path === p.mainFile) ? p.mainFile : (p.tree.find((e) => e.text)?.path ?? null),
-      );
-      return p;
-    } catch (e) {
-      setLoadError((e as Error).message);
-      return null;
-    }
-  }, [projectId]);
-
-  const loadTree = useCallback(
-    () =>
-      get<TreeEntry[]>(`/api/projects/${projectId}/tree`)
-        .then(setTree)
-        .catch(() => {}),
-    [projectId],
-  );
-  const loadComments = useCallback(
-    () =>
-      get<Comment[]>(`/api/projects/${projectId}/comments`)
-        .then(setComments)
-        .catch(() => {}),
-    [projectId],
-  );
-  const loadSymbols = useCallback(
-    () =>
-      get<Symbols>(`/api/projects/${projectId}/symbols`)
-        .then((s) => (symbolsRef.current = s))
-        .catch(() => {}),
-    [projectId],
-  );
-  const loadSync = useCallback(
-    () =>
-      get<SyncStatus>(`/api/projects/${projectId}/sync`)
-        .then(setSync)
-        .catch(() => {}),
-    [projectId],
-  );
-
+  // ------------------------------------------------------------ loading and news
   useEffect(() => {
-    loadProject().then((p) => {
+    void paper.loadProject().then((p) => {
       if (!p) return;
-      loadComments();
-      loadSymbols();
-      if (p.remote) loadSync();
-      get<CompileResult | null>(`/api/projects/${projectId}/compile`).then((r) => {
-        if (r) {
-          setResult(r);
-          if (r.pdf) setPdfBuild(r.buildId);
-        } else if (p.lastCompile?.pdf) setPdfBuild(p.lastCompile.buildId);
-        else compile();
-      });
+      void paper.loadComments();
+      void paper.loadSymbols();
+      if (p.remote) void paper.loadSync();
+      void c.start(p);
     });
   }, [projectId]);
 
-  // ------------------------------------------------------------ live events
-  const loaded = !!project;
-  useEffect(() => {
-    if (!loaded) return;
-    let closed = false;
-    let retry = 0;
-    let ws: EventLink;
-    let dropped = false;
-    const open = () => {
-      if (closed) return;
-      ws = live.events(projectId);
-      eventsRef.current = ws;
-      ws.onopen = () => {
-        retry = 0;
-        ws.send(JSON.stringify({ type: 'focus', file: fileRef.current }));
-        if (!dropped) return;
-        // Catch up with what happened while the connection was gone.
-        dropped = false;
-        loadProject();
-        loadTree();
-        loadSymbols();
-        loadComments();
-        setTreeVersion((n) => n + 1);
+  const showsChat = column && panel === 'chat' && (writes || mode === 'read');
+  const onNews = (ev: News) => {
+    switch (ev.type) {
+      case 'presence':
+        return setPresence(ev.users);
+      case 'tree':
+        void paper.loadTree();
+        void paper.loadSymbols();
+        return paper.filesChanged();
+      case 'renamed':
+        return paper.renamed(ev.from, ev.to);
+      case 'settings':
+        return void paper.loadProject();
+      case 'members':
+        return void paper.loadMembers();
+      case 'comments':
+        return void paper.loadComments();
+      case 'reply':
+        return setReplyVersion((v) => v + 1);
+      case 'chat':
         setChatVersion((v) => v + 1);
-        setReplyVersion((v) => v + 1);
-      };
-      ws.onmessage = (m) => {
-        const ev = JSON.parse(m.data);
-        switch (ev.type) {
-          case 'presence':
-            setPresence(ev.users);
-            break;
-          case 'tree':
-            loadTree();
-            setTreeVersion((n) => n + 1);
-            loadSymbols();
-            break;
-          case 'renamed': {
-            const moved = (p: string) => (p === ev.from ? ev.to : p.startsWith(ev.from + '/') ? ev.to + p.slice(ev.from.length) : p);
-            setFile((f) => f && moved(f));
-            setTabs((t) => t.map(moved));
-            break;
-          }
-          case 'settings':
-            loadProject();
-            break;
-          case 'members':
-            get<Member[]>(`/api/projects/${projectId}/members`)
-              .then(setMembers)
-              .catch(() => {});
-            break;
-          case 'comments':
-            loadComments();
-            break;
-          case 'reply':
-            setReplyVersion((v) => v + 1);
-            break;
-          case 'chat':
-            setChatVersion((v) => v + 1);
-            if (panelRef.current !== 'chat' && ev.from !== meRef.current) setUnread((n) => n + 1);
-            break;
-          case 'waiting':
-            heardWaiting(ev.item);
-            break;
-          case 'notice':
-            toast(ev.text, 'info', 9000);
-            break;
-          case 'elsewhere':
-            setProject(null);
-            setLoadError('It is open in another tab. Close it there, then reload this page.');
-            break;
-          case 'gone':
-            setProject(null);
-            setLoadError('It was deleted in another tab.');
-            break;
-          case 'pushed':
-            toast(`${ev.by} pushed changes with git`);
-            break;
-          case 'compile':
-            // Someone's one-chapter preview is theirs alone.
-            if (ev.part) break;
-            if (ev.state === 'partial') {
-              setPdfPart(false);
-              setPdfBuild(ev.buildId);
-            } else if (ev.state === 'running') setCompileState('running');
-            else {
-              setCompileState('idle');
-              // Someone else's compile also refreshes our preview.
-              if (!compiling.current && !onlyRef.current)
-                get<CompileResult>(`/api/projects/${projectId}/compile`).then((r) => r && (setResult(r), r.pdf && setPdfBuild(r.buildId)));
-            }
-            break;
-          case 'sync':
-            setSyncBusy(ev.state === 'running');
-            if (ev.state === 'idle') loadSync();
-            break;
-          case 'history':
-            loadSync();
-            break;
-        }
-      };
-      ws.onclose = (e) => {
-        if (closed) return;
-        if (e.code === 4403) {
-          toast('Your access changed. Open the project again.', 'error');
-          navigate('/');
-          return;
-        }
-        dropped = true;
-        setTimeout(open, Math.min(10_000, 500 * 2 ** retry++));
-      };
-    };
-    open();
-    const ping = setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send('{"type":"ping"}'), 25_000);
-    return () => {
-      closed = true;
-      clearInterval(ping);
-      ws?.close();
-    };
-  }, [projectId, loaded]);
-
-  useEffect(() => {
-    setChanges([]);
-    const ws = eventsRef.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'focus', file }));
-  }, [file]);
-
-  // ------------------------------------------------------------ compile
-  const compile = useCallback(async () => {
-    if (compiling.current) return;
-    compiling.current = true;
-    textChangedSinceCompile.current = false;
-    setCompileState('running');
-    try {
-      const only = onlyRef.current && fileRef.current && /\.(tex|ltx)$/i.test(fileRef.current) ? fileRef.current : undefined;
-      const r = await post<CompileResult>(`/api/projects/${projectId}/compile`, { stopOnError, only });
-      setResult(r);
-      lastDuration.current = r.durationMs;
-      setPdfPart(!!r.part);
-      if (r.pdf) setPdfBuild(r.buildId);
-      const errors = r.entries.filter((e) => e.severity === 'error').length;
-      // With no PDF to show, the log is the useful thing to look at.
-      if (r.status === 'error' || r.status === 'timeout') setLogs(true);
-      else if (r.status === 'success' && errors === 0) setLogs(false);
-    } catch (e) {
-      toastError(e);
-    } finally {
-      compiling.current = false;
-      setCompileState('idle');
-      if (textChangedSinceCompile.current && autoCompileRef.current) scheduleAuto();
+        if (!showsChat && ev.from !== project?.me.id) setUnread((n) => n + 1);
+        return;
+      case 'waiting':
+        return heardWaiting(ev.item);
+      case 'notice':
+        return toast(ev.text, 'info', 9000);
+      case 'elsewhere':
+        return paper.close('It is open in another tab. Close it there, then reload this page.');
+      case 'gone':
+        return paper.close('It was deleted in another tab.');
+      case 'pushed':
+        return toast(`${ev.by} pushed changes with git`);
+      case 'compile':
+        return c.heard(ev);
+      case 'sync':
+        setSyncBusy(ev.state === 'running');
+        if (ev.state === 'idle') void paper.loadSync();
+        return;
+      case 'history':
+        return void paper.loadSync();
     }
-  }, [projectId, stopOnError]);
-
-  const onlyRef = useRef(onlyChapter);
-  onlyRef.current = onlyChapter;
-  const fileRef = useRef(file);
-  fileRef.current = file;
-  const lastDuration = useRef(0);
-  const compileRef = useRef(compile);
-  compileRef.current = compile;
-  const autoCompileRef = useRef(autoCompile);
-  autoCompileRef.current = autoCompile;
-
-  const scheduleAuto = () => {
-    if (autoTimer.current) clearTimeout(autoTimer.current);
-    // A document that compiles quickly can follow the typing more closely.
-    const wait = lastDuration.current && lastDuration.current < 2500 ? 700 : 1500;
-    autoTimer.current = window.setTimeout(() => {
-      if (Date.now() - lastEdit.current >= wait - 100) compileRef.current();
-      else scheduleAuto();
-    }, wait);
   };
-
-  const onText = useCallback((t: string, initial: boolean) => {
-    setText((prev) => {
-      if (!initial && prev !== t) {
-        lastEdit.current = Date.now();
-        textChangedSinceCompile.current = true;
-        if (autoCompileRef.current && !compiling.current) scheduleAuto();
-      }
-      return t;
-    });
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const key = e.key.toLowerCase();
-      if (!e.shiftKey && (key === 'enter' || key === 's')) {
-        e.preventDefault();
-        compileRef.current();
-        // On a Mac, Control+K deletes to the end of the line.
-      } else if (!e.shiftKey && key === 'k' && (isMac ? e.metaKey : e.ctrlKey)) {
-        e.preventDefault();
-        setCommands((c) => (c ? null : 'all'));
-      } else if (e.shiftKey && key === 'f') {
-        e.preventDefault();
-        openPanelRef.current('search');
-        setAsked((n) => n + 1);
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (autoTimer.current) clearTimeout(autoTimer.current);
+  useEvents(projectId, !!project, file, {
+    onNews,
+    onBack: () => {
+      // Catch up with what happened while the connection was gone.
+      void paper.loadProject();
+      void paper.loadTree();
+      void paper.loadSymbols();
+      void paper.loadComments();
+      paper.filesChanged();
+      setChatVersion((v) => v + 1);
+      setReplyVersion((v) => v + 1);
     },
-    [],
-  );
+    onRefused: () => {
+      toast('Your access changed. Open the project again.', 'error');
+      navigate('/');
+    },
+  });
+  useEffect(() => setChanges([]), [file, writes]);
 
-  // ------------------------------------------------------------ navigation helpers
-  const openPanel = (p: Panel) => {
-    setShowHistory(false);
+  // ------------------------------------------------------------ getting around
+  const openPanel = (p: Panel | null) => {
+    if (mode !== 'write' && mode !== 'read') go('write');
+    setFocus(null);
     setPanel(p);
+    setColumn(true);
     if (p === 'chat') setUnread(0);
+    if (p === 'search') setAsked((n) => n + 1);
   };
-  const openPanelRef = useRef(openPanel);
-  openPanelRef.current = openPanel;
-  /** Shows the text when only the PDF is on screen. */
-  const showText = () => {
-    setShowHistory(false);
-    if (phone) setPhonePanel(null);
-    if (view === 'pdf') setView(phone ? 'editor' : 'split');
+  const closePanel = () => {
+    setPanel(null);
+    if (phone) setSmallColumn(false);
+    if (writes) editor.current?.focus();
   };
-  const chooseView = (v: View) => {
-    setShowHistory(false);
-    if (phone) setPhonePanel(null);
-    setView(v);
+  const chooseMode = (m: Mode) => {
+    setFocus(null);
+    if (phone) setSmallColumn(false);
+    setSubmitPart(undefined);
+    go(m);
   };
 
-  /** Does something in the text. A file that was closed, or hidden behind the PDF, needs a moment to open. */
+  /** Does something in the text. A file that was closed, or hidden behind the page, needs a moment to open. */
   const inText = (act: (ed: CodeEditorHandle) => void, path: string | null | undefined = file) => {
-    showText();
+    if (!writes) go('write');
+    if (phone) setSmallColumn(false);
     if (!path) return;
     setFile(path);
     let tries = 60;
-    const go = () => {
+    const look = () => {
       const ed = editor.current;
       if (ed?.opened() === path) act(ed);
-      else if (tries--) setTimeout(go, 50);
+      else if (tries--) setTimeout(look, 50);
     };
-    go();
+    look();
   };
   const goTo = (path: string, line?: number) => inText((ed) => line && ed.gotoLine(line), path);
   const openHit = (h: SearchHit) => inText((ed) => ed.selectSpan(h.line, h.column, h.length), h.file);
-
-  // The open file always has a tab; files that are gone lose theirs.
-  useEffect(() => {
-    if (file) setTabs((t) => (t.includes(file) ? t : [...t, file]));
-  }, [file]);
-  useEffect(() => {
-    if (project) setTabs((t) => (t.every((p) => tree.some((e) => e.path === p)) ? t : t.filter((p) => tree.some((e) => e.path === p))));
-  }, [tree, project]);
-  const closeTab = (p: string) => {
-    const i = tabs.indexOf(p);
-    const rest = tabs.filter((x) => x !== p);
-    setTabs(rest);
-    if (p === file) setFile(rest[Math.min(i, rest.length - 1)] ?? null);
+  const showPage = () => {
+    setPageHidden(false);
+    setFocus((f) => (f === 'text' ? 'both' : f));
+    if (phone) go('read');
   };
 
-  const forwardSearch = async () => {
-    if (!file) return;
+  /** Where a line of the source is on the pages. */
+  const forward = async (path: string, line: number, column: number, quiet = false) => {
     try {
       const boxes = await get<PdfBox[]>(
-        `/api/projects/${projectId}/synctex/forward?file=${encodeURIComponent(file)}&line=${cursor.line}&column=${cursor.column}${pdfPart ? '&part=1' : ''}`,
+        `${base}/synctex/forward?file=${encodeURIComponent(path)}&line=${line}&column=${column}${c.pdf?.mine ? '&part=1' : ''}`,
       );
-      if (!boxes.length) return toast('That line is not in the PDF. Compile first, or move to a line with text.');
-      setLogs(false);
-      if (view === 'editor') setView(phone ? 'pdf' : 'split');
+      if (!boxes.length) return quiet ? undefined : toast('That line is not on the pages. Compile first, or move to a line with text.');
+      c.setLogs(false);
+      if (writes) showPage();
       setHighlight({ boxes, nonce: Date.now() });
     } catch (e) {
-      toastError(e);
+      if (!quiet) toastError(e);
     }
   };
-
-  const backwardSearch = async (page: number, x: number, y: number) => {
+  const showOnPage = () => void (file && forward(file, cursor.line, cursor.column));
+  const backward = async (at: number, x: number, y: number) => {
     try {
-      const r = await get<{ file: string; line: number } | null>(
-        `/api/projects/${projectId}/synctex/backward?page=${page}&x=${x}&y=${y}${pdfPart ? '&part=1' : ''}`,
-      );
-      if (r) {
-        goTo(r.file, r.line);
-      }
+      const r = await get<{ file: string; line: number } | null>(`${base}/synctex/backward?page=${at}&x=${x}&y=${y}${c.pdf?.mine ? '&part=1' : ''}`);
+      if (r) goTo(r.file, r.line);
     } catch (e) {
       toastError(e);
     }
   };
 
-  const showThread = (c: Comment) =>
-    inText((ed) => {
-      const r = ed.resolveAnchor(c.anchor);
-      if (r) ed.selectRange(r.from, r.to);
-    }, c.file);
-
-  usePlace(loaded, async (p) => {
-    if (p.open === 'share') return setDialog('share');
-    if (p.open === 'chat') return openPanel('chat');
-    const thread = p.thread && (await get<Comment[]>(`/api/projects/${projectId}/comments`).catch(() => [])).find((c) => c.id === p.thread);
-    if (thread) {
-      setAskedThread(thread.threadId);
-      showThread(thread);
-    } else if (p.file && tree.some((e) => e.path === p.file)) goTo(p.file);
-    setReviewTab(p.open === 'suggestions' ? 'changes' : 'comments');
-    openPanel('review');
-  });
-
-  const startComment = () => {
-    const a = editor.current?.commentAnchor();
-    if (!a || !file) return toast('Select some text first, then add a comment.');
-    setDraft({ file, ...a });
-    setReviewTab('comments');
-    setPanel('review');
+  const outline = useOutline(projectId, file, text, treeVersion, c.pdf?.build ?? null);
+  const here = mode === 'read' ? headingOnPage(outline, page) : headingAt(outline, file, cursor.line);
+  const trail = useMemo(() => trailTo(outline, headingAt(outline, file, cursor.line)), [outline, file, cursor.line]);
+  const openEntry = (o: OutlineEntry) => {
+    if (mode !== 'read') return goTo(o.file, o.line);
+    if (phone) setSmallColumn(false);
+    if (o.page !== null) viewer.current?.goTo(o.page);
+    void forward(o.file, o.line, 0, o.page !== null);
   };
 
+  // ------------------------------------------------------------ notes
+  /** `focus` counts up each time the note should take the focus. */
+  const [active, setActiveNote] = useState<{ id: string; focus: number } | null>(null);
+  const setActive = useCallback(
+    (id: string | null, focus = false) => setActiveNote((was) => (id ? (was?.id === id && !focus ? was : { id, focus: focus ? Date.now() : 0 }) : null)),
+    [],
+  );
+  const [draft, setDraft] = useState<{ file: string; anchor: string; quote: string } | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const settleHere = (ids: string[] | null, accept: boolean) => editor.current?.settle(ids, accept);
+  const notes = useNotes({
+    projectId,
+    file,
+    comments,
+    changes,
+    members,
+    settleHere: editing ? settleHere : null,
+    loadComments: paper.loadComments,
+    version: `${c.pdf?.build} ${mode} ${treeVersion} ${panel === 'notes'}`,
+    ready: !!project,
+  });
+  const noteOrder = () => {
+    if (!writes) return notes.all.filter((n) => !n.resolved).map((n) => n.id);
+    const anchors = margin.current?.view.state.field(noteField).anchors ?? [];
+    return anchors.filter((a) => a.kind !== 'draft').map((a) => a.id);
+  };
+  /** The cursor went into the words of a note. Without room beside the text, only its mark opens it, or it would cover what someone types. */
+  const pickNote = (id: string | null) => {
+    if (!id || margin.current?.state.layout === 'wide') setActive(id);
+  };
+  const showNote = (id: string) => {
+    setActive(id, true);
+    const view = margin.current?.view;
+    const at = view?.state.field(noteField).anchors.find((a) => a.id === id);
+    // The text follows, and the focus stays with the note.
+    if (writes && at) editor.current?.reveal(at.from);
+  };
+  const nextNote = (by: 1 | -1) => {
+    const ids = noteOrder();
+    let from = active?.id ?? null;
+    if (writes && !from) {
+      // From the cursor on, not from the top of the file.
+      const view = margin.current?.view;
+      const head = view?.state.selection.main.head ?? 0;
+      const anchors = view?.state.field(noteField).anchors.filter((a) => a.kind !== 'draft') ?? [];
+      const i = by > 0 ? anchors.findIndex((a) => a.from >= head) : anchors.findLastIndex((a) => a.from < head);
+      if (i >= 0) return showNote(anchors[i].id);
+      from = null;
+    }
+    const id = step(ids, from, by);
+    if (id) showNote(id);
+    else toast(writes ? 'There are no open notes in this file' : 'There are no open notes');
+  };
+  const tools: NoteTools = {
+    members,
+    meId: project?.me.id ?? '',
+    isOwner: role === 'owner',
+    canDecide: !locked,
+    canResolve: !readOnly,
+    ...notes.actions,
+    settle: (n, accept) => {
+      const next = step(noteOrder(), n.id, 1);
+      notes.actions.settle(n, accept);
+      if (active?.id !== n.id) return;
+      if (next && next !== n.id) showNote(next);
+      else {
+        setActive(null);
+        if (writes) editor.current?.focus();
+      }
+    },
+  };
+  const goToNote = (n: Note) => {
+    setActive(n.id);
+    if (!writes || !n.file) {
+      if (n.file && !n.boxes?.length && n.line) void forward(n.file, n.line, 0, true);
+      return;
+    }
+    const change = changes.find((x) => x.ids.join() === n.id);
+    const thread = comments.find((x) => x.id === n.id);
+    inText((ed) => {
+      const r = change ?? (thread && ed.resolveAnchor(thread.anchor));
+      if (r) ed.selectRange(r.from, r.to);
+      else if (n.line) ed.gotoLine(n.line);
+    }, n.file);
+  };
+  const startComment = () => {
+    const a = writes ? editor.current?.commentAnchor() : null;
+    if (!a || !file) return toast(writes ? 'Select some text first, then add a comment.' : 'Select some words on the page first.');
+    setActive(null);
+    setDraft({ file, ...a });
+  };
+  const sendDraft = async (body: string) => {
+    if (!draft) return;
+    setDrafting(true);
+    try {
+      const made = await post<Partial<Comment>>(`${base}/comments`, { body, ...draft });
+      await paper.loadComments();
+      setDraft(null);
+      setActive(made.threadId ?? null);
+      editor.current?.focus();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setDrafting(false);
+    }
+  };
+  const dropDraft = () => {
+    setDraft(null);
+    editor.current?.focus();
+  };
+
+  usePlace(!!project, async (p) => {
+    if (p.open === 'share') return setDialog('share');
+    if (p.open === 'chat') return openPanel('chat');
+    if (p.open === 'suggestions') openPanel('notes');
+    const thread = p.thread && (await get<Comment[]>(`${base}/comments`).catch(() => [])).find((x) => x.id === p.thread);
+    if (thread) {
+      setActive(thread.threadId, true);
+      if (writes && thread.file) {
+        inText((ed) => {
+          const r = ed.resolveAnchor(thread.anchor);
+          if (r) ed.reveal(r.from);
+        }, thread.file);
+      }
+    } else if (p.file && tree.some((e) => e.path === p.file)) goTo(p.file);
+  });
+
+  // ------------------------------------------------------------ problems, writing help
+  const problems = problemsOf(c.result?.entries);
+  const goToProblem = (by: 1 | -1) => {
+    const e = nextProblem(problems, writes ? file : null, cursor.line, by);
+    if (e) goTo(e.file!, e.line!);
+    else toast('There are no problems to go to');
+  };
+  const errorFiles = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of c.result?.entries ?? []) if (e.severity === 'error' && e.file) m.set(e.file, (m.get(e.file) ?? 0) + 1);
+    return m;
+  }, [c.result]);
   const startAssist = () => {
     const ed = editor.current;
     if (ed) setAssist({ text: ed.selection(), ...ed.selectionRange() });
   };
-
   const explainError = (entry: LogEntry) =>
     inText((ed) => {
       ed.gotoLine(entry.line!);
       const r = ed.lineRange(entry.line! - 8, entry.line! + 8);
       if (r) setExplain({ entry, ...r });
     }, entry.file!);
-
-  const cite = (key: string) => {
-    setDialog(null);
-    // From a .bib file or a picture, the main document is where a citation can go.
-    inText((ed) => ed.cite(key), isTex ? file : project?.mainFile);
-  };
-
-  // Suggestions in the other files count too.
-  const [elsewhere, setElsewhere] = useState(0);
-  useEffect(() => {
-    get<{ path: string; count: number }[]>(`/api/projects/${projectId}/changes`).then(
-      (list) => setElsewhere(list.reduce((n, c) => (c.path === file ? n : n + c.count), 0)),
-      () => {},
-    );
-  }, [projectId, file, treeVersion, changes.length]);
-
-  const reviewSuggestion = () => {
-    setReviewTab('changes');
-    setPanel('review');
-  };
-
-  const rename = async () => {
-    const name = (await askText({ title: 'Rename the project', label: 'Name', value: project?.name, action: 'Rename' }))?.trim();
-    if (!name || name === project?.name) return;
-    await patch(`/api/projects/${projectId}`, { name }).catch(toastError);
-    loadProject();
-  };
-  const copyProject = async () => {
-    try {
-      const { id } = await post<{ id: string }>(`/api/projects/${projectId}/copy`, { name: `${project?.name} (copy)` });
-      toast('Copy made', 'success', 7000, { label: 'Open it', run: () => navigate(`/project/${id}`) });
-    } catch (e) {
-      toastError(e);
-    }
-  };
-  const compileClean = async () => {
-    await del(`/api/projects/${projectId}/cache`).catch(toastError);
-    compile();
-  };
-  // The link has to be in the page for its click to be noticed.
-  const download = (url: string) => {
-    const a = document.createElement('a');
-    a.href = url;
-    document.body.append(a);
-    a.click();
-    a.remove();
-  };
-
-  // The projects page shows the top of the first page. A minute between pictures is plenty.
-  const pictureAt = useRef(0);
-  const savePicture = (page: HTMLCanvasElement) => {
-    if (locked || pdfPart || Date.now() - pictureAt.current < 60_000) return;
-    pictureAt.current = Date.now();
-    void pictureOf(page).then((picture) => picture && sendPicture(projectId, picture).catch(() => {}));
-  };
-
-  // ------------------------------------------------------------ resizing
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const workRef = useRef<HTMLDivElement>(null);
-  const dragSide = (e: React.PointerEvent) => {
-    const left = e.clientX - sideWidth;
-    dragger((x) => setSideWidth(Math.round(Math.max(200, Math.min(520, x - left)))))(e);
-  };
-  const dragSplit = (e: React.PointerEvent) => {
-    const rect = workRef.current!.getBoundingClientRect();
-    dragger((x) => setSplit(Math.max(0.22, Math.min(0.78, (x - rect.left) / rect.width))))(e);
-  };
-
-  const openThreads = comments.filter((c) => c.id === c.threadId && !c.resolved).length;
-  const outline = useMemo(() => (file && /\.(tex|ltx)$/.test(file) ? parseOutline(text) : []), [text, file]);
-  const errorCount = result?.entries.filter((e) => e.severity === 'error').length ?? 0;
-  const dirty = useMemo(() => new Set(sync?.linked ? sync.changes.map((c) => c.path) : []), [sync]);
-  const others = presence.filter((p) => p.id !== project?.me.id);
-
-  const isTex = !!file && /\.(tex|ltx)$/i.test(file);
-  const errorFiles = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of result?.entries ?? []) if (e.severity === 'error' && e.file) m.set(e.file, (m.get(e.file) ?? 0) + 1);
-    return m;
-  }, [result]);
-  /** The headings the cursor is under. */
-  const trail = useMemo(() => {
-    const out: typeof outline = [];
-    for (const o of outline) {
-      if (o.line > cursor.line) break;
-      while (out.length && out[out.length - 1].level >= o.level) out.pop();
-      out.push(o);
-    }
-    return out;
-  }, [outline, cursor.line]);
-
+  // From a .bib file or a picture, the main document is where a citation can go.
+  const cite = (key: string) => inText((ed) => ed.cite(key), isTex ? file : project?.mainFile);
   const writing = useWriting({
     projectId,
     file,
@@ -626,21 +449,82 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     suggesting: tracking,
     visual,
     editor,
-    symbols: symbolsRef,
-    loadSymbols,
+    symbols,
+    loadSymbols: paper.loadSymbols,
     inText,
     onComment: startComment,
-    onShowInPdf: pdfBuild ? forwardSearch : undefined,
+    onShowInPdf: c.pdf ? showOnPage : undefined,
     onRewrite: project?.ai ? startAssist : undefined,
   });
 
-  if (loadError)
+  // ------------------------------------------------------------ keys
+  const toggleColumn = () => {
+    setFocus(null);
+    setColumn(!column || !!focus);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    const done = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (mod && !e.altKey && !e.shiftKey && (key === 'enter' || key === 's')) {
+      // In a remark, the same keys send it.
+      if (key === 'enter' && (e.target as HTMLElement).closest?.('.note-card')) return;
+      e.preventDefault();
+      return void c.compile();
+    }
+    // On a Mac, Control+K deletes to the end of the line.
+    if (key === 'k' && !e.shiftKey && !e.altKey && (isMac ? e.metaKey : e.ctrlKey)) {
+      e.preventDefault();
+      return setCommands((was) => (was ? null : 'all'));
+    }
+    if (document.querySelector('.modal, .present')) return;
+    const m = modeKey(e, isMac);
+    if (m && (modes.header.includes(m) || modes.menu.includes(m))) return (done(), chooseMode(m));
+    if (mod && e.shiftKey && !e.altKey && key === 'f') return (e.preventDefault(), openPanel('search'));
+    if (mod && e.shiftKey && !e.altKey && key === 'enter') return (done(), setFocus(focus ? null : 'text'), focus ? undefined : go('write'));
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && key === '\\') return (done(), toggleColumn());
+    if (mod || e.altKey) return;
+    if (key === 'f6') return (done(), moveRegion(e.shiftKey ? -1 : 1));
+    if (key === 'f8') return (done(), goToProblem(e.shiftKey ? -1 : 1));
+    if (key === 'f9') return (done(), nextNote(e.shiftKey ? -1 : 1));
+  };
+  const keysNow = useRef(onKey);
+  keysNow.current = onKey;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keysNow.current(e);
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
+  }, []);
+  // Escape leaves focus, once nothing closer to the cursor had a use for it.
+  useEffect(() => {
+    if (!focus) return;
+    const on = (e: KeyboardEvent) =>
+      e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.modal, .menu, .palette, .cm-tooltip, .cm-panel') && setFocus(null);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [focus]);
+
+  // The projects page shows the top of the first page. A minute between pictures is plenty.
+  const pictureAt = useRef(0);
+  const savePicture = async (canvas: HTMLCanvasElement) => {
+    if (locked || c.pdf?.mine || Date.now() - pictureAt.current < 60_000) return;
+    pictureAt.current = Date.now();
+    const picture = await pictureOf(canvas);
+    if (picture) await sendPicture(projectId, picture).catch(() => {});
+  };
+
+  const work = useRef<HTMLElement>(null);
+
+  if (paper.loadError)
     return (
       <div className="center-page">
         <div className="empty">
           <Icon name="alert" size={34} />
           <b>This project could not be opened</b>
-          <p>{loadError}</p>
+          <p>{paper.loadError}</p>
           <button onClick={() => navigate('/')}>Back to projects</button>
         </div>
       </div>
@@ -652,480 +536,402 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       </div>
     );
 
-  const showEditor = view !== 'pdf';
-  const showPdf = view !== 'editor';
-  const suggested = changes.length + elsewhere;
-  const waiting = openThreads + suggested;
-  const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
-  const zipUrl = `/api/projects/${projectId}/download.zip`;
-  const pdfUrl = `/api/projects/${projectId}/output.pdf?download=1`;
-
+  // ------------------------------------------------------------ actions with a name
+  const rename = async () => {
+    const name = (await askText({ title: 'Rename the project', label: 'Name', value: project.name, action: 'Rename' }))?.trim();
+    if (!name || name === project.name) return;
+    await patch(base, { name }).catch(toastError);
+    void paper.loadProject();
+  };
+  const copyProject = async () => {
+    try {
+      const { id } = await post<{ id: string }>(`${base}/copy`, { name: `${project.name} (copy)` });
+      toast('Copy made', 'success', 7000, { label: 'Open it', run: () => navigate(`/project/${id}`) });
+    } catch (e) {
+      toastError(e);
+    }
+  };
   const exportAs = async (to: string) => {
     toast('Converting the document');
-    await saveFile(`/api/projects/${projectId}/export?to=${to}`).then((name) => toast(`Saved ${name}`, 'success'), toastError);
+    await saveFile(`${base}/export?to=${to}`).then((name) => toast(`Saved ${name}`, 'success'), toastError);
   };
-
-  const togglePanel = (p: Panel) => (panel === p && !full ? setPanel(null) : openPanel(p));
-  const railItems: RailItem[] = [
-    { id: 'files', icon: 'files', label: 'Files', on: !full && panel === 'files', onClick: () => togglePanel('files') },
-    { id: 'search', icon: 'search', label: 'Search', on: !full && panel === 'search', shortcut: 'Mod+Shift+F', onClick: () => togglePanel('search') },
-    {
-      id: 'review',
-      icon: 'comment',
-      label: 'Suggestions and comments',
-      on: !full && panel === 'review',
-      count: waiting,
-      onClick: () => togglePanel('review'),
-    },
-    { id: 'chat', icon: 'chat', label: 'Chat', on: !full && panel === 'chat', count: unread, onClick: () => togglePanel('chat') },
-    { id: 'refs', icon: 'book', label: 'References', onClick: () => setDialog('refs') },
-    { id: 'github', icon: syncBusy ? 'sync' : 'github', label: 'GitHub sync', count: toSync, busy: syncBusy, onClick: () => setDialog('sync') },
+  // The link has to be in the page for its click to be noticed.
+  const download = (url: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  const withNotes = notes.onPage && !SOLO;
+  const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
+  const closed = SOLO ? ['chat', 'share', 'sync', 'clone'] : guest ? ['sync', 'clone'] : [];
+  const commandList = [
+    ...commandsFor({
+      phone,
+      dark: theme === 'dark',
+      mode,
+      modes: [...modes.header, ...modes.menu],
+      hasPdf: !!c.pdf,
+      writable: isTex && !readOnly,
+      tracking,
+      fixedTracking: locked || project.trackAll,
+      visual,
+      ai: project.ai,
+      pandoc: !!session.status.tex.pandoc,
+      withNotes,
+      closed,
+      base,
+      go: chooseMode,
+      compile: () => void c.compile(),
+      clean: () => void c.clean(),
+      showLog: () => {
+        chooseMode('write');
+        showPage();
+        c.setLogs(true);
+      },
+      forward: showOnPage,
+      panel: openPanel,
+      problems: () => {
+        chooseMode('write');
+        setListing(true);
+      },
+      nextProblem: goToProblem,
+      nextNote,
+      focus: (what) => {
+        go('write');
+        setFocus(what);
+      },
+      toggleColumn,
+      togglePage: () => setPageHidden(!pageHidden),
+      pageHidden,
+      present: () => setPresenting((n) => n + 1),
+      submit: (part) => {
+        chooseMode('submit');
+        setSubmitPart(part);
+      },
+      words: () => setDialog('words'),
+      share: () => setDialog('share'),
+      sync: () => setDialog('sync'),
+      access: () => setDialog('access'),
+      settings: setSettings,
+      theme: toggleTheme,
+      setVisual,
+      setTracking: setSuggesting,
+      symbols: () => setSymbolBar(true),
+      comment: startComment,
+      assist: startAssist,
+      inText,
+      download,
+      exportAs: (to) => void exportAs(to),
+      home: () => navigate('/'),
+    }),
+    ...writing.commands,
   ];
-  // Without a server there is nobody else to talk to and nothing to sync with.
-  const railTop = SOLO || guest ? railItems.filter((i) => i.id !== 'github' && (guest || i.id !== 'chat')) : railItems;
-  const railBottom: RailItem[] = [
-    { id: 'keys', icon: 'keyboard', label: 'Keyboard shortcuts', onClick: () => setSettings('keys') },
+
+  // ------------------------------------------------------------ the left column
+  const columnTools: Tool[] = [
+    { id: 'refs', icon: 'book', label: 'References', onClick: () => openPanel('refs') },
+    ...(SOLO ? [] : [{ id: 'chat', icon: 'chat', label: 'Chat', count: unread, counts: 'unread', onClick: () => openPanel('chat') }]),
+    ...(SOLO || guest
+      ? []
+      : [
+          {
+            id: 'github',
+            icon: syncBusy ? 'sync' : 'github',
+            label: 'GitHub',
+            count: toSync,
+            counts: 'changes to sync',
+            busy: syncBusy,
+            onClick: () => setDialog('sync'),
+          },
+        ]),
     { id: 'settings', icon: 'settings', label: 'Settings', onClick: () => setSettings('project') },
   ];
-
-  const allCommands: Command[] = [
-    { id: 'compile', group: 'Commands', icon: 'play', label: 'Compile', shortcut: 'Mod+Enter', words: 'build run pdf', run: () => compile() },
-    { id: 'clean', group: 'Commands', icon: 'restore', label: 'Compile from scratch', words: 'clear cache delete aux clean', run: compileClean },
-    {
-      id: 'log',
-      group: 'Commands',
-      icon: 'log',
-      label: 'Show the log',
-      words: 'errors warnings problems',
-      run: () => (view === 'editor' && chooseView('split'), setLogs(true)),
-    },
-    { id: 'jump', group: 'Commands', icon: 'arrowRight', label: 'Show this line in the PDF', words: 'synctex jump', run: forwardSearch },
-    {
-      id: 'find',
-      group: 'Commands',
-      icon: 'search',
-      label: 'Search the whole project',
-      shortcut: 'Mod+Shift+F',
-      words: 'find replace',
-      run: () => (openPanel('search'), setAsked((n) => n + 1)),
-    },
-    { id: 'files', group: 'Commands', icon: 'files', label: 'Show files and outline', run: () => openPanel('files') },
-    { id: 'review', group: 'Commands', icon: 'comment', label: 'Show suggestions and comments', words: 'track changes review', run: () => openPanel('review') },
-    { id: 'chat', group: 'Commands', icon: 'chat', label: 'Show the chat', run: () => openPanel('chat') },
-    { id: 'history', group: 'Commands', icon: 'history', label: 'Show the history', words: 'versions restore diff', run: () => setShowHistory(true) },
-    { id: 'refs', group: 'Commands', icon: 'book', label: 'Search references and cite', words: 'bibliography zotero doi arxiv', run: () => setDialog('refs') },
-    {
-      id: 'submit',
-      group: 'Commands',
-      icon: 'shield',
-      label: 'Check before you submit',
-      words: 'arxiv journal package accessibility alt text',
-      run: () => setFull('check'),
-    },
-    {
-      id: 'reply',
-      group: 'Commands',
-      icon: 'chat',
-      label: 'Reply to reviewers',
-      words: 'referee response letter rebuttal decision points',
-      run: () => setFull('reply'),
-    },
-    { id: 'words', group: 'Commands', icon: 'list', label: 'Count words', run: () => setDialog('words') },
-    { id: 'share', group: 'Commands', icon: 'share', label: 'Share the project', words: 'invite people members', run: () => setDialog('share') },
-    { id: 'sync', group: 'Commands', icon: 'github', label: 'Sync with GitHub', words: 'git push pull commit', run: () => setDialog('sync') },
-    {
-      id: 'clone',
-      group: 'Commands',
-      icon: 'terminal',
-      label: 'Work in your own tools',
-      words: 'git clone folder sync token ai assistant mcp claude',
-      run: () => setDialog('access'),
-    },
-    { id: 'zip', group: 'Commands', icon: 'download', label: 'Download the source (.zip)', run: () => download(zipUrl) },
-    ...(pdfBuild ? [{ id: 'pdf', group: 'Commands', icon: 'download', label: 'Download the PDF', run: () => download(pdfUrl) }] : []),
-    ...(session.status.tex.pandoc
-      ? (
-          [
-            ['docx', 'Word (.docx)'],
-            ['md', 'Markdown (.md)'],
-            ['html', 'a web page (.html)'],
-          ] as const
-        ).map(([to, name]) => ({
-          id: `as-${to}`,
-          group: 'Commands',
-          icon: 'download',
-          label: `Download as ${name}`,
-          words: 'export convert pandoc',
-          run: () => void exportAs(to),
-        }))
-      : []),
-    { id: 'v-editor', group: 'View', icon: 'edit', label: 'Editor only', run: () => chooseView('editor') },
-    ...(phone ? [] : [{ id: 'v-split', group: 'View', icon: 'split', label: 'Editor and PDF', run: () => chooseView('split') }]),
-    { id: 'v-pdf', group: 'View', icon: 'pdf', label: 'PDF only', run: () => chooseView('pdf') },
-    { id: 'theme', group: 'View', icon: theme === 'dark' ? 'sun' : 'moon', label: theme === 'dark' ? 'Light theme' : 'Dark theme', run: toggleTheme },
-    ...(isTex && !readOnly
-      ? [
-          {
-            id: 'visual',
-            group: 'View',
-            icon: 'monitor',
-            label: visual ? 'Show the LaTeX source' : 'Show formatted text',
-            words: 'visual rich text',
-            run: () => setVisual(!visual),
-          },
-          ...INSERTS.map(([icon, name, a, b]) => ({ id: `i-${name}`, group: 'Insert', icon, label: name, run: () => inText((ed) => ed.wrap(a, b)) })),
-          { id: 'comment', group: 'Commands', icon: 'comment', label: 'Comment on the selection', shortcut: 'Mod+Shift+C', run: startComment },
-          ...(locked || project.trackAll
-            ? []
-            : [
-                {
-                  id: 'mode',
-                  group: 'Commands',
-                  icon: 'edit',
-                  label: tracking ? 'Edit directly' : 'Suggest instead of editing',
-                  words: 'track changes suggesting editing mode',
-                  run: () => setSuggesting(!tracking),
-                },
-              ]),
-          { id: 'i-symbol', group: 'Insert', icon: 'sigma', label: 'Symbol', words: 'greek math', run: () => setSymbolBar(true) },
-        ]
-      : []),
-    ...writing.commands,
-    {
-      id: 'settings',
-      group: 'Settings',
-      icon: 'settings',
-      label: 'Project settings',
-      words: 'compiler main document xelatex lualatex',
-      run: () => setSettings('project'),
-    },
-    { id: 'prefs', group: 'Settings', icon: 'sliders', label: 'Editor settings', words: 'font size vim theme wrap', run: () => setSettings('editor') },
-    { id: 'keys', group: 'Settings', icon: 'keyboard', label: 'Keyboard shortcuts', run: () => setSettings('keys') },
-    { id: 'home', group: 'Settings', icon: 'arrowLeft', label: 'All projects', run: () => navigate('/') },
-  ];
-
-  const closed = SOLO ? ['chat', 'share', 'sync', 'clone'] : guest ? ['sync', 'clone'] : [];
-  const commandList = allCommands.filter((c) => !closed.includes(c.id));
-
-  const sidePanel = panel && (
-    <aside
-      className="pane side-pane"
-      style={phone ? undefined : { width: sideWidth }}
-      aria-label={{ files: 'Files', search: 'Search', review: 'Review', chat: 'Chat' }[panel]}
-    >
-      {panel === 'files' && (
-        <>
-          <FileTree
-            projectId={projectId}
-            tree={tree}
-            current={file}
-            mainFile={project.mainFile}
-            readOnly={locked}
-            dirtyPaths={dirty}
-            links={links}
-            onOpen={(p) => goTo(p)}
-            onSetMain={async (p) => {
-              await patch(`/api/projects/${projectId}`, { mainFile: p }).catch(toastError);
-              loadProject();
-            }}
-          />
-          {outline.length > 0 && (
-            <div className="outline">
-              <div className="panel-head">
-                <h2>Outline</h2>
-              </div>
-              <div className="outline-body">
-                {outline.map((o, i) => (
-                  <button
-                    key={i}
-                    className={`outline-item lvl${o.level} ${trail[trail.length - 1] === o ? 'here' : ''}`}
-                    aria-current={trail[trail.length - 1] === o ? 'location' : undefined}
-                    onClick={() => inText((ed) => ed.gotoLine(o.line))}
-                  >
-                    {o.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </>
-      )}
-      {panel === 'search' && (
-        <SearchPanel
+  const allNotes = (
+    <AllNotes
+      notes={notes.all}
+      tools={tools}
+      file={file}
+      active={active?.id ?? null}
+      elsewhere={notes.onPage ? [] : notes.elsewhere}
+      onSettleAll={editing && !locked ? (accept) => settleHere(null, accept) : undefined}
+      readOnly={readOnly}
+      onShow={goToNote}
+      onOpenFile={(p) => goTo(p)}
+      onBack={closePanel}
+    />
+  );
+  const columnBody =
+    panel === 'search' ? (
+      <SearchPanel
+        projectId={projectId}
+        readOnly={readOnly}
+        suggesting={tracking}
+        version={treeVersion}
+        text={text}
+        asked={asked}
+        onOpen={openHit}
+        onClose={closePanel}
+      />
+    ) : panel === 'chat' ? (
+      <ChatPanel projectId={projectId} version={chatVersion} members={members} meId={project.me.id} onClose={closePanel} />
+    ) : panel === 'refs' ? (
+      <>
+        <PanelHead title="References" onBack={closePanel} />
+        <References
           projectId={projectId}
-          readOnly={readOnly}
+          role={role}
           suggesting={tracking}
+          symbols={symbols.current}
           version={treeVersion}
-          text={text}
-          asked={asked}
-          onOpen={openHit}
-          onClose={() => setPanel(null)}
+          onCite={cite}
+          onOpen={(f, l) => goTo(f, l)}
+        />
+      </>
+    ) : panel === 'notes' ? (
+      allNotes
+    ) : (
+      <LeftColumn
+        contents={
+          <Contents
+            outline={outline}
+            here={here}
+            onOpen={openEntry}
+            empty={isTex || mode === 'read' ? 'Headings show here once the paper has some.' : 'Open a .tex file to see its headings.'}
+          />
+        }
+        files={
+          mode === 'read' && !phone
+            ? null
+            : (folded, fold) => (
+                <FileTree
+                  projectId={projectId}
+                  tree={tree}
+                  current={file}
+                  mainFile={project.mainFile}
+                  readOnly={locked}
+                  dirtyPaths={new Set(sync?.linked ? sync.changes.map((x) => x.path) : [])}
+                  links={links}
+                  folded={folded}
+                  onFold={fold}
+                  onSearch={() => openPanel('search')}
+                  onOpen={(p) => goTo(p)}
+                  onSetMain={async (p) => {
+                    await patch(base, { mainFile: p }).catch(toastError);
+                    void paper.loadProject();
+                  }}
+                />
+              )
+        }
+        tools={columnTools}
+      />
+    );
+  const paperMode = writes || mode === 'read';
+  const showsColumn = paperMode && column && !focus && !(phone && panel === 'notes');
+  const width = panel === 'refs' ? Math.max(columnWidth, COLUMN.refs) : columnWidth;
+  const leftColumn = showsColumn && (
+    <>
+      <aside
+        className={`left-column ${panel ? 'has-panel' : ''}`}
+        data-region="column"
+        style={phone ? undefined : { width }}
+        aria-label={panel ? { search: 'Search', chat: 'Chat', refs: 'References', notes: 'All notes' }[panel] : 'Contents and files'}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || e.defaultPrevented || !(panel || phone)) return;
+          e.stopPropagation();
+          closePanel();
+        }}
+      >
+        {columnBody}
+      </aside>
+      {!phone && (
+        <Divider
+          label="Width of the column"
+          onDrag={(e) => {
+            const left = e.clientX - width;
+            dragger((x) => setColumnWidth(Math.round(Math.max(COLUMN.min, Math.min(COLUMN.max, x - left)))))(e);
+          }}
+          onStep={(n) => setColumnWidth((w) => Math.max(COLUMN.min, Math.min(COLUMN.max, w + n * 16)))}
+          onReset={() => setColumnWidth(232)}
         />
       )}
-      {panel === 'review' && (
-        <CommentsPanel
-          projectId={projectId}
-          comments={comments}
-          members={members}
-          asked={askedThread}
-          currentFile={file}
-          draft={draft}
-          meId={project.me.id}
-          canResolve={!readOnly}
-          isOwner={project.role === 'owner'}
-          tab={reviewTab}
-          onTab={setReviewTab}
-          suggestionCount={suggested}
-          commentCount={openThreads}
-          suggestions={
-            <ChangesList
-              projectId={projectId}
-              file={file}
-              changes={changes}
-              members={members}
-              meId={project.me.id}
-              canDecide={!locked}
-              readOnly={readOnly}
-              version={comments.length}
-              onSettle={(ids, accept) => {
-                // On a phone the list covers the text and stays, so that the next one can be decided too.
-                if (editor.current) editor.current.settle(ids, accept);
-                else inText((ed) => ed.settle(ids, accept));
-              }}
-              onFocus={(c) => inText((ed) => ed.selectRange(c.from, c.to))}
-              onOpenFile={(p) => goTo(p)}
-            />
-          }
-          onCancelDraft={() => setDraft(null)}
-          onClose={() => setPanel(null)}
-          onFocusThread={showThread}
-        />
-      )}
-      {panel === 'chat' && <ChatPanel projectId={projectId} version={chatVersion} members={members} meId={project.me.id} onClose={() => setPanel(null)} />}
-    </aside>
+    </>
   );
 
-  const editorPane = (
-    <section className="pane editor-pane" style={{ flexBasis: showPdf ? `${split * 100}%` : '100%' }} aria-label="Editor">
-      {tabs.length > 0 && (
-        <Tabs
+  // ------------------------------------------------------------ Write
+  const showsPage = !phone && (focus ? focus === 'both' : !pageHidden);
+  const marginOf = (m: NoteMargin) => {
+    margin.current = m;
+    return (
+      <NotesMargin
+        margin={m}
+        notes={notes.here}
+        tools={tools}
+        active={active?.id ?? null}
+        focus={active?.focus ?? 0}
+        onActive={setActive}
+        onLeave={() => editor.current?.focus()}
+        onAll={() => openPanel('notes')}
+        draft={draft?.file === file ? draft : null}
+        drafting={drafting}
+        onDraft={(body) => void sendDraft(body)}
+        onDropDraft={dropDraft}
+        phone={phone}
+      />
+    );
+  };
+  const writeView = (
+    <main className="work" ref={work}>
+      <div className="work-text" style={{ flexBasis: showsPage ? `${split * 100}%` : '100%' }}>
+        <WritePane
+          editorRef={editor}
+          ed={() => editor.current}
+          project={project}
+          file={file}
+          tree={tree}
           tabs={tabs}
-          current={file}
           errors={errorFiles}
           onOpen={(p) => goTo(p)}
-          onClose={closeTab}
-          onMove={(from, to) =>
-            setTabs((t) => {
-              const rest = t.filter((x) => x !== from);
-              rest.splice(t.indexOf(to), 0, from);
-              return rest;
-            })
+          onCloseTab={paper.closeTab}
+          onMoveTab={paper.moveTab}
+          links={links}
+          readOnly={readOnly}
+          locked={locked}
+          tracking={tracking}
+          mustSuggest={mustSuggest}
+          onTracking={setSuggesting}
+          visual={visual}
+          onVisual={setVisual}
+          symbolBar={symbolBar}
+          onSymbolBar={setSymbolBar}
+          phone={phone}
+          bare={!!focus}
+          onShowPage={pageHidden && !phone ? () => setPageHidden(false) : undefined}
+          prefs={prefs}
+          symbols={() => symbols.current}
+          entries={c.result?.entries ?? []}
+          comments={comments}
+          draft={draft?.file === file ? draft.anchor : null}
+          notes={marginOf}
+          activeNote={active?.id ?? null}
+          onPickNote={pickNote}
+          writing={writing.host}
+          onTable={writing.insertTable}
+          onReferences={() => openPanel('refs')}
+          onComment={startComment}
+          onAssist={project.ai ? startAssist : undefined}
+          onCompile={() => void c.compile()}
+          onChanges={setChanges}
+          onCursor={(line, col) => setCursor({ line, column: col })}
+          onText={(t, initial) => {
+            setText(t);
+            if (!initial) c.edited();
+          }}
+          onStatus={setConnected}
+          onGone={(reason) => {
+            toast(reason);
+            setFile(project.mainFile);
+          }}
+          onFind={() => setCommands('all')}
+          status={
+            <StatusLine
+              project={project}
+              entries={c.result?.entries ?? null}
+              listing={listing}
+              onList={setListing}
+              onJump={goTo}
+              trail={trail}
+              onTrail={(o) => goTo(o.file, o.line)}
+              cursor={cursor}
+              sync={sync}
+              onSync={() => setDialog('sync')}
+              canEdit={!locked}
+              onSaved={() => void paper.loadProject()}
+              onShow={isTex && c.pdf && !phone ? showOnPage : undefined}
+            />
           }
         />
-      )}
-      {fileEntry && copied && <LinkedBar link={copied} links={links} readOnly={locked} />}
-      {fileEntry?.text && !readOnly && !copied && (
-        <FormatBar
-          tex={isTex}
-          visual={visual}
-          palette={symbolBar}
-          ai={project.ai}
-          onVisual={(on) => {
-            setVisual(on);
-            editor.current?.focus();
-          }}
-          onWrap={(a, b) => editor.current?.wrap(a, b)}
-          onPalette={() => setSymbolBar(!symbolBar)}
-          onReferences={() => setDialog('refs')}
-          onTable={writing.insertTable}
-          onAssist={startAssist}
-          onUndo={() => editor.current?.undo()}
-          onRedo={() => editor.current?.redo()}
-        >
-          <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={startComment} title="Comment on the selection" aria-label="Comment">
-            <Icon name="comment" />
-          </button>
-          <select
-            className={`mode-select ${tracking ? 'suggesting' : ''}`}
-            value={tracking ? 'suggest' : 'edit'}
-            disabled={mustSuggest}
-            title={
-              isReviewer
-                ? 'You can suggest changes in this project'
-                : project.trackAll
-                  ? 'Suggesting is on for everyone in this project'
-                  : 'Edit directly, or suggest changes for others to accept'
-            }
-            aria-label="Editing mode"
-            onChange={(e) => setSuggesting(e.target.value === 'suggest')}
-          >
-            <option value="edit">Editing</option>
-            <option value="suggest">Suggesting</option>
-          </select>
-        </FormatBar>
-      )}
-      <div className="editor-main">
-        {file && fileEntry?.text ? (
-          <CodeEditor
-            // Someone whose rights changed starts again from the server's copy.
-            key={`${file} ${readOnly}`}
-            ref={editor}
-            projectId={projectId}
-            path={file}
-            readOnly={readOnly || !!copied}
-            user={{ id: project.me.id, name: project.me.name, color: project.me.color }}
-            tracking={tracking}
-            colorOf={(id) => members.find((m) => m.id === id)?.color ?? '#64748b'}
-            onChanges={setChanges}
-            prefs={prefs}
-            visual={visual && isTex}
-            files={() => tree.map((e) => e.path)}
-            symbols={{ get: () => symbolsRef.current }}
-            entries={result?.entries ?? []}
-            comments={comments}
-            onCompile={() => compileRef.current()}
-            onComment={startComment}
-            onAssist={project.ai ? startAssist : undefined}
-            writing={writing.host}
-            onCursor={(line, column) => setCursor({ line, column })}
-            onText={onText}
-            onStatus={setConnected}
-            onGone={(reason) => {
-              toast(reason);
-              setFile(project.mainFile);
-            }}
-          />
-        ) : file && fileEntry ? (
-          <FilePreview projectId={projectId} path={file} />
-        ) : (
-          <div className="empty">
-            <Icon name="file" size={34} />
-            <b>No file is open</b>
-            <p>Pick one from Files, or search for it.</p>
-            <button onClick={() => setCommands('all')}>
-              Open a file <kbd>{keys('Mod+K')}</kbd>
-            </button>
-          </div>
-        )}
       </div>
-      {symbolBar && fileEntry?.text && !readOnly && <SymbolPalette onInsert={(t) => editor.current?.insertMath(t)} onClose={() => setSymbolBar(false)} />}
-      {file && fileEntry?.text && (
-        <footer className="editor-foot">
-          <nav className="trail" aria-label="Where you are">
-            {trail.map((o) => (
-              <button key={o.line} onClick={() => editor.current?.gotoLine(o.line)}>
-                {o.title}
+      {showsPage && (
+        <>
+          <Divider
+            label="Width of the text"
+            onDrag={(e) => {
+              const r = work.current!.getBoundingClientRect();
+              dragger((x) => setSplit(Math.max(0.22, Math.min(0.78, (x - r.left) / r.width))))(e);
+            }}
+            onStep={(n) => setSplit((x) => Math.max(0.22, Math.min(0.78, x + n * 0.02)))}
+            onReset={() => setSplit(SPLIT)}
+          />
+          <PdfPane
+            projectId={projectId}
+            compiling={c}
+            onJump={goTo}
+            onExplain={project.ai && !readOnly ? explainError : undefined}
+            onBackward={(n, x, y) => void backward(n, x, y)}
+            highlight={highlight}
+            dark={theme === 'dark'}
+            withNotes={withNotes}
+            onFirstPage={(canvas) => void savePicture(canvas)}
+            present={presenting}
+          >
+            {!focus && (
+              <button className="icon-btn" onClick={() => setPageHidden(true)} title="Hide the page" aria-label="Hide the page">
+                <Icon name="close" size={15} />
               </button>
-            ))}
-          </nav>
-          <span className="spacer" />
-          {sync?.linked && (
-            <button className="foot-btn hide-xs" onClick={() => setDialog('sync')} title="GitHub sync">
-              <Icon name="github" size={12} /> {sync.branch}
-              {sync.changes.length > 0 && `, ${sync.changes.length} to commit`}
-            </button>
-          )}
-          <WritingCount projectId={projectId} goal={project.wordGoal} canEdit={!locked} onSaved={loadProject} />
-          <span className="hide-xs">
-            Line {cursor.line}, column {cursor.column + 1}
-          </span>
-          {showPdf && isTex && pdfBuild && (
-            <button className="foot-btn" onClick={forwardSearch} title="Show this line in the PDF">
-              Show in PDF <Icon name="arrowRight" size={12} />
-            </button>
-          )}
-        </footer>
+            )}
+          </PdfPane>
+        </>
       )}
-    </section>
+    </main>
   );
 
+  const phoneNote = phone && writes && active ? notes.here.find((n) => n.id === active.id) : undefined;
   return (
-    <div className={`ed ${phone ? 'phone' : ''}`}>
-      <TopBar
-        name={project.name}
-        readOnly={readOnly}
-        connected={connected}
-        others={others}
-        view={view}
-        phone={phone}
-        history={showHistory}
-        onView={chooseView}
-        onPalette={() => setCommands('all')}
-        onHistory={() => setShowHistory(!showHistory)}
-        onShare={SOLO ? undefined : () => setDialog('share')}
-        onFollow={(p) => p.file && goTo(p.file)}
-        menu={(close) => (
-          <>
-            {!locked && (
-              <button onClick={() => (close(), rename())}>
-                <Icon name="edit" /> Rename
-              </button>
-            )}
-            {!guest && (
-              <button onClick={() => (close(), copyProject())}>
-                <Icon name="copy" /> Make a copy
-              </button>
-            )}
-            {phone && (
-              <>
-                {!SOLO && (
-                  <button onClick={() => (close(), setDialog('share'))}>
-                    <Icon name="share" /> Share
-                  </button>
-                )}
-                <button onClick={() => (close(), setShowHistory(true))}>
-                  <Icon name="history" /> History
-                </button>
-                {!SOLO && (
-                  <button onClick={() => (close(), openPanel('chat'))}>
-                    <Icon name="chat" /> Chat
-                  </button>
-                )}
-                <button onClick={() => (close(), setDialog('refs'))}>
-                  <Icon name="book" /> References
-                </button>
-                {!SOLO && !guest && (
-                  <button onClick={() => (close(), setDialog('sync'))}>
-                    <Icon name="github" /> GitHub sync
-                  </button>
-                )}
-              </>
-            )}
-            <hr />
-            <a href={zipUrl} onClick={close}>
-              <Icon name="download" /> Download source (.zip)
-            </a>
-            {pdfBuild && (
-              <a href={pdfUrl} onClick={close}>
-                <Icon name="pdf" /> Download PDF
-              </a>
-            )}
-            {session.status.tex.pandoc && (
-              <button onClick={() => (close(), void exportAs('docx'))}>
-                <Icon name="file" /> Download as Word (.docx)
-              </button>
-            )}
-            {!SOLO && !guest && (
-              <button onClick={() => (close(), setDialog('access'))}>
-                <Icon name="terminal" /> Work in your own tools
-              </button>
-            )}
-            <hr />
-            <button onClick={() => (close(), setFull('check'))}>
-              <Icon name="shield" /> Check before you submit
-            </button>
-            <button onClick={() => (close(), setFull('reply'))}>
-              <Icon name="chat" /> Reply to reviewers
-            </button>
-            <button onClick={() => (close(), setDialog('words'))}>
-              <Icon name="list" /> Word count
-            </button>
-            <button onClick={() => (close(), setSettings('project'))}>
-              <Icon name="settings" /> Settings
-            </button>
-          </>
-        )}
-      />
+    <div className={`ed mode-${mode} ${phone ? 'phone' : ''} ${focus ? `focus-${focus}` : ''}`}>
+      {!focus && (
+        <TopBar
+          name={project.name}
+          readOnly={readOnly}
+          connected={connected}
+          others={presence.filter((p) => p.id !== project.me.id)}
+          modes={modes.header}
+          mode={mode}
+          notes={notes.open}
+          phone={phone}
+          column={paperMode ? column : undefined}
+          onColumn={toggleColumn}
+          onMode={chooseMode}
+          onPalette={() => setCommands('all')}
+          onShare={SOLO ? undefined : () => setDialog('share')}
+          onFollow={(p) => p.file && goTo(p.file)}
+          menu={(close) => (
+            <ProjectMenu
+              close={close}
+              phone={phone}
+              modes={phone ? MODES.map(([m]) => m).filter((m) => m !== 'read' && m !== 'write') : modes.menu}
+              onMode={chooseMode}
+              onRename={locked ? undefined : () => void rename()}
+              onCopy={guest ? undefined : () => void copyProject()}
+              onShare={SOLO ? undefined : () => setDialog('share')}
+              onSync={SOLO || guest ? undefined : () => setDialog('sync')}
+              onAccess={SOLO || guest ? undefined : () => setDialog('access')}
+              onWord={session.status.tex.pandoc ? () => void exportAs('docx') : undefined}
+              onPanel={openPanel}
+              onWords={() => setDialog('words')}
+              onSettings={() => setSettings('project')}
+              zip={`${base}/download.zip`}
+              pdf={c.pdf ? `${base}/output.pdf?download=1` : undefined}
+            />
+          )}
+        />
+      )}
+      {focus && (
+        <button className="small ghost leave-focus" onClick={() => setFocus(null)} title="Escape">
+          Leave focus
+        </button>
+      )}
 
       {sync?.merging && (
         <div className="banner warn">
@@ -1139,7 +945,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       {trouble && (
         <div className="banner warn" role="alert">
           <Icon name="alert" /> Your last changes are not saved. {trouble}
-          <a className="button small" href={zipUrl}>
+          <a className="button small" href={`${base}/download.zip`}>
             Download a copy
           </a>
         </div>
@@ -1150,89 +956,102 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         </div>
       )}
 
-      <div className="ed-body" ref={bodyRef}>
-        {!phone && <Rail top={railTop} bottom={railBottom} />}
-        {full === 'reply' || full === 'check' ? (
-          <SubmitView projectId={projectId} start={full} replyVersion={replyVersion} readOnly={locked} onOpen={goTo} />
-        ) : showHistory ? (
-          <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} />
+      <div className="ed-body">
+        {leftColumn}
+        {mode === 'history' ? (
+          <main className="stage" data-region="page">
+            <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} />
+          </main>
+        ) : mode === 'submit' ? (
+          <main className="stage" data-region="page">
+            <SubmitView projectId={projectId} readOnly={locked} replyVersion={replyVersion} start={submitPart} onOpen={goTo} />
+          </main>
+        ) : mode === 'read' ? (
+          <ReadView
+            projectId={projectId}
+            role={role}
+            compiling={c}
+            notes={notes.all}
+            onPage={notes.onPage}
+            tools={tools}
+            active={active?.id ?? null}
+            focus={active?.focus ?? 0}
+            onActive={setActive}
+            dark={theme === 'dark'}
+            phone={phone}
+            suggesting={tracking}
+            highlight={highlight}
+            reload={() => void notes.reload().then(paper.loadComments)}
+            onOpen={goTo}
+            onProblems={() => {
+              chooseMode('write');
+              setListing(true);
+            }}
+            onCurrentPage={setPage}
+            onFirstPage={(canvas) => void savePicture(canvas)}
+            viewer={viewer}
+            present={presenting}
+          />
         ) : (
-          <>
-            {sidePanel}
-            {sidePanel && !phone && (
-              <Divider label="Panel width" onDrag={dragSide} onStep={(n) => setSideWidth((w) => Math.max(200, Math.min(520, w + n * 16)))} />
-            )}
-            <main className="work" ref={workRef}>
-              {showEditor && editorPane}
-              {showEditor && showPdf && (
-                <Divider
-                  label="Editor width"
-                  onDrag={dragSplit}
-                  onStep={(n) => setSplit((x) => Math.max(0.22, Math.min(0.78, x + n * 0.02)))}
-                  onReset={() => setSplit(0.5)}
-                />
-              )}
-              {showPdf && (
-                <PdfPane
-                  projectId={projectId}
-                  result={result}
-                  running={compileState === 'running'}
-                  build={pdfBuild}
-                  part={pdfPart}
-                  logs={logs}
-                  onLogs={setLogs}
-                  onCompile={() => compile()}
-                  onStop={() => post(`/api/projects/${projectId}/compile/stop`).catch(toastError)}
-                  onClean={compileClean}
-                  onJump={goTo}
-                  onExplain={project.ai && !readOnly ? explainError : undefined}
-                  onBackward={backwardSearch}
-                  highlight={highlight}
-                  dark={theme === 'dark'}
-                  onFirstPage={savePicture}
-                  options={(close) => (
-                    <>
-                      <label className="menu-check">
-                        <input type="checkbox" checked={autoCompile} onChange={(e) => setAutoCompile(e.target.checked)} /> Compile as I type
-                      </label>
-                      <label className="menu-check">
-                        <input type="checkbox" checked={stopOnError} onChange={(e) => setStopOnError(e.target.checked)} /> Stop at the first error
-                      </label>
-                      <label className="menu-check" title="For documents split with \include. Keeps page numbers, references and citations.">
-                        <input
-                          type="checkbox"
-                          checked={onlyChapter}
-                          onChange={(e) => {
-                            setOnlyChapter(e.target.checked);
-                            onlyRef.current = e.target.checked;
-                            void compileRef.current();
-                          }}
-                        />{' '}
-                        Only the chapter I have open
-                      </label>
-                      <hr />
-                      <button onClick={() => (close(), compileClean())}>
-                        <Icon name="restore" /> Compile from scratch
-                      </button>
-                    </>
-                  )}
-                />
-              )}
-            </main>
-          </>
+          writeView
         )}
       </div>
 
-      {phone && (
+      {phone && !focus && (
         <PhoneBar
           items={[
-            { ...railTop[0] },
-            { id: 'text', icon: 'edit', label: 'Edit', on: !panel && !full && view === 'editor', onClick: () => chooseView('editor') },
-            { id: 'pdf', icon: 'pdf', label: 'PDF', on: !panel && !full && view === 'pdf', count: errorCount, onClick: () => chooseView('pdf') },
-            { ...railTop[2], label: 'Review' },
+            {
+              id: 'read',
+              icon: 'pdf',
+              label: 'Read',
+              on: mode === 'read' && !column && panel !== 'notes',
+              count: problems.errors.length,
+              onClick: () => (setPanel(null), chooseMode('read')),
+            },
+            ...(modes.header.includes('write')
+              ? [
+                  {
+                    id: 'write',
+                    icon: 'edit',
+                    label: 'Write',
+                    on: writes && !column && panel !== 'notes',
+                    onClick: () => (setPanel(null), chooseMode('write')),
+                  },
+                ]
+              : []),
+            {
+              id: 'contents',
+              icon: 'outline',
+              label: 'Contents',
+              on: column && paperMode && !panel,
+              onClick: () => (column && paperMode && !panel ? setSmallColumn(false) : openPanel(null)),
+            },
+            {
+              id: 'notes',
+              icon: 'comment',
+              label: 'Notes',
+              on: panel === 'notes',
+              count: notes.open,
+              onClick: () => (panel === 'notes' ? closePanel() : openPanel('notes')),
+            },
             { id: 'more', icon: 'more', label: 'More', onClick: () => setCommands('only') },
           ]}
         />
+      )}
+      {phone && panel === 'notes' && paperMode && (
+        <Sheet label="All notes" onClose={closePanel}>
+          {allNotes}
+        </Sheet>
+      )}
+      {phoneNote && (
+        <Sheet label="Note" onClose={() => setActive(null)}>
+          <NoteCard note={phoneNote} tools={tools} active onClose={() => setActive(null)} />
+        </Sheet>
+      )}
+      {phone && writes && draft && (
+        <Sheet label="New remark" onClose={dropDraft}>
+          <NewNote quote={draft.quote} tools={tools} busy={drafting} onSend={(body) => void sendDraft(body)} onCancel={dropDraft} />
+        </Sheet>
       )}
 
       {commands && (
@@ -1242,7 +1061,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           outline={outline}
           only={commands === 'only'}
           onFile={(p) => goTo(p)}
-          onLine={(l) => inText((ed) => ed.gotoLine(l))}
+          onLine={(l, f) => (f ? goTo(f, l) : inText((ed) => ed.gotoLine(l)))}
           onClose={() => setCommands(null)}
         />
       )}
@@ -1252,12 +1071,12 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           tree={tree}
           prefs={prefs}
           setPrefs={setPrefs}
-          autoCompile={autoCompile}
-          onAutoCompile={setAutoCompile}
+          autoCompile={c.auto}
+          onAutoCompile={c.setAuto}
           readOnly={locked}
           start={settings}
           onClose={() => setSettings(null)}
-          onSaved={loadProject}
+          onSaved={() => void paper.loadProject()}
         />
       )}
       {dialog === 'sync' && (
@@ -1265,28 +1084,25 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           projectId={projectId}
           projectName={project.name}
           readOnly={locked}
-          onClose={() => (setDialog(null), loadSync())}
+          onClose={() => {
+            setDialog(null);
+            void paper.loadSync();
+          }}
           onOpenFile={(p) => (setDialog(null), goTo(p))}
-          onStatus={setSync}
+          onStatus={paper.setSync}
         />
       )}
-      {dialog === 'share' && <ShareDialog project={project} members={members} onClose={() => setDialog(null)} onSaved={loadProject} />}
-      {dialog === 'refs' && (
-        <ReferencesDialog
-          projectId={projectId}
-          role={project.role}
-          suggesting={tracking}
-          symbols={symbolsRef.current}
-          version={treeVersion}
-          onCite={cite}
-          onOpen={(f, l) => (setDialog(null), goTo(f, l))}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
+      {dialog === 'share' && <ShareDialog project={project} members={members} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
+      {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
       {links.dialog}
       {dialog === 'words' && (
-        <WordCountWindow projectId={projectId} goal={project.wordGoal} canEdit={!locked} onSaved={loadProject} onClose={() => setDialog(null)} />
+        <WordCountWindow
+          projectId={projectId}
+          goal={project.wordGoal}
+          canEdit={!locked}
+          onSaved={() => void paper.loadProject()}
+          onClose={() => setDialog(null)}
+        />
       )}
       {writing.dialogs}
       {assist && (
@@ -1296,7 +1112,6 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           onApply={(t) => {
             editor.current?.suggest(assist.from, assist.to, t);
             setAssist(null);
-            reviewSuggestion();
           }}
           onClose={() => setAssist(null)}
         />
@@ -1309,57 +1124,10 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           onApply={(t) => {
             editor.current?.suggest(explain.from, explain.to, t);
             setExplain(null);
-            reviewSuggestion();
           }}
           onClose={() => setExplain(null)}
         />
       )}
-    </div>
-  );
-}
-
-/** The gap between two panes. Drag it, or focus it and use the arrow keys. */
-function Divider({
-  label,
-  onDrag,
-  onStep,
-  onReset,
-}: {
-  label: string;
-  onDrag: (e: React.PointerEvent) => void;
-  onStep: (n: number) => void;
-  onReset?: () => void;
-}) {
-  return (
-    <div
-      className="divider"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={label}
-      tabIndex={0}
-      onPointerDown={onDrag}
-      onDoubleClick={onReset}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft') onStep(-1);
-        else if (e.key === 'ArrowRight') onStep(1);
-      }}
-    />
-  );
-}
-
-function FilePreview({ projectId, path }: { projectId: string; path: string }) {
-  const url = `/api/projects/${projectId}/raw?path=${encodeURIComponent(path)}`;
-  const src = useFile(/\.(png|jpe?g|gif|webp|pdf)$/i.test(path) ? url : null);
-  if (/\.(png|jpe?g|gif|webp)$/i.test(path)) return <div className="file-preview">{src && <img src={src} alt={path} />}</div>;
-  if (/\.pdf$/i.test(path)) return <div className="file-preview">{src && <iframe title={path} src={src} />}</div>;
-  return (
-    <div className="file-preview">
-      <div className="empty">
-        <Icon name="file" size={34} />
-        <b>{path.split('/').pop()}</b>
-        <p>This is not a text file, so it does not open here.</p>
-        <a href={`${url}&download=1`}>Download it</a>
-      </div>
     </div>
   );
 }

@@ -139,6 +139,12 @@ interface Open {
   snapshotAt: number;
 }
 
+interface CompileOptions {
+  stopOnError?: boolean;
+  only?: string;
+  draft?: boolean;
+}
+
 /** The same edition in other tabs. */
 export interface Others {
   tell(projectId: string): void;
@@ -808,7 +814,7 @@ export class Backend {
   }
 
   // ---------------------------------------------------------------- compile
-  private async compile(p: Open, opts: { stopOnError?: boolean; only?: string }): Promise<CompileResult> {
+  private async compile(p: Open, opts: CompileOptions): Promise<CompileResult> {
     const id = p.meta.id;
     const busy = this.compiling.get(id);
     if (busy) {
@@ -826,11 +832,13 @@ export class Backend {
     }
   }
 
-  private async compileNow(p: Open, opts: { stopOnError?: boolean; only?: string }): Promise<CompileResult> {
+  private async compileNow(p: Open, opts: CompileOptions): Promise<CompileResult> {
     const id = p.meta.id;
+    // A chapter or a draft is a preview beside the paper itself.
+    const mine = !!opts.only || !!opts.draft;
     const started = Date.now();
     const buildId = started.toString(36);
-    const event = (state: string, more = {}) => this.emit(id, { type: 'compile', state, buildId, part: !!opts.only, ...more });
+    const event = (state: string, more = {}) => this.emit(id, { type: 'compile', state, buildId, part: mine, ...more });
     event('running');
     let build: Build;
     try {
@@ -842,10 +850,10 @@ export class Backend {
         );
       if (!p.files.has(p.meta.main)) return this.problem(p, `The main document ${p.meta.main} is missing.`, 'Choose another main document in Settings.');
       const files: Files = new Map([...p.files].map(([rel, f]) => [rel, bytes(f.data)]));
-      const job = { files, main: p.meta.main, aux: p.build?.aux ?? new Map(), stopOnError: opts.stopOnError, only: opts.only };
+      const job = { files, main: p.meta.main, aux: p.build?.aux ?? new Map(), ...opts };
       const built = await this.compiler.compile(job, (b) => {
-        if (opts.only || !b.pdf) return;
-        p.build = this.toBuild(p, b, started, files);
+        if (mine || !b.pdf) return;
+        p.build = this.toBuild(p, b, started, p.build, files);
         event('partial', { buildId: p.build.result.buildId });
       });
       if (opts.only && !built.part)
@@ -854,14 +862,15 @@ export class Backend {
           `${opts.only} is not a chapter of ${p.meta.main}.`,
           'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
         );
-      build = this.toBuild(p, built, started, files);
+      build = this.toBuild(p, built, started, mine ? p.part : p.build, files);
+      build.result.draft = !!opts.draft;
     } catch (e) {
       if (e instanceof Stopped) return this.problem(p, 'The compile was stopped.', 'Press Compile to run it again.');
       throw e;
     } finally {
       event('done');
     }
-    if (opts.only) p.part = build;
+    if (mine) p.part = build;
     else {
       p.build = build;
       const { status, entries, pages } = build.result;
@@ -877,7 +886,7 @@ export class Backend {
     return { status: 'error', buildId: Date.now().toString(36), durationMs: 0, pdf: false, entries, output: '' };
   }
 
-  private toBuild(p: Open, b: Built, started: number, files?: Files): Build {
+  private toBuild(p: Open, b: Built, started: number, last: Build | null, files?: Files): Build {
     const entries = parseTexLog(b.log, '/work');
     if (b.blg) entries.push(...parseBibLog(b.blg, 'bibtex'));
     if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')) && !b.blg)
@@ -901,7 +910,7 @@ export class Backend {
       });
     const pages = /Output written on .*?\((\d+) pages?/.exec(b.log)?.[1];
     // The last good pages stay in view while the document doesn't compile.
-    const old = b.pdf ? null : b.part ? p.part : p.build;
+    const old = b.pdf ? null : last;
     return {
       result: {
         status: !b.pdf ? 'error' : failed ? 'failure' : 'success',
@@ -941,7 +950,7 @@ export class Backend {
       .replace(/\.(tex|ltx)$/i, '');
     const bblData = built.aux.get(`${base}.bbl`);
     const bbl = bblData ? new TextDecoder().decode(bblData) : null;
-    const { result } = this.toBuild(p, built, Date.now());
+    const { result } = this.toBuild(p, built, Date.now(), null);
     const toc = built.aux.get(`${base}.toc`);
     const report = fullReport({
       mainFile: p.meta.main,
@@ -1604,7 +1613,11 @@ export class Backend {
       case 'GET /sync':
         return { linked: false };
       case 'POST /compile':
-        return this.compile(p, { stopOnError: !!json.stopOnError, only: typeof json.only === 'string' && json.only ? cleanRelPath(json.only) : undefined });
+        return this.compile(p, {
+          stopOnError: !!json.stopOnError,
+          only: typeof json.only === 'string' && json.only ? cleanRelPath(json.only) : undefined,
+          draft: json.draft === true,
+        });
       case 'POST /compile/stop':
         this.compiler.stop();
         return { ok: true };

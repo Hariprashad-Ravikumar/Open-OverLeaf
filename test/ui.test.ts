@@ -46,6 +46,11 @@ async function press(sel: string, text: string | RegExp, what = String(text)) {
   await sleep(20);
 }
 const rail = async (id: string) => click(await until(() => $(`[data-rail="${id}"]`), id));
+/** Back to the contents and the files, from whatever stands in their place. */
+const files = async () => {
+  if (!$('.tree-row')) await rail('files');
+  await until(() => $('.tree-row'), 'the files');
+};
 const labelInput = (label: RegExp) => {
   const l = $$('label').find((x) => label.test(x.textContent));
   return l?.querySelector('input, textarea, select');
@@ -137,7 +142,7 @@ test('a project from a template opens in the editor and compiles by itself', asy
   assert.ok(byText('.tree-name', 'references.bib'));
   assert.ok($('.main-badge'));
   await until(() => byText('.compile-status', 'Up to date'), 'first compile', 30000);
-  const outline = $$('.outline-item').map((e) => e.textContent);
+  const outline = $$('.toc-line.section .toc-title').map((e) => e.textContent);
   assert.deepEqual(outline.slice(0, 4), ['Introduction', 'Method', 'Results', 'Conclusion']);
 });
 
@@ -199,12 +204,13 @@ test('GitHub panel links a repository and pushes', async () => {
 });
 
 test('history lists saved versions and commits', async () => {
-  await press('.topbar button', /History/);
+  await press('.modes button', 'History');
+  assert.match(w.location.search, /mode=history/);
   await until(() => $$('.history-item').length >= 2, 'history items');
   assert.ok(byText('.history-item .kind', 'Git'));
   await until(() => $('.diff-line') || $('.diff.muted'), 'diff view');
   w.__oolView = undefined;
-  click(byText('.topbar button', /History/));
+  await press('.modes button', 'Write');
 });
 
 test('comments attach to selected text', async () => {
@@ -212,13 +218,19 @@ test('comments attach to selected text', async () => {
   await until(() => view.state.doc.length > 0, 'doc loaded');
   const from = view.state.doc.toString().indexOf('Gaussian integral');
   view.dispatch({ selection: { anchor: from, head: from + 'Gaussian integral'.length } });
-  await press('.format-bar button[aria-label="Comment"]', /^$/, 'comment button');
-  const box = await until(() => $('.comment-thread.draft textarea'), 'comment box');
+  await press('.format-bar button', 'Comment', 'comment button');
+  const box = await until(() => $('.cm-notes .note-card.new textarea'), 'comment box');
   type(box, 'Cite a source for this?');
   await sleep(30);
-  await press('.comment-thread.draft button', 'Comment');
-  await until(() => byText('.comment-body', 'Cite a source for this?'), 'saved comment');
-  assert.match($('.comment-thread blockquote').textContent, /Gaussian integral/);
+  await press('.note-card.new button', 'Add remark');
+  await until(() => byText('.cm-notes .comment-body', 'Cite a source for this?'), 'the remark in the margin');
+  assert.match($('.cm-comment-mark').textContent, /Gaussian integral/);
+  assert.match(byText('.modes button', /Read/).textContent, /1 open note$/);
+  click($('[data-rail="review"]'));
+  await until(() => $('.all-notes-list .note-card'), 'all notes');
+  assert.match($('.all-notes-list blockquote').textContent, /Gaussian integral/);
+  click($('[data-rail="files"]'));
+  await until(() => $('.contents'), 'the contents again');
 });
 
 test('the command box opens files, headings and commands from the keyboard', async () => {
@@ -238,7 +250,8 @@ test('the command box opens files, headings and commands from the keyboard', asy
   await until(() => $('.modal .count-total'), 'word count from the command box');
   click($('.modal header .icon-btn'));
   click(byText('.tab', /references\.bib/).querySelector('.tab-close'));
-  await until(() => byText('.tab.active', /main\.tex/), 'back to the first tab');
+  await until(() => /documentclass/.test(w.__oolView?.state.doc.toString()), 'back in the first file');
+  assert.equal($$('.tab').length, 0, 'one file needs no tabs');
 });
 
 test('searching the project jumps to the match', async () => {
@@ -275,7 +288,7 @@ test('a table and a picture can be pasted into the text', async () => {
   paste({}, [png]);
   for (const n of [1, 2])
     await until(() => view.state.doc.toString().includes(`\\includegraphics[width=0.8\\linewidth]{figures/image-${n}.png}`), `picture ${n}`);
-  if (!$('.tree-row')) $('[data-rail="files"]').click();
+  if (!$('.tree-row')) await rail('files');
   await until(() => $$('.tree-row').some((r: any) => /figures/.test(r.textContent)), 'the picture in the file list');
 });
 
@@ -288,11 +301,14 @@ test('jumping to a line and deciding on a suggestion work with only the PDF on s
     $('.palette input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   };
   const line = () => view().state.doc.lineAt(view().state.selection.main.head).number;
-  await command('PDF only');
+  await command('Read');
   await until(() => !$('.cm-content'), 'the text to go');
-  if (!$('.tree-row')) await rail('files');
-  const heading = await until(() => byText('.outline-item', 'Conclusion'), 'outline');
-  click(heading);
+  assert.match(w.location.search, /mode=read/);
+  // A heading in the contents turns the pages here. The command box goes to the source.
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+  type(await until(() => $('.palette input'), 'command box'), 'Conclusion');
+  await until(() => /Conclusion/.test($('.palette [aria-selected="true"]')?.textContent ?? ''), 'the heading');
+  $('.palette input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await until(() => $('.cm-content'), 'the text to come back');
   await until(() => /Conclusion/.test(view().state.doc.line(line()).text), 'the cursor at the heading');
   // Coming back to a file, the cursor is where it was.
@@ -324,6 +340,7 @@ test('a citation goes where it can, and Copy works without a clipboard', async (
   const at = view().state.doc.toString().indexOf('\\end{document}');
   view().dispatch({ changes: { from: at, insert: '\\cite{knuth1984}\n' }, selection: { anchor: at + 15 } });
   for (const file of ['main.tex', 'references.bib']) {
+    await files();
     click(await until(() => byText('.tree-name', file), file));
     await until(() => w.__oolView && /documentclass/.test(view().state.doc.toString()) === (file === 'main.tex'), file);
     if (file === 'references.bib') await sleep(50);
@@ -347,6 +364,7 @@ test('a citation goes where it can, and Copy works without a clipboard', async (
 test('references: paste, check, fix, keep in the library, and cite from there', async () => {
   const view = () => w.__oolView;
   const tab = (name: string) => press('.refs-tabs button', name);
+  await files();
   click(await until(() => byText('.tree-name', 'main.tex'), 'main.tex'));
   await until(() => /documentclass/.test(view().state.doc.toString()), 'the text');
   await rail('refs');
@@ -382,8 +400,7 @@ test('references: paste, check, fix, keep in the library, and cite from there', 
   await until(() => byText('.refs b', 'No library is linked'), 'the empty list');
   await tab('Library');
   await until(() => byText('.refs-row b', /A Lonely Paper on QCD/), 'the library');
-  click($('.modal header .icon-btn'));
-  await until(() => !$('.modal'), 'the window to close');
+  await files();
 
   // Typing in \cite{} offers the library too, and picking the entry puts it in the project.
   const at = view().state.doc.toString().indexOf('\\end{document}');
@@ -396,8 +413,7 @@ test('references: paste, check, fix, keep in the library, and cite from there', 
   await until(() => byText('.toast', /Added lonely to references\.bib/), 'the note');
   await rail('refs');
   await until(() => $$('.refs-row').find((r) => /Lonely Paper/.test(r.textContent)), 'the entry in the paper');
-  click($('.modal header .icon-btn'));
-  await until(() => !$('.modal'), 'the window to close');
+  await files();
 });
 
 test('share links and word count work', async () => {

@@ -5,7 +5,7 @@ import { bundleClient } from './ui-bundle.js';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One person's browser: the real app in jsdom, talking to a real server with its own cookie. */
-export function openPage(base: string, code: string, path = '/', cookie = '') {
+export function openPage(base: string, code: string, path = '/', cookie = '', setUp?: (w: any) => void) {
   const errors: string[] = [];
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
     url: base + path,
@@ -48,6 +48,7 @@ export function openPage(base: string, code: string, path = '/', cookie = '') {
     const msg = a.map(String).join(' ');
     if (!/pdf|worker|canvas|Not implemented/i.test(msg)) errors.push(msg);
   };
+  setUp?.(w);
   w.eval(code);
 
   function $(sel: string) {

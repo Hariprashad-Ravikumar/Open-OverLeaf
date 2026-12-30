@@ -1,27 +1,35 @@
-/* What opens beside the text: files, search, review and chat. */
+/* The column on the left: the contents of the paper, its files, and what opens in their place. */
+.left-column {
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  container: side / inline-size;
+}
+.left-column + .divider {
+  background: transparent;
+}
+.mode-write .left-column + .divider {
+  background: var(--line);
+}
 .panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 42px;
-  padding: 0 8px 0 14px;
+  min-height: 40px;
+  padding: 0 8px 0 16px;
   flex-shrink: 0;
-}
-.panel-head > .icon-btn {
-  flex-shrink: 0;
-}
-.side-pane {
-  container: side / inline-size;
-}
-@container side (max-width: 250px) {
-  .review-tabs .count {
-    display: none;
-  }
 }
 .panel-head h2 {
   margin: 0;
-  font-size: 13.5px;
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+.has-panel .panel-head {
+  padding-left: 8px;
 }
 .panel-actions {
   display: flex;
@@ -35,18 +43,171 @@
   padding: 34px 22px;
   font-size: 13px;
 }
+/* A heading that folds what is under it. */
+button.fold {
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  margin-left: -4px;
+  min-height: 28px;
+  font: inherit;
+  color: inherit;
+}
+button.fold:hover:not(:disabled) {
+  background: var(--hover);
+}
+button.fold::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid var(--ink-3);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+  opacity: 0;
+}
+button.fold[aria-expanded='false']::after {
+  transform: rotate(-45deg);
+  opacity: 1;
+}
+button.fold:hover::after,
+button.fold:focus-visible::after {
+  opacity: 1;
+}
+.column-lists {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+}
+.contents-box {
+  display: flex;
+  flex-direction: column;
+  min-height: 72px;
+  flex: 1 1 0;
+}
+.contents-box.folded {
+  flex: none;
+  min-height: 0;
+}
+.contents-body {
+  overflow: auto;
+  padding: 0 8px 16px;
+}
+.contents-none {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+/* Set as LaTeX sets a table of contents. */
+.toc-line {
+  display: flex;
+  align-items: last baseline;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  font: var(--serif-weight) 16px/1.3 var(--serif);
+  color: var(--ink);
+}
+.toc-line:hover:not(:disabled) {
+  background: var(--hover);
+}
+.toc-line.here {
+  font-weight: 700;
+}
+.toc-number {
+  align-self: first baseline;
+  min-width: 18px;
+  flex-shrink: 0;
+}
+.toc-title {
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.toc-title .katex {
+  font-size: 1em;
+}
+.toc-leader {
+  flex: 1;
+  min-width: 14px;
+  height: 0;
+  border-bottom: 1.5px dotted var(--ink-3);
+}
+.toc-page {
+  font-variant-numeric: tabular-nums;
+}
+.toc-line.depth1 {
+  padding-left: 32px;
+}
+.toc-line.depth1 .toc-number {
+  min-width: 26px;
+}
+.toc-line.depth2 {
+  padding-left: 64px;
+}
+.toc-line.depth3 {
+  padding-left: 84px;
+}
+.toc-line.depth0 + .toc-line.depth0,
+.toc-line:not(.depth0) + .toc-line.depth0 {
+  margin-top: 2px;
+}
+.toc-line:is(.figure, .table) {
+  font-style: italic;
+  color: var(--ink-2);
+}
+.toc-line.todo {
+  font: 450 13px/1.4 var(--sans);
+  color: var(--amber);
+}
+.column-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  flex-shrink: 0;
+}
+.column-tools button {
+  font-size: 13px;
+  font-weight: 450;
+  padding: 3px 7px;
+}
+.column-tools .icon {
+  color: var(--ink-3);
+}
+.column-tools .turning {
+  animation: spin 1.6s linear infinite;
+}
+.tool-count {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ------------------------------------------------------------------ files */
 .file-tree {
   flex: 1;
-  min-height: 120px;
+  min-height: 72px;
   display: flex;
   flex-direction: column;
+}
+.file-tree.folded {
+  flex: none;
+  min-height: 0;
 }
 .tree-body {
   flex: 1;
   overflow: auto;
-  padding: 0 6px 10px;
+  padding: 0 8px 10px;
 }
 .tree-body.drop,
 .tree-row.drop {
@@ -57,7 +218,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 28px;
   padding-right: 4px;
   border-radius: var(--r-s);
   cursor: pointer;
@@ -68,8 +229,7 @@
   background: var(--hover);
 }
 .tree-row.current {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  font-weight: 600;
 }
 .tree-row:focus-visible {
   outline-offset: -2px;
@@ -90,14 +250,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: 13px;
 }
 .main-badge {
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 450;
   color: var(--ink-3);
-}
-.tree-row.current .main-badge {
-  color: inherit;
 }
 .dirty-dot {
   width: 7px;
@@ -135,56 +293,6 @@
   font-size: 12.5px;
   padding: 12px 10px;
 }
-.outline {
-  border-top: 1px solid var(--line);
-  max-height: 46%;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-}
-.outline-body {
-  overflow: auto;
-  padding: 0 6px 10px;
-}
-.outline-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: none;
-  background: none;
-  padding: 4px 8px;
-  min-height: 28px;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border-radius: var(--r-s);
-}
-.outline-item:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
-}
-.outline-item.here {
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.outline-item.lvl1 {
-  padding-left: 8px;
-}
-.outline-item.lvl2 {
-  padding-left: 8px;
-}
-.outline-item.lvl3 {
-  padding-left: 22px;
-}
-.outline-item.lvl4 {
-  padding-left: 36px;
-}
-.outline-item.lvl5 {
-  padding-left: 50px;
-}
-
 /* ------------------------------------------------------------------ search in all files */
 .find-form {
   padding: 0 12px 8px;
@@ -231,7 +339,7 @@
   width: 100%;
   justify-content: flex-start;
   border: none;
-  background: var(--surface);
+  background: var(--canvas);
   min-height: 28px;
   padding: 3px 8px 3px 5px;
   font-size: 13px;
@@ -280,93 +388,12 @@ mark {
   border-radius: 2px;
 }
 
-/* ------------------------------------------------------------------ review */
-.review-tabs {
-  display: flex;
-  gap: 2px;
-  margin-left: -8px;
-  flex: 1;
-  min-width: 0;
-}
-.review-tabs button {
-  border: none;
-  background: none;
-  min-height: 28px;
-  padding: 3px 6px;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--ink-2);
-  border-radius: var(--r-s);
-}
-.review-tabs button:hover:not(:disabled) {
-  background: var(--hover);
-}
-.review-tabs button.active {
-  color: var(--ink);
-  background: var(--pressed);
-}
-.comment-filters {
-  display: flex;
-  gap: 14px;
-  padding: 2px 14px 4px;
-}
-.comment-filters label {
-  margin: 0;
-}
-.comment-list {
+/* ------------------------------------------------------------------ chat */
+.chat-list {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 4px 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.comment-thread {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px;
-  flex-shrink: 0;
-}
-.comment-thread.draft {
-  margin: 4px 10px;
-  border-color: var(--accent);
-}
-.comment-thread.resolved {
-  opacity: 0.72;
-}
-.comment-thread .row {
-  margin: 8px 0 0;
-}
-.quote-btn {
-  display: block;
-  width: 100%;
-  text-align: left;
-  white-space: normal;
-  border: none;
-  background: none;
-  padding: 0;
-  font-weight: 400;
-  min-height: 0;
-  border-radius: 4px;
-}
-.quote-btn:hover:not(:disabled) {
-  background: none;
-}
-blockquote {
-  margin: 0 0 8px;
-  padding: 1px 0 1px 9px;
-  border-left: 3px solid var(--comment-line);
-  color: var(--ink-2);
-  font-size: 12.5px;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow-wrap: anywhere;
-}
-.comment + .comment {
-  margin-top: 10px;
+  padding: 4px 14px 14px;
 }
 .comment-head {
   display: flex;
@@ -377,57 +404,10 @@ blockquote {
 .comment-head b {
   font-weight: 600;
 }
-.comment-head .icon-btn {
-  margin-left: auto;
-  opacity: 0;
-}
-.comment:hover .icon-btn,
-.comment-head .icon-btn:focus-visible {
-  opacity: 1;
-}
 .comment-body {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.change-text {
-  display: block;
-  margin-top: 7px;
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.change-text del {
-  background: var(--red-soft);
-  color: var(--red);
-  border-radius: 3px;
-  padding: 1px 3px;
-  margin-right: 4px;
-}
-.change-text ins {
-  background: var(--green-soft);
-  color: var(--green);
-  border-radius: 3px;
-  padding: 1px 3px;
-  text-decoration: none;
-}
-.review-all {
-  margin: 0;
-}
-.review-all button {
-  flex: 1;
-}
-.other-files {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-}
-.other-files p {
-  margin: 8px 0 2px;
-}
-
-/* ------------------------------------------------------------------ chat */
 .chat-msg + .chat-msg {
   margin-top: 8px;
 }
