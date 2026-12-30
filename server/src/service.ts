@@ -10,6 +10,7 @@ import { checkSubmission, latexDate, stripComments, type SubmissionReport } from
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
+import { COPY_NOTE } from '../../shared/linked.js';
 import { zipGuard } from '../../shared/zip.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
@@ -107,6 +108,7 @@ export class Workspace {
       stateDir: (id) => this.stateDir(id),
       onEdit: (projectId, userId) => this.noteEdit(projectId, userId),
       writesPaused: (id) => this.gitBusy.has(id),
+      locked: (id, rel) => this.copies(id).has(rel),
     });
     this.sandboxed = setupSandbox(config.dataDir, config.sandbox === 'off');
     this.folders = new FolderSync(config.syncDir, db, this);
@@ -444,7 +446,29 @@ export class Workspace {
     this.changed(projectId, user.id);
   }
 
+  /** The files that are copies from elsewhere, by project. Asked for with every keystroke, so it is remembered. */
+  private copiesOf = new Map<string, Set<string>>();
+  copies(projectId: string): Set<string> {
+    let set = this.copiesOf.get(projectId);
+    if (!set) {
+      const rows = this.db.prepare('SELECT path FROM file_sources WHERE project_id = ?').all(projectId) as unknown as { path: string }[];
+      this.copiesOf.set(projectId, (set = new Set(rows.map((r) => r.path))));
+    }
+    return set;
+  }
+
+  linksChanged(projectId: string) {
+    this.copiesOf.delete(projectId);
+    this.events.emit(projectId, { type: 'tree' });
+  }
+
+  /** What someone uploads by hand. A copy from elsewhere has to stop being one first. */
   upload(projectId: string, user: UserRow, rel: string, data: Buffer) {
+    if (this.copies(projectId).has(rel)) throw new HttpError(409, COPY_NOTE);
+    this.fill(projectId, user, rel, data);
+  }
+
+  fill(projectId: string, user: UserRow, rel: string, data: Buffer) {
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) throw new HttpError(409, 'A folder with that name exists');
     this.docs.flushProject(projectId, true);
@@ -472,6 +496,10 @@ export class Workspace {
     this.db
       .prepare("UPDATE comments SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
       .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
+    this.db
+      .prepare("UPDATE file_sources SET path = ? || substr(path, ?) WHERE project_id = ? AND (path = ? OR substr(path, 1, ?) = ? || '/')")
+      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom.length + 1, cFrom);
+    this.copiesOf.delete(projectId);
     this.changed(projectId, user.id);
     this.events.emit(projectId, { type: 'renamed', from: cFrom, to: cTo });
   }
@@ -482,6 +510,10 @@ export class Workspace {
     const clean = cleanRelPath(rel);
     this.docs.forget(projectId, clean);
     rmrf(abs);
+    this.db
+      .prepare("DELETE FROM file_sources WHERE project_id = ? AND (path = ? OR substr(path, 1, ?) = ? || '/')")
+      .run(projectId, clean, clean.length + 1, clean);
+    this.copiesOf.delete(projectId);
     this.changed(projectId, user.id);
   }
 
@@ -517,6 +549,7 @@ export class Workspace {
     await this.takeSnapshot(projectId, 'Before replacing in all files');
     // Everything is found before anything changes, so a search that takes too long changes nothing.
     const work = this.textFiles(projectId)
+      .filter((e) => !this.copies(projectId).has(e.path))
       .map(({ path: file }) => {
         const text = this.docs.readText(projectId, file) ?? '';
         return { file, text, edits: find(text, replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! })) };

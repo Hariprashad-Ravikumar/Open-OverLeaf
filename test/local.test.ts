@@ -403,3 +403,29 @@ test('everything from Overleaf comes in here too, one project after another', as
   const info = await s.call('GET', `/api/projects/${run.items[1].id}`);
   assert.deepEqual([info.mainFile, info.compiler], ['paper.tex', 'xelatex']);
 });
+
+test('a file from another project here is a copy that can be fetched again', async () => {
+  const s = await start();
+  const paper = await make(s, 'blank');
+  const shared = await make(s, 'blank');
+  const from = shared.split('/').pop();
+  await s.call('PUT', `${shared}/upload?path=all.bib`, strToU8('@book{one}'));
+  const [link] = await s.call('POST', `${paper}/links`, { kind: 'project', project: from, file: 'all.bib', path: 'refs/all.bib' });
+  assert.equal(link.label, 'Paper & co, all.bib');
+  assert.equal(await text(s, paper, 'refs/all.bib'), '@book{one}');
+  await new Promise((r) => setTimeout(r, 5));
+  await s.call('PUT', `${shared}/upload?path=all.bib`, strToU8('@book{two}'));
+  assert.equal((await s.call('GET', `${paper}/links`))[0].newer, true);
+  await s.call('POST', `${paper}/links/${link.id}/refresh`);
+  assert.equal(await text(s, paper, 'refs/all.bib'), '@book{two}');
+  await assert.rejects(s.call('PUT', `${paper}/upload?path=refs/all.bib`, strToU8('mine')), /copy/);
+  await s.call('POST', `${paper}/rename`, { from: 'refs', to: 'lit' });
+  const again = await start(s.store);
+  assert.equal((await again.call('GET', `${paper}/links`))[0].path, 'lit/all.bib');
+  await again.call('DELETE', shared);
+  await assert.rejects(again.call('POST', `${paper}/links/${link.id}/refresh`), /no longer in this browser/);
+  assert.equal(await text(again, paper, 'lit/all.bib'), '@book{two}');
+  assert.deepEqual(await again.call('DELETE', `${paper}/links/${link.id}`), []);
+  await again.call('PUT', `${paper}/upload?path=lit/all.bib`, strToU8('mine'));
+  await assert.rejects(again.call('POST', `${paper}/links`, { kind: 'url', url: 'https://example.org/a', path: 'a' }), /server/);
+});

@@ -27,6 +27,7 @@ import { CommentsPanel } from './CommentsPanel';
 import { ExplainDialog } from './ExplainDialog';
 import { FileTree } from './FileTree';
 import { FormatBar, INSERTS } from './FormatBar';
+import { LinkedBar, useLinks } from './LinkedFiles';
 import { HistoryView } from './HistoryView';
 import { Palette, type Command } from './Palette';
 import { PdfPane } from './PdfPane';
@@ -120,6 +121,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const meRef = useRef<string | undefined>(undefined);
   meRef.current = project?.me.id;
   const fileEntry = tree.find((e) => e.path === file);
+  const links = useLinks(projectId, treeVersion, tree);
+  /** The open file is a copy from elsewhere, so it is not edited here. */
+  const copied = links.at(file);
 
   // ------------------------------------------------------------ loading
   const loadProject = useCallback(async () => {
@@ -788,6 +792,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             mainFile={project.mainFile}
             readOnly={locked}
             dirtyPaths={dirty}
+            links={links}
             onOpen={(p) => goTo(p)}
             onSetMain={async (p) => {
               await patch(`/api/projects/${projectId}`, { mainFile: p }).catch(toastError);
@@ -891,7 +896,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           }
         />
       )}
-      {fileEntry?.text && !readOnly && (
+      {fileEntry && copied && <LinkedBar link={copied} links={links} readOnly={locked} />}
+      {fileEntry?.text && !readOnly && !copied && (
         <FormatBar
           tex={isTex}
           visual={visual}
@@ -937,7 +943,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             ref={editor}
             projectId={projectId}
             path={file}
-            readOnly={readOnly}
+            readOnly={readOnly || !!copied}
             user={{ id: project.me.id, name: project.me.name, color: project.me.color }}
             tracking={tracking}
             colorOf={(id) => members.find((m) => m.id === id)?.color ?? '#64748b'}
@@ -1240,6 +1246,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         />
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
+      {links.dialog}
       {dialog === 'submit' && <SubmitDialog projectId={projectId} onOpen={(f, l) => (setDialog(null), goTo(f, l))} onClose={() => setDialog(null)} />}
       {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}
       {assist && (

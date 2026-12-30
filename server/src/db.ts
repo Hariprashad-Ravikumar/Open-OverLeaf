@@ -128,6 +128,17 @@ CREATE TABLE IF NOT EXISTS ref_sources (
   last_error TEXT,
   count INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS file_sources (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  config TEXT NOT NULL,
+  last_at INTEGER,
+  last_error TEXT,
+  UNIQUE (project_id, path)
+);
 CREATE TABLE IF NOT EXISTS project_tags (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

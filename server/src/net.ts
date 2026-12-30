@@ -41,17 +41,22 @@ export interface FetchOptions {
   /** Let the address be on this machine or the local network. */
   allowPrivate?: boolean;
   maxBytes?: number;
+  timeoutMs?: number;
+}
+
+export interface Fetched {
+  status: number;
+  data: Buffer;
+  /** The same as text. */
+  readonly body: string;
+  headers: http.IncomingHttpHeaders;
 }
 
 /**
  * Downloads a web address that a user typed. Unless allowed, it refuses to connect to this
  * machine or the local network, checked on the address actually connected to, on every redirect.
  */
-export async function fetchPublic(
-  input: string,
-  opts: FetchOptions = {},
-  hops = 0,
-): Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }> {
+export async function fetchPublic(input: string, opts: FetchOptions = {}, hops = 0): Promise<Fetched> {
   let url: URL;
   try {
     url = new URL(input);
@@ -71,19 +76,33 @@ export async function fetchPublic(
       else cb(null, all[0].address, all[0].family);
     });
   };
-  const res = await new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+  const res = await new Promise<Fetched>((resolve, reject) => {
     const mod = url.protocol === 'https:' ? https : http;
-    const req = mod.get(url, { headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers }, lookup, signal: AbortSignal.timeout(25_000) }, (r) => {
-      const parts: Buffer[] = [];
-      let size = 0;
-      r.on('data', (d: Buffer) => {
-        size += d.length;
-        if (size > (opts.maxBytes ?? 20 * 1024 * 1024)) req.destroy(new Error('That file is too large'));
-        else parts.push(d);
-      });
-      r.on('end', () => resolve({ status: r.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8'), headers: r.headers }));
-      r.on('error', reject);
-    });
+    const req = mod.get(
+      url,
+      { headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers }, lookup, signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000) },
+      (r) => {
+        const parts: Buffer[] = [];
+        let size = 0;
+        r.on('data', (d: Buffer) => {
+          size += d.length;
+          if (size > (opts.maxBytes ?? 20 * 1024 * 1024)) req.destroy(new Error('That file is too large'));
+          else parts.push(d);
+        });
+        r.on('end', () => {
+          const data = Buffer.concat(parts);
+          resolve({
+            status: r.statusCode ?? 0,
+            data,
+            get body() {
+              return data.toString('utf8');
+            },
+            headers: r.headers,
+          });
+        });
+        r.on('error', reject);
+      },
+    );
     req.on('error', (e) => reject(e.name === 'TimeoutError' || e.name === 'AbortError' ? new Error(`${host} took too long to answer`) : e));
   });
   if (res.status >= 300 && res.status < 400 && res.headers.location) {

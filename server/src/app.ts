@@ -17,6 +17,7 @@ import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { References } from './refs.js';
+import { LinkedFiles } from './linked.js';
 import { Assistant, type AiTask } from './ai.js';
 
 import { colorFor } from './events.js';
@@ -86,6 +87,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.use('/mcp', mcpRouter(config, db, core, auth, VERSION));
   app.use(auth.middleware);
   const refs = new References(config, db, core);
+  const linked = new LinkedFiles(config, db, core);
   const assistant = new Assistant(config, db, core.secrets);
 
   // Every state-changing API call must carry this header. Browsers will not add it to
@@ -673,6 +675,25 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.delete(
     '/refs/:refId',
     h((req) => (write(req), refs.unlink(pid(req), String(req.params.refId)), refs.list(pid(req)))),
+  );
+
+  // ---------------- files from elsewhere
+  P.get(
+    '/links',
+    h((req) => (read(req), linked.list(pid(req), req.user!))),
+  );
+  P.post(
+    '/links',
+    json,
+    h((req) => (write(req), linked.add(pid(req), req.user!, req.body ?? {}))),
+  );
+  P.post(
+    '/links/:linkId/refresh',
+    h((req) => (write(req), linked.refresh(pid(req), req.user!, String(req.params.linkId)))),
+  );
+  P.delete(
+    '/links/:linkId',
+    h((req) => (write(req), linked.unlink(pid(req), req.user!, String(req.params.linkId)))),
   );
 
   // ---------------- folder sync and writing help

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, del, post, type TreeEntry } from '../api';
 import { askFirst, Icon, Menu, toast, toastError } from '../components/ui';
+import { LinkMark, type Links } from './LinkedFiles';
 
 interface Node {
   name: string;
@@ -53,6 +54,8 @@ interface Props {
   onOpen: (path: string) => void;
   onSetMain: (path: string) => void;
   dirtyPaths?: Set<string>;
+  /** Files that are copies from elsewhere. */
+  links?: Links;
 }
 
 export async function uploadFiles(projectId: string, folder: string, files: FileList | File[], tree: TreeEntry[]) {
@@ -99,7 +102,7 @@ function NameInput({ initial, onDone }: { initial: string; onDone: (v: string) =
   );
 }
 
-export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen, onSetMain, dirtyPaths }: Props) {
+export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen, onSetMain, dirtyPaths, links }: Props) {
   const nodes = useMemo(() => build(tree), [tree]);
   const [open, setOpen] = useState<Set<string>>(() => {
     const s = new Set<string>();
@@ -243,6 +246,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
     list.map((n) => {
       const isOpen = open.has(n.path);
       const isCurrent = n.path === current;
+      const link = links?.at(n.path);
       return (
         <div key={n.path}>
           <div
@@ -282,6 +286,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
                 main
               </span>
             )}
+            {link && links && <LinkMark link={link} links={links} readOnly={readOnly} />}
             {dirtyPaths?.has(n.path) && <span className="dirty-dot" title="Changed since the last sync" />}
             {!readOnly && renaming !== n.path && (
               <span className="row-menu" onClick={(e) => e.stopPropagation()}>
@@ -304,11 +309,14 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
                             New folder here
                           </button>
                           <button onClick={() => (close(), (uploadFolder.current = n.path), uploadInput.current?.click())}>Upload here</button>
+                          {links && <button onClick={() => (close(), links.add(n.path))}>Add from elsewhere</button>}
                         </>
                       )}
                       {n.type === 'file' && /\.(tex|ltx)$/.test(n.name) && n.path !== mainFile && (
                         <button onClick={() => (close(), onSetMain(n.path))}>Set as main document</button>
                       )}
+                      {link?.mine && <button onClick={() => (close(), void links!.refresh(link))}>Refresh</button>}
+                      {link && <button onClick={() => (close(), void links!.unlink(link))}>Make it a normal file</button>}
                       <button onClick={() => (close(), setRenaming(n.path))}>Rename</button>
                       {n.type === 'file' && (
                         <a href={`/api/projects/${projectId}/raw?path=${encodeURIComponent(n.path)}&download=1`} onClick={close}>
@@ -363,6 +371,11 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
             >
               <Icon name="upload" />
             </button>
+            {links && (
+              <button className="icon-btn" title="Add a file from elsewhere" aria-label="Add a file from elsewhere" onClick={() => links.add()}>
+                <Icon name="link" />
+              </button>
+            )}
           </div>
         )}
       </div>

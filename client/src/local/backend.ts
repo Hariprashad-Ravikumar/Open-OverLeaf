@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { HttpError } from '../../../shared/errors';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
+import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
 import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
@@ -82,8 +83,18 @@ interface Build {
   aux: Files;
   read: string[];
 }
+/** A file copied from another project here. */
+interface Copied {
+  id: string;
+  path: string;
+  project: string;
+  file: string;
+  lastAt: number;
+  error: string | null;
+}
 interface Open {
   meta: Meta;
+  links: Copied[];
   files: Map<string, Entry>;
   docs: Map<string, Y.Doc>;
   comments: Comment[];
@@ -232,7 +243,7 @@ export class Backend {
         } catch (e) {
           // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
           const small = (k: string, v: unknown) =>
-            v === undefined || /^(project|doc|comments|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
+            v === undefined || /^(project|doc|comments|links|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
           const list = Object.entries(changes);
           const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
           const lost: Record<string, unknown> = {};
@@ -311,16 +322,18 @@ export class Backend {
 
   private async load(id: string): Promise<Open> {
     const cut = `file/${id}/`.length;
-    const [files, comments, build] = await Promise.all([
+    const [files, comments, build, links] = await Promise.all([
       this.store.list<Entry>(`file/${id}/`),
       this.store.get<Comment[]>(`comments/${id}`),
       this.store.get<Build>(`build/${id}`),
+      this.store.get<Copied[]>(`links/${id}`),
     ]);
     return {
       meta: this.meta(id),
       files: new Map(files.map(([k, v]) => [k.slice(cut), v])),
       docs: new Map(),
       comments: comments ?? [],
+      links: links ?? [],
       build: build ?? null,
       part: null,
       sync: null,
@@ -392,6 +405,7 @@ export class Backend {
       [`project/${id}`]: undefined,
       [`thumb/${id}`]: undefined,
       [`comments/${id}`]: undefined,
+      [`links/${id}`]: undefined,
       [`build/${id}`]: undefined,
     };
     for (const kind of ['file', 'doc', 'version', 'blob']) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
@@ -463,8 +477,63 @@ export class Backend {
       changes[`doc/${p.meta.id}/${f}`] = undefined;
     }
     if (!Object.keys(changes).length) throw new HttpError(404, 'File not found');
+    if (p.links.some((l) => changes[`file/${p.meta.id}/${l.path}`] === undefined && !p.files.has(l.path))) {
+      p.links = p.links.filter((l) => p.files.has(l.path));
+      changes[`links/${p.meta.id}`] = p.links;
+    }
     this.touch(p);
     await this.save(changes);
+  }
+
+  // ---------------------------------------------------------------- files from other projects
+  private async linkList(p: Open): Promise<LinkedFile[]> {
+    const out: LinkedFile[] = [];
+    for (const l of [...p.links].sort((a, b) => a.path.localeCompare(b.path))) {
+      const from = this.metas.has(l.project) ? await this.project(l.project) : null;
+      const label = from ? `${from.meta.name}, ${l.file}` : 'a project that is gone';
+      const newer = (from?.files.get(l.file)?.mtime ?? 0) > l.lastAt;
+      out.push({ id: l.id, path: l.path, kind: 'project', label, lastAt: l.lastAt, error: l.error, newer, mine: true });
+    }
+    return out;
+  }
+
+  /** Copies the file again. A project can only be read when it is still in this browser. */
+  private async fetchCopy(p: Open, l: Copied) {
+    if (!this.metas.has(l.project)) throw new HttpError(404, 'The project this file comes from is no longer in this browser');
+    const from = await this.project(l.project);
+    const f = from.files.get(l.file);
+    if (!f) throw new HttpError(404, `${l.file} is no longer in ${from.meta.name}`);
+    l.lastAt = Date.now();
+    l.error = null;
+    await this.put(p, l.path, f.data);
+  }
+
+  private async links(p: Open, method: string, rest: string, json: Record<string, unknown>): Promise<LinkedFile[]> {
+    const id = p.meta.id;
+    const [, linkId, again] = /^\/links\/(\w+)(\/refresh)?$/.exec(rest) ?? [];
+    const l = p.links.find((x) => x.id === linkId);
+    if (method === 'POST' && !linkId) {
+      if (json.kind !== 'project') throw new HttpError(400, 'Files from a web address need an Open-OverLeaf server');
+      const next: Copied = { id: newId(), path: cleanRelPath(json.path), project: String(json.project), file: cleanRelPath(json.file), lastAt: 0, error: null };
+      if (next.project === id) throw new HttpError(400, 'That file is already in this project');
+      if (this.exists(p, next.path)) throw new HttpError(409, `There is already something called ${next.path} in this project. Choose another name.`);
+      await this.fetchCopy(p, next);
+      p.links.push(next);
+    } else if (linkId && !l) throw new HttpError(404, 'That file is no longer linked');
+    else if (l && again) {
+      await this.snapshot(p, `Before fetching ${l.path} again`);
+      try {
+        await this.fetchCopy(p, l);
+      } catch (e) {
+        l.error = (e as Error).message;
+        throw e;
+      }
+    } else if (l && method === 'DELETE') p.links = p.links.filter((x) => x !== l);
+    if (method !== 'GET') {
+      await this.save({ [`links/${id}`]: p.links });
+      this.emit(id, { type: 'tree' });
+    }
+    return this.linkList(p);
   }
 
   private async rename(p: Open, from: string, to: string) {
@@ -493,8 +562,9 @@ export class Backend {
     }
     p.meta.main = moved(p.meta.main);
     for (const c of p.comments) c.file = moved(c.file);
+    for (const l of p.links) l.path = moved(l.path);
     this.touch(p);
-    await this.save({ ...changes, [`comments/${id}`]: p.comments });
+    await this.save({ ...changes, [`comments/${id}`]: p.comments, [`links/${id}`]: p.links });
     this.emit(id, { type: 'tree' });
     this.emit(id, { type: 'renamed', from, to });
   }
@@ -894,6 +964,7 @@ export class Backend {
       this.emit(id, { type: 'comments' });
       return { ok: true };
     }
+    if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
     switch (`${method} ${rest}`) {
       case 'GET ': {
         const info: ProjectInfo = {
@@ -951,6 +1022,7 @@ export class Backend {
       case 'PUT /upload': {
         const rel = cleanRelPath(q.get('path'));
         if (!p.files.has(rel) && this.exists(p, rel)) throw new HttpError(409, 'A folder with that name exists');
+        if (p.links.some((l) => l.path === rel)) throw new HttpError(409, COPY_NOTE);
         const data = body instanceof Uint8Array ? body : new Uint8Array();
         if (q.get('keep')) await this.snapshot(p, `Before replacing ${rel}`);
         await this.put(p, rel, isTextPath(rel) ? asText(data) : data);
@@ -1018,7 +1090,7 @@ export class Backend {
         if (re) await this.snapshot(p, 'Before replacing in all files');
         if (re)
           for (const f of list) {
-            if (!isTextPath(f.path) || f.size > 5_000_000) continue;
+            if (!isTextPath(f.path) || f.size > 5_000_000 || p.links.some((l) => l.path === f.path)) continue;
             const edits = matches(re, read(f.path) ?? '', String(json.replacement ?? '').slice(0, 10_000), !!json.regex).map((h) => ({
               from: h.from,
               to: h.to,
