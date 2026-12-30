@@ -29,8 +29,8 @@ export interface TextServer {
   /** Finds the document of a file. `doc` is what it was before, in case the file has another name now. */
   find(projectId: string, path: string, doc?: string): Promise<{ docId: string; path: string; suggest?: boolean }>;
   link(projectId: string, docId: string, ydoc: Y.Doc): DocLink;
-  /** False when this person has no access to the project any more, or it is deleted. */
-  mayOpen(projectId: string): Promise<boolean>;
+  /** The projects that this person can open. */
+  mine(): Promise<string[]>;
 }
 
 export interface Ears {
@@ -421,8 +421,10 @@ export class Texts {
   }
   /** A file is not there any more. When the whole project isn't, nothing of it stays here. */
   async lost(projectId: string, docId: string, path: string) {
-    if (await this.server.mayOpen(projectId)) await this.strand(projectId, docId, path);
-    else await this.forget(projectId);
+    // Without an answer nothing is deleted.
+    const mine = await this.server.mine().catch(() => null);
+    if (mine && !mine.includes(projectId)) await this.forget(projectId);
+    else await this.strand(projectId, docId, path);
   }
 
   /** Files with text that the server doesn't have, whether or not they are open. */
@@ -436,8 +438,12 @@ export class Texts {
     return [...found.values()];
   }
 
-  /** Sends what an earlier visit left behind. */
+  /** Sends what an earlier visit left behind, and clears projects that this person lost since. */
   async sendWaiting() {
+    const start = `${this.who.user.id}/`;
+    const here = new Set((await this.store.keys(start).catch(() => [])).map((k) => k.slice(start.length).split('/')[0]));
+    const mine = here.size ? await this.server.mine().catch(() => null) : null;
+    if (mine) for (const id of here) if (!mine.includes(id)) await this.forget(id);
     for (const { projectId, docId } of await this.waiting()) {
       if (this.open_.has(`${projectId}/${docId}`)) continue;
       const path = (await this.read(projectId, docId)).base?.path;

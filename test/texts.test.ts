@@ -45,7 +45,10 @@ function fakeServer() {
       if (!ids.has(at)) throw new ApiError('No such file', 404);
       return { docId: ids.get(at)!, path: at, suggest: s.suggestOnly };
     },
-    mayOpen: async () => s.access,
+    mine: async () => {
+      if (!s.up) throw new ApiError('no connection', 0);
+      return s.access ? ['p', 'q'] : ['q'];
+    },
     link(_p: string, docId: string, ydoc: Y.Doc) {
       const heard: Record<string, ((e: any) => void)[]> = {};
       const once: (() => void)[] = [];
@@ -304,6 +307,23 @@ test('signing out or losing access leaves nothing on the device', async () => {
   await all.forget();
   await sleep(50);
   assert.equal((await store.keys('')).length, 0);
+});
+
+test('a project that was lost while nobody was here is cleared on the next visit, and only then', async () => {
+  const s = fakeServer();
+  s.put('main.tex', 'd1', 'One.');
+  const store = memoryStore();
+  const all = texts(s, store);
+  for (const p of ['p', 'q']) (await all.open(p, 'main.tex')).leave();
+  await waitFor(async () => (await store.keys('')).filter((k) => k.includes('/s/')).length === 2);
+  s.access = false;
+  s.up = false;
+  await texts(s, store).sendWaiting();
+  assert.ok((await store.keys('ada/p/')).length, 'without an answer nothing is deleted');
+  s.up = true;
+  await texts(s, store).sendWaiting();
+  assert.equal((await store.keys('ada/p/')).length, 0);
+  assert.ok((await store.keys('ada/q/')).length);
 });
 
 test('without a database the tab has to stay open', async () => {

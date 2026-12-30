@@ -1,4 +1,4 @@
-import { ApiError, get, type User } from './api';
+import { get, type User } from './api';
 import { askFirst } from './components/ui';
 import { live } from './live';
 import { memoryStore, openStore, type Store } from './local/store';
@@ -7,11 +7,7 @@ import { Texts, type TextServer } from './texts';
 const server: TextServer = {
   find: (projectId, path, doc) => get(`/api/projects/${projectId}/doc?path=${encodeURIComponent(path)}${doc ? `&doc=${encodeURIComponent(doc)}` : ''}`),
   link: (projectId, docId, ydoc) => live.doc(projectId, docId, ydoc),
-  mayOpen: (projectId) =>
-    get(`/api/projects/${projectId}`).then(
-      () => true,
-      (e) => ![403, 404].includes((e as ApiError).status),
-    ),
+  mine: async () => (await get<{ id: string }[]>('/api/projects')).map((p) => p.id),
 };
 
 /** Saves text as a file on this device. */
