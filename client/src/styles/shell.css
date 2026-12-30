@@ -307,13 +307,14 @@
 }
 
 /* ------------------------------------------------------------------ focus */
-.leave-focus {
+button.leave-focus {
   position: absolute;
   bottom: 12px;
   right: 24px;
   background: var(--surface);
   z-index: 8;
-  color: var(--ink-3);
+  color: var(--ink-2);
+  border-color: var(--line);
 }
 .ed[class*='focus-'] .ed-body {
   border-top: none;
@@ -472,7 +473,9 @@
   /* The bar can scroll sideways. How edits are made stays in sight. */
   position: sticky;
   right: 0;
-  box-shadow: 8px 0 0 var(--surface);
+  box-shadow:
+    8px 0 0 var(--surface),
+    -8px 0 8px var(--surface);
 }
 .mode-select:hover:not(:disabled) {
   background-color: var(--surface-2);

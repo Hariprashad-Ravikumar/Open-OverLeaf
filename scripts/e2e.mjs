@@ -155,7 +155,7 @@ try {
   await check('typing while offline and through a server restart is kept', async () => {
     server.kill('SIGTERM');
     await new Promise((r) => server.on('exit', r));
-    await ada.locator('.banner', { hasText: 'Reconnecting' }).waitFor();
+    await ada.locator('.banner', { hasText: 'No connection to the server' }).waitFor();
     await ada.select('\\end{document}', true);
     await ada.keyboard.type('Written offline by Ada. ');
     await emmy.select('\\end{document}', true);
