@@ -613,11 +613,11 @@ export class Workspace {
     if (p.main_file === cFrom) this.setMainFile(projectId, cTo);
     else if (p.main_file.startsWith(cFrom + '/')) this.setMainFile(projectId, cTo + p.main_file.slice(cFrom.length));
     this.db
-      .prepare("UPDATE comments SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
-      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
+      .prepare("UPDATE comments SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR substr(file, 1, ?) = ? || '/')")
+      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom.length + 1, cFrom);
     this.db
-      .prepare("UPDATE waiting SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
-      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
+      .prepare("UPDATE waiting SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR substr(file, 1, ?) = ? || '/')")
+      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom.length + 1, cFrom);
     this.facts.renamed(projectId, cFrom, cTo);
     this.db
       .prepare("UPDATE file_sources SET path = ? || substr(path, ?) WHERE project_id = ? AND (path = ? OR substr(path, 1, ?) = ? || '/')")

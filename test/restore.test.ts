@@ -77,3 +77,47 @@ test('suggestions left over from a file that is gone are not counted, and a new 
   await ada.call('PUT', P(id, '/upload?path=a.tex'), 'One 2.\n', true);
   assert.deepEqual(listChanges((await join(ada, id, 'a.tex')).doc), []);
 });
+
+test('renaming a folder takes along what is in it, and nothing of a folder with a similar name', async () => {
+  const files = ['ch_1/a.tex', 'chx1/a.tex', 'CH_1/a.tex', 'Fig/a.tex', 'fig/a.tex'];
+  const id = await project(Object.fromEntries(files.map((f) => [f, `In ${f}\n`])));
+  await ada.call('POST', '/api/admin/users', { username: 'bob', name: 'Bob', password: 'correct horse' });
+  const bob = await signedIn(srv.base, 'bob', false);
+  await ada.call('POST', P(id, '/members'), { username: 'bob', role: 'editor' });
+  for (const file of files) {
+    const { note } = await ada.call('POST', P(id, '/notes'), { file, line: 1, body: file });
+    await bob.call('POST', P(id, '/comments'), { threadId: note.id, body: file });
+  }
+  await ada.call('POST', P(id, '/rename'), { from: 'ch_1', to: 'intro' });
+  await ada.call('POST', P(id, '/rename'), { from: 'Fig', to: 'pics' });
+  const want = { 'ch_1/a.tex': 'intro/a.tex', 'chx1/a.tex': 'chx1/a.tex', 'CH_1/a.tex': 'CH_1/a.tex', 'Fig/a.tex': 'pics/a.tex', 'fig/a.tex': 'fig/a.tex' };
+  assert.deepEqual(Object.fromEntries((await ada.call('GET', P(id, '/comments'))).map((c: any) => [c.body, c.file])), want);
+  const waiting = srv.db.prepare('SELECT text, file FROM waiting WHERE project_id = ? AND file IS NOT NULL').all(id) as { text: string; file: string }[];
+  assert.equal(waiting.length, files.length);
+  for (const w of waiting) assert.equal(w.file, want[w.text as keyof typeof want], w.text);
+});
+
+test('a file that someone linked stays linked when their account is deleted', async () => {
+  const id = await project();
+  const other = await project({ 'a.bib': '@book{one}\n' });
+  await ada.call('POST', '/api/admin/users', { username: 'cleo', name: 'Cleo', password: 'correct horse' });
+  const cleo = await signedIn(srv.base, 'cleo', false);
+  for (const p of [id, other]) await ada.call('POST', P(p, '/members'), { username: 'cleo', role: 'editor' });
+  const own = (await cleo.call('POST', '/api/projects', { name: 'Hers' })).id;
+  await cleo.call('POST', P(id, '/links'), { kind: 'project', project: other, file: 'a.bib', path: 'a.bib' });
+  await cleo.call('POST', P(id, '/links'), { kind: 'project', project: own, file: 'main.tex', path: 'copy.tex' });
+  const { user } = await cleo.call('GET', '/api/me');
+  await ada.call('DELETE', `/api/admin/users/${user.id}`);
+  let links = await ada.call('GET', P(id, '/links'));
+  assert.deepEqual(
+    links.map((l: any) => l.path),
+    ['a.bib', 'copy.tex'],
+  );
+  await ada.call('PUT', P(other, '/upload?path=a.bib'), '@book{two}\n', true);
+  links = await ada.call('POST', P(id, `/links/${links[0].id}/refresh`));
+  assert.equal(disk(srv.dataDir, id).read('a.bib'), '@book{two}\n');
+  // What came from a project that is gone can be made a normal file.
+  await assert.rejects(ada.call('PUT', P(id, '/upload?path=copy.tex'), 'mine', true), /409/);
+  await ada.call('DELETE', P(id, `/links/${links[1].id}`));
+  await ada.call('PUT', P(id, '/upload?path=copy.tex'), 'mine', true);
+});

@@ -159,6 +159,10 @@ CREATE TABLE IF NOT EXISTS file_sources (
   last_error TEXT,
   UNIQUE (project_id, path)
 );
+-- A linked file belongs to the project. When the account of whoever linked it goes, the owner of the project has it.
+CREATE TRIGGER IF NOT EXISTS keep_file_links BEFORE DELETE ON users BEGIN
+  UPDATE file_sources SET user_id = (SELECT owner_id FROM projects WHERE id = project_id) WHERE user_id = OLD.id;
+END;
 CREATE TABLE IF NOT EXISTS reply_points (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
