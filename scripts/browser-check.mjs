@@ -204,6 +204,10 @@ await step('it works without a connection', async () => {
   await page.locator('.cm-prose', { hasText: 'allow' }).waitFor({ timeout: 30_000 });
 });
 await step('typing in a thesis of 60,000 words is as smooth as without the checker', async () => {
+  // A PDF of a hundred pages that comes in between would drown what is measured here.
+  await page.evaluate(() => localStorage.setItem('ool.autoCompile', 'false'));
+  await page.reload();
+  await page.waitForFunction(() => window.__oolView?.state.doc.toString().includes('Offline.'));
   const main = await page.evaluate(() => window.__oolView.state.doc.toString());
   await page.evaluate(() => {
     const words = 'The \\emph{signal} of an $n$-body system was measured in the second run, and we compare it with theory in the last part of the paper. ';
@@ -212,14 +216,16 @@ await step('typing in a thesis of 60,000 words is as smooth as without the check
     const at = v.state.doc.toString().indexOf('\\section{');
     v.dispatch({ changes: { from: at, insert: `Typed here.\n\n${body}` }, selection: { anchor: at } });
   });
-  await page.getByText(/^\d+ to look at$/).waitFor({ timeout: 180_000 });
-  await page.waitForTimeout(3000);
+  await page.locator('[data-rail=writing]').click();
+  await page.locator('.writing-scope', { hasText: /\d+ to look at/ }).waitFor({ timeout: 180_000 });
+  await page.waitForTimeout(4000);
   await picture('writing-thesis');
   const on = await pauses();
   await page.locator('.panel-head button', { hasText: 'Turn off' }).click();
   await page.waitForTimeout(3000);
   const off = await pauses();
   console.log(`     longest pause with the checker ${on.typing} ms while typing and ${on.after} ms after it, without it ${off.typing} and ${off.after} ms`);
+  assert.ok(on.typing <= off.typing + 50 && on.after <= off.after + 50, 'the checker holds the page up');
   await page.evaluate((text) => {
     const v = window.__oolView;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
