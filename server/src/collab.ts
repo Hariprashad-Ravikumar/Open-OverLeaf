@@ -131,7 +131,13 @@ class SharedDoc {
       }
     }
     this.suggestions = now;
-    if (fresh.size || now.size !== known.size) this.manager.hooks.onSuggestions(this.projectId, this.relPath, count, fresh);
+    if (!fresh.size && now.size === known.size) return;
+    try {
+      this.manager.hooks.onSuggestions(this.projectId, this.relPath, count, fresh);
+    } catch (e) {
+      // This runs on a timer, and a line missing from a list is no reason to stop the server.
+      console.error('[waiting]', e);
+    }
   }
 
   /** Applies a reviewer's update if, leaving their own suggestions aside, the document stays the same. */

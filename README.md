@@ -244,7 +244,7 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 ### Writing with a co-author
 
 - **On the same Open-OverLeaf server:** share the project. You edit together live.
-- **Without an account:** under Share, make a view or suggest link and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account and keeps their comments.
+- **Without an account:** under Share, make a view or suggest link and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account, or gets one from the admin if sign-up is closed, and keeps their comments.
 - **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
 - **On different servers:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
 

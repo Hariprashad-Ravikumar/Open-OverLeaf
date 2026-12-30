@@ -134,9 +134,8 @@
   font-size: 13.5px;
 }
 .mention-list li > span:not(.avatar) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* A cut name could lose the part that says it is a guest. */
+  overflow-wrap: anywhere;
 }
 .mention-list li[aria-selected='true'],
 .mention-list li:hover {

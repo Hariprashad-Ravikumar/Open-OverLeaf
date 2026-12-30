@@ -409,7 +409,7 @@ export function Menu({
 export function Avatar({ name, color, size = 26, title }: { name: string; color: string; size?: number; title?: string }) {
   const initials = name
     .split(/\s+/)
-    .filter(Boolean)
+    .filter((w) => /^[\p{L}\p{N}]/u.test(w))
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join('');

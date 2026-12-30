@@ -244,6 +244,7 @@ test('a guest can not put another name on a cursor or a suggestion', async () =>
   assert.equal(shown.user.name, 'Mallory (guest)');
   b.doc.transact(() => applyTracked(b.doc, [{ from: 0, to: 0, insert: 'fine ' }], { id: g.id, name: 'Mallory (guest)' }));
   await waitFor(() => a.text.toString().startsWith('fine '));
+  assert.ok((await ada.call('GET', url('/history'))).some((h: any) => /Mallory \(guest\)/.test(`${h.author} ${h.message}`)));
   b.doc.transact(() => applyTracked(b.doc, [{ from: 20, to: 20, insert: 'fake ' }], { id: g.id, name: 'ADA' }));
   await waitFor(() => b.closed.includes(4410));
   assert.ok(!a.text.toString().includes('fake '));
