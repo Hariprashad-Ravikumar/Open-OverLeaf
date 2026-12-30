@@ -123,6 +123,7 @@ test('a missing package gets an install hint and shell escape is off', async () 
   const e = r.entries.find((x: any) => /doesnotexist\.sty/.test(x.message));
   assert.ok(e, JSON.stringify(r.entries));
   assert.match(e.hint, /doesnotexist\.sty\. Upload it/);
+  assert.deepEqual([e.file, e.line], ['main.tex', 2], 'where it is loaded, and not where TeX noticed');
   const tree = await c.call('GET', `/api/projects/${xid}/tree`);
   assert.ok(!tree.some((f: any) => f.path === 'pwned'));
 });

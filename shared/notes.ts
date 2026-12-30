@@ -1,6 +1,24 @@
-import { flowOf, indexOf, locate, macrosIn, offsetOf, readable, spotOf, wordsAt, foldText, type Facts, type Flow, type Index } from './pagetext.js';
+import {
+  finish,
+  flowing,
+  flowOf,
+  indexing,
+  indexOf,
+  Lines,
+  locate,
+  macrosIn,
+  offsetOf,
+  readable,
+  spotOf,
+  waysOf,
+  wordsAt,
+  foldText,
+  type Facts,
+  type Flow,
+  type Index,
+} from './pagetext.js';
 import { outlineOf, type OutlineEntry } from './outline.js';
-import { closest, passageAt, type Passage } from './passage.js';
+import { passageAt, type Passage } from './passage.js';
 import { cleanRelPath } from './paths.js';
 import { HttpError } from './errors.js';
 import { numbersOf } from './project.js';
@@ -9,7 +27,7 @@ import { placeMap } from './textdiff.js';
 import type { Change } from './tracking.js';
 import { closeOf } from './latex.js';
 
-/** Remarks and suggested changes, wherever they show: beside the source, on the page, in the PDF and in a list. */
+/** Comments and suggested changes, wherever they show: beside the source, on the page, in the PDF and in a list. */
 export interface NoteUser {
   id: string;
   name: string;
@@ -23,10 +41,10 @@ export interface NoteReply {
   names?: Record<string, string>;
 }
 export interface Note {
-  /** The thread of a remark, or the ids of a suggestion joined by commas. */
+  /** The thread of a comment, or the ids of a suggestion joined by commas. */
   id: string;
   kind: 'comment' | 'suggestion';
-  /** Null for a remark on the whole paper. */
+  /** Null for a comment on the whole paper. */
   file: string | null;
   line: number | null;
   column: number | null;
@@ -45,9 +63,17 @@ export interface Note {
   boxes: PdfBox[];
   /** What to look for in the text of the page, to mark these words and no others. */
   words: string;
+  /** Set when something was taken out between `words`: how many of their letters and digits stand before that spot. */
+  gap?: number;
+  /** The text here has changed, and no longer has the words that the comment is about. They are what `quote` says. */
+  moved?: boolean;
   /** Came after the person who asks last said they had read the paper. */
   since?: boolean;
 }
+/** How much source is kept with a comment, to tell later whether it changed. */
+const KEPT = 2000;
+export const kept = (source: string) => source.replace(/\s+/g, ' ').trim().slice(0, KEPT);
+
 export interface NotesAnswer {
   /** The compile that `boxes` belong to. */
   build: string | null;
@@ -71,6 +97,8 @@ export interface Found {
   to: number;
   /** Whether these are the very words, and not only their paragraph. */
   exact: boolean;
+  /** Only some of the words are here, and the others stand further away. */
+  part?: boolean;
 }
 
 const number = (v: unknown): number | undefined => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : undefined);
@@ -90,15 +118,26 @@ export function pointed(q: Record<string, unknown>): Pointed | null {
   return { page, x, y, ...said };
 }
 
-/** Where the text of a paragraph that somebody rewrote stands now. */
-export function placeOld(now: string | null, file: string, body: Record<string, unknown>): number {
+/**
+ * Where the text of a paragraph that somebody rewrote stands now. `place` finds the anchor that came with
+ * it, which stays on its paragraph while others type. The same words somewhere else are another paragraph.
+ */
+export function placeOld(
+  now: string | null,
+  file: string,
+  body: Record<string, unknown>,
+  version: (text: string) => string,
+  place: (anchor: string) => { from: number } | null,
+): number {
   const { old, text } = body;
   if (typeof old !== 'string' || !old || typeof text !== 'string') throw new HttpError(400, 'The old or the new text is missing');
   if (Math.max(old.length, text.length) > 200_000) throw new HttpError(413, 'That is too long for one paragraph. Change it in Write.');
   if (now === null) throw new HttpError(404, `There is no ${file} in this project any more`);
-  const near = number(body.from);
-  const at = closest(now, old, near && Number.isFinite(near) ? near : 0);
-  if (at < 0)
+  const held = typeof body.anchor === 'string' && body.anchor.length < 4000 ? place(body.anchor) : null;
+  // Without an anchor only a file that nobody touched, or the very same place in it, will do.
+  const same = held || body.version === undefined || body.version === version(now);
+  const at = held?.from ?? number(body.from) ?? 0;
+  if (!same || !(at >= 0) || !now.startsWith(old, at))
     throw new HttpError(409, 'Someone changed this paragraph while you were writing. Copy your text, open the paragraph again and put your change in.');
   return at;
 }
@@ -113,8 +152,17 @@ export interface PaperBuild {
 
 interface Read {
   text: string;
+  lines: Lines;
   flow: Flow;
   index: Index | null;
+}
+
+/** A text at the last compile and now, with the way from now to then and from then to now. Each is worked out when somebody goes it. */
+interface Moves {
+  was: string;
+  is: string;
+  back: (pos: number) => number;
+  on: (pos: number) => number;
 }
 
 const isTex = (f: string) => /\.(tex|ltx)$/i.test(f);
@@ -126,8 +174,8 @@ export class Paper {
   private macros = new Map<string, { text: string; is: Facts['macros'] }>();
   private now = new Map<string, Read>();
   private then = new Map<string, Read>();
-  private maps = new Map<string, { was: string; is: string; back: (pos: number) => number; on: (pos: number) => number }>();
-  private places = new Map<string, { of: string; build: string | null; boxes: PdfBox[]; words: string; quote: string }>();
+  private maps = new Map<string, Moves>();
+  private places = new Map<string, { of: Read | null; build: string | null; boxes: PdfBox[]; words: string; gap?: number; quote: string }>();
 
   constructor(
     private read: (rel: string) => string | null,
@@ -164,9 +212,18 @@ export class Paper {
     this.places.clear();
   }
 
+  /** What is known of a text already. Right after a compile the file is still the one that TeX read. */
+  private known(kept: Map<string, Read>, file: string, text: string): Read | undefined {
+    const own = kept.get(file);
+    if (own?.text === text) return own;
+    const other = (kept === this.now ? this.then : this.now).get(file);
+    if (other?.text !== text) return undefined;
+    kept.set(file, other);
+    return other;
+  }
   private reading(kept: Map<string, Read>, file: string, text: string): Read {
-    let r = kept.get(file);
-    if (r?.text !== text) kept.set(file, (r = { text, flow: flowOf(text, this.facts.is), index: null }));
+    let r = this.known(kept, file, text);
+    if (!r) kept.set(file, (r = { text, lines: new Lines(text), flow: flowOf(text, this.facts.is), index: null }));
     return r;
   }
   flow(file: string): Read | null {
@@ -174,14 +231,35 @@ export class Paper {
     return text === null ? null : this.reading(this.now, file, text);
   }
 
+  /** Reads files ahead, with pauses, so that a question about them is answered at once. `toFind` is for looking up words. */
+  *prepare(files: string[], toFind = false): Generator<void> {
+    const { is } = this.facts;
+    for (const file of files)
+      for (const [kept, text] of [[this.now, this.read(file)] as const, [this.then, this.build?.texts[file] ?? null] as const]) {
+        if (text === null) continue;
+        let r = this.known(kept, file, text);
+        if (!r) kept.set(file, (r = { text, lines: new Lines(text), flow: yield* flowing(text, is), index: null }));
+        yield void waysOf(r.flow);
+        if (toFind && kept === this.now) r.index ??= yield* indexing(r.flow);
+        yield void this.built(file)?.back(0);
+      }
+  }
+  /** Whether nothing changed since then. */
+  prepared = (files: string[]) => files.every((f) => this.read(f) === null || !!this.known(this.now, f, this.read(f)!));
+  /** The files that words are looked for in. */
+  texts = () => this.files().filter(isTex);
+
   /** The file as it was at the last compile, with the way there and back. */
-  private built(file: string): { was: string; back: (pos: number) => number; on: (pos: number) => number } | null {
+  private built(file: string): Moves | null {
     const was = this.build?.texts[file];
     if (was === undefined) return null;
     const is = this.read(file) ?? '';
     let m = this.maps.get(file);
-    if (!m || m.was !== was || m.is !== is) this.maps.set(file, (m = { was, is, back: placeMap(is, was), on: placeMap(was, is) }));
-    return { was, back: m.back, on: m.on };
+    if (m?.was !== was || m.is !== is) {
+      let [back, on]: (((pos: number) => number) | null)[] = [null, null];
+      this.maps.set(file, (m = { was, is, back: (pos) => (back ??= placeMap(is, was))(pos), on: (pos) => (on ??= placeMap(was, is))(pos) }));
+    }
+    return m;
   }
 
   // ---------------------------------------------------------------- source to page
@@ -189,49 +267,43 @@ export class Paper {
   boxes(file: string, from: number, to: number, close = false): PdfBox[] {
     const b = this.built(file);
     if (!b || !this.build?.sync) return [];
-    const { text, flow } = this.reading(this.then, file, b.was);
+    const { lines, flow } = this.reading(this.then, file, b.was);
     const [a, z] = [b.back(from), b.back(to)];
     const last = Math.max(a, z - 1);
-    return (close ? guessWords : passageToPdf)(this.build.sync, file, spotOf(flow, text, a), spotOf(flow, text, last));
+    return (close ? guessWords : passageToPdf)(this.build.sync, file, spotOf(flow, lines, a), spotOf(flow, lines, last));
   }
 
   /** What to look for on the page to mark a passage. Of a hole it is the words beside it. */
-  words(file: string, from: number, to: number): string {
+  words(file: string, from: number, to: number): { words: string; gap?: number } {
     const flow = this.flow(file)?.flow;
-    if (!flow) return '';
+    if (!flow) return { words: '' };
     const own = to > from ? readable(flow, from, to) : '';
-    return (foldText(own).length > 2 ? own : wordsAt(flow, from) || own).slice(0, 3000);
+    if (foldText(own).length > 2) return { words: own.slice(0, 3000) };
+    const { words, before } = wordsAt(flow, from);
+    return { words: (words || own).slice(0, 3000), ...(to === from && words && { gap: before }) };
   }
 
   /** Boxes and words of a passage, remembered for as long as nothing in the file or the PDF changes. */
   place(file: string, from: number, to: number) {
-    const text = this.read(file) ?? '';
+    const read = this.flow(file);
     const key = `${file}\n${from}\n${to}`;
     let p = this.places.get(key);
-    if (!p || p.of !== text || p.build !== (this.build?.id ?? null)) {
-      const flow = this.flow(file)?.flow;
+    if (!p || p.of !== read || p.build !== (this.build?.id ?? null)) {
       if (this.places.size > 5000) this.places.clear();
-      const quote = flow && to > from ? readable(flow, from, to) : '';
-      this.places.set(key, (p = { of: text, build: this.build?.id ?? null, boxes: this.boxes(file, from, to), words: this.words(file, from, to), quote }));
+      const quote = read && to > from ? readable(read.flow, from, to) : '';
+      this.places.set(key, (p = { of: read, build: this.build?.id ?? null, boxes: this.boxes(file, from, to), ...this.words(file, from, to), quote }));
     }
-    const start = text.lastIndexOf('\n', from - 1) + 1;
-    return { line: lineAt(text, from), column: from - start + 1, boxes: p.boxes, words: p.words, quote: p.quote };
+    const line = read?.lines.at(from) ?? 1;
+    return { line, column: from - (read?.lines.start(line) ?? 0) + 1, boxes: p.boxes, words: p.words, gap: p.gap, quote: p.quote };
   }
+
+  /** A passage as it is typed. */
+  source = (file: string, from: number, to: number) => (this.read(file) ?? '').slice(from, to);
 
   /** The contents of the whole paper, with the numbers and pages of the last compile. */
   outline(main: string): OutlineEntry[] {
-    const starts = new Map<string, number[]>();
-    const lineIn = (file: string, text: string, pos: number) => {
-      let list = starts.get(file);
-      if (!list) starts.set(file, (list = [...text.matchAll(/\n/g)].map((m) => m.index)));
-      let [lo, hi] = [0, list.length];
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (list[mid] < pos) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo + 1;
-    };
+    const lines = new Map<string, Lines>();
+    const linesIn = (file: string, text: string) => lines.get(file) ?? lines.set(file, new Lines(text)).get(file)!;
     return outlineOf({
       main,
       read: this.read,
@@ -240,7 +312,7 @@ export class Paper {
       page: (file, pos) => {
         const was = this.build?.texts[file];
         const b = was === undefined ? null : this.built(file);
-        return b && this.build?.sync ? pageOfLine(this.build.sync, file, lineIn(file, was!, b.back(pos))) : null;
+        return b && this.build?.sync ? pageOfLine(this.build.sync, file, linesIn(file, was!).at(b.back(pos))) : null;
       },
     });
   }
@@ -256,7 +328,7 @@ export class Paper {
       // Elsewhere only the very words count: SyncTeX can be off when TeX wrote a title or a caption again.
       const long = foldText(quote).length;
       if (long >= (start ? 8 : 4))
-        for (const file of this.files().filter((f) => isTex(f) && f !== start?.file)) {
+        for (const file of this.texts().filter((f) => f !== start?.file)) {
           const there = this.within(file, at, null, true);
           if (there) return there;
         }
@@ -266,7 +338,7 @@ export class Paper {
       // Without a place to start from, a tolerant search has to stay within reason.
       if (!start) {
         let left = 100_000_000;
-        for (const file of this.files().filter(isTex)) {
+        for (const file of this.texts()) {
           left -= (this.read(file)?.length ?? 0) * Math.min(long, 160);
           const there = left > 0 ? this.within(file, at, null) : null;
           if (there) return there;
@@ -283,22 +355,22 @@ export class Paper {
     if (!r) return null;
     r.index ??= indexOf(r.flow);
     const m = locate(r.index, { quote: at.quote ?? '', before: at.before, after: at.after, near, same });
-    return m && { file, from: m.from, to: m.to, exact: true, sure: m.sure };
+    return m && { file, from: m.from, to: m.to, exact: true, sure: m.sure, part: m.part };
   }
 
   /** The file and about the place in it, from SyncTeX or as told. */
   private start(at: Pointed): { file: string; pos: number } | null {
     if (at.file !== undefined) {
       const r = this.flow(at.file);
-      return r && { file: at.file, pos: offsetOf(r.flow, r.text, at.line ?? 1, 0) };
+      return r && { file: at.file, pos: offsetOf(r.flow, r.lines, at.line ?? 1, 0) };
     }
     const hit = this.build?.sync && at.page ? pdfToSource(this.build.sync, at.page, at.x ?? 0, at.y ?? 0) : null;
     if (!hit) return null;
     const b = this.built(hit.file);
     // A file that TeX wrote itself, or one that is gone since.
     if (!b || this.read(hit.file) === null) return null;
-    const { flow, text } = this.reading(this.then, hit.file, b.was);
-    return { file: hit.file, pos: b.on(offsetOf(flow, text, hit.line, hit.part)) };
+    const { flow, lines } = this.reading(this.then, hit.file, b.was);
+    return { file: hit.file, pos: b.on(offsetOf(flow, lines, hit.line, hit.part)) };
   }
 
   /** The entry of the .bib file that a line in the list of references came from. */
@@ -381,6 +453,22 @@ export interface Message {
   userId: string;
   userName: string;
   names?: Record<string, string>;
+  /** What stood there when it was written. Comments from Write and from before 0.3 don't have it. */
+  source?: string | null;
+}
+
+/** Whether the words that a comment is about are gone from its place. */
+function moved(quote: string, source: string | null, now: string, words: string): boolean {
+  const is = kept(now);
+  if (!quote.trim() || (source !== null && is === source)) return false;
+  const [want, has] = [foldText(quote), foldText(words)];
+  if (is.startsWith(kept(quote)) || (want && (has.includes(want) || foldText(is).includes(want)))) return false;
+  // Without the source of then it takes most of the words to be sure, since TeX prints some that no source has.
+  const list = quote
+    .split(/[^\p{L}\p{N}]+/u)
+    .map(foldText)
+    .filter((w) => w.length > 1);
+  return source !== null || list.filter((w) => has.includes(w)).length <= list.length / 2;
 }
 
 /** A note with its place in the file as it is now. */
@@ -391,42 +479,58 @@ export interface Placed {
 }
 
 /** Threads and suggestions as notes, in the order someone reads the paper in. */
-export function notesOf(input: {
+export const notesOf = (input: ToPlace): Placed[] => finish(placing(input));
+
+export interface ToPlace {
   paper: Paper;
   messages: Message[];
   /** Where a thread is in its file now. */
   anchor: (threadId: string) => { from: number; to: number } | null;
   changes: { file: string; list: Change[] }[];
   color: (userId: string) => string;
-  /** When the person who asks last said they had read the paper. */
+  /** When the person who asks last said they had read the paper, and who that is. */
   since: number | null;
+  me?: string;
   order: string[];
-}): Placed[] {
+}
+
+/** The same with pauses. All places are looked up before the first one, so typing in between does no harm as long as the paper isn't asked to refresh. */
+export function* placing(input: ToPlace): Generator<void, Placed[]> {
   const { paper, since } = input;
   const out: Placed[] = [];
   const nobody = { line: null, column: null, boxes: [], words: '' };
-  const fresh = (at: number) => (since === null ? {} : { since: at > since });
+  // Nobody's own words are news to them.
+  const fresh = (list: { by: string; at: number }[]) => (since === null ? {} : { since: list.some((x) => x.at > since && x.by !== input.me) });
   const threads = new Map<string, Message[]>();
-  for (const m of input.messages) threads.set(m.threadId, [...(threads.get(m.threadId) ?? []), m]);
+  for (const m of input.messages) {
+    const own = threads.get(m.threadId);
+    if (own) own.push(m);
+    else threads.set(m.threadId, [m]);
+  }
+  const anchors = new Map([...threads].map(([id, [root]]) => [id, root.file ? input.anchor(id) : null]));
   for (const [id, [root, ...rest]] of threads) {
+    yield;
     const user = (m: Message) => ({ id: m.userId, name: m.userName, color: input.color(m.userId) });
-    const at = root.file ? input.anchor(id) : null;
+    const at = anchors.get(id)!;
     const p = at && root.file ? paper.place(root.file, at.from, at.to) : null;
+    const gone = !!p && moved(root.quote, root.source ?? null, paper.source(root.file!, at!.from, at!.to), p.words);
     out.push({
       from: at?.from ?? -1,
       to: at?.to ?? -1,
       note: {
         ...{ id, kind: 'comment', file: root.file || null, ...nobody },
         ...(p && { line: p.line, column: p.column, boxes: p.boxes, words: p.words }),
-        ...{ user: user(root), at: root.createdAt, quote: p?.quote || root.quote, body: root.body, names: root.names },
+        ...(gone && { moved: true }),
+        ...{ user: user(root), at: root.createdAt, quote: (!gone && p?.quote) || root.quote, body: root.body, names: root.names },
         replies: rest.map((m) => ({ id: m.id, user: user(m), at: m.createdAt, body: m.body, names: m.names })),
         resolved: !!root.resolved,
-        ...fresh(Math.max(root.createdAt, ...rest.map((m) => m.createdAt))),
+        ...fresh([root, ...rest].map((m) => ({ by: m.userId, at: m.createdAt }))),
       },
     });
   }
   for (const { file, list } of input.changes)
     for (const c of list) {
+      yield;
       const p = paper.place(file, c.from, c.to);
       out.push({
         from: c.from,
@@ -434,11 +538,20 @@ export function notesOf(input: {
         note: {
           ...{ id: c.ids.join(), kind: 'suggestion', file, line: p.line, column: p.column },
           ...{ user: { id: c.user, name: c.name, color: input.color(c.user) }, at: c.time, quote: p.quote || p.words, resolved: false },
-          ...{ inserted: c.inserted, deleted: c.deleted, ids: c.ids, boxes: p.boxes, words: p.words, ...fresh(c.time) },
+          ...{
+            inserted: c.inserted,
+            deleted: c.deleted,
+            ids: c.ids,
+            boxes: p.boxes,
+            words: p.words,
+            ...(p.gap !== undefined && { gap: p.gap }),
+            ...fresh([{ by: c.user, at: c.time }]),
+          },
         },
       });
     }
-  const rank = (f: string | null) => (f === null ? -1 : (input.order.indexOf(f) + input.order.length + 1) % (input.order.length + 1));
+  const ranks = new Map(input.order.map((f, i) => [f, i]));
+  const rank = (f: string | null) => (f === null ? -1 : (ranks.get(f) ?? ranks.size));
   return out.sort(
     (a, b) => rank(a.note.file) - rank(b.note.file) || (a.note.file ?? '').localeCompare(b.note.file ?? '') || a.from - b.from || a.note.at - b.note.at,
   );
@@ -448,7 +561,9 @@ export function notesOf(input: {
 export interface Finished {
   user: NoteUser;
   at: number;
-  /** How many remarks they left since the time before. */
+  /** How many notes they left since the time before, or since the owner last looked. */
   remarks: number;
   body: string;
+  /** Only on the line of the person who asks: how many notes and answers came since, their own and those of others. */
+  since?: { own: number; others: number };
 }

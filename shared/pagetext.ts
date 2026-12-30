@@ -1,5 +1,5 @@
 import { closeOf, mask } from './latex.js';
-import { lineStart, type Spot } from './synctex.js';
+import type { Spot } from './synctex.js';
 import { FLOATS, FORMULAS, HEADERS, LETTERS, NAMES, SETTINGS, SKIPPED } from './words.js';
 
 /**
@@ -241,57 +241,61 @@ class Reader {
   }
 
   read(f: Frame, i: number, to: number, math: boolean, depth: number): void {
-    const s = f.s;
     if (depth > 40) return;
-    while (i < to && this.left > 0) {
-      const c = s[i];
-      if (c === '\\') {
-        i = this.command(f, i, to, math, depth);
-        continue;
-      }
-      if (c === '$') {
-        const sign = s[i + 1] === '$' ? '$$' : '$';
-        let e = i + sign.length;
-        while (e < to && !s.startsWith(sign, e)) e += s[e] === '\\' ? 2 : 1;
-        if (sign === '$$') this.say(f, ' ', i, i);
-        this.read(f, i + sign.length, Math.min(e, to), true, depth + 1);
-        if (sign === '$$') this.say(f, ' ', e, e);
-        i = e + sign.length;
-        continue;
-      }
-      if (/\s/.test(c)) {
-        let e = i + 1;
-        while (e < to && /\s/.test(s[e])) e++;
-        const raw = f.raw.slice(i, e);
-        if (!math && /\n[ \t\r]*\n/.test(raw)) this.broken(f, i);
-        // A percent sign right behind a word takes the line's end with it.
-        else if (raw[0] !== '%') this.say(f, ' ', i, e);
-        i = e;
-        continue;
-      }
-      if (c === '#') {
-        const a = f.args[Number(s[i + 1]) - 1];
-        if (a) this.read(a.frame, a.from, a.to, math, depth + 1);
-        i += /\d/.test(s[i + 1] ?? '') ? 2 : 1;
-        continue;
-      }
-      if (c === '{' || c === '}' || (math && (c === '^' || c === '_'))) {
-        if (c === '}' && s[i + 1] === '{') this.say(f, ' ', i, i + 1);
-        i++;
-        continue;
-      }
-      const two = s.slice(i, i + 2);
-      let size = String.fromCodePoint(s.codePointAt(i)!).length;
-      let out = s.slice(i, i + size);
-      if (c === '~' || c === '&') out = ' ';
-      else if (!math && c === '-' && two === '--') [out, size] = s[i + 2] === '-' ? ['—', 3] : ['–', 2];
-      else if (!math && two === '``') [out, size] = ['“', 2];
-      else if (!math && two === "''") [out, size] = ['”', 2];
-      else if (!math && c === '`') out = '‘';
-      else if (c === "'") out = math ? '′' : '’';
-      this.say(f, out, i, i + size);
-      i += size;
+    while (i < to && this.left > 0) i = this.step(f, i, to, math, depth);
+  }
+
+  /** The same for a whole file, with pauses. */
+  *reading(f: Frame, i: number, to: number): Generator<void> {
+    for (let n = 1; i < to && this.left > 0; n++) {
+      i = this.step(f, i, to, false, 0);
+      if (n % 2000 === 0) yield;
     }
+  }
+
+  /** Reads one letter, space, command or formula, and answers where the next one starts. */
+  private step(f: Frame, i: number, to: number, math: boolean, depth: number): number {
+    const s = f.s;
+    const c = s[i];
+    if (c === '\\') return this.command(f, i, to, math, depth);
+    if (c === '$') {
+      const sign = s[i + 1] === '$' ? '$$' : '$';
+      let e = i + sign.length;
+      while (e < to && !s.startsWith(sign, e)) e += s[e] === '\\' ? 2 : 1;
+      if (sign === '$$') this.say(f, ' ', i, i);
+      this.read(f, i + sign.length, Math.min(e, to), true, depth + 1);
+      if (sign === '$$') this.say(f, ' ', e, e);
+      return e + sign.length;
+    }
+    if (/\s/.test(c)) {
+      let e = i + 1;
+      while (e < to && /\s/.test(s[e])) e++;
+      const raw = f.raw.slice(i, e);
+      if (!math && /\n[ \t\r]*\n/.test(raw)) this.broken(f, i);
+      // A percent sign right behind a word takes the line's end with it.
+      else if (raw[0] !== '%') this.say(f, ' ', i, e);
+      return e;
+    }
+    if (c === '#') {
+      const a = f.args[Number(s[i + 1]) - 1];
+      if (a) this.read(a.frame, a.from, a.to, math, depth + 1);
+      return i + (/\d/.test(s[i + 1] ?? '') ? 2 : 1);
+    }
+    if (c === '{' || c === '}' || (math && (c === '^' || c === '_'))) {
+      if (c === '}' && s[i + 1] === '{') this.say(f, ' ', i, i + 1);
+      return i + 1;
+    }
+    const two = s.slice(i, i + 2);
+    let size = String.fromCodePoint(s.codePointAt(i)!).length;
+    let out = s.slice(i, i + size);
+    if (c === '~' || c === '&') out = ' ';
+    else if (!math && c === '-' && two === '--') [out, size] = s[i + 2] === '-' ? ['—', 3] : ['–', 2];
+    else if (!math && two === '``') [out, size] = ['“', 2];
+    else if (!math && two === "''") [out, size] = ['”', 2];
+    else if (!math && c === '`') out = '‘';
+    else if (c === "'") out = math ? '′' : '’';
+    this.say(f, out, i, i + size);
+    return i + size;
   }
 
   private command(f: Frame, i: number, to: number, math: boolean, depth: number): number {
@@ -568,8 +572,19 @@ class Reader {
   }
 }
 
+/** Runs something with pauses in one go. */
+export const finish = <T>(steps: Generator<void, T>): T => {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+};
+
 /** Reads a file the way TeX would print it. */
-export function flowOf(src: string, facts: Facts): Flow {
+export const flowOf = (src: string, facts: Facts): Flow => finish(flowing(src, facts));
+
+/** The same with pauses, since a long file takes a while. */
+export function* flowing(src: string, facts: Facts): Generator<void, Flow> {
   const s = mask(src);
   const f: Frame = { s, raw: src, place: null, args: [] };
   const r = new Reader(facts);
@@ -588,7 +603,7 @@ export function flowOf(src: string, facts: Facts): Flow {
     }
     start = begin + 16;
   }
-  r.read(f, start, end > start ? end : s.length, false, 0);
+  yield* r.reading(f, start, end > start ? end : s.length);
   r.flush();
   return { text: r.out.join(''), from: r.from, to: r.to, soft: r.soft, gap: r.gap };
 }
@@ -644,7 +659,11 @@ export interface Index {
   start: Uint8Array;
 }
 
-export function indexOf(flow: Flow): Index {
+export const indexOf = (flow: Flow): Index => finish(indexing(flow));
+
+/** Makes the index with pauses. */
+export function* indexing(flow: Flow): Generator<void, Index> {
+  const { text } = flow;
   const parts: string[] = [];
   const at: number[] = [];
   const soft: number[] = [];
@@ -652,14 +671,14 @@ export function indexOf(flow: Flow): Index {
   const start: number[] = [];
   let open: Flow['gap'][number] = null;
   let fresh = true;
-  for (let i = 0; i < flow.text.length;) {
-    const c = String.fromCodePoint(flow.text.codePointAt(i)!);
+  for (let i = 0; i < text.length;) {
+    const c = String.fromCodePoint(text.codePointAt(i)!);
     const f = foldChar(c);
     const g = flow.gap[i];
     if (g) open = open ? [Math.min(open[0], g[0]), Math.max(open[1], g[1])] : g;
     if (!f) fresh = true;
-    for (const x of f.split('')) {
-      parts.push(x);
+    for (let k = 0; k < f.length; k++) {
+      parts.push(f[k]);
       at.push(i);
       soft.push(flow.soft[i] ? 1 : 0);
       gap.push(open);
@@ -667,6 +686,7 @@ export function indexOf(flow: Flow): Index {
       open = null;
       fresh = false;
     }
+    if (i % 32768 > (i + c.length) % 32768) yield;
     i += c.length;
   }
   gap.push(open);
@@ -689,6 +709,8 @@ export interface Match {
   to: number;
   /** 1 for the very words, less when some of them differ. */
   sure: number;
+  /** Words at one end of what was selected stand somewhere else in the source, behind a figure for example. */
+  part?: boolean;
 }
 
 const common = (a: string, b: string) => {
@@ -719,7 +741,7 @@ export function locate(ix: Index, want: Wanted): Match | null {
     const [first, last] = [ix.gap[a], ix.gap[b]];
     if (first && key[a] !== quote[0] && from - first[0] < 300) from = Math.min(from, first[0]);
     if (last && key[b - 1] !== quote.at(-1) && last[1] - to < 300) to = Math.max(to, last[1]);
-    return { from, to, sure };
+    return { from, to, sure, ...(sure < 1 && lacksEnd(quote, key.slice(a, b)) && { part: true }) };
   };
   const before = turned(foldText((want.before ?? '').slice(-160)));
   const after = foldText((want.after ?? '').slice(0, 160));
@@ -756,8 +778,15 @@ export function locate(ix: Index, want: Wanted): Match | null {
     }
     const wide = Math.max(4000, quote.length * 2);
     [lo, hi] = [Math.max(0, mid - wide), Math.min(key.length, mid + wide)];
-  } else if (key.length * Math.min(quote.length, 160) > 60_000_000) return null;
+  }
   const place = (k: number) => (near === null ? 0 : Math.min(400, Math.abs(offset(Math.min(k, key.length - 1)) - near)) / 400);
+  // Comparing letter by letter takes its time, so of a long text only the parts that have most in common with the words are looked at.
+  const some = quote.slice(0, quote.length <= 300 ? 300 : 160);
+  if ((hi - lo) * some.length > 3_000_000) {
+    const part = likely(key, some, lo, hi);
+    if (!part) return null;
+    [lo, hi] = part;
+  }
   if (quote.length <= 300) {
     const hit = align(ix, quote, lo, hi, place);
     return hit && hit.cost <= Math.max(1, quote.length * 0.25) ? range(hit.from, hit.to, 1 - hit.cost / quote.length) : null;
@@ -771,6 +800,40 @@ export function locate(ix: Index, want: Wanted): Match | null {
   const sure = 1 - (head.cost + (tail?.cost ?? 160)) / 320;
   if (!tail || tail.cost > 40 || tail.to - head.from < quote.length * 0.4) return range(head.from, Math.min(key.length, head.from + quote.length), sure);
   return range(head.from, tail.to, sure);
+}
+
+/** Whether the first or the last words are not in the text that was found, which is then clearly shorter. */
+function lacksEnd(quote: string, found: string): boolean {
+  if (quote.length - found.length < 12) return false;
+  const size = Math.min(24, quote.length >> 1);
+  const shares = (end: string) => {
+    let n = 0;
+    for (let i = 0; i + 4 <= end.length; i++) if (found.includes(end.slice(i, i + 4))) n++;
+    return n >= (end.length - 3) / 4;
+  };
+  return !shares(quote.slice(0, size)) || !shares(quote.slice(-size));
+}
+
+/** The stretch between `lo` and `hi` that shares most runs of five letters with the words, with room on both sides. */
+function likely(key: string, q: string, lo: number, hi: number): [number, number] | null {
+  const size = 5;
+  // Five letters as one number. Older ones are pushed out at the top.
+  const next = (h: number, c: number) => ((h << 5) ^ c) & 0x1ffffff;
+  const slot = (h: number) => Math.imul(h, 0x9e3779b1) >>> 16;
+  const has = new Uint8Array(1 << 16);
+  for (let i = 0, h = 0; i < q.length; i++) if (((h = next(h, q.charCodeAt(i))), i >= size - 1)) has[slot(h)] = 1;
+  // Counted over a window as long as the words, which moves along letter by letter.
+  const hits = new Uint8Array(hi - lo);
+  let [best, most, count] = [0, 0, 0];
+  for (let i = lo, h = 0; i < hi; i++) {
+    h = next(h, key.charCodeAt(i));
+    const k = i - lo;
+    if (k >= size - 1 && has[slot(h)]) count += hits[k] = 1;
+    if (k >= q.length) count -= hits[k - q.length];
+    if (count > most) [best, most] = [k, count];
+  }
+  const room = Math.max(64, q.length);
+  return most ? [Math.max(lo, lo + best - q.length - room), Math.min(hi, lo + best + room)] : null;
 }
 
 /** The part of the source between `lo` and `hi` that is most like the words, letter by letter. */
@@ -816,17 +879,84 @@ function align(ix: Index, q: string, lo: number, hi: number, place: (k: number) 
 }
 
 // ---------------------------------------------------------------- source to words
+/** Where each line of a text starts, to turn places into lines without reading all of it again. */
+export class Lines {
+  readonly starts: number[] = [0];
+  constructor(readonly text: string) {
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) this.starts.push(i + 1);
+  }
+  /** The line that holds a place, counted from 1. */
+  at(pos: number): number {
+    return firstWhere(this.starts.length, (k) => this.starts[k] > pos) || 1;
+  }
+  start(line: number): number {
+    return line > this.starts.length ? this.text.length : this.starts[Math.max(1, line) - 1];
+  }
+  end(line: number): number {
+    return line < this.starts.length ? this.starts[line] - 1 : this.text.length;
+  }
+}
+
+/** The first number from 0 that passes, when all after it pass too. */
+function firstWhere(size: number, passes: (k: number) => boolean): number {
+  let [lo, hi] = [0, size];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (passes(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+/** The way from the source to its characters. Footnotes and floats come later than they stand, so the order there is not the order here. */
+interface Ways {
+  /** The characters in the order of the source, and how far the source of any up to there reaches. */
+  order: Uint32Array;
+  reach: Uint32Array;
+  /** The furthest place in the source up to each character. */
+  most: Uint32Array;
+}
+const ways = new WeakMap<Flow, Ways>();
+/** Works them out once for each file. */
+export function waysOf(flow: Flow): Ways {
+  const known = ways.get(flow);
+  if (known) return known;
+  const n = flow.from.length;
+  let size = 0;
+  const most = new Uint32Array(n);
+  for (let i = 0; i < n; i++) most[i] = size = Math.max(size, flow.from[i]);
+  // Counted into place, since there are as many characters as letters in the file.
+  const count = new Uint32Array(size + 2);
+  for (let i = 0; i < n; i++) count[flow.from[i] + 1]++;
+  for (let p = 0; p <= size; p++) count[p + 1] += count[p];
+  const order = new Uint32Array(n);
+  for (let i = 0; i < n; i++) order[count[flow.from[i]]++] = i;
+  const reach = new Uint32Array(n);
+  for (let k = 0, far = 0; k < n; k++) reach[k] = far = Math.max(far, flow.to[order[k]]);
+  const made = { order, reach, most };
+  ways.set(flow, made);
+  return made;
+}
+
+/** The characters that a piece of source made, in the order of the page. With `starting` only those whose source starts in it. */
+function charsOf(flow: Flow, from: number, to: number, starting = false): number[] {
+  const { order, reach } = waysOf(flow);
+  const out: number[] = [];
+  for (let k = firstWhere(order.length, (x) => (starting ? flow.from[order[x]] >= from : reach[x] > from)); k < order.length; k++) {
+    const i = order[k];
+    if (flow.from[i] >= to) break;
+    if (starting || flow.to[i] > from) out.push(i);
+  }
+  return out.sort((a, b) => a - b);
+}
+
 /** The characters of the flow that a piece of source made, as the longest stretch without a hole. */
 export function unitsIn(flow: Flow, from: number, to: number): [number, number] | null {
+  const chars = charsOf(flow, from, to);
   let best: [number, number] | null = null;
-  let start = -1;
-  for (let i = 0; i <= flow.text.length; i++) {
-    const inside = i < flow.text.length && flow.from[i] < to && flow.to[i] > from;
-    if (inside && start < 0) start = i;
-    if (!inside && start >= 0) {
-      if (!best || i - start > best[1] - best[0]) best = [start, i];
-      start = -1;
-    }
+  for (let a = 0, b = 1; a < chars.length; a = b++) {
+    while (b < chars.length && chars[b] === chars[b - 1] + 1) b++;
+    if (!best || b - a > best[1] - best[0]) best = [chars[a], chars[b - 1] + 1];
   }
   return best;
 }
@@ -838,10 +968,11 @@ export function readable(flow: Flow, from: number, to: number): string {
   return u ? tidy(flow.text.slice(u[0], u[1])) : '';
 }
 
-/** The words next to a place where something was taken out. */
-export function wordsAt(flow: Flow, pos: number): string {
-  let i = flow.from.findIndex((f, k) => f >= pos && flow.text[k] !== '\n');
-  if (i < 0) i = flow.text.length;
+/** The words next to a place where something was taken out, and how many of their letters stand before it. */
+export function wordsAt(flow: Flow, pos: number): { words: string; before: number } {
+  const { most } = waysOf(flow);
+  let i = firstWhere(most.length, (k) => most[k] >= pos);
+  while (i < most.length && (flow.from[i] < pos || flow.text[i] === '\n')) i++;
   const line = [flow.text.lastIndexOf('\n', i - 1) + 1, flow.text.indexOf('\n', i)];
   if (line[1] < 0) line[1] = flow.text.length;
   let [a, b] = [i, i];
@@ -852,40 +983,33 @@ export function wordsAt(flow: Flow, pos: number): string {
     while (b < line[1] && flow.text[b] === ' ') b++;
     while (b < line[1] && flow.text[b] !== ' ') b++;
   }
-  return tidy(flow.text.slice(a, b));
+  return { words: tidy(flow.text.slice(a, b)), before: foldText(flow.text.slice(a, i)).length };
 }
 
 // ---------------------------------------------------------------- places the way the PDF knows them
-/** The characters of the flow that one line of source made, and where words start among them. */
+/** Where words start among the characters that one line of source made. */
 function wordsOfLine(flow: Flow, from: number, to: number): number[] {
   const starts: number[] = [];
   let last = -2;
-  for (let i = 0; i < flow.text.length; i++) {
-    if (flow.from[i] < from || flow.from[i] >= to || /\s/.test(flow.text[i])) continue;
+  for (const i of charsOf(flow, from, to, true)) {
+    if (/\s/.test(flow.text[i])) continue;
     if (last !== i - 1) starts.push(i);
     last = i;
   }
   return starts;
 }
-const ends = (src: string, from: number) => {
-  const end = src.indexOf('\n', from);
-  return end < 0 ? src.length : end;
-};
 
 /** The place in the source that a line, and how far into it by words, stand for. */
-export function offsetOf(flow: Flow, src: string, line: number, part = 0.5): number {
-  const from = lineStart(src, line);
-  const to = ends(src, from);
+export function offsetOf(flow: Flow, lines: Lines, line: number, part = 0.5): number {
+  const [from, to] = [lines.start(line), lines.end(line)];
   const words = wordsOfLine(flow, from, to);
   return words.length ? flow.from[words[Math.min(words.length - 1, Math.floor(part * words.length))]] : Math.round(from + (to - from) * part);
 }
 
 /** A place in the source as a line, and how far into it by words. */
-export function spotOf(flow: Flow, src: string, pos: number): Spot {
-  const from = src.lastIndexOf('\n', pos - 1) + 1;
-  const words = wordsOfLine(flow, from, ends(src, from));
-  let line = 1;
-  for (let i = src.indexOf('\n'); i >= 0 && i < from; i = src.indexOf('\n', i + 1)) line++;
+export function spotOf(flow: Flow, lines: Lines, pos: number): Spot {
+  const line = lines.at(pos);
+  const words = wordsOfLine(flow, lines.start(line), lines.end(line));
   if (!words.length) return { line, part: 0, words: 0 };
   // Footnotes come after the text, so this can't stop at the first word that starts later.
   const at = words.reduce((a, i, n) => (flow.from[i] <= pos && (a < 0 || flow.from[i] >= flow.from[words[a]]) ? n : a), -1);

@@ -9,6 +9,9 @@ interface Paragraph {
   from: number;
   to: number;
   text: string;
+  /** What it is known by when it is saved, so that it lands in no other paragraph. */
+  version: string;
+  anchor: string;
 }
 
 interface Props {
@@ -65,7 +68,8 @@ export function SourceBox({ projectId, at, suggest, onOpen, onSaved, onClose }: 
     if (!par || !changed || busy) return;
     setBusy(true);
     try {
-      await post(base, { file: par.file, from: par.from, to: par.to, old: par.text, text, suggest });
+      const { file, from, to, version, anchor } = par;
+      await post(base, { file, from, to, version, anchor, old: par.text, text, suggest });
       toast(suggest ? 'Your suggestion waits for a decision' : 'Saved', 'success');
       onSaved();
     } catch (e) {

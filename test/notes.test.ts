@@ -3,6 +3,7 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { Finished, Note, NotesAnswer } from '../shared/notes.js';
+import { anchorAt } from '../shared/anchor.js';
 import { placeOf, sayWaiting, type WaitingItem } from '../shared/waiting.js';
 import { client, signedIn, startServer, type Client } from './helpers.js';
 import { dragged, wordsOf, type Word } from './paper.js';
@@ -199,6 +200,25 @@ test('an editor changes the text itself, also when it moved, with a point in the
   await assert.rejects(paragraph(editor, {}), status(400));
 });
 
+test('a paragraph with the same words somewhere else is never taken for the one that was open', async () => {
+  const twins = `\\documentclass{article}\n\\begin{document}\n\\section{A}\nWe thank the referee.\n\n\\section{B}\nWe thank the referee.\n\\end{document}\n`;
+  await put('twins.tex', twins);
+  const open = (line: number) => paragraph(editor, { file: 'twins.tex', line });
+  const save = (p: any, text: string) => editor.call('POST', url('/paragraph'), { ...p, old: p.text, text });
+  const [a, b] = [await open(4), await open(7)];
+  await put('twins.tex', twins.replace('We thank', 'We warmly thank'));
+  // The first one is not there any more, and the second is somebody else's.
+  await assert.rejects(save(a, 'We thank reviewer 1.'), (e: any) => status(409)(e) && /changed this paragraph/.test(e.data.error));
+  await assert.rejects(save({ ...a, anchor: undefined }, 'We thank reviewer 1.'), status(409));
+  await assert.rejects(save({ ...a, anchor: '{"from":1}' }, 'We thank reviewer 1.'), status(409));
+  // The second one moved, and is still itself.
+  const saved = await save(b, 'We thank reviewer 2.');
+  assert.equal(await source('twins.tex'), twins.replace('We thank', 'We warmly thank').replace('B}\nWe thank the referee', 'B}\nWe thank reviewer 2'));
+  const next = await save(saved, 'We thank reviewer 3.');
+  assert.equal(next.line, 7);
+  await ada.call('DELETE', url('/files?path=twins.tex'));
+});
+
 test('"I have read it" reaches the owner with the number of new remarks', async () => {
   const first = await guest.call<Finished>('POST', url('/finished'), { body: 'Nearly there.' });
   assert.ok(first.remarks >= 5, String(first.remarks));
@@ -220,12 +240,12 @@ test('"I have read it" reaches the owner with the number of new remarks', async 
     [note.id],
   );
   const again = await guest.call<Finished>('POST', url('/finished'), {});
-  assert.equal(again.remarks, 0);
+  assert.equal(again.remarks, first.remarks, 'nobody looked yet, so the number stays');
   await viewer.call('POST', url('/finished'), {});
   const list = await waiting();
   assert.deepEqual(
     list.map((i) => sayWaiting(i)),
-    ['has read the paper and left no new remarks', 'has read the paper and left no new remarks'],
+    ['has read the paper and left no new remarks', `has read the paper and left ${first.remarks} remarks`],
   );
   const who = await viewer.call<Finished[]>('GET', url('/finished'));
   assert.deepEqual(
@@ -234,6 +254,89 @@ test('"I have read it" reaches the owner with the number of new remarks', async 
   );
   await ada.call('POST', `/api/waiting/${list[0].id}/open`);
   assert.equal((await waiting()).length, 1, 'it is news, and done with once somebody looked');
+});
+
+test('finishing again adds up until the owner looks, and tells each person what is new since', async () => {
+  const count = async () =>
+    (await ada.call<{ items: WaitingItem[] }>('GET', '/api/waiting')).items.find((i) => i.kind === 'finished' && /Emmy/.test(i.who.name));
+  const mine = async (c: Client) => (await c.call<Finished[]>('GET', url('/finished'))).find((f) => f.since);
+  const before = (await count())!;
+  const { note } = await guest.call('POST', url('/notes'), { ...dragged(page, 'better'), body: 'One more.' });
+  const own = (await notes(guest)).find((n) => n.id === note.id)!;
+  assert.equal(own.since, false, 'your own words are no news to you');
+  assert.deepEqual((await mine(guest))!.since, { own: 1, others: 0 });
+  await ada.call('POST', url('/comments'), { threadId: note.id, body: 'Thanks.' });
+  assert.equal((await notes(guest)).find((n) => n.id === note.id)!.since, true, 'an answer is');
+  assert.deepEqual((await mine(guest))!.since, { own: 1, others: 1 });
+  assert.equal(await mine(ada), undefined, 'who never finished has no such line');
+  assert.equal((await guest.call<Finished>('POST', url('/finished'), {})).remarks, before.count + 1);
+  assert.equal((await count())!.count, before.count + 1);
+  assert.deepEqual((await mine(guest))!.since, { own: 0, others: 0 });
+  await ada.call('POST', `/api/waiting/${(await count())!.id}/open`);
+  assert.equal((await guest.call<Finished>('POST', url('/finished'), {})).remarks, 0, 'the owner knows about the rest');
+});
+
+test('a note says when its words are no longer there', async () => {
+  const { id: other } = await ada.call('POST', '/api/projects', { name: 'Tea', template: 'blank' });
+  const at = (p: string) => `/api/projects/${other}${p}`;
+  const write = (text: string) =>
+    ada.call('PUT', at('/upload?path=main.tex'), Buffer.from(`\\documentclass{article}\n\\begin{document}\n${text}\n\\end{document}\n`), true);
+  const text = 'We take $k = 0.03$ in a room at 20~degrees. See Figure~\\ref{no}.\n\nThe tea is good.';
+  await write(text);
+  await ada.call('POST', at('/compile'), {});
+  const words = wordsOf(path.join(srv.dataDir, 'builds', other, 'served', 'main.pdf'));
+  const add = async (from: string, to = from) => (await ada.call('POST', at('/notes'), { ...dragged(words, from, to), body: 'x' })).note as Note;
+  const list = [await add('k', '0.03'), await add('room', 'degrees.'), await add('degrees.', '??.'), await add('good.')];
+  const { id: typed } = await ada.call('POST', at('/comments'), { ...(await place('The tea')), file: 'main.tex', quote: 'The tea', body: 'from Write' });
+  async function place(part: string) {
+    const doc = srv.core.docs.open(other, 'main.tex');
+    const from = doc.text.toString().indexOf(part);
+    return { anchor: anchorAt(doc.ydoc, from, from + part.length) };
+  }
+  const moved = async () => {
+    const now = (await ada.call<NotesAnswer>('GET', at('/notes'))).notes;
+    return [...list.map((n) => n.id), typed].map((i) => !!now.find((n) => n.id === i)!.moved);
+  };
+  assert.deepEqual(await moved(), [false, false, false, false, false], 'a formula and a number that TeX made are no change');
+  await write(text.replace('room at', '\\emph{room} at').replace('20~', '20\n'));
+  assert.deepEqual(await moved(), [false, false, false, false, false], 'neither is what does not show in the words');
+  await write(text.replace(/We take.*20~degrees/, 'We take a warm room').replace('The tea', 'Coffee'));
+  assert.deepEqual(await moved(), [true, true, true, false, true]);
+  const first = (await ada.call<NotesAnswer>('GET', at('/notes'))).notes.find((n) => n.id === list[1].id)!;
+  assert.equal(first.quote, list[1].quote, 'the words of then are still there to read');
+});
+
+test('a place on a figure takes a comment without words', async () => {
+  const { id: other } = await ada.call('POST', '/api/projects', { name: 'Tea', template: 'example' });
+  const at = (p: string) => `/api/projects/${other}${p}`;
+  await ada.call('POST', at('/compile'), {});
+  const words = wordsOf(path.join(srv.dataDir, 'builds', other, 'served', 'main.pdf'));
+  const source = String(await ada.call('GET', at('/raw?path=main.tex')));
+  // The middle of the curve, between a number on the axis and the words in the picture.
+  const [a, b] = [words.find((w) => w.text === 'minutes' && w.page === 2)!, words.find((w) => w.text === 'Celsius' && w.page === 2)!];
+  const { note, exact } = await ada.call('POST', at('/notes'), { page: 2, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, body: 'The axis has no label.' });
+  assert.equal(exact, false);
+  const lines = source.split('\n');
+  assert.ok(
+    note.line > lines.findIndex((l) => l.includes('\\begin{figure}')) && note.line <= lines.findIndex((l) => l.includes('\\end{figure}')) + 1,
+    String(note.line),
+  );
+  assert.equal(note.boxes[0].page, 2);
+
+  // A figure stands between these two paragraphs in the source, so the comment can hold on to one of them only.
+  const from = words.findIndex((w, i) => w.text === 'Table' && words[i + 2].text === 'gives');
+  const pick = (n: number) => ({
+    ...words[from],
+    quote: words
+      .slice(from, from + n)
+      .map((w) => w.text)
+      .join(' '),
+    body: 'Two things',
+  });
+  const two = await ada.call('POST', at('/notes'), pick(16));
+  assert.deepEqual([two.exact, two.part, two.note.words], [false, true, 'Table 1 gives the same in numbers']);
+  const one = await ada.call('POST', at('/notes'), pick(7));
+  assert.deepEqual([one.exact, one.part], [true, undefined]);
 });
 
 test('the contents come with the numbers and pages of the last compile', async () => {

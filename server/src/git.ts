@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mixedText } from '../../shared/encoding.js';
+import { endTree } from './sandbox.js';
 
 export interface GitResult {
   code: number;
@@ -21,6 +22,8 @@ export interface GitOptions {
   /** Throw on a non-zero exit code. Default true. */
   check?: boolean;
   timeoutMs?: number;
+  /** Ends a transfer. For what talks to another machine only, since work on the folder itself should come to its end. */
+  signal?: AbortSignal;
   binary?: boolean;
 }
 
@@ -75,11 +78,16 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
   env.GIT_COMMITTER_EMAIL ??= env.GIT_AUTHOR_EMAIL;
   const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...args];
   return new Promise((resolve, reject) => {
-    const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    // Git starts helpers for a transfer. In a group of their own, all of them can be ended.
+    const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: !!opts.signal });
+    // Not by force, so that git takes away its lock files.
+    const end = () => endTree(child, 'SIGTERM');
+    opts.signal?.addEventListener('abort', end, { once: true });
+    if (opts.signal?.aborted) end();
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let timer: NodeJS.Timeout | undefined;
-    if (opts.timeoutMs) timer = setTimeout(() => child.kill('SIGKILL'), opts.timeoutMs);
+    if (opts.timeoutMs) timer = setTimeout(() => (opts.signal ? endTree(child) : child.kill('SIGKILL')), opts.timeoutMs);
     child.stdout.on('data', (d: Buffer) => out.push(d));
     child.stderr.on('data', (d: Buffer) => err.push(d));
     child.on('error', (e) => {
@@ -88,6 +96,7 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
     });
     child.on('close', (code) => {
       if (timer) clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', end);
       const buf = Buffer.concat(out);
       const result = { code: code ?? -1, stdout: buf.toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), buf };
       if (opts.check !== false && result.code !== 0) {

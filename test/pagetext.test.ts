@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { flowOf, indexOf, locate, macrosIn, offsetOf, readable, wordsAt, type Facts } from '../shared/pagetext.js';
+import { flowOf, indexOf, Lines, locate, macrosIn, offsetOf, readable, wordsAt, type Facts } from '../shared/pagetext.js';
 import { pdfToSource } from '../shared/synctex.js';
 import { drag, paper, type Paper } from './paper.js';
 
@@ -15,7 +15,7 @@ function find(p: Paper, from: string, to = from, nth = 1, around = true) {
   assert.ok(at && p.files[at.file], `${from}: ${JSON.stringify(at)}`);
   const src = p.files[at.file];
   const flow = flowOf(src, factsOf(p));
-  const m = locate(indexOf(flow), { ...(around ? d : { quote: d.quote }), near: offsetOf(flow, src, at.line, at.part) });
+  const m = locate(indexOf(flow), { ...(around ? d : { quote: d.quote }), near: offsetOf(flow, new Lines(src), at.line, at.part) });
   return { file: at.file, quote: d.quote, text: m ? src.slice(m.from, m.to) : null, at: m?.from ?? -1, sure: m?.sure ?? 0 };
 }
 const plain = (src: string) =>
@@ -170,6 +170,6 @@ test('what a piece of source is on the page, and the words beside a hole', () =>
   assert.equal(readable(f, 0, src.indexOf('field') + 5), 'The energy density of a field');
   assert.equal(readable(f, 0, src.indexOf('\n')), 'The energy density of a field [7].');
   assert.equal(readable(f, src.indexOf('Note'), src.indexOf('Note') + 5), 'Note.');
-  assert.equal(wordsAt(f, src.indexOf('of a')), 'density of');
-  assert.equal(wordsAt(f, src.length), 'Next one.');
+  assert.deepEqual(wordsAt(f, src.indexOf('of a')), { words: 'density of', before: 7 });
+  assert.deepEqual(wordsAt(f, src.length), { words: 'Next one.', before: 7 });
 });

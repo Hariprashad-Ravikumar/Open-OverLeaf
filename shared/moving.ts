@@ -161,7 +161,12 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** How a compile went, as one line for a list. */
 export function verdict(r: Outcome, files: string[] = []): Verdict {
   const made = `PDF made${r.pages ? `, ${count(r.pages, 'page')}` : ''}`;
-  if (r.status === 'success') return { kind: 'ok', text: made };
+  if (r.status === 'success') {
+    const lost = new Set(r.entries.flatMap((e) => /Citation [`']([^']+)'.* undefined/.exec(e.message)?.[1] ?? [])).size;
+    if (!lost) return { kind: 'ok', text: made };
+    const todo = 'Check that the .bib file came along, and that its keys are the ones in the text.';
+    return { kind: 'partly', text: `${made}. ${count(lost, 'citation')} ${lost === 1 ? 'is' : 'are'} not in the list of references.`, todo };
+  }
   if (r.status === 'timeout')
     return { kind: 'bad', text: 'It took too long and was stopped', todo: 'Open it and compile again. Big pictures and drawings are often what takes long.' };
   const errors = r.entries.filter((e) => e.severity === 'error');

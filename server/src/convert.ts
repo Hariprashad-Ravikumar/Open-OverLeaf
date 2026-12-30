@@ -6,7 +6,7 @@ import { HttpError } from '../../shared/errors.js';
 import { flatten } from '../../shared/project.js';
 import { resolveInside } from './paths.js';
 import { walk, writeFileAtomic } from './fsutil.js';
-import { sandboxed, spawnTex, texEnv } from './sandbox.js';
+import { endTree, sandboxed, spawnTex, texEnv } from './sandbox.js';
 
 let installed: boolean | undefined;
 export const hasPandoc = () => (installed ??= spawnSync('pandoc', ['--version'], { stdio: 'ignore' }).status === 0);
@@ -26,13 +26,19 @@ const NO_WEB = Object.fromEntries(['http_proxy', 'https_proxy', 'HTTP_PROXY', 'H
  * Pandoc looks for pictures by itself, so it runs in the same sandbox as TeX. Without one
  * it only gets to read what is named on its command line, and pictures stay out.
  */
-function pandoc(args: string[], cwd: string, access: { read: string[]; write: string[] }, strict = false): Promise<{ code: number; err: string }> {
+function pandoc(
+  args: string[],
+  cwd: string,
+  access: { read: string[]; write: string[] },
+  signal?: AbortSignal,
+  strict = false,
+): Promise<{ code: number; err: string }> {
   return new Promise((resolve) => {
-    const child = spawnTex('pandoc', [...(sandboxed() && !strict ? [] : ['--sandbox']), ...args], access, { cwd, env: texEnv(NO_WEB) });
+    const child = spawnTex('pandoc', [...(sandboxed() && !strict ? [] : ['--sandbox']), ...args], access, { cwd, env: texEnv(NO_WEB), signal });
     let err = '';
     child.stdout!.resume();
     child.stderr!.on('data', (d) => err.length < 20_000 && (err += d));
-    const timer = setTimeout(() => child.pid && process.kill(-child.pid, 'SIGKILL'), 60_000);
+    const timer = setTimeout(() => endTree(child), 60_000);
     child.on('error', () => resolve({ code: 127, err }));
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -46,7 +52,7 @@ const need = () => {
 };
 
 /** The project as another kind of document. Formulas, tables and references carry over; page layout and most packages do not. */
-export async function exportAs(projectDir: string, mainFile: string, to: string, work: string): Promise<Buffer> {
+export async function exportAs(projectDir: string, mainFile: string, to: string, work: string, signal?: AbortSignal): Promise<Buffer> {
   need();
   const format = Object.hasOwn(EXPORTS, to) ? EXPORTS[to] : null;
   if (!format) throw new HttpError(400, 'Choose docx, md or html');
@@ -65,7 +71,7 @@ export async function exportAs(projectDir: string, mainFile: string, to: string,
   writeFileAtomic(whole, flatten(mainFile, read));
   const bibs = walk(projectDir).filter((e) => e.type === 'file' && /\.bib$/i.test(e.path));
   const args = ['-f', 'latex', '-s', `--resource-path=${near}:.`, ...bibs.map((b) => `--bibliography=${b.path}`), ...(bibs.length ? ['--citeproc'] : [])];
-  const r = await pandoc([...args, ...format.args, '-o', out, whole], projectDir, { read: [projectDir, whole], write: [work] });
+  const r = await pandoc([...args, ...format.args, '-o', out, whole], projectDir, { read: [projectDir, whole], write: [work] }, signal);
   if (r.code || !fs.existsSync(out))
     throw new HttpError(400, `Pandoc could not convert this document. ${r.err.trim().split('\n').slice(0, 3).join(' ').slice(0, 300)}`);
   return fs.readFileSync(out);
@@ -100,7 +106,7 @@ $body$
 `;
 
 /** A Word, OpenDocument or Markdown file as the files of a new project. */
-export async function importDocument(name: string, data: Uint8Array, work: string): Promise<Map<string, Buffer>> {
+export async function importDocument(name: string, data: Uint8Array, work: string, signal?: AbortSignal): Promise<Map<string, Buffer>> {
   need();
   const ext = path.extname(name).slice(1).toLowerCase();
   const from = Object.hasOwn(IMPORTS, ext) ? IMPORTS[ext] : null;
@@ -115,6 +121,7 @@ export async function importDocument(name: string, data: Uint8Array, work: strin
     ['-f', from, '-t', 'latex', '-s', `--template=${template}`, '--no-highlight', '--wrap=preserve', '--extract-media=.', '-o', 'main.tex', source],
     out,
     { read: [source, template], write: [out] },
+    signal,
     true,
   );
   if (r.code || !fs.existsSync(path.join(out, 'main.tex'))) throw new HttpError(400, `Pandoc could not read ${name}. Is it a ${ext} file?`);

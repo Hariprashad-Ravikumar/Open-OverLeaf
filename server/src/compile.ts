@@ -3,11 +3,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { textOf } from '../../shared/encoding.js';
-import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
+import { lacksReferences, markLoads, noReferences, numbersMoved, parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
 import { joinAux } from '../../shared/outline.js';
 import { chapterOf, NO_PICTURES } from '../../shared/project.js';
 import { rmrf, walk, writeFileAtomic } from './fsutil.js';
-import { sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
+import { endTree, sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
 import { dropFormat, FROM_FORMAT, formatEnv, prepareFormat, readyFormat } from './preamble.js';
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
@@ -59,8 +59,28 @@ export function outputBase(mainFile: string): string {
   return path.basename(mainFile).replace(/\.(tex|ltx)$/i, '');
 }
 
+/** Whether a program can be started by its name. */
+export const installed = (cmd: string) =>
+  (process.env.PATH ?? '').split(path.delimiter).some((dir) => ['', '.exe', '.bat', '.cmd'].some((ext) => dir && fs.existsSync(path.join(dir, cmd + ext))));
+
+/** Programs that a compile can do without until a paper needs them. */
+const HELPERS = {
+  biber: 'the list of references of papers that use biblatex',
+  bibtex: 'the list of references of papers that use BibTeX',
+  makeindex: 'indexes, glossaries and lists of symbols',
+  latexdiff: 'the PDF with marked changes between two versions',
+  pandoc: 'opening and saving Word files',
+  pdftotext: 'exact marks in the PDF with the comments, and the check of fonts and pictures',
+};
+
 /** Finds the TeX tools once, so the UI can say what is missing. */
-export async function detectTex(): Promise<{ latexmk: boolean; synctex: boolean; engines: Record<Engine, boolean>; version: string | null }> {
+export async function detectTex(): Promise<{
+  latexmk: boolean;
+  synctex: boolean;
+  engines: Record<Engine, boolean>;
+  version: string | null;
+  missing: { name: string; for: string }[];
+}> {
   const has = (cmd: string, args: string[] = ['--version']) =>
     new Promise<string | null>((resolve) => {
       const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -81,6 +101,7 @@ export async function detectTex(): Promise<{ latexmk: boolean; synctex: boolean;
     synctex: synctex !== null,
     engines: { pdflatex: !!pdflatex, xelatex: !!xelatex, lualatex: !!lualatex },
     version: pdflatex?.split('\n')[0] ?? null,
+    missing: Object.entries(HELPERS).flatMap(([name, what]) => (installed(name) ? [] : [{ name, for: what }])),
   };
 }
 
@@ -103,7 +124,7 @@ export function filesRead(projectDir: string, buildDir: string, mainFile: string
 /** Where finished PDFs are kept for viewers, so nobody downloads one that TeX is still writing. */
 export const servedDir = (buildDir: string) => path.join(buildDir, 'served');
 
-/** What a finished PDF was made from. It lets remarks find their words after the source has moved on. */
+/** What a finished PDF was made from. It lets comments find their words after the source has moved on. */
 export interface Made {
   id: string;
   texts: Record<string, string>;
@@ -111,25 +132,71 @@ export interface Made {
 }
 export const madeFile = (buildDir: string, mainFile: string) => path.join(servedDir(buildDir), `${outputBase(mainFile)}.made.json`);
 
-function textsOf(projectDir: string): Made['texts'] {
-  const out: Made['texts'] = {};
-  for (const e of walk(projectDir))
-    if (e.type === 'file' && /\.(tex|ltx)$/i.test(e.path) && e.size < 5_000_000) out[e.path] = textOf(fs.readFileSync(path.join(projectDir, e.path)));
+/** The TeX files as they are now. What didn't change since `last` isn't read again. */
+function textsOf(projectDir: string, last?: Texts): Texts {
+  const out: Texts = new Map();
+  for (const e of walk(projectDir)) {
+    if (e.type !== 'file' || !/\.(tex|ltx)$/i.test(e.path) || e.size >= 5_000_000) continue;
+    const known = last?.get(e.path);
+    const stamp = `${e.size} ${e.mtime}`;
+    out.set(e.path, known?.stamp === stamp ? known : { stamp, text: textOf(fs.readFileSync(path.join(projectDir, e.path))) });
+  }
   return out;
 }
+type Texts = Map<string, { stamp: string; text: string }>;
 
-function serve(buildDir: string, base: string, made?: Omit<Made, 'aux'>) {
+/**
+ * Copies a file that TeX may be writing, and answers whether all of it came along, down to its `end`. It reads no more
+ * than was there at the start: Node's own copying waits for good when a file gets shorter on the way.
+ */
+async function copyWhole(from: string, to: string, end = ''): Promise<boolean> {
+  const source = await fs.promises.open(from).catch(() => null);
+  if (!source) return false;
+  const target = await fs.promises.open(to, 'w+');
+  try {
+    const { size, mtimeMs } = await source.stat();
+    const part = Buffer.allocUnsafe(1 << 20);
+    for (let at = 0; at < size;) {
+      const { bytesRead } = await source.read(part, 0, Math.min(part.length, size - at), at);
+      if (!bytesRead) return false;
+      await target.writeFile(part.subarray(0, bytesRead));
+      at += bytesRead;
+    }
+    const now = await source.stat();
+    if (now.size !== size || now.mtimeMs !== mtimeMs) return false;
+    const { bytesRead } = await target.read(part, 0, 1024, Math.max(0, size - 1024));
+    return part.subarray(0, bytesRead).includes(end);
+  } finally {
+    await source.close();
+    await target.close();
+  }
+}
+
+/** Puts a finished PDF where people look at it. Answers false, and changes nothing, when TeX is not done with it. */
+async function serve(buildDir: string, base: string, made?: { id: string; texts: Texts }): Promise<boolean> {
   const dir = servedDir(buildDir);
   fs.mkdirSync(dir, { recursive: true });
-  for (const ext of ['pdf', 'synctex.gz']) {
-    const from = path.join(buildDir, `${base}.${ext}`);
-    if (!fs.existsSync(from)) continue;
-    const tmp = path.join(dir, `${base}.${ext}.tmp`);
-    fs.copyFileSync(from, tmp);
-    fs.renameSync(tmp, path.join(dir, `${base}.${ext}`));
+  // The next run writes these again, so they are read before the first wait.
+  const aux = made && auxOf(buildDir, base);
+  const copies = ['pdf', 'synctex.gz'].map((ext) => ({ from: path.join(buildDir, `${base}.${ext}`), to: path.join(dir, `${base}.${ext}`) }));
+  try {
+    const [pdf, sync] = await Promise.all(copies.map((c, i) => copyWhole(c.from, `${c.to}.tmp`, i ? '' : '%%EOF')));
+    if (!pdf) return false;
+    fs.renameSync(`${copies[0].to}.tmp`, copies[0].to);
+    if (sync) fs.renameSync(`${copies[1].to}.tmp`, copies[1].to);
+    if (made) {
+      const texts = Object.fromEntries([...made.texts].map(([rel, t]) => [rel, t.text]));
+      writeFileAtomic(path.join(dir, `${base}.made.json`), JSON.stringify({ id: made.id, texts, aux: [aux!] } satisfies Made));
+    }
+    return true;
+  } finally {
+    for (const c of copies) fs.rmSync(`${c.to}.tmp`, { force: true });
   }
-  if (!made) return;
-  const aux = joinAux(`${base}.aux`, (name) => {
+}
+
+/** What the .aux files say, those of the chapters included. */
+const auxOf = (buildDir: string, base: string) =>
+  joinAux(`${base}.aux`, (name) => {
     const file = path.resolve(buildDir, name);
     try {
       if (!file.startsWith(path.resolve(buildDir) + path.sep)) return null;
@@ -139,8 +206,6 @@ function serve(buildDir: string, base: string, made?: Omit<Made, 'aux'>) {
       return null;
     }
   });
-  writeFileAtomic(path.join(dir, `${base}.made.json`), JSON.stringify({ ...made, aux: [aux] } satisfies Made));
-}
 
 // Glossaries, acronyms and nomenclature need makeindex with their own style file. latexmk leaves that to a setup file.
 const LATEXMK_RC = String.raw`
@@ -194,6 +259,15 @@ const reader = (projectDir: string) => (rel: string) => {
   }
 };
 
+const usesMinted = (projectDir: string) =>
+  walk(projectDir).some(
+    (e) =>
+      e.type === 'file' &&
+      /\.(tex|ltx|sty|cls)$/i.test(e.path) &&
+      e.size < 5_000_000 &&
+      /\\(usepackage|RequirePackage)[^\n]*\bminted\b/.test(fs.readFileSync(path.join(projectDir, e.path), 'latin1')),
+  );
+
 function problem(message: string, hint: string): CompileResult {
   return {
     status: 'error',
@@ -222,7 +296,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
     );
   const outDir = opts.only?.dir ?? opts.draft?.dir ?? opts.buildDir;
-  const texts = opts.only || opts.draft || opts.once ? null : textsOf(opts.projectDir);
+  // What TeX reads. People type on while it works, and latexmk takes that along in the next run.
+  let texts = opts.only || opts.draft || opts.once ? null : textsOf(opts.projectDir);
   const made = (id: string) => (texts ? { id, texts } : undefined);
   fs.mkdirSync(outDir, { recursive: true });
   // \include{chapters/x} writes chapters/x.aux into the output folder; make the folders exist.
@@ -235,7 +310,10 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   const tmp = path.join(outDir, 'tmp');
   fs.mkdirSync(tmp, { recursive: true });
 
+  // minted 3 has a program that is made for this: TeX runs it by its name alone, without a shell to add anything to it.
+  const listings = !opts.shellEscape && sandboxed() && installed('latexminted') && usesMinted(opts.projectDir);
   const env = texEnv({
+    ...(listings ? { shell_escape_commands: 'latexminted' } : {}),
     max_print_line: '10000',
     error_line: '254',
     half_error_line: '238',
@@ -257,7 +335,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   const run = (cmd: string, args: string[], onOut?: (s: string) => void) =>
     new Promise<{ code: number; out: string }>((resolve) => {
       if (stopped || timedOut || signal?.aborted) return resolve({ code: 1, out: '' });
-      const child = spawnTex(cmd, args, access, { cwd: opts.projectDir, env });
+      const child = spawnTex(cmd, args, access, { cwd: opts.projectDir, env, signal });
       let buf = '';
       const add = (d: Buffer) => {
         if (buf.length < 400_000) buf += d.toString('utf8');
@@ -265,21 +343,11 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       };
       child.stdout!.on('data', add);
       child.stderr!.on('data', add);
-      const kill = () => {
-        try {
-          if (child.pid) process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          /* already gone */
-        }
-      };
-      const onAbort = () => {
-        stopped = true;
-        kill();
-      };
+      const onAbort = () => void (stopped = true);
       const timer = setTimeout(
         () => {
           timedOut = true;
-          kill();
+          endTree(child);
         },
         Math.max(1, deadline - Date.now()),
       );
@@ -300,18 +368,36 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
 
   const pdfPath = path.join(outDir, `${base}.pdf`);
+  // A preview folder holds one thing at a time: a chapter, or a draft. Pages of another one are no stand-in when this one fails.
+  const kindFile = path.join(outDir, 'kind.json');
+  const kind = JSON.stringify([opts.mainFile, opts.engine, only, !!opts.draft]);
+  const another = outDir !== opts.buildDir && !(fs.existsSync(kindFile) && fs.readFileSync(kindFile, 'utf8') === kind);
+  if (another) {
+    rmrf(servedDir(outDir));
+    rmrf(pdfPath);
+    fs.writeFileSync(kindFile, kind);
+  }
   const pdfBefore = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  const texOpts = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', opts.shellEscape ? '-shell-escape' : '-no-shell-escape'];
+  const texOpts = [
+    '-interaction=nonstopmode',
+    '-file-line-error',
+    '-synctex=1',
+    opts.shellEscape ? '-shell-escape' : listings ? '-shell-restricted' : '-no-shell-escape',
+  ];
   if (opts.stopOnError) texOpts.push('-halt-on-error');
   let output = '';
   let usedFormat = false;
-  let ran = true;
+  /** How often TeX ran. When nothing changed, latexmk leaves it at zero. */
+  let runs = only ? 1 : 0;
+  let copying: Promise<unknown> = Promise.resolve();
 
   if (only) {
     // Take page numbers, references and citations from the last full compile.
     for (const e of walk(opts.buildDir)) {
       if (e.type !== 'file' || !AUX.test(e.path) || /^(preamble|part-|served|tmp|texmf)/.test(e.path)) continue;
       const to = path.join(outDir, e.path);
+      // What the last run of this chapter wrote is newer than an older full compile.
+      if (!another && (fs.statSync(to, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= e.mtime) continue;
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.copyFileSync(path.join(opts.buildDir, e.path), to);
     }
@@ -323,15 +409,14 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     ];
     for (let pass = 0; pass < 2; pass++) {
       output += (await run(opts.engine, args)).out;
-      const text = readLog(outDir, base);
-      if (!/Rerun to get/.test(text)) break;
+      if (!numbersMoved(readLog(outDir, base))) break;
     }
   } else {
-    if (opts.engine === 'lualatex' && sandboxed()) await seedLuaCache(opts, env);
+    if (opts.engine === 'lualatex' && sandboxed()) await seedLuaCache(opts, env, signal);
     // A frozen preamble has loaded graphicx already, and with it the pictures.
     const format = opts.engine === 'pdflatex' && !opts.shellEscape && !opts.draft && readyFormat(opts.projectDir, opts.buildDir, opts.mainFile);
     const latexmk = async (frozen: boolean) => {
-      let runs = 0;
+      runs = 0;
       let early = !fs.existsSync(path.join(servedDir(opts.buildDir), `${base}.pdf`));
       const args = [
         // Project rc files can run arbitrary Perl, so they are ignored unless the admin trusts documents.
@@ -342,20 +427,24 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
         ...(frozen ? FROM_FORMAT.map((o) => `-latexoption=${o}`) : []),
         `-outdir=${outDir}`,
         ...(opts.stopOnError ? [] : ['-f']),
-        // The folder may hold a chapter from before, which latexmk would take for the finished draft.
-        ...(opts.draft ? ['-g', `-usepretex=${NO_PICTURES}`] : []),
+        // latexmk would take a chapter from before for the finished draft.
+        ...(another ? ['-g'] : []),
+        ...(opts.draft ? [`-usepretex=${NO_PICTURES}`] : []),
         opts.mainFile,
       ];
       const r = await run('latexmk', args, (s) => {
-        runs += (s.match(/Run number \d+ of rule '(?:pdf|xe|lua)latex/g) ?? []).length;
+        const more = (s.match(/Run number \d+ of rule '(?:pdf|xe|lua)latex/g) ?? []).length;
+        runs += more;
         // The first run is done and references are being settled: show the pages now.
         if (!opts.draft && runs >= 2 && (early || Date.now() - started > 4000) && opts.onPartial && fs.existsSync(pdfPath)) {
           early = false;
-          serve(opts.buildDir, base, made(`${buildId}-${runs}`));
-          opts.onPartial(`${buildId}-${runs}`);
+          const id = `${buildId}-${runs}`;
+          const ready = made(id);
+          copying = copying.then(async () => (await serve(opts.buildDir, base, ready)) && opts.onPartial!(id)).catch(() => {});
         }
+        if (more && texts) texts = textsOf(opts.projectDir, texts);
       });
-      ran = /Run number \d+ of rule/.test(r.out);
+      await copying;
       return r.out;
     };
     output = await latexmk(format);
@@ -369,11 +458,22 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   }
 
   const log = readLog(outDir, base);
-  const entries = parseTexLog(log, opts.projectDir);
+  let entries = markLoads(parseTexLog(log, opts.projectDir), reader(opts.projectDir));
   const blg = path.join(only ? opts.buildDir : outDir, `${base}.blg`);
   if (fs.existsSync(blg)) {
     const text = fs.readFileSync(blg, 'utf8');
     entries.push(...parseBibLog(text, /biber/i.test(text.slice(0, 200)) ? 'biber' : 'bibtex'));
+  }
+  if (lacksReferences(log)) {
+    const biber = fs.existsSync(path.join(outDir, `${base}.bcf`));
+    const program = biber ? 'Biber' : /^\\bibdata\{/m.test(auxOf(outDir, base)) ? 'BibTeX' : null;
+    if (program && !installed(program.toLowerCase()))
+      entries = noReferences(
+        entries,
+        opts.mainFile,
+        `${program} is not installed on this server, so the list of references is missing.`,
+        `Ask whoever runs the server to install ${program.toLowerCase()}.${biber ? ' Until then, \\usepackage[backend=bibtex]{biblatex} makes the list with BibTeX.' : ''}`,
+      );
   }
   if (/Could not start latexmk/.test(output)) {
     entries.unshift({
@@ -386,9 +486,15 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
   }
 
-  const pdfNow = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).mtimeMs : 0;
-  // latexmk does nothing when no file changed; the PDF from last time is then still right.
-  const pdf = pdfNow > 0 && (pdfNow >= started - 1000 || (!ran && !stopped && !timedOut));
+  // When no file changed, latexmk runs nothing. The pages of the last run are then still right, if it made any.
+  const pdfNow = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  let pdf = pdfNow > 0 && (runs ? pdfNow !== pdfBefore : !stopped && !timedOut && /Output written on/.test(log));
+  if (pdf) {
+    const there = [path.join(servedDir(outDir), `${base}.pdf`), ...(texts ? [madeFile(opts.buildDir, opts.mainFile)] : [])];
+    const fresh = there.every((f) => (fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= pdfNow);
+    // One that TeX was stopped in has no end.
+    if (runs || !fresh) pdf = await serve(outDir, base, made(buildId));
+  }
   const pages = /Output written on .*?\((\d+) pages?/.exec(log)?.[1];
   const hasErrors = entries.some((e) => e.severity === 'error');
   let status: CompileResult['status'];
@@ -408,10 +514,18 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
   }
 
-  // A run that made no pages leaves the PDF of an older source.
-  if (pdf) serve(outDir, base, pdfNow !== pdfBefore || !ran ? made(buildId) : undefined);
   rmrf(tmp);
-  if (status === 'success' && ran && !only && !opts.draft && !opts.once && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
+  if (
+    status === 'success' &&
+    runs &&
+    !only &&
+    !opts.draft &&
+    !opts.once &&
+    !usedFormat &&
+    opts.engine === 'pdflatex' &&
+    !opts.shellEscape &&
+    !signal?.aborted
+  ) {
     // In the background, so the person already has their PDF.
     fs.mkdirSync(tmp, { recursive: true });
     const quiet = async (cmd: string, args: string[]) => (await run(cmd, args)).code;
@@ -456,7 +570,7 @@ export function readLog(dir: string, base: string): string {
  * LuaLaTeX first builds a list of all fonts, which takes a while. It is made once with a document
  * of our own and copied into each project, so one project can't leave anything for another to load.
  */
-async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv) {
+async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv, signal?: AbortSignal) {
   const own = path.join(opts.buildDir, 'texmf-var');
   if (fs.existsSync(own)) return;
   const shared = path.join(path.dirname(opts.buildDir), '.lua-fonts');
@@ -471,6 +585,7 @@ async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv) {
         { read: [], write: [shared] },
         {
           cwd: dir,
+          signal,
           env: { ...env, TEXMFVAR: shared, TEXMFCACHE: shared, TEXMFOUTPUT: dir, TMPDIR: dir },
         },
       );
@@ -479,6 +594,7 @@ async function seedLuaCache(opts: CompileOptions, env: NodeJS.ProcessEnv) {
       child.on('error', () => resolve()).on('close', () => resolve());
     });
     rmrf(dir);
+    if (signal?.aborted) return;
     fs.writeFileSync(path.join(shared, 'done'), '');
   }
   fs.cpSync(shared, own, { recursive: true });
@@ -490,7 +606,7 @@ function runSynctex(args: string[], cwd: string, buildDir: string): Promise<stri
     let out = '';
     child.stdout!.on('data', (d) => (out += d));
     child.stderr!.resume();
-    const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    const timer = setTimeout(() => endTree(child), 10_000);
     child.on('error', () => resolve(null));
     child.on('close', (code) => {
       clearTimeout(timer);

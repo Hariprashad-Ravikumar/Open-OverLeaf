@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTexLog } from '../shared/logparser.js';
+import { markLoads, parseTexLog } from '../shared/logparser.js';
 
 test('one missing package is one error, not three', () => {
   const log = [
@@ -42,4 +42,24 @@ test('a broken picture is named, and labels that TeX never got to are not', () =
     [['error', 'figures/a.png: reading image file failed', 'main.tex']],
   );
   assert.match(list[0].hint!, /damaged/);
+});
+
+test('a package that is missing is marked where it is loaded', () => {
+  const text =
+    '\\documentclass{article}\n% \\usepackage{nope}\n\\usepackage[a=b,\n  c]{amsmath,\n  nope , tikz}\n\\usepackage{nopenope}\n\\begin{document}\n\\usepackage{nope}\n';
+  const error = (name: string, line: number | null) => ({
+    severity: 'error' as const,
+    message: `LaTeX Error: File \`${name}' not found.`,
+    file: 'main.tex',
+    line,
+    context: '',
+  });
+  const at = (name: string, line: number | null = 7) => markLoads([error(name, line)], (f) => (f === 'main.tex' ? text : null))[0].line;
+  assert.equal(at('nope.sty'), 5);
+  assert.equal(at('nope.sty', null), 8);
+  assert.equal(at('nopenope.sty'), 6);
+  assert.equal(at('article.cls'), 1);
+  assert.equal(at('deeper.sty'), 7, 'another package asked for it');
+  assert.equal(at('chapter.tex'), 7);
+  assert.equal(markLoads([error('nope.sty', 3)], () => null)[0].line, 3);
 });

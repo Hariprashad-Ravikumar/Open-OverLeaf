@@ -69,7 +69,7 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   const whole = await call('POST', `${p}/notes`, { body: 'All fine' });
   assert.equal(whole.note.file, null);
   assert.equal((await call('GET', `${p}/notes`)).build, buildId);
-  await assert.rejects(call('POST', `${p}/notes`, { body: '' }), /Write a remark/);
+  await assert.rejects(call('POST', `${p}/notes`, { body: '' }), /Write a comment/);
   await assert.rejects(call('POST', `${p}/comments`, { body: 'x', file: 'main.tex' }), /anchor/);
   await call('POST', `${p}/comments`, { threadId: note.id, body: 'This one.' });
   assert.deepEqual(
@@ -93,9 +93,22 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   assert.deepEqual((await notes()).map((n) => [n.kind, n.deleted, n.inserted]).at(-1), ['suggestion', 'tiny', 'little']);
   assert.deepEqual(await call('GET', `${p}/finished`), []);
 
+  // Two paragraphs with the same words, and the open one changes meanwhile.
+  await call('POST', `${p}/files`, { path: 'twins.tex', content: 'A\n\nThank you.\n\nB\n\nThank you.\n' });
+  const [a, z] = [await call('GET', `${p}/paragraph?file=twins.tex&line=3`), await call('GET', `${p}/paragraph?file=twins.tex&line=7`)];
+  await call('POST', `${p}/paragraph`, { ...a, old: a.text, text: 'Many thanks.' });
+  await assert.rejects(call('POST', `${p}/paragraph`, { ...a, old: a.text, text: 'Thanks.' }), (e: any) => e.status === 409);
+  assert.equal((await call('POST', `${p}/paragraph`, { ...z, old: z.text, text: 'Thanks, B.' })).line, 7);
+
+  const clean = await call<FileAnswer>('GET', `${p}/output.pdf?clean=1`);
+  fs.writeFileSync(path.join(tex.dir, 'clean.pdf'), clean.data as Uint8Array);
+  assert.ok(
+    wordsOf(path.join(tex.dir, 'clean.pdf')).some((w) => w.text === 'tiny.'),
+    'without the suggestion',
+  );
   await call('POST', `${p}/compile`, {});
   const md = await call<FileAnswer>('GET', `${p}/notes.md`);
-  assert.match(String(md.data), /3 remarks|2 remarks and 1 suggestion/);
+  assert.match(String(md.data), /2 comments and 1 suggestion/);
   const pdf = await call<FileAnswer>('GET', `${p}/notes.pdf`);
   const doc = await getDocument({ data: new Uint8Array(pdf.data as Uint8Array), verbosity: 0 }).promise;
   assert.equal(doc.numPages, 2);

@@ -161,16 +161,21 @@ export class Replies {
     const [src, out] = [path.join(work, 'src'), path.join(work, 'out')];
     try {
       writeFileAtomic(path.join(src, 'response.tex'), letterTex(points, input));
-      const r = await this.core.compileSlot(() =>
-        compile({
-          projectDir: src,
-          buildDir: out,
-          mainFile: 'response.tex',
-          engine: 'pdflatex',
-          timeoutSec: this.config.compileTimeout,
-          shellEscape: false,
-          once: true,
-        }),
+      const r = await this.core.compileSlot(
+        (signal) =>
+          compile(
+            {
+              projectDir: src,
+              buildDir: out,
+              mainFile: 'response.tex',
+              engine: 'pdflatex',
+              timeoutSec: this.config.compileTimeout,
+              shellEscape: false,
+              once: true,
+            },
+            signal,
+          ),
+        projectId,
       );
       if (!r.pdf) throw new HttpError(400, `The letter did not compile. ${r.entries.find((e) => e.severity === 'error')?.message ?? ''}`.trim());
       return fs.readFileSync(path.join(servedDir(out), 'response.pdf'));

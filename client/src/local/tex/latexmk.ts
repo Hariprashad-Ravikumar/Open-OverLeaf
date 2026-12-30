@@ -1,4 +1,5 @@
 import { chapterOf, NO_PICTURES } from '../../../../shared/project';
+import { numbersMoved } from '../../../../shared/logparser';
 import type { Engine, Files } from './engine';
 
 export interface Job {
@@ -153,6 +154,8 @@ export async function latexmk(engine: Engine, job: Job): Promise<Built> {
     let again = /Rerun to get|Rerun LaTeX\./i.test(text(state.get(`${name}.log`)));
     for (const [p, data] of state)
       if (/\.(aux|toc|lof|lot|loa|lol|out|nav|snm|thm)$/.test(p) && (!job.files.has(p) || generated(p)) && !same(before.get(p), data)) again = true;
+    // The contents and bookmarks of one chapter are never those of the whole paper, so for a preview only its numbers count.
+    if (part) again = numbersMoved(text(state.get(`${name}.log`)));
     if (run === 0 && again) job.onPartial?.(built());
     if (!part) {
       if (await bibliography()) again = true;

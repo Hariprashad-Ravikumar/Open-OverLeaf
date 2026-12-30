@@ -491,3 +491,41 @@ export function wordEdits(from: string, to: string, offset = 0): Edit[] {
   }
   return edits;
 }
+
+/** The text as it would be with every suggestion rejected. `settle` gives the same, one after the other and in the document itself. */
+export function textBefore(doc: Y.Doc): string {
+  const all = readDeletions(doc);
+  const byId = new Map(all.map((d) => [d.id, d.del]));
+  const held = new Set(all.flatMap((d) => (d.del.inner ?? []).map(([id]) => id)));
+  let out = '';
+  const add = (runs: Run[]) => {
+    for (const r of runs) if (!r.ins) out += r.s;
+  };
+  const restore = (del: Deletion) => {
+    let done = 0;
+    for (const [id, off] of del.inner ?? []) {
+      add(sliceRuns(del.runs, done, off));
+      done = off;
+      const other = byId.get(id);
+      byId.delete(id);
+      if (other) restore(other);
+    }
+    add(sliceRuns(del.runs, done, Infinity));
+  };
+  // At one place, what stands last in the list goes back first.
+  const spots = all.filter((d) => !held.has(d.id)).sort((a, b) => a.index - b.index || (a.id < b.id ? 1 : -1));
+  let at = 0;
+  let next = 0;
+  for (const r of readRuns(doc)) {
+    let from = at;
+    for (; next < spots.length && spots[next].index < at + r.s.length; next++) {
+      if (!r.ins) out += r.s.slice(from - at, spots[next].index - at);
+      from = spots[next].index;
+      restore(spots[next].del);
+    }
+    if (!r.ins) out += r.s.slice(from - at);
+    at += r.s.length;
+  }
+  for (; next < spots.length; next++) restore(spots[next].del);
+  return out;
+}

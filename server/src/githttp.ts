@@ -104,12 +104,19 @@ export function gitRouter(config: Config, db: DB, core: Workspace, auth: Auth) {
     const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C', OOL_BRANCH: branch, ...(version ? { GIT_PROTOCOL: version } : {}) };
     const child = spawn('git', args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stderr.resume();
+    const end = () => child.kill('SIGTERM');
+    // A push that is all here comes to its end by itself.
+    if (service === 'git-upload-pack') core.life(id).addEventListener('abort', end, { once: true });
     const done = new Promise<void>((resolve, reject) => child.on('error', reject).on('close', () => resolve()));
     child.stdin.on('error', () => {});
     if (input) input.pipe(child.stdin);
     else child.stdin.end();
-    await pipeline(child.stdout, out);
-    await done;
+    try {
+      await pipeline(child.stdout, out);
+      await done;
+    } finally {
+      core.life(id).removeEventListener('abort', end);
+    }
   };
 
   const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response) => {

@@ -145,13 +145,3 @@ export function passageAt(src: string, pos: number): Passage | null {
   }
   return best;
 }
-
-/** Where some text stands now, as near as possible to where it was. Minus one when it is gone. */
-export function closest(src: string, text: string, near: number): number {
-  if (!text) return -1;
-  if (src.startsWith(text, near)) return near;
-  const after = src.indexOf(text, Math.max(0, near));
-  const before = near > 0 ? src.lastIndexOf(text, near) : -1;
-  if (before < 0 || after < 0) return Math.max(before, after);
-  return near - before <= after - near ? before : after;
-}

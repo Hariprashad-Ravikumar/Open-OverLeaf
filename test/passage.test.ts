@@ -1,7 +1,7 @@
 /** Which piece of source someone means who points at a place in it. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closest, passageAt } from '../shared/passage.js';
+import { passageAt } from '../shared/passage.js';
 
 const src = `\\documentclass{article}
 \\title{On Waves}
@@ -84,14 +84,6 @@ test('a paragraph, a heading, an item, a caption or a formula, and never half of
   assert.equal(at('two lines.\n\n', 11), 'Straight after the title,\ntwo lines.');
   assert.equal(at('\\maketitle'), 'Straight after the title,\ntwo lines.');
   assert.equal(passageAt('', 0), null);
-});
-
-test('text that moved is found again, the nearest of several', () => {
-  const s = 'one two one two one';
-  assert.equal(closest(s, 'one', 8), 8);
-  assert.equal(closest(s, 'one', 9), 8);
-  assert.equal(closest(s, 'one', 100), 16);
-  assert.equal(closest(s, 'three', 0), -1);
 });
 
 test('a broken file and a very long one take no time', () => {

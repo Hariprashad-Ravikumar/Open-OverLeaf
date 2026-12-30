@@ -116,7 +116,7 @@ test('remarks and suggestions are highlights on their words, with names and text
   await emmy.call('POST', p.url('/notes'), { body: 'A fine paper (with a paren \\ and $).' });
   const q = await emmy.call('GET', p.url('/paragraph?file=main.tex&line=9'));
   await emmy.call('POST', p.url('/paragraph'), { ...q, old: q.text, text: q.text.replace('wrong', 'false').replace(' from this sentence', '') });
-  await p.compile();
+  const now = await p.compile();
   const { notes } = await ada.call<NotesAnswer>('GET', p.url('/notes'));
   await ada.call('POST', p.url('/comments'), { threadId: notes[1].id, body: 'The second one.' });
   const { pages, marks } = await p.pdf();
@@ -138,13 +138,20 @@ test('remarks and suggestions are highlights on their words, with names and text
   assert.match(says('With: false').contentsObj.str, /^Replace: wrong\s+With: false$/);
   assert.equal(first.at(says('With: false')), 'false');
   assert.match(says('Take out').contentsObj.str, /^Take out: from this sentence$/);
-  assert.match(first.at(says('Take out')), /missing/);
+  // Nothing that stays is colored: the mark is a stroke between two words, in the middle of their space.
+  const cut = says('Take out');
+  assert.equal(first.at(cut), '');
+  const [left, right] = ['missing', '.'].map((w) => now.find((x) => x.text.includes(w) && x.page === 1 && x.y > 200)!);
+  assert.ok(cut.rect[2] - cut.rect[0] < 4 && cut.rect[0] > left.x && left && right, `${cut.rect}`);
   assert.equal(says('A fine paper').subtype, 'Text');
   assert.equal(says('A fine paper').contentsObj.str, 'A fine paper (with a paren \\ and $).');
   // The list holds everything, also what pdfTeX has no letters for.
   const text = list.map((l) => l.text).join(' ');
   for (const s of [
-    'Remarks on Paper & co',
+    'Notes on Paper & co',
+    'The number in the margin is the number in this list.',
+    '1 Émilie',
+    '5 Émilie',
     'The whole paper',
     'Page 1',
     '2 Results on x^2',
@@ -175,9 +182,9 @@ test('the same as Markdown, by file and section', async () => {
   const text = String(await ada.call('GET', p.url('/notes.md'))).replace(/\d+ \w+ 20\d\d/g, 'TODAY');
   assert.equal(
     text,
-    `# Remarks on Paper & co
+    `# Notes on Paper & co
 
-3 remarks and 1 suggestion
+3 comments and 1 suggestion
 
 ## The whole paper
 
@@ -263,6 +270,26 @@ After it.
     assert.deepEqual([pages[0].at(pages[0].notes[0]), pages[0].notes[0].contentsObj.str], [last, 'Two pages']);
     assert.deepEqual([pages[1].at(pages[1].notes[0]), pages[1].notes[0].contentsObj.str], [next, 'Goes on from the page before.']);
   });
+
+test('each mark has its number beside it in the margin, in two columns too', async () => {
+  const words = Array.from({ length: 900 }, (_, i) => `word${i}`).join(' ');
+  const p = await project({ 'main.tex': `\\documentclass[twocolumn]{article}\n\\begin{document}\n${words}\n\\end{document}\n` });
+  const page = await p.compile();
+  const spot = (w: string) => page.find((x) => x.text === w)!;
+  const far = page.filter((w) => w.page === 1 && w.x > 400)[40].text;
+  for (const w of ['word20', 'word21', 'word100', far]) await p.remark(page, `About ${w}`, w);
+  const r = await ada.fetchRaw(p.url('/notes.pdf'));
+  const file = path.join(srv.dataDir, 'numbers.pdf');
+  fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+  const on = wordsOf(file).filter((w) => w.page === 1);
+  const near = (text: string, w: string) => on.find((x) => x.text === text && Math.abs(x.y - spot(w).y) < 6);
+  assert.ok(near('2', 'word20'), 'two on one line share a place');
+  assert.ok(near('1,', 'word20')!.x < Math.min(...page.map((w) => w.x)), 'left of the text');
+  assert.ok(near('3', 'word100')!.x < spot('word100').x);
+  assert.ok(near('4', far)!.x > spot(far).x, 'right of the second column');
+  const list = wordsOf(file).filter((w) => w.page > 1);
+  assert.ok(['1', '2', '3', '4'].every((n) => list.some((w) => w.text === n)));
+});
 
 test('nobody without a role gets either', async () => {
   const p = await project({ 'main.tex': main });

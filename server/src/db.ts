@@ -281,6 +281,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['projects', 'word_goal_kind', 'TEXT'],
   // Set for the remarks in the example paper, which nobody here wrote.
   ['comments', 'author', 'TEXT'],
+  // What stood at its place when a comment was made on the page.
+  ['comments', 'source', 'TEXT'],
 ];
 
 function migrate(db: DB) {

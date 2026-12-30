@@ -110,7 +110,16 @@ export interface Status {
   sandboxed: boolean;
   /** Missing in the edition without a server, which takes what the browser has room for. */
   limits?: UploadLimits;
-  tex: { latexmk: boolean; synctex: boolean; latexdiff?: boolean; pandoc?: boolean; engines: Record<string, boolean>; version: string | null };
+  tex: {
+    latexmk: boolean;
+    synctex: boolean;
+    latexdiff?: boolean;
+    pandoc?: boolean;
+    engines: Record<string, boolean>;
+    version: string | null;
+    /** Programs that some papers need and this server doesn't have. */
+    missing?: { name: string; for: string }[];
+  };
 }
 
 export interface TreeEntry {
@@ -236,6 +245,8 @@ export interface Comment {
   userName: string;
   /** Names of the people the text mentions, by id. */
   names?: Record<string, string>;
+  /** What stood there when it was made on the page. */
+  source?: string;
 }
 
 export type Symbols = ReturnType<typeof symbolsOf>;

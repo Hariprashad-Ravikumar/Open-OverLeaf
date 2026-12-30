@@ -50,18 +50,17 @@ export class AnonymousCopies {
         blind: true,
       });
       for (const [rel, data] of Object.entries(files)) writeFileAtomic(resolveInside(src, rel), Buffer.from(data));
-      const r = await this.core.compileSlot(() =>
-        compile({
-          projectDir: src,
-          buildDir: out,
-          mainFile: project.main_file,
-          engine: project.compiler as Engine,
-          timeoutSec: this.config.compileTimeout,
-          shellEscape: false,
-          once: true,
-          allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
-        }),
-      );
+      const opts = {
+        projectDir: src,
+        buildDir: out,
+        mainFile: project.main_file,
+        engine: project.compiler as Engine,
+        timeoutSec: this.config.compileTimeout,
+        shellEscape: false,
+        once: true,
+        allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+      };
+      const r = await this.core.compileSlot((signal) => compile(opts, signal), projectId);
       const base = outputBase(project.main_file);
       if (r.pdf) {
         const pdf = fs.readFileSync(path.join(servedDir(out), `${base}.pdf`));

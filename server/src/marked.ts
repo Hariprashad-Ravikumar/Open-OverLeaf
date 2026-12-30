@@ -4,7 +4,7 @@ import path from 'node:path';
 import { HttpError } from '../../shared/errors.js';
 import { compile, outputBase, servedDir, type CompileOptions } from './compile.js';
 import { rmrf, writeFileAtomic } from './fsutil.js';
-import { spawnTex, texEnv } from './sandbox.js';
+import { endTree, spawnTex, texEnv } from './sandbox.js';
 
 let installed: boolean | undefined;
 export const hasLatexdiff = () => (installed ??= spawnSync('latexdiff', ['--version'], { stdio: 'ignore' }).status === 0);
@@ -29,6 +29,7 @@ export async function markedPdf(
   older: Files,
   newer: Files,
   opts: Pick<CompileOptions, 'mainFile' | 'engine' | 'timeoutSec' | 'allowUnsandboxedLua'>,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
   if (!hasLatexdiff()) throw new HttpError(400, 'latexdiff is not installed on this server');
   if (!older.has(opts.mainFile)) throw new HttpError(400, `${opts.mainFile} was not in that version, so there is nothing to compare it with`);
@@ -50,18 +51,18 @@ export async function markedPdf(
       for (const [rel, data] of newer) writeFileAtomic(path.join(out, rel), data);
       for (const rel of list) {
         if (!older.has(rel)) writeFileAtomic(path.join(oldDir, rel), '');
-        const text = await latexdiff([...flags, path.join(oldDir, rel), path.join(newDir, rel)], work);
-        if (text === null) throw new HttpError(400, `latexdiff could not compare ${rel}`);
+        const { text, said } = await latexdiff([...flags, path.join(oldDir, rel), path.join(newDir, rel)], work, signal);
+        if (text === null) throw new HttpError(400, `latexdiff could not compare ${rel}. ${said}`);
         writeFileAtomic(path.join(out, rel), text);
       }
       const buildDir = path.join(work, `out${i}`);
-      const r = await compile({ ...opts, projectDir: out, buildDir, shellEscape: false, once: true });
+      const r = await compile({ ...opts, projectDir: out, buildDir, shellEscape: false, once: true }, signal);
       const pdf = path.join(servedDir(buildDir), `${outputBase(opts.mainFile)}.pdf`);
       if (r.pdf && fs.existsSync(pdf)) {
         last = fs.readFileSync(pdf);
         if (r.status === 'success') return last;
       }
-      if (r.status === 'timeout') break;
+      if (r.status === 'timeout' || signal?.aborted) break;
     }
     if (last) return last;
     throw new HttpError(400, 'The marked-up version does not compile. Check that both versions compile on their own.');
@@ -70,17 +71,23 @@ export async function markedPdf(
   }
 }
 
-function latexdiff(args: string[], work: string): Promise<string | null> {
+/** Compares two files. Without a text, `said` is why, in latexdiff's own words. */
+function latexdiff(args: string[], work: string, signal?: AbortSignal): Promise<{ text: string | null; said: string }> {
   return new Promise((resolve) => {
-    const child = spawnTex('latexdiff', ['--encoding=utf8', ...args], { read: [work], write: [] }, { cwd: work, env: texEnv({}) });
+    // On long texts the faster of its versions keeps notes in the folder it runs in.
+    const child = spawnTex('latexdiff', ['--encoding=utf8', ...args], { read: [], write: [work] }, { cwd: work, env: texEnv({ TMPDIR: work }), signal });
     const parts: Buffer[] = [];
+    let err = '';
+    let late = false;
     child.stdout!.on('data', (d: Buffer) => parts.push(d));
-    child.stderr!.resume();
-    const timer = setTimeout(() => child.pid && process.kill(-child.pid, 'SIGKILL'), 60_000);
-    child.on('error', () => resolve(null));
+    child.stderr!.on('data', (d: Buffer) => err.length < 20_000 && (err += d.toString('utf8')));
+    const timer = setTimeout(() => ((late = true), endTree(child)), 60_000);
+    child.on('error', (e) => resolve({ text: null, said: e.message }));
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve(code === 0 ? Buffer.concat(parts).toString('utf8') : null);
+      if (code === 0) return resolve({ text: Buffer.concat(parts).toString('utf8'), said: '' });
+      const words = err.replaceAll(`${work}/`, '').trim().split('\n').slice(-3).join(' ').slice(0, 300);
+      resolve({ text: null, said: late ? 'It took longer than a minute.' : words || 'It gave no reason.' });
     });
   });
 }

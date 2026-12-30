@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError } from '../../shared/errors.js';
 import { plainTex } from '../../shared/letter.js';
-import { annotatedTex, LIST_STYLE, listBody, markWords, turned, type Marked, type PdfInput } from '../../shared/notelist.js';
+import { annotatedTex, LIST_STYLE, listBody, markNote, turned, type Marked, type PdfInput } from '../../shared/notelist.js';
 import type { Note } from '../../shared/notes.js';
 import type { OutlineEntry } from '../../shared/outline.js';
 import type { PdfBox } from '../../shared/synctex.js';
 import { compile, servedDir, type Engine } from './compile.js';
 import { writeFileAtomic } from './fsutil.js';
+import { inTurns, pause } from './turns.js';
 import { pageShapes, pageWords } from './pdfinfo.js';
 
 export interface AnnotateInput {
@@ -31,23 +32,31 @@ function grouped<T, K>(list: T[], key: (x: T) => K): Map<K, T[]> {
 }
 
 /** Puts notes on the pages of a finished PDF. pdfTeX does it whatever made the paper, in the sandbox like any compile. */
-export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, timeoutSec: number): Promise<Buffer> {
+export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, timeoutSec: number, signal?: AbortSignal): Promise<Buffer> {
   const src = path.join(work, 'src');
   writeFileAtomic(path.join(src, 'paper.pdf'), pdf);
-  const shapes = await pageShapes(src, 'paper.pdf');
+  const shapes = await pageShapes(src, 'paper.pdf', signal);
   const on = input.notes.flatMap((n) => n.note.boxes.map((b) => b.page));
-  const words = on.length ? await pageWords(src, 'paper.pdf', Math.min(...on), Math.max(...on)) : [];
+  const words = on.length ? await pageWords(src, 'paper.pdf', Math.min(...on), Math.max(...on), signal) : [];
+  await pause();
   const byPage = grouped(words, (w) => w.page);
-  const marked: Marked[] = input.notes.map(({ note, guess }) => {
-    const place = (list: PdfBox[]) => list.map((b) => turned(b, shapes?.[b.page - 1]));
-    const boxes = place(note.boxes);
-    const near = [...new Set(boxes.map((b) => b.page))].flatMap((p) => byPage.get(p) ?? []);
-    return { note, quads: boxes.length ? markWords(near, boxes, note.words, place(guess)) : [] };
-  });
+  const marking = function* () {
+    const marked: Marked[] = [];
+    for (const { note, guess } of input.notes) {
+      const place = (list: PdfBox[]) => list.map((b) => turned(b, shapes?.[b.page - 1]));
+      const boxes = place(note.boxes);
+      const near = [...new Set(boxes.map((b) => b.page))].flatMap((p) => byPage.get(p) ?? []);
+      marked.push(markNote(note, near, boxes, place(guess)));
+      yield;
+    }
+    return marked;
+  };
+  const marked = await inTurns(marking());
   const base: PdfInput = {
     name: input.name,
     pdf: 'paper.pdf',
     pages: shapes?.length ?? input.pages,
+    width: shapes?.[0].width ?? 595,
     a4: !shapes || Math.max(shapes[0].width, shapes[0].height) > 800,
     marked,
     outline: input.outline,
@@ -57,7 +66,7 @@ export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, 
   const run = async (name: string, text: string, engine: Engine) => {
     writeFileAtomic(path.join(src, `${name}.tex`), text);
     const buildDir = path.join(work, name);
-    const r = await compile({ projectDir: src, buildDir, mainFile: `${name}.tex`, engine, timeoutSec, shellEscape: false, once: true });
+    const r = await compile({ projectDir: src, buildDir, mainFile: `${name}.tex`, engine, timeoutSec, shellEscape: false, once: true }, signal);
     const file = path.join(servedDir(buildDir), `${name}.pdf`);
     return { file: r.pdf && fs.existsSync(file) ? file : null, pages: r.pages ?? 0, error: r.entries.find((e) => e.severity === 'error')?.message };
   };
@@ -66,12 +75,15 @@ export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, 
   if (fonts.size) {
     const list = await run('list', wideList(base, fonts), 'xelatex');
     if (list.file && list.pages) {
-      fs.copyFileSync(list.file, path.join(src, 'remarks.pdf'));
-      base.list = { pdf: 'remarks.pdf', pages: list.pages };
+      fs.copyFileSync(list.file, path.join(src, 'list.pdf'));
+      base.list = { pdf: 'list.pdf', pages: list.pages };
     }
   }
-  const done = await run('notes', annotatedTex(base), 'pdflatex');
-  if (!done.file) throw new HttpError(400, `The PDF with the remarks could not be made. ${done.error ?? 'TeX gave no reason.'}`);
+  await pause();
+  const text = annotatedTex(base);
+  await pause();
+  const done = await run('notes', text, 'pdflatex');
+  if (!done.file) throw new HttpError(400, `The PDF with the notes could not be made. ${done.error ?? 'TeX gave no reason.'}`);
   return fs.readFileSync(done.file);
 }
 
