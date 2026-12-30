@@ -93,7 +93,7 @@ function audit() {
     const lines = [...content.querySelectorAll(':scope > .cm-line')].map((l) => l.getBoundingClientRect().top);
     const numbers = [...document.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter((g) => getComputedStyle(g).visibility !== 'hidden');
     const off = numbers.filter((g) => !lines.some((t) => Math.abs(t - g.getBoundingClientRect().top) < 6)).length;
-    if (off > 1) out.add(`${off} line numbers stand beside no line`);
+    if (off > 1) out.push(`${off} line numbers stand beside no line`);
   }
   return [...out, ...low];
 }
