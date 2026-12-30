@@ -5,6 +5,8 @@ import { askFirst, askText, Icon, Spinner, toast, toastError } from '../componen
 interface Props {
   projectId: string;
   readOnly: boolean;
+  /** Whether latexdiff is there to make a PDF of the changes. */
+  marked: boolean;
   onClose: () => void;
 }
 
@@ -24,12 +26,13 @@ function dayLabel(ms: number) {
 
 const STATUS: Record<string, string> = { A: 'added', M: 'edited', D: 'deleted' };
 
-export function HistoryView({ projectId, readOnly, onClose }: Props) {
+export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [sel, setSel] = useState<HistoryEntry | null>(null);
   const [file, setFile] = useState<string | null>(null);
   const [mode, setMode] = useState<'change' | 'now'>('change');
   const [diff, setDiff] = useState<string | null>(null);
+  const [making, setMaking] = useState(false);
 
   const load = () =>
     get<HistoryEntry[]>(`/api/projects/${projectId}/history`)
@@ -65,6 +68,25 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
     }
     return g;
   }, [entries]);
+
+  const markedPdf = async () => {
+    if (!sel) return;
+    setMaking(true);
+    try {
+      const [from, to] = mode === 'now' ? [sel.sha, 'WORKTREE'] : [sel.parent, sel.sha];
+      const res = await fetch(`/api/projects/${projectId}/history/marked.pdf?from=${from}&to=${to}`);
+      if (!res.ok) throw new Error((await res.json()).error);
+      const link = URL.createObjectURL(await res.blob());
+      const name = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'changes.pdf');
+      Object.assign(document.createElement('a'), { href: link, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(link), 60_000);
+      toast(`Saved ${name}`, 'success');
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setMaking(false);
+    }
+  };
 
   const restore = async (whole: boolean) => {
     if (!sel) return;
@@ -145,6 +167,11 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
                 </button>
               </div>
               <div className="spacer" />
+              {marked && (mode === 'now' || sel.parent) && (
+                <button className="small" onClick={markedPdf} disabled={making} title="A PDF with what went out struck and what came in underlined">
+                  {making ? <Spinner size={13} /> : <Icon name="pdf" size={14} />} PDF with changes marked
+                </button>
+              )}
               {!readOnly && (
                 <>
                   <button

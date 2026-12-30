@@ -18,6 +18,7 @@ import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import * as G from './git.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
+import { markedPdf } from './marked.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
@@ -731,6 +732,40 @@ export class Workspace {
     if ((from && !ok(from)) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
     await this.takeSnapshot(projectId);
     return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel));
+  }
+
+  /** A PDF of the newer version with the changes since the older one marked. */
+  async markedPdf(projectId: string, from: string, to: string): Promise<Buffer> {
+    const ok = (s: string) => /^[0-9a-f]{40}$/.test(s);
+    if (!ok(from) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
+    const dir = this.dir(projectId);
+    const p = this.project(projectId);
+    this.docs.flushProject(projectId, true);
+    const at = async (sha: string, want: (rel: string) => boolean) => {
+      const files = new Map<string, Buffer>();
+      if (sha === 'WORKTREE') {
+        for (const e of walk(dir)) if (e.type === 'file' && want(e.path)) files.set(e.path, fs.readFileSync(path.join(dir, e.path)));
+        return files;
+      }
+      const names = await G.listTree(dir, sha).catch(() => {
+        throw new HttpError(400, 'There is no such version');
+      });
+      for (const rel of names.filter(want)) {
+        const data = await G.showFile(dir, sha, rel);
+        if (data) files.set(cleanRelPath(rel), data);
+      }
+      return files;
+    };
+    const older = await at(from, (rel) => /\.(tex|ltx)$/i.test(rel));
+    const newer = await at(to, () => true);
+    return this.compileSlot(() =>
+      markedPdf(path.join(this.config.dataDir, 'builds', `${projectId}-marked-${newId(6)}`), older, newer, {
+        mainFile: p.main_file,
+        engine: p.compiler as Engine,
+        timeoutSec: this.config.compileTimeout,
+        allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+      }),
+    );
   }
 
   /** Restores one file, or the whole project when rel is omitted, to an older version. */

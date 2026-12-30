@@ -56,7 +56,7 @@ export interface Status {
   allowSignup: boolean;
   signedIn: boolean;
   sandboxed: boolean;
-  tex: { latexmk: boolean; synctex: boolean; engines: Record<string, boolean>; version: string | null };
+  tex: { latexmk: boolean; synctex: boolean; latexdiff?: boolean; engines: Record<string, boolean>; version: string | null };
 }
 
 export interface TreeEntry {

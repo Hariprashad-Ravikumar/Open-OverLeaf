@@ -10,6 +10,7 @@ import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
 import { HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { detectTex } from './compile.js';
+import { hasLatexdiff } from './marked.js';
 import { newId, verifyPassword, hashPassword } from './security.js';
 import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
@@ -109,7 +110,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       singleUser: config.singleUser,
       allowSignup: auth.signupAllowed(),
       signedIn: !!req.user,
-      tex: await tex(),
+      tex: { ...(await tex()), latexdiff: hasLatexdiff() },
       sandboxed: core.sandboxed,
     })),
   );
@@ -804,6 +805,18 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       write(req);
       await core.restore(pid(req), req.user!, str(req.body?.sha, 'sha'), req.body?.path ? String(req.body.path) : undefined);
       return { ok: true };
+    }),
+  );
+
+  P.get(
+    '/history/marked.pdf',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const pdf = await core.markedPdf(project.id, String(req.query.from ?? ''), String(req.query.to ?? 'WORKTREE'));
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-changes.pdf`);
+      res.end(pdf);
     }),
   );
 

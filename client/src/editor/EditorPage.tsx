@@ -47,7 +47,7 @@ import type { Session } from '../main';
 
 const SOLO = __BROWSER_EDITION__;
 
-export default function EditorPage({ projectId }: { projectId: string; session: Session }) {
+export default function EditorPage({ projectId, session }: { projectId: string; session: Session }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tree, setTree] = useState<TreeEntry[]>([]);
@@ -1022,7 +1022,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
       <div className="ed-body" ref={bodyRef}>
         {!phone && <Rail top={railTop} bottom={railBottom} />}
         {showHistory ? (
-          <HistoryView projectId={projectId} readOnly={locked} onClose={() => setShowHistory(false)} />
+          <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} onClose={() => setShowHistory(false)} />
         ) : (
           <>
             {sidePanel}
