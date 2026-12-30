@@ -31,7 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash .github/tinytex.sh 2
+          bash .github/tinytex.sh TinyTeX $(cat .github/tex-packages.txt)
           echo "$APPDATA\\TinyTeX\\bin\\windows" >> "$GITHUB_PATH"
       - run: npm ci
       - run: node --test --test-concurrency=1 --test-timeout=120000 --test-force-exit --test-shard=${{ matrix.part }}/4 --import tsx test/*.test.ts
@@ -76,7 +76,7 @@ jobs:
       - name: LaTeX, where its installer puts it and not on the PATH
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/tinytex.sh 1
+        run: bash .github/tinytex.sh TinyTeX-1 lm booktabs natbib latexmk synctex
 
       - name: Install it and try it (macOS)
         if: runner.os == 'macOS'
