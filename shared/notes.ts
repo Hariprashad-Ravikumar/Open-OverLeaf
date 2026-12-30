@@ -1,4 +1,22 @@
-import { flowOf, indexOf, locate, macrosIn, offsetOf, readable, spotOf, wordsAt, foldText, type Facts, type Flow, type Index } from './pagetext.js';
+import {
+  finish,
+  flowing,
+  flowOf,
+  indexing,
+  indexOf,
+  Lines,
+  locate,
+  macrosIn,
+  offsetOf,
+  readable,
+  spotOf,
+  waysOf,
+  wordsAt,
+  foldText,
+  type Facts,
+  type Flow,
+  type Index,
+} from './pagetext.js';
 import { outlineOf, type OutlineEntry } from './outline.js';
 import { passageAt, type Passage } from './passage.js';
 import { cleanRelPath } from './paths.js';
@@ -124,8 +142,17 @@ export interface PaperBuild {
 
 interface Read {
   text: string;
+  lines: Lines;
   flow: Flow;
   index: Index | null;
+}
+
+/** A text at the last compile and now, with the way from now to then and from then to now. Each is worked out when somebody goes it. */
+interface Moves {
+  was: string;
+  is: string;
+  back: (pos: number) => number;
+  on: (pos: number) => number;
 }
 
 const isTex = (f: string) => /\.(tex|ltx)$/i.test(f);
@@ -137,8 +164,8 @@ export class Paper {
   private macros = new Map<string, { text: string; is: Facts['macros'] }>();
   private now = new Map<string, Read>();
   private then = new Map<string, Read>();
-  private maps = new Map<string, { was: string; is: string; back: (pos: number) => number; on: (pos: number) => number }>();
-  private places = new Map<string, { of: string; build: string | null; boxes: PdfBox[]; words: string; quote: string }>();
+  private maps = new Map<string, Moves>();
+  private places = new Map<string, { of: Read | null; build: string | null; boxes: PdfBox[]; words: string; quote: string }>();
 
   constructor(
     private read: (rel: string) => string | null,
@@ -175,9 +202,18 @@ export class Paper {
     this.places.clear();
   }
 
+  /** What is known of a text already. Right after a compile the file is still the one that TeX read. */
+  private known(kept: Map<string, Read>, file: string, text: string): Read | undefined {
+    const own = kept.get(file);
+    if (own?.text === text) return own;
+    const other = (kept === this.now ? this.then : this.now).get(file);
+    if (other?.text !== text) return undefined;
+    kept.set(file, other);
+    return other;
+  }
   private reading(kept: Map<string, Read>, file: string, text: string): Read {
-    let r = kept.get(file);
-    if (r?.text !== text) kept.set(file, (r = { text, flow: flowOf(text, this.facts.is), index: null }));
+    let r = this.known(kept, file, text);
+    if (!r) kept.set(file, (r = { text, lines: new Lines(text), flow: flowOf(text, this.facts.is), index: null }));
     return r;
   }
   flow(file: string): Read | null {
@@ -185,14 +221,35 @@ export class Paper {
     return text === null ? null : this.reading(this.now, file, text);
   }
 
+  /** Reads files ahead, with pauses, so that a question about them is answered at once. `toFind` is for looking up words. */
+  *prepare(files: string[], toFind = false): Generator<void> {
+    const { is } = this.facts;
+    for (const file of files)
+      for (const [kept, text] of [[this.now, this.read(file)] as const, [this.then, this.build?.texts[file] ?? null] as const]) {
+        if (text === null) continue;
+        let r = this.known(kept, file, text);
+        if (!r) kept.set(file, (r = { text, lines: new Lines(text), flow: yield* flowing(text, is), index: null }));
+        yield void waysOf(r.flow);
+        if (toFind && kept === this.now) r.index ??= yield* indexing(r.flow);
+        yield void this.built(file)?.back(0);
+      }
+  }
+  /** Whether nothing changed since then. */
+  prepared = (files: string[]) => files.every((f) => this.read(f) === null || !!this.known(this.now, f, this.read(f)!));
+  /** The files that words are looked for in. */
+  texts = () => this.files().filter(isTex);
+
   /** The file as it was at the last compile, with the way there and back. */
-  private built(file: string): { was: string; back: (pos: number) => number; on: (pos: number) => number } | null {
+  private built(file: string): Moves | null {
     const was = this.build?.texts[file];
     if (was === undefined) return null;
     const is = this.read(file) ?? '';
     let m = this.maps.get(file);
-    if (!m || m.was !== was || m.is !== is) this.maps.set(file, (m = { was, is, back: placeMap(is, was), on: placeMap(was, is) }));
-    return { was, back: m.back, on: m.on };
+    if (m?.was !== was || m.is !== is) {
+      let [back, on]: (((pos: number) => number) | null)[] = [null, null];
+      this.maps.set(file, (m = { was, is, back: (pos) => (back ??= placeMap(is, was))(pos), on: (pos) => (on ??= placeMap(was, is))(pos) }));
+    }
+    return m;
   }
 
   // ---------------------------------------------------------------- source to page
@@ -200,10 +257,10 @@ export class Paper {
   boxes(file: string, from: number, to: number, close = false): PdfBox[] {
     const b = this.built(file);
     if (!b || !this.build?.sync) return [];
-    const { text, flow } = this.reading(this.then, file, b.was);
+    const { lines, flow } = this.reading(this.then, file, b.was);
     const [a, z] = [b.back(from), b.back(to)];
     const last = Math.max(a, z - 1);
-    return (close ? guessWords : passageToPdf)(this.build.sync, file, spotOf(flow, text, a), spotOf(flow, text, last));
+    return (close ? guessWords : passageToPdf)(this.build.sync, file, spotOf(flow, lines, a), spotOf(flow, lines, last));
   }
 
   /** What to look for on the page to mark a passage. Of a hole it is the words beside it. */
@@ -216,33 +273,22 @@ export class Paper {
 
   /** Boxes and words of a passage, remembered for as long as nothing in the file or the PDF changes. */
   place(file: string, from: number, to: number) {
-    const text = this.read(file) ?? '';
+    const read = this.flow(file);
     const key = `${file}\n${from}\n${to}`;
     let p = this.places.get(key);
-    if (!p || p.of !== text || p.build !== (this.build?.id ?? null)) {
-      const flow = this.flow(file)?.flow;
+    if (!p || p.of !== read || p.build !== (this.build?.id ?? null)) {
       if (this.places.size > 5000) this.places.clear();
-      const quote = flow && to > from ? readable(flow, from, to) : '';
-      this.places.set(key, (p = { of: text, build: this.build?.id ?? null, boxes: this.boxes(file, from, to), words: this.words(file, from, to), quote }));
+      const quote = read && to > from ? readable(read.flow, from, to) : '';
+      this.places.set(key, (p = { of: read, build: this.build?.id ?? null, boxes: this.boxes(file, from, to), words: this.words(file, from, to), quote }));
     }
-    const start = text.lastIndexOf('\n', from - 1) + 1;
-    return { line: lineAt(text, from), column: from - start + 1, boxes: p.boxes, words: p.words, quote: p.quote };
+    const line = read?.lines.at(from) ?? 1;
+    return { line, column: from - (read?.lines.start(line) ?? 0) + 1, boxes: p.boxes, words: p.words, quote: p.quote };
   }
 
   /** The contents of the whole paper, with the numbers and pages of the last compile. */
   outline(main: string): OutlineEntry[] {
-    const starts = new Map<string, number[]>();
-    const lineIn = (file: string, text: string, pos: number) => {
-      let list = starts.get(file);
-      if (!list) starts.set(file, (list = [...text.matchAll(/\n/g)].map((m) => m.index)));
-      let [lo, hi] = [0, list.length];
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (list[mid] < pos) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo + 1;
-    };
+    const lines = new Map<string, Lines>();
+    const linesIn = (file: string, text: string) => lines.get(file) ?? lines.set(file, new Lines(text)).get(file)!;
     return outlineOf({
       main,
       read: this.read,
@@ -251,7 +297,7 @@ export class Paper {
       page: (file, pos) => {
         const was = this.build?.texts[file];
         const b = was === undefined ? null : this.built(file);
-        return b && this.build?.sync ? pageOfLine(this.build.sync, file, lineIn(file, was!, b.back(pos))) : null;
+        return b && this.build?.sync ? pageOfLine(this.build.sync, file, linesIn(file, was!).at(b.back(pos))) : null;
       },
     });
   }
@@ -267,7 +313,7 @@ export class Paper {
       // Elsewhere only the very words count: SyncTeX can be off when TeX wrote a title or a caption again.
       const long = foldText(quote).length;
       if (long >= (start ? 8 : 4))
-        for (const file of this.files().filter((f) => isTex(f) && f !== start?.file)) {
+        for (const file of this.texts().filter((f) => f !== start?.file)) {
           const there = this.within(file, at, null, true);
           if (there) return there;
         }
@@ -277,7 +323,7 @@ export class Paper {
       // Without a place to start from, a tolerant search has to stay within reason.
       if (!start) {
         let left = 100_000_000;
-        for (const file of this.files().filter(isTex)) {
+        for (const file of this.texts()) {
           left -= (this.read(file)?.length ?? 0) * Math.min(long, 160);
           const there = left > 0 ? this.within(file, at, null) : null;
           if (there) return there;
@@ -301,15 +347,15 @@ export class Paper {
   private start(at: Pointed): { file: string; pos: number } | null {
     if (at.file !== undefined) {
       const r = this.flow(at.file);
-      return r && { file: at.file, pos: offsetOf(r.flow, r.text, at.line ?? 1, 0) };
+      return r && { file: at.file, pos: offsetOf(r.flow, r.lines, at.line ?? 1, 0) };
     }
     const hit = this.build?.sync && at.page ? pdfToSource(this.build.sync, at.page, at.x ?? 0, at.y ?? 0) : null;
     if (!hit) return null;
     const b = this.built(hit.file);
     // A file that TeX wrote itself, or one that is gone since.
     if (!b || this.read(hit.file) === null) return null;
-    const { flow, text } = this.reading(this.then, hit.file, b.was);
-    return { file: hit.file, pos: b.on(offsetOf(flow, text, hit.line, hit.part)) };
+    const { flow, lines } = this.reading(this.then, hit.file, b.was);
+    return { file: hit.file, pos: b.on(offsetOf(flow, lines, hit.line, hit.part)) };
   }
 
   /** The entry of the .bib file that a line in the list of references came from. */
@@ -402,7 +448,9 @@ export interface Placed {
 }
 
 /** Threads and suggestions as notes, in the order someone reads the paper in. */
-export function notesOf(input: {
+export const notesOf = (input: ToPlace): Placed[] => finish(placing(input));
+
+export interface ToPlace {
   paper: Paper;
   messages: Message[];
   /** Where a thread is in its file now. */
@@ -412,16 +460,25 @@ export function notesOf(input: {
   /** When the person who asks last said they had read the paper. */
   since: number | null;
   order: string[];
-}): Placed[] {
+}
+
+/** The same with pauses. All places are looked up before the first one, so typing in between does no harm as long as the paper isn't asked to refresh. */
+export function* placing(input: ToPlace): Generator<void, Placed[]> {
   const { paper, since } = input;
   const out: Placed[] = [];
   const nobody = { line: null, column: null, boxes: [], words: '' };
   const fresh = (at: number) => (since === null ? {} : { since: at > since });
   const threads = new Map<string, Message[]>();
-  for (const m of input.messages) threads.set(m.threadId, [...(threads.get(m.threadId) ?? []), m]);
+  for (const m of input.messages) {
+    const own = threads.get(m.threadId);
+    if (own) own.push(m);
+    else threads.set(m.threadId, [m]);
+  }
+  const anchors = new Map([...threads].map(([id, [root]]) => [id, root.file ? input.anchor(id) : null]));
   for (const [id, [root, ...rest]] of threads) {
+    yield;
     const user = (m: Message) => ({ id: m.userId, name: m.userName, color: input.color(m.userId) });
-    const at = root.file ? input.anchor(id) : null;
+    const at = anchors.get(id)!;
     const p = at && root.file ? paper.place(root.file, at.from, at.to) : null;
     out.push({
       from: at?.from ?? -1,
@@ -438,6 +495,7 @@ export function notesOf(input: {
   }
   for (const { file, list } of input.changes)
     for (const c of list) {
+      yield;
       const p = paper.place(file, c.from, c.to);
       out.push({
         from: c.from,
@@ -449,7 +507,8 @@ export function notesOf(input: {
         },
       });
     }
-  const rank = (f: string | null) => (f === null ? -1 : (input.order.indexOf(f) + input.order.length + 1) % (input.order.length + 1));
+  const ranks = new Map(input.order.map((f, i) => [f, i]));
+  const rank = (f: string | null) => (f === null ? -1 : (ranks.get(f) ?? ranks.size));
   return out.sort(
     (a, b) => rank(a.note.file) - rank(b.note.file) || (a.note.file ?? '').localeCompare(b.note.file ?? '') || a.from - b.from || a.note.at - b.note.at,
   );

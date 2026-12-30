@@ -272,14 +272,3 @@ export function pdfToSource(sync: Sync, page: number, x: number, y: number): { f
   const first = gaps.findIndex((g) => g.box === box);
   return gaps.length && first >= 0 ? { file, line, part: (before < 0 ? first : before + 1) / (gaps.length + 1) } : { file, line };
 }
-
-/** The start of a line, counted from 1. */
-export function lineStart(text: string, line: number): number {
-  let at = 0;
-  for (let n = 1; n < line; n++) {
-    const next = text.indexOf('\n', at);
-    if (next < 0) return text.length;
-    at = next + 1;
-  }
-  return at;
-}

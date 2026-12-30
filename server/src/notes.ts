@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { anchorAt, readAnchor } from '../../shared/anchor.js';
+import { anchorAt, anchorsIn, readAnchor } from '../../shared/anchor.js';
 import { HttpError } from '../../shared/errors.js';
 import {
   placeOld,
   pointed,
   lineAt,
-  notesOf,
+  placing,
   Paper,
   type Finished,
   type Message,
@@ -27,7 +27,8 @@ import { listChanges, wordEdits, type Change } from '../../shared/tracking.js';
 import { madeFile, type Made } from './compile.js';
 import type { DB, Role, UserRow } from './db.js';
 import { rmrf } from './fsutil.js';
-import { annotate } from './notespdf.js';
+import { annotate, type AnnotateInput } from './notespdf.js';
+import { KeyedMutex } from './mutex.js';
 import { newId } from './security.js';
 import { colorFor } from './events.js';
 import { cleanRelPath, isTextPath } from './paths.js';
@@ -44,6 +45,21 @@ interface Held {
   gz: Buffer | null;
   used: number;
   loading: Promise<void> | null;
+}
+
+/** Lets everybody who waits for an answer have it. */
+const pause = () => new Promise((go) => setImmediate(go));
+
+/** Does something long in turns of 20 ms, so that everybody else is answered in between. */
+async function inTurns<T>(steps: Generator<void, T>): Promise<T> {
+  for (let since = performance.now(); ;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+    if (performance.now() - since > 20) {
+      await pause();
+      since = performance.now();
+    }
+  }
 }
 
 const version = (text: string) => crypto.createHash('sha1').update(text).digest('hex').slice(0, 16);
@@ -97,6 +113,22 @@ export class Notes {
     return h.paper;
   }
 
+  /** One question about a paper at a time, since each of them freezes what was read. */
+  private turns = new KeyedMutex();
+
+  /** The paper with these files read already. A long one takes a while, so that happens in turns, and again when someone types meanwhile. */
+  private async ready(id: string, files: (paper: Paper) => string[], toFind = false): Promise<Paper> {
+    const paper = await this.paper(id);
+    for (let i = 0; i < 3; i++) {
+      await inTurns(paper.prepare(files(paper), toFind));
+      paper.refresh();
+      if (paper.prepared(files(paper))) break;
+    }
+    return paper;
+  }
+  /** Finding words can mean to look through all of the text. */
+  private toFind = (id: string, at: Pointed | null) => this.ready(id, (p) => (at?.quote ? p.texts() : at?.file ? [at.file] : []), !!at?.quote);
+
   private async load(h: Held, file: string, stamp: string, id: string) {
     let build: PaperBuild | null = null;
     if (stamp)
@@ -119,18 +151,9 @@ export class Notes {
     const text = (await promisify(gunzip)(gz, { maxOutputLength: 400_000_000 })).toString('latin1');
     // File names are the only thing in it that can have other letters.
     const root = Buffer.from(fs.realpathSync(dir)).toString('latin1');
-    const steps = reading(text, root);
-    for (let since = performance.now(); ;) {
-      const r = steps.next();
-      if (r.done) {
-        for (const [k, name] of r.value.files) r.value.files.set(k, Buffer.from(name, 'latin1').toString('utf8'));
-        return r.value;
-      }
-      if (performance.now() - since > 20) {
-        await new Promise((go) => setImmediate(go));
-        since = performance.now();
-      }
-    }
+    const sync = await inTurns(reading(text, root));
+    for (const [k, name] of sync.files) sync.files.set(k, Buffer.from(name, 'latin1').toString('utf8'));
+    return sync;
   }
 
   // ---------------------------------------------------------------- the list
@@ -147,20 +170,41 @@ export class Notes {
     return rows.map((r) => ({ ...r, names: Object.fromEntries(mentionedIn(r.body).flatMap((x) => (names[x] ? [[x, names[x]]] : []))) }));
   }
 
-  private changes(id: string): { file: string; list: Change[] }[] {
+  private changes(id: string, files: string[]): { file: string; list: Change[] }[] {
     const out: { file: string; list: Change[] }[] = [];
-    for (const { path } of this.core.docs.pendingChanges(id))
+    for (const file of files)
       try {
-        out.push({ file: path, list: listChanges(this.core.docs.open(id, path).ydoc) });
+        out.push({ file, list: listChanges(this.core.docs.open(id, file).ydoc) });
       } catch {
         // The file went away a moment ago.
       }
     return out;
   }
+  private changed = (id: string) => this.core.docs.pendingChanges(id).map((c) => c.path);
 
-  private notesIn(id: string, paper: Paper, messages: Message[], changes: { file: string; list: Change[] }[], since: number | null): Placed[] {
+  /** The notes with their places, or those of one thread. */
+  private async placed(id: string, { all = false, since = null, thread }: { all?: boolean; since?: number | null; thread?: string } = {}) {
+    const files = (
+      this.db
+        .prepare('SELECT DISTINCT file FROM comments WHERE project_id = ? AND (? OR resolved = 0) AND (? IS NULL OR thread_id = ?)')
+        .all(id, all ? 1 : 0, thread ?? null, thread ?? null) as { file: string }[]
+    )
+      .map((c) => c.file)
+      .filter(Boolean);
+    const changed = thread ? [] : this.changed(id);
+    await pause();
+    const paper = await this.ready(id, () => [...new Set([...files, ...changed])]);
+    return { paper, placed: await inTurns(this.placing(id, paper, this.messages(id, all, thread), this.changes(id, changed), since)) };
+  }
+
+  private placing(id: string, paper: Paper, messages: Message[], changes: { file: string; list: Change[] }[], since: number | null) {
     const anchors = this.db.prepare('SELECT file, anchor FROM comments WHERE project_id = ? AND id = ?');
-    return notesOf({
+    const readers = new Map<string, ReturnType<typeof anchorsIn>>();
+    const reader = (file: string) => {
+      if (!readers.has(file)) readers.set(file, anchorsIn(this.core.docs.open(id, file).ydoc));
+      return readers.get(file)!;
+    };
+    return placing({
       paper,
       messages,
       changes,
@@ -170,7 +214,7 @@ export class Notes {
       anchor: (thread) => {
         const row = anchors.get(id, thread) as { file: string; anchor: string } | undefined;
         try {
-          return row?.file && isTextPath(row.file) ? readAnchor(this.core.docs.open(id, row.file).ydoc, row.anchor) : null;
+          return row?.file && isTextPath(row.file) ? reader(row.file)(row.anchor) : null;
         } catch {
           return null;
         }
@@ -179,9 +223,11 @@ export class Notes {
   }
 
   async list(id: string, user: UserRow, all = false): Promise<NotesAnswer> {
-    const paper = await this.paper(id);
-    const last = this.db.prepare('SELECT at FROM finished WHERE project_id = ? AND user_id = ?').get(id, user.id) as { at: number } | undefined;
-    return { build: this.shown(id, paper), notes: this.notesIn(id, paper, this.messages(id, all), this.changes(id), last?.at ?? null).map((n) => n.note) };
+    return this.turns.get(id).run(async () => {
+      const last = this.db.prepare('SELECT at FROM finished WHERE project_id = ? AND user_id = ?').get(id, user.id) as { at: number } | undefined;
+      const { paper, placed } = await this.placed(id, { all, since: last?.at });
+      return { build: this.shown(id, paper), notes: placed.map((n) => n.note) };
+    });
   }
 
   /** The compile whose PDF people see. One that made no pages left the PDF before it in place. */
@@ -195,31 +241,34 @@ export class Notes {
   async add(id: string, user: UserRow, body: Record<string, unknown>): Promise<{ note: Note; exact: boolean }> {
     if (!String(body.body ?? '').trim()) throw new HttpError(400, 'Write a remark first');
     const at = pointed(body);
-    let paper = await this.paper(id);
-    const found = at && paper.find(at);
-    const quote = at?.quote?.replace(/\s+/g, ' ').trim() ?? '';
-    let thread: string;
-    if (found) {
-      const doc = this.core.docs.open(id, found.file).ydoc;
-      const place = { file: found.file, anchor: anchorAt(doc, found.from, found.to), quote: quote || paper.place(found.file, found.from, found.to).quote };
-      ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, ...place }));
-    } else {
-      if (at?.file !== undefined) throw new HttpError(404, `There is no ${at.file} in this project`);
-      // Nobody loses what they wrote because the page came from somewhere else than the source.
-      ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, quote }, true));
-    }
-    paper = await this.paper(id);
-    return { note: this.notesIn(id, paper, this.messages(id, true, thread), [], null)[0].note, exact: found?.exact ?? !at };
+    return this.turns.get(id).run(async () => {
+      const paper = await this.toFind(id, at);
+      const found = at && paper.find(at);
+      const quote = at?.quote?.replace(/\s+/g, ' ').trim() ?? '';
+      let thread: string;
+      if (found) {
+        const doc = this.core.docs.open(id, found.file).ydoc;
+        const place = { file: found.file, anchor: anchorAt(doc, found.from, found.to), quote: quote || paper.place(found.file, found.from, found.to).quote };
+        ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, ...place }));
+      } else {
+        if (at?.file !== undefined) throw new HttpError(404, `There is no ${at.file} in this project`);
+        // Nobody loses what they wrote because the page came from somewhere else than the source.
+        ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, quote }, true));
+      }
+      const { placed } = await this.placed(id, { all: true, thread });
+      return { note: placed[0].note, exact: found?.exact ?? !at };
+    });
   }
 
   // ---------------------------------------------------------------- the source of a paragraph
   async paragraph(id: string, query: Record<string, unknown>) {
     const at = pointed(query);
     if (!at) throw new HttpError(400, 'Say which place: a page with x and y, or a file with a line');
-    const paper = await this.paper(id);
-    const p = paper.passage(at);
-    if (!p) throw new HttpError(404, 'The source of this place was not found. Compile again, or open the text in Write.');
-    return { ...p, ...this.stand(id, p.file, p.from, p.to) };
+    return this.turns.get(id).run(async () => {
+      const p = (await this.toFind(id, at)).passage(at);
+      if (!p) throw new HttpError(404, 'The source of this place was not found. Compile again, or open the text in Write.');
+      return { ...p, ...this.stand(id, p.file, p.from, p.to) };
+    });
   }
 
   /** What a paragraph is known by when somebody saves it later: its place, which moves with the text, and the file as it is now. */
@@ -258,7 +307,7 @@ export class Notes {
     const { n } = this.db.prepare('SELECT COUNT(*) AS n FROM comments WHERE project_id = ? AND user_id = ? AND created_at > ?').get(id, user.id, last) as {
       n: number;
     };
-    const remarks = n + this.changes(id).reduce((sum, c) => sum + c.list.filter((x) => x.user === user.id && x.time > last).length, 0);
+    const remarks = n + this.changes(id, this.changed(id)).reduce((sum, c) => sum + c.list.filter((x) => x.user === user.id && x.time > last).length, 0);
     // What they say about the whole paper stands with the other remarks, so that it can be answered.
     if (body) this.core.addComment(id, user, { body }, true);
     const at = Date.now();
@@ -285,32 +334,41 @@ export class Notes {
 
   // ---------------------------------------------------------------- contents
   async outline(id: string): Promise<OutlineEntry[]> {
-    return (await this.paper(id)).outline(this.core.project(id).main_file);
+    return this.turns.get(id).run(async () => (await this.paper(id)).outline(this.core.project(id).main_file));
   }
 
   // ---------------------------------------------------------------- to take along
   async markdown(id: string): Promise<string> {
-    const paper = await this.paper(id);
-    const { name, main_file } = this.core.project(id);
-    return notesMarkdown(
-      name,
-      this.notesIn(id, paper, this.messages(id, false), this.changes(id), null).map((n) => n.note),
-      paper.outline(main_file),
-    );
+    return this.turns.get(id).run(async () => {
+      const { name, main_file } = this.core.project(id);
+      const { paper, placed } = await this.placed(id);
+      return notesMarkdown(
+        name,
+        placed.map((n) => n.note),
+        paper.outline(main_file),
+      );
+    });
   }
 
   /** The finished PDF with every open remark and suggestion as a highlight, and a list of them behind the last page. */
   async pdf(id: string): Promise<Buffer> {
-    const paper = await this.paper(id);
-    const { name, main_file } = this.core.project(id);
     const file = this.core.pdfPath(id);
     if (!fs.existsSync(file)) throw new HttpError(404, 'There is no PDF yet. Compile first.');
-    const data = fs.readFileSync(file);
-    const placed = this.notesIn(id, paper, this.messages(id, false), this.changes(id), null);
-    if (!placed.length) return data;
-    // Everything that depends on the text as it is now comes before the first wait.
-    const notes = placed.map(({ note, from, to }) => ({ note, guess: note.file && note.boxes.length ? paper.boxes(note.file, from, to, true) : [] }));
-    const input = { name, notes, outline: paper.outline(main_file), pages: Math.max(0, ...(paper.build?.sync?.pages.keys() ?? [])) };
+    const { data, input } = await this.turns.get(id).run(async () => {
+      const { name, main_file } = this.core.project(id);
+      const { paper, placed } = await this.placed(id);
+      const guessed = function* () {
+        const notes: AnnotateInput['notes'] = [];
+        for (const { note, from, to } of placed) {
+          notes.push({ note, guess: note.file && note.boxes.length ? paper.boxes(note.file, from, to, true) : [] });
+          yield;
+        }
+        return notes;
+      };
+      const pages = Math.max(0, ...(paper.build?.sync?.pages.keys() ?? []));
+      return { data: await fs.promises.readFile(file), input: { name, notes: await inTurns(guessed()), outline: paper.outline(main_file), pages } };
+    });
+    if (!input.notes.length) return data;
     const work = path.join(this.core.config.dataDir, 'builds', `${id}-notes-${newId(6)}`);
     try {
       return await this.core.compileSlot((signal) => annotate(work, data, input, this.core.config.compileTimeout, signal), id);
