@@ -642,27 +642,31 @@ export class Workspace {
     }
   }
 
-  /** Compiles the document, or with `only` just the chapter that file is in, for that one person. */
-  async compile(projectId: string, opts: { stopOnError?: boolean; only?: { file: string; userId: string } } = {}): Promise<CompileResult> {
-    const key = opts.only ? `${projectId}:${opts.only.userId}` : projectId;
+  /** Compiles the document. With `only` it is just the chapter that file is in, with `draft` it has no pictures, and both are for that one person. */
+  async compile(
+    projectId: string,
+    opts: { stopOnError?: boolean; only?: { file: string; userId: string }; draft?: { userId: string } } = {},
+  ): Promise<CompileResult> {
+    const mine = opts.only?.userId ?? opts.draft?.userId;
+    const key = mine ? `${projectId}:${mine}` : projectId;
     const existing = this.compiles.get(key);
     if (existing) {
       // A compile is already running: run once more afterwards so the newest edits are included.
       existing.again = true;
-      if (opts.only) existing.file = opts.only.file;
+      if (mine) Object.assign(existing, { file: opts.only?.file ?? null, draft: !!opts.draft });
       await existing.running.catch(() => {});
       const next = this.compiles.get(key);
       if (next) return next.running;
       return this.lastCompile.get(key)!;
     }
     const controller = new AbortController();
-    const entry = { running: null as unknown as Promise<CompileResult>, again: false, controller, file: opts.only?.file ?? null };
+    const entry = { running: null as unknown as Promise<CompileResult>, again: false, controller, file: opts.only?.file ?? null, draft: !!opts.draft };
     const run = async (): Promise<CompileResult> => {
       let result: CompileResult;
       do {
         entry.again = false;
         await this.lastCompile.get(projectId)?.after;
-        const part = !!opts.only;
+        const part = !!mine;
         this.events.emit(projectId, { type: 'compile', state: 'running', part });
         this.docs.flushProject(projectId, true);
         const p = this.project(projectId);
@@ -697,7 +701,8 @@ export class Workspace {
                 timeoutSec: this.config.compileTimeout,
                 shellEscape: this.config.shellEscape,
                 stopOnError: opts.stopOnError,
-                only: opts.only ? { file: entry.file!, dir: this.partDir(projectId, opts.only.userId) } : undefined,
+                only: mine && entry.file ? { file: entry.file, dir: this.partDir(projectId, mine) } : undefined,
+                draft: mine && entry.draft ? { dir: this.partDir(projectId, mine) } : undefined,
                 allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
                 onPartial: (buildId) => this.events.emit(projectId, { type: 'compile', state: 'partial', buildId }),
               },

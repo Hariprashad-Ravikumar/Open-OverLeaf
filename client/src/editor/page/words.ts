@@ -57,7 +57,10 @@ function places({ text, at }: Flat, needle: string, pieces: string[]): Found[] {
 export function findWords(pieces: string[], words: string, flat = flatten(pieces)): Found[] {
   const whole = places(flat, bare(words), pieces);
   if (whole.length) return whole;
-  const list = words.split(/\s+/).filter((w) => bare(w)).slice(0, 40);
+  const list = words
+    .split(/\s+/)
+    .filter((w) => bare(w))
+    .slice(0, 40);
   for (let n = list.length - 1; n >= Math.max(2, Math.ceil(list.length * 0.4)); n--)
     for (let i = 0; i + n <= list.length; i++) {
       const needle = bare(list.slice(i, i + n).join(''));

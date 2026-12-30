@@ -100,7 +100,8 @@ test('comments and changes become notes with names for their buttons', () => {
 });
 
 test('the contents of one file are numbered the way the class does it', () => {
-  const text = '\\section{One}\n\\subsection{In it}\n\\section*{No number}\n\\section{Two $\\alpha$}\n\\appendix\n\\section{More}\n\\subsection{Even more}\n\\paragraph{Small}';
+  const text =
+    '\\section{One}\n\\subsection{In it}\n\\section*{No number}\n\\section{Two $\\alpha$}\n\\appendix\n\\section{More}\n\\subsection{Even more}\n\\paragraph{Small}';
   assert.deepEqual(
     outlineOf(text, 'main.tex').map((o) => o.number),
     ['1', '1.1', null, '2', 'A', 'A.1', null],
@@ -144,7 +145,14 @@ test('the place in the contents follows the cursor through included files and th
 
 test('problems are counted in words and visited one after another', () => {
   const e = (severity: LogEntry['severity'], file: string | null, line: number | null): LogEntry => ({ severity, message: 'm', file, line, context: '' });
-  const p = problemsOf([e('error', 'main.tex', 9), e('error', 'two.tex', 3), e('error', 'main.tex', 4), e('error', null, null), e('typesetting', 'main.tex', 1), e('warning', 'main.tex', 2)]);
+  const p = problemsOf([
+    e('error', 'main.tex', 9),
+    e('error', 'two.tex', 3),
+    e('error', 'main.tex', 4),
+    e('error', null, null),
+    e('typesetting', 'main.tex', 1),
+    e('warning', 'main.tex', 2),
+  ]);
   assert.equal(sayProblems(p), '4 errors, 1 warning');
   assert.equal(sayProblems(problemsOf([])), 'No problems');
   const at = (x: LogEntry | null) => x && `${x.file}:${x.line}`;
@@ -158,9 +166,17 @@ test('problems are counted in words and visited one after another', () => {
 });
 
 test('words are found on a page whatever TeX did to them', () => {
-  const page = ['Clock makers have known for cen-', 'turies that the e', '\ufb00ect is small [1], and the re\u0301sume\u0301', ' of it. The e\ufb00ect is small'];
+  const page = [
+    'Clock makers have known for cen-',
+    'turies that the e',
+    '\ufb00ect is small [1], and the re\u0301sume\u0301',
+    ' of it. The e\ufb00ect is small',
+  ];
   const cut = (f?: { from: { piece: number; offset: number }; to: { piece: number; offset: number } }) =>
-    f && page.map((s, i) => (i < f.from.piece || i > f.to.piece ? '' : s.slice(i === f.from.piece ? f.from.offset : 0, i === f.to.piece ? f.to.offset : undefined))).join('|');
+    f &&
+    page
+      .map((s, i) => (i < f.from.piece || i > f.to.piece ? '' : s.slice(i === f.from.piece ? f.from.offset : 0, i === f.to.piece ? f.to.offset : undefined)))
+      .join('|');
   assert.equal(cut(findWords(page, 'known for centuries')[0]), 'known for cen-|turies||');
   const both = findWords(page, 'The effect is small');
   assert.equal(both.length, 2);
@@ -191,7 +207,8 @@ test('pages, places on them, links and slides', () => {
   assert.equal(boxTop([], [0], 1), null);
   assert.equal(safeLink('https://example.org/a?b#c'), 'https://example.org/a?b#c');
   assert.equal(safeLink('mailto:a@example.org'), 'mailto:a@example.org');
-  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'main.tex', null]) assert.equal(safeLink(bad), null, String(bad));
+  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'main.tex', null])
+    assert.equal(safeLink(bad), null, String(bad));
   assert.equal(presentStep('ArrowRight', 2, 2), 2);
   assert.equal(presentStep('click', 1, 2), 2);
   assert.equal(presentStep('ArrowUp', 1, 2), 1);
