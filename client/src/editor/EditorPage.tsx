@@ -291,8 +291,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       if (ed?.opened() !== path) return void (tries-- && setTimeout(look, 50));
       const now = document.activeElement as HTMLElement | null;
       act(ed);
-      // Someone who began to write somewhere else while the file opened stays there, or their words would land in the text.
-      if (now !== from && now?.closest('input, textarea, select, .modal, .palette, .menu')) now.focus({ preventScroll: true });
+      // Someone who went somewhere else while the file opened stays there, or what they write would land in the text.
+      const field = now?.closest('input, textarea, select, .modal, .palette, .menu');
+      const went = from !== document.body && from?.isConnected && now !== document.body && !now?.closest('.cm-editor');
+      if (now && now !== from && (field || went)) now.focus({ preventScroll: true });
     };
     look();
   };

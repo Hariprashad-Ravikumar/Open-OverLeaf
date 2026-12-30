@@ -41,7 +41,7 @@ test('limits and the double-blind switch change the list and the package', async
   assert.ok(page.byText('.findings.fine .finding', /3 words in the abstract, of 5/), 'folded away with what is fine');
 
   assert.match(page.$('.submit-pack a.button').getAttribute('href'), /submission\.zip$/);
-  page.click(page.$('.journal [role=switch]'));
+  page.click(page.field(/^Hide who wrote it/));
   const own = await page.until(() => page.byText('.finding.advice', /1 sentence points to your own earlier work/), 'who wrote it');
   assert.ok(page.byText('.findings h2', 'Taken out of the anonymous package'));
   assert.equal(page.text(own.querySelector('.places button')), 'main.tex, line 5');

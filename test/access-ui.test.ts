@@ -42,6 +42,9 @@ function open(
 const view = (p: Page) => p.w.__oolView;
 const text = (p: Page): string => view(p)?.state.doc.toString() ?? '';
 const focus = (p: Page) => p.w.document.activeElement;
+const say = (el: any) => `${el?.tagName} ${el?.className} "${el?.textContent?.slice(0, 40)}"`;
+/** Whether the focus is on an element. Node would print the whole page if it compared the two. */
+const at = (p: Page, el: any, what = 'the focus') => assert.ok(focus(p) === el, `${what}: ${say(focus(p))} in place of ${say(el)}`);
 const opened = (p: Page, words: string) => p.until(() => text(p).includes(words), `the file with "${words}"`);
 /** Leaves a comment on some words of the open file. */
 async function comment(p: Page, words: string, body: string) {
@@ -112,7 +115,7 @@ test('the panels, the menus and small steps never drop the focus', async () => {
   await p.until(() => name() === 'Chat', 'the chat');
   assert.equal(p.$('.chat-list').getAttribute('role'), 'log');
   await p.key(focus(p), 'Escape');
-  assert.equal(focus(p), view(p).contentDOM);
+  at(p, view(p).contentDOM);
 
   // Tab in a menu goes on from its button.
   const title = p.$('.project-title');
@@ -123,7 +126,7 @@ test('the panels, the menus and small steps never drop the focus', async () => {
   assert.ok(p.$$('.menu button, .menu a').every((b) => b.getAttribute('role') === 'menuitem'));
   await p.key(focus(p), 'Tab');
   await p.until(() => !p.$('.menu'), 'the menu to close');
-  assert.equal(focus(p), title);
+  at(p, title);
   p.click(p.$('.compile-more'));
   assert.equal((await p.until(() => p.$('.menu input'), 'the choices')).getAttribute('role'), 'menuitemcheckbox');
   await p.key(focus(p), 'Escape');
@@ -140,7 +143,7 @@ test('the panels, the menus and small steps never drop the focus', async () => {
   (await p.until(resolve, 'the other comment')).focus();
   p.click(resolve());
   await p.until(() => !p.$('.cm-notes [data-note]'), 'no comment left');
-  assert.equal(focus(p), view(p).contentDOM);
+  at(p, view(p).contentDOM);
   assert.deepEqual(p.errors, []);
 });
 
@@ -153,7 +156,7 @@ test('files are renamed, made and moved without a mouse', async () => {
   await p.key(focus(p), 'F2');
   assert.equal(focus(p).getAttribute('aria-label'), 'New name for two.tex');
   await p.key(focus(p), 'Escape');
-  assert.equal(focus(p), row('two.tex'));
+  at(p, row('two.tex'));
   p.click(p.$('[aria-label="New folder"]'));
   await p.type(await p.until(() => p.$('[aria-label="Name of the new folder"]'), 'the field'), 'chapters');
   await p.key(focus(p), 'Enter');
@@ -191,7 +194,7 @@ test('the arrow keys go along the tabs, Enter opens and Delete closes', async ()
   tab('two.tex').focus();
   await p.key(focus(p), 'ArrowLeft');
   await p.sleep(200);
-  assert.equal(focus(p), tab('main.tex'), 'the focus moves and nothing opens');
+  at(p, tab('main.tex'), 'the focus moves and nothing opens');
   assert.ok(text(p).includes('Second'));
   assert.equal(tab('main.tex').tabIndex, 0);
   p.click(focus(p));
@@ -207,7 +210,7 @@ test('the arrow keys go along the tabs, Enter opens and Delete closes', async ()
   tab('two.tex').focus();
   await p.key(focus(p), 'Delete');
   await p.until(() => !p.$('.tab'), 'one file, which needs no tabs');
-  assert.notEqual(focus(p), p.w.document.body);
+  assert.ok(focus(p) !== p.w.document.body);
   assert.ok(text(p).includes('Hello'));
   assert.deepEqual(p.errors, []);
 });
@@ -220,7 +223,7 @@ test('More on a phone, and at a high zoom, works from the keyboard', async () =>
   more.focus();
   p.click(more);
   const list = await p.until(() => p.$('.palette-list'), 'the list');
-  assert.equal(focus(p), list, 'the focus is in the window');
+  at(p, list, 'the focus is in the window');
   const chosen = () => p.$('.palette [aria-selected=true]');
   const first = p.text(chosen());
   await p.key(list, 'ArrowDown');
@@ -230,10 +233,10 @@ test('More on a phone, and at a high zoom, works from the keyboard', async () =>
   assert.ok(focus(p).closest('.palette'), 'Tab stays in the window');
   await p.key(focus(p), 'Escape');
   await p.until(() => !p.$('.palette'), 'the window to close');
-  assert.equal(focus(p), more);
+  at(p, more);
   p.click(more);
   await p.key(await p.until(() => p.$('.palette-list'), 'the list again'), 's');
-  assert.equal(focus(p), p.$('.palette input'), 'a letter starts the search');
+  at(p, p.$('.palette input'), 'a letter starts the search');
   await p.type(focus(p), 'project settings');
   assert.match(p.text(p.$('.palette [role=status]')), /match/);
   await p.key(focus(p), 'Enter');
@@ -272,7 +275,7 @@ test('a compile error is said once, and again only to someone who asks', async (
     await p.until(() => p.text(p.$('.compile-btn')) === 'Compile', 'its end', 30_000);
   }
   assert.deepEqual(said, [], 'the same error is no news');
-  assert.equal(p.$('.error-strip'), strip, 'and its message stays where it is');
+  assert.ok(p.$('.error-strip') === strip, 'and its message stays where it is');
   p.click(p.$('.compile-btn'));
   await p.until(() => said.some((s) => /^1 error/.test(s)), 'the answer to the button', 30_000);
   // Someone puts it away, and it stays away.
@@ -350,7 +353,7 @@ test('messages with something to press wait for an answer, and give the focus ba
   undo.focus();
   p.click(undo);
   await p.until(() => p.byText('.project-card', /Trash two/), 'the project again');
-  assert.notEqual(focus(p), p.w.document.body);
+  assert.ok(focus(p) !== p.w.document.body);
   assert.ok(name.isConnected);
   assert.deepEqual(p.errors, []);
 });
@@ -401,12 +404,12 @@ test('reading: the search, the page number, the panels and the notes keep the fo
   const number = p.$('.pdf-pages input');
   await p.type(number, '2');
   await p.key(number, 'Enter');
-  assert.equal(focus(p), number);
+  at(p, number);
   scroller.focus();
   await p.key(scroller, 'f', { ctrlKey: true });
   await p.until(() => focus(p).closest('.pdf-find'), 'the search');
   await p.key(focus(p), 'Escape');
-  assert.equal(focus(p), scroller);
+  at(p, scroller);
   p.click(p.$('[data-rail=refs]'));
   await p.until(() => focus(p).tagName === 'H2', 'the references');
   p.click(p.$('.panel-head .back'));
@@ -426,7 +429,7 @@ test('reading: the search, the page number, the panels and the notes keep the fo
     button.focus();
     p.click(button);
     await p.until(() => p.$$('.page-notes .note-card').length === left, `${left} left`);
-    assert.equal(focus(p), left ? p.$('.page-notes .note-card') : scroller);
+    at(p, left ? p.$('.page-notes .note-card') : scroller);
   }
   assert.match(p.text(p.$('.read-none')), /^No comments yet\./);
 
@@ -437,7 +440,7 @@ test('reading: the search, the page number, the panels and the notes keep the fo
   await p.until(() => p.$('.log-panel'), 'the log');
   await p.press('.pdf-toolbar button', 'Pages');
   assert.ok(!p.$('.log-panel') && p.$('.pdf-pane'));
-  assert.equal(focus(p), p.$('.pdf-scroll'));
+  at(p, p.$('.pdf-scroll'));
   assert.deepEqual(p.errors, []);
 });
 

@@ -542,6 +542,17 @@ try {
   await p.click('.menu button:has-text("Share")');
   await p.shot('88-phone-share');
 
+  // A window of 1280 by 720 at a zoom of 400%: the text gets what there is.
+  p = await person('ada', { width: 320, height: 180 });
+  await p.open(id);
+  await p.shot('89-low-text');
+  await p.click('.phone-bar [data-rail=focus]');
+  await p.shot('89-low-focus');
+  await p.click('.leave-focus');
+  await p.click('.phone-bar [data-rail=read]');
+  await p.waitForSelector('.pdf-page canvas');
+  await p.shot('89-low-read');
+
   const out = await person('nobody');
   await out.go('/login');
   await out.shot('90-sign-in');
