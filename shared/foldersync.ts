@@ -231,6 +231,11 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
       if (await folder.write(at(path), merged, theirs.get(path))) await agree(path, merged);
       return;
     }
+    if (!b.length && !old) {
+      // An empty file that nobody knows holds nothing to keep. A page that closed while it wrote leaves one behind.
+      if (await folder.write(at(path), a, theirs.get(path))) await agree(path, a);
+      return;
+    }
     const names = await folder.names();
     const when = (o.now ?? (() => new Date()))();
     let copy = conflictName(path, when);
@@ -297,10 +302,13 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
       const again = await lookThere();
       if (emptied(again.files)) throw new FolderEmptied('The folder is empty');
       if (!(await project.ready())) return done;
+      const small = new Set([...again.files.keys()].map((f) => f.toLowerCase()));
       for (const path of goneThere) {
         if (again.files.has(path) || again.unsure(path)) continue;
         const to = moved.get(path);
         const ok = await each(path, async () => {
+          // Something still answers to that name, like a link that no list shows. Unless it is the same name in other letters.
+          if (!small.has(path.toLowerCase()) && (await folder.read(at(path)))) return;
           const was = base[path];
           if (to) {
             if (again.files.get(to) !== was || !(await project.rename(path, to, was))) return;

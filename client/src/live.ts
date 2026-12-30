@@ -53,6 +53,14 @@ export const live = {
   file: (url: string): string | Promise<string> => url,
 };
 
+/** The folder windows of the browser, in the edition without a server. They only open from a press. */
+export const folders = {
+  /** Lets someone choose a folder. False when they closed the window. */
+  choose: null as null | (() => Promise<boolean>),
+  /** Asks the browser for the folder of this project again. */
+  allow: null as null | ((projectId: string) => Promise<boolean>),
+};
+
 /** News from the edition without a server, for the page to show. */
 export const here = {
   /** The part of LaTeX that is being fetched. */

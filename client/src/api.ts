@@ -144,6 +144,22 @@ export interface Member {
   guest: boolean;
 }
 
+/** A folder on a disk that a project is in step with. */
+export interface FolderInfo {
+  available: boolean;
+  /** Whether the owner chooses the folder. Otherwise all projects have theirs in one place on the server. */
+  anywhere: boolean;
+  /** Whether the server has one place for the folders of all projects. */
+  shared?: boolean;
+  folder: string | null;
+  /**
+   * `gone`: the disk isn't there. `refused`: something in it can't be read or written. `asks`: the browser wants to be asked
+   * again, as after each start. `empty`: all files were gone at once, so nothing happens before someone says what that means.
+   */
+  state?: 'ok' | 'gone' | 'refused' | 'asks' | 'empty';
+  why?: string;
+}
+
 export interface ProjectInfo {
   id: string;
   name: string;
@@ -161,7 +177,7 @@ export interface ProjectInfo {
   asked: 'editor' | 'reviewer' | null;
   wordGoal: WordGoal | null;
   ai: boolean;
-  folderSync: { available: boolean; folder: string | null };
+  folderSync: FolderInfo;
   remote: string | null;
   branch: string | null;
   tree: TreeEntry[];

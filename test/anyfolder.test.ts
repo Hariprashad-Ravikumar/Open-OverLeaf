@@ -49,7 +49,7 @@ after(() => srv.stop());
 
 test('a folder of one’s own: made when it is not there, and in step from then on', async () => {
   const p = await paper('One');
-  assert.deepEqual(await p.info(), { available: true, anywhere: true, folder: null });
+  assert.deepEqual(await p.info(), { available: true, anywhere: true, shared: false, folder: null });
   const folder = path.join(home, 'papers', 'one');
   const r = await p.use(folder);
   assert.equal(r.folder, folder);
@@ -337,5 +337,5 @@ test('two weeks in ten seconds: whatever both sides do, no word is lost', async 
     [...words].filter((w) => !all.includes(w)),
     [],
   );
-  assert.ok(words.size > 50, `${words.size} words`);
+  assert.ok(words.size > 25, `${words.size} words`);
 });

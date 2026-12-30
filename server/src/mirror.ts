@@ -145,8 +145,8 @@ export class FolderSync {
   }
 
   /** What people see about it. */
-  info(p: ProjectRow): { available: boolean; anywhere: boolean; folder: string | null; state?: FolderState; why?: string } {
-    const info = { available: !!this.root || this.anywhere, anywhere: this.anywhere, folder: p.sync_folder };
+  info(p: ProjectRow): { available: boolean; anywhere: boolean; shared: boolean; folder: string | null; state?: FolderState; why?: string } {
+    const info = { available: !!this.root || this.anywhere, anywhere: this.anywhere, shared: !!this.root, folder: p.sync_folder };
     return p.sync_folder ? { ...info, ...(this.states.get(p.id) ?? { state: 'ok' as const }) } : info;
   }
 

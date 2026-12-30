@@ -55,6 +55,7 @@ import { applyPlain, applyTracked, evenLines, hasInsertions, listChanges, settle
 import { fromBytes, listZip, printOf, zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
+import { LocalFolders, type LocalProject } from './folder';
 import { LocalLibrary } from './library';
 import type { Store } from './store';
 import { parseSync, pdfToSource, sourceToPdf, type Sync } from '../../../shared/synctex';
@@ -265,6 +266,9 @@ export class Backend {
   >();
   private person: Person = { name: 'You' };
   private library: LocalLibrary;
+  readonly folders: LocalFolders;
+  /** The projects that this tab alone has open. */
+  private held = new Set<string>();
   /** Told when a save fails, since the edit that caused it is long done. */
   onSaveError: (e: Error) => void = () => {};
   onSaved: () => void = () => {};
@@ -278,6 +282,7 @@ export class Backend {
     private version: string,
     private others?: Others,
   ) {
+    this.folders = new LocalFolders(store, async (id) => this.forFolder(id, await this.project(id)));
     this.library = new LocalLibrary(store, (changes) => this.saveOrRefuse(changes), newId);
   }
 
@@ -389,6 +394,33 @@ export class Backend {
     }
     // The project someone has open here is held by this tab alone.
     if (!meta || !this.listeners.get(id)?.size) this.open.delete(id);
+  }
+
+  // ---------------------------------------------------------------- folder sync
+  /** Two tabs must not write to one folder, so only the one that has the project to itself does. */
+  hold(id: string, held: boolean) {
+    if (held) {
+      this.held.add(id);
+      this.folders.start(id);
+    } else {
+      this.held.delete(id);
+      this.folders.stop(id);
+    }
+  }
+
+  private async forFolder(id: string, p: Open): Promise<LocalProject> {
+    const files = () => new Map([...p.files].map(([f, e]) => [f, e.data]));
+    const now = this.open.get(id);
+    return {
+      files,
+      held: () => this.held.has(id) && this.metas.has(id) && this.open.get(id) === now,
+      put: (rel, data) => this.put(p, rel, isTextPath(rel) ? asText(data) : data),
+      drop: (rel) => this.drop(p, rel),
+      rename: (from, to) => this.rename(p, from, to),
+      keep: (message) => this.snapshot(p, message),
+      flush: () => this.flush(),
+      tell: (event) => this.emit(id, event),
+    };
   }
 
   // ---------------------------------------------------------------- events
@@ -527,6 +559,7 @@ export class Backend {
   private async remove(id: string) {
     this.meta(id);
     this.open.delete(id);
+    this.folders.forget(id);
     const gone: Record<string, unknown> = {
       [`project/${id}`]: undefined,
       [`thumb/${id}`]: undefined,
@@ -536,6 +569,7 @@ export class Backend {
       [`build/${id}`]: undefined,
     };
     for (const kind of ['file', 'doc', 'version', 'blob']) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
+    for (const k of await this.folders.keys(id)) gone[k] = undefined;
     for (const k of Object.keys(this.dirty)) if (k.includes(`/${id}`)) delete this.dirty[k];
     await this.save(gone);
     this.metas.delete(id);
@@ -1677,7 +1711,7 @@ export class Backend {
           asked: null,
           wordGoal: p.meta.wordGoal ?? null,
           ai: false,
-          folderSync: { available: false, folder: null },
+          folderSync: await this.folders.info(id),
           remote: null,
           branch: null,
           tree: this.tree(p),
@@ -1686,6 +1720,15 @@ export class Backend {
           lastCompile: p.build ? { status: p.build.result.status, buildId: p.build.result.buildId, pdf: p.build.result.pdf } : null,
         };
         return info;
+      }
+      case 'PUT /folder-sync': {
+        let files: number | undefined;
+        if (json.on && json.again) await this.folders.again(id);
+        else if (json.on) ({ files } = await this.folders.use(id, !!json.sure));
+        else await this.folders.end(id);
+        if (json.on && !files) await this.folders.sync(id);
+        this.emit(id, { type: 'settings' });
+        return { ...(await this.folders.info(id)), ...(files ? { files } : {}) };
       }
       case 'PATCH ': {
         const patch: Partial<Meta> = {};

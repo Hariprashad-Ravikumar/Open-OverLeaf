@@ -125,6 +125,65 @@ await step('the source and the PDF can be downloaded', async () => {
     assert.ok(fs.statSync(await d.path()).size > 500);
   }
 });
+await step('the project and a folder keep in step, also after a reload', async () => {
+  const dialog = async () => {
+    await page.locator('.project-title').click();
+    await page.getByText('Work in your own tools').click();
+  };
+  await dialog();
+  if (which !== 'chromium') {
+    await page.getByText('This browser cannot open a folder').waitFor();
+    await page.keyboard.press('Escape');
+    return;
+  }
+  // The system's own window can't be pressed from here, so a folder inside the browser takes the place of a chosen one.
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    window.__oolFolder = await root.getDirectoryHandle('Pendulum', { create: true });
+    window.__oolWrite = async (name, text) => {
+      const w = await (await window.__oolFolder.getFileHandle(name, { create: true })).createWritable();
+      await w.write(text);
+      await w.close();
+    };
+    await window.__oolWrite('notes.txt', 'from the folder');
+  });
+  const there = (name) =>
+    page.evaluate(
+      async (n) => (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('Pendulum')).getFileHandle(n)).getFile()).text(),
+      name,
+    );
+  const until = async (what, fn) => {
+    for (let i = 0; i < 40; i++) {
+      if (await fn().catch(() => false)) return;
+      await page.waitForTimeout(500);
+    }
+    throw new Error(what);
+  };
+  await page.getByRole('button', { name: 'Choose a folder' }).click();
+  await page.getByText('There is 1 file in this folder already').waitFor();
+  await picture('folder-asks');
+  await page.getByRole('button', { name: 'Use this folder' }).click();
+  await page.locator('.folder-name', { hasText: 'Pendulum' }).waitFor();
+  await picture('folder');
+  await page.keyboard.press('Escape');
+  await until('the text did not reach the folder', async () => (await there('main.tex')).includes('Written without a server'));
+  // Someone saves in another editor while the text is open here, and types here too.
+  await page.evaluate(
+    async (text) => window.__oolWrite('main.tex', text),
+    (await there('main.tex')).replace('\\end{document}', 'From another editor.\n\\end{document}'),
+  );
+  await type('Written without', 'Typed here. ');
+  await page.waitForFunction(() => window.__oolView.state.doc.toString().includes('From another editor.'), null, { timeout: 20_000 });
+  await until('the folder did not get both', async () => /Typed here[\s\S]*From another editor/.test(await there('main.tex')));
+  await page.reload();
+  await page.waitForFunction(() => window.__oolView?.state.doc.toString().includes('Typed here.'));
+  await type('Typed here.', 'And after a reload. ');
+  await until('it stopped after a reload', async () => (await there('main.tex')).includes('And after a reload.'));
+  await dialog();
+  await page.getByRole('button', { name: 'Stop syncing' }).click();
+  await page.getByRole('button', { name: 'Choose a folder' }).waitFor();
+  await page.keyboard.press('Escape');
+});
 await step('a second tab with the same project is told so', async () => {
   const other = await ctx.newPage();
   await other.goto(page.url());

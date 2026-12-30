@@ -11,6 +11,7 @@ import { heardWaiting } from '../components/WaitingList';
 import { DeviceDialog } from '../pages/Device';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
+import { FolderBar } from './FolderSync';
 import { AssistDialog } from './AssistDialog';
 import { ChatPanel } from './ChatPanel';
 import type { CodeEditorHandle, EditorPrefs } from './CodeEditor';
@@ -695,7 +696,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const withNotes = notes.onPage && !SOLO;
   const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
   const closed = [
-    ...(SOLO ? ['chat', 'share', 'sync', 'clone'] : []),
+    ...(SOLO ? ['chat', 'share', 'sync'] : []),
     // Nobody finds a command that the server would refuse them.
     ...(locked ? ['clean'] : []),
     ...(guest ? ['sync', 'clone', 'submit', 'reply', 'm-submit', 'zip', 'problems', 'next-problem', 'jump', 'log'] : []),
@@ -1096,7 +1097,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               shares={role === 'owner'}
               guest={guest}
               onSync={SOLO || guest ? undefined : () => setDialog('sync')}
-              onAccess={SOLO || guest ? undefined : () => setDialog('access')}
+              onAccess={guest ? undefined : () => setDialog('access')}
               onDevice={guest ? () => setDialog('device') : undefined}
               onWord={session.status.tex.pandoc ? () => void exportAs('docx') : undefined}
               onPanel={openPanel}
@@ -1130,6 +1131,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           </a>
         </div>
       )}
+      <FolderBar project={project} onLook={() => setDialog('access')} />
       {!connected && (
         <div className="banner info" role="status">
           <Spinner /> No connection to the server.{' '}

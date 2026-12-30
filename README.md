@@ -131,7 +131,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 - Sync with a new or existing repository on GitHub, GitLab, Codeberg or your own GitLab, Forgejo or Gitea, or with any git address over HTTPS or SSH. One button commits, merges and pushes. A git server on your own network has to be named in `OPEN_OVERLEAF_GIT_HOSTS`.
 - `git clone` a project from Open-OverLeaf and push back to it. People who have the file open see your push merge into their editor.
-- Keep projects in step with a folder that Dropbox, Nextcloud, Syncthing or iCloud syncs
+- Keep a project in step with a folder on disk, and work on the same files in VS Code, Vim or any other editor. If Dropbox, Nextcloud, Syncthing or iCloud syncs that folder, the project is on all your computers. See [Folder sync](#folder-sync-and-dropbox).
 - Let an AI assistant that speaks MCP read a project, compile it, comment and suggest edits. See [AI assistants](#ai-assistants).
 
 **Optional AI help**
@@ -146,6 +146,7 @@ The browser edition is a folder of plain files. LaTeX itself runs in the page: p
 - Projects stay in that browser, on that device. Nothing you write is sent anywhere. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
 - After the first compile it works without a connection.
 - It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all the templates.
+- In Chrome, Edge and Opera on a computer it can keep a project in step with a folder. See [Folder sync](#folder-sync-and-dropbox).
 - It has no co-authors, git sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
 
 I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.
@@ -282,9 +283,27 @@ The assistant can list and read files, search, compile and read the errors, run 
 
 ## Folder sync, and Dropbox
 
-Set `OPEN_OVERLEAF_SYNC_DIR` to a folder on the server, for example one inside Dropbox. Each project's owner can then turn on folder sync for that project, and Open-OverLeaf keeps the two in step in both directions. When both sides change the same lines, it keeps both versions of the file.
+A project can be kept in step with an ordinary folder, in both directions. Edit the files in VS Code or Vim, or put the folder inside Dropbox. Open-OverLeaf looks at both sides every two seconds. You turn it on in the project's menu, under **Work in your own tools**. Which folder it can be depends on how you run Open-OverLeaf:
 
-With Docker, mount the folder first:
+| How you run it                                              | The folder                                                                                                |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| On your own computer, in single-user mode on `127.0.0.1`    | Any folder. You type its path.                                                                            |
+| On a server for several people                              | The admin sets `OPEN_OVERLEAF_SYNC_DIR` to one folder, and each project gets a folder of its own in there |
+| The browser edition, in Chrome, Edge or Opera on a computer | Any folder that you choose in the browser's window. Firefox and Safari can't open folders.                |
+
+In the browser edition the sync runs while the page is in front, and once more when you switch to another program. After you close the page, the browser may ask for the folder again. A line over the editor says so, with a button to reconnect.
+
+What happens to a file:
+
+- **Changed on one side:** it is copied to the other. Text that is open in the editor changes in place.
+- **Changed on both sides, in different lines:** the lines are merged, as git does it.
+- **Changed on both sides, in the same lines or in lines right next to each other:** the project's version keeps the name. The folder's version is saved beside it, on both sides, with a name like `main (from folder 2026-12-30 19.05).tex`.
+- **Deleted on one side:** it is deleted on the other. Before a file goes from the project, a version is saved in History. If the other side has changed the file in the meantime, the file stays.
+- **All files gone at once**, as with an unplugged disk: nothing is deleted from the project. The server writes the folder again, or waits when the disk itself is missing. The browser edition asks first.
+
+If the folder has files in it when you start, they become part of the project. Where a file is on both sides and differs, you get both versions. Files that LaTeX and sync apps leave behind, `.git`, `node_modules` and links are left out.
+
+On a server with Docker, mount the folder first:
 
 ```bash
 docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data \
@@ -303,27 +322,27 @@ If you use an outside service instead, the text you ask about is sent to that se
 
 Set these as environment variables (or the matching `bin/open-overleaf.js` flags).
 
-| Variable                                                                 | Default            | What it does                                                                                                                          |
-| ------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPEN_OVERLEAF_PORT`                                                     | `3210`             | Port to listen on (`--port`)                                                                                                          |
-| `OPEN_OVERLEAF_HOST`                                                     | `127.0.0.1`        | Address to bind; `0.0.0.0` to serve a network (`--host`)                                                                              |
-| `OPEN_OVERLEAF_DATA_DIR`                                                 | `~/.open-overleaf` | Projects, history, database and keys (`--data`)                                                                                       |
-| `OPEN_OVERLEAF_SINGLE_USER`                                              | `false`            | No sign-in, one local account (`--single-user`)                                                                                       |
-| `OPEN_OVERLEAF_ALLOW_SIGNUP`                                             | `false`            | Let anyone who reaches the server create an account; the admin can change it later                                                    |
-| `OPEN_OVERLEAF_GUESTS`                                                   | `true`             | `0` turns off links that need no account; the admin can also do that in the app                                                       |
-| `OPEN_OVERLEAF_COMPILE_TIMEOUT`                                          | `240`              | Seconds before a compile is stopped                                                                                                   |
-| `OPEN_OVERLEAF_MAX_UPLOAD_MB`                                            | `50`               | Largest file upload                                                                                                                   |
-| `OPEN_OVERLEAF_MAX_IMPORT_MB`                                            | `500`              | Largest zip that becomes a project                                                                                                    |
-| `OPEN_OVERLEAF_SNAPSHOT_MINUTES`                                         | `5`                | How often history saves a version while people edit                                                                                   |
-| `OPEN_OVERLEAF_SHELL_ESCAPE`                                             | `false`            | Allow `\write18` and project `latexmkrc` files. Only for trusted users                                                                |
-| `OPEN_OVERLEAF_SECURE_COOKIES`                                           | `false`            | Set when Open-OverLeaf runs behind HTTPS                                                                                              |
-| `OPEN_OVERLEAF_SYNC_DIR`                                                 | none               | Folder that projects can sync with                                                                                                    |
-| `OPEN_OVERLEAF_AI_URL`, `OPEN_OVERLEAF_AI_MODEL`, `OPEN_OVERLEAF_AI_KEY` | none               | Address, model name and key for the AI help                                                                                           |
-| `OPEN_OVERLEAF_SANDBOX`                                                  | `auto`             | `off` stops confining compiles to their own project                                                                                   |
-| `OPEN_OVERLEAF_PRIVATE_URLS`                                             | `false`            | Let .bib addresses, linked files and git remotes point at your own network (on in single-user mode)                                   |
-| `OPEN_OVERLEAF_GIT_HOSTS`                                                | none               | Git servers on your own network that projects may sync with, for example `git.lab.example,10.0.0.5`                                   |
-| `OPEN_OVERLEAF_LOCAL_GIT`                                                | `false`            | Let people import from and sync with git folders on the server itself. Only for trusted users (on in single-user mode on `127.0.0.1`) |
-| `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses                                                       |
+| Variable                                                                 | Default            | What it does                                                                                                                                                                                   |
+| ------------------------------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPEN_OVERLEAF_PORT`                                                     | `3210`             | Port to listen on (`--port`)                                                                                                                                                                   |
+| `OPEN_OVERLEAF_HOST`                                                     | `127.0.0.1`        | Address to bind; `0.0.0.0` to serve a network (`--host`)                                                                                                                                       |
+| `OPEN_OVERLEAF_DATA_DIR`                                                 | `~/.open-overleaf` | Projects, history, database and keys (`--data`)                                                                                                                                                |
+| `OPEN_OVERLEAF_SINGLE_USER`                                              | `false`            | No sign-in, one local account (`--single-user`)                                                                                                                                                |
+| `OPEN_OVERLEAF_ALLOW_SIGNUP`                                             | `false`            | Let anyone who reaches the server create an account; the admin can change it later                                                                                                             |
+| `OPEN_OVERLEAF_GUESTS`                                                   | `true`             | `0` turns off links that need no account; the admin can also do that in the app                                                                                                                |
+| `OPEN_OVERLEAF_COMPILE_TIMEOUT`                                          | `240`              | Seconds before a compile is stopped                                                                                                                                                            |
+| `OPEN_OVERLEAF_MAX_UPLOAD_MB`                                            | `50`               | Largest file upload                                                                                                                                                                            |
+| `OPEN_OVERLEAF_MAX_IMPORT_MB`                                            | `500`              | Largest zip that becomes a project                                                                                                                                                             |
+| `OPEN_OVERLEAF_SNAPSHOT_MINUTES`                                         | `5`                | How often history saves a version while people edit                                                                                                                                            |
+| `OPEN_OVERLEAF_SHELL_ESCAPE`                                             | `false`            | Allow `\write18` and project `latexmkrc` files. Only for trusted users                                                                                                                         |
+| `OPEN_OVERLEAF_SECURE_COOKIES`                                           | `false`            | Set when Open-OverLeaf runs behind HTTPS                                                                                                                                                       |
+| `OPEN_OVERLEAF_SYNC_DIR`                                                 | none               | Folder that projects can sync with                                                                                                                                                             |
+| `OPEN_OVERLEAF_AI_URL`, `OPEN_OVERLEAF_AI_MODEL`, `OPEN_OVERLEAF_AI_KEY` | none               | Address, model name and key for the AI help                                                                                                                                                    |
+| `OPEN_OVERLEAF_SANDBOX`                                                  | `auto`             | `off` stops confining compiles to their own project                                                                                                                                            |
+| `OPEN_OVERLEAF_PRIVATE_URLS`                                             | `false`            | Let .bib addresses, linked files and git remotes point at your own network (on in single-user mode)                                                                                            |
+| `OPEN_OVERLEAF_GIT_HOSTS`                                                | none               | Git servers on your own network that projects may sync with, for example `git.lab.example,10.0.0.5`                                                                                            |
+| `OPEN_OVERLEAF_LOCAL_GIT`                                                | `false`            | Let people import from and sync with git folders on the server itself. In single-user mode, folder sync can use any folder too. Only for trusted users (on in single-user mode on `127.0.0.1`) |
+| `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses                                                                                                                |
 
 To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`.
 

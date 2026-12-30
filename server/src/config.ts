@@ -41,7 +41,7 @@ export interface Config {
   syncDir: string | null;
   /** Let bibliography addresses point at this machine or the local network. */
   privateUrls: boolean;
-  /** Let a folder on this machine be a repository to import from and sync with. */
+  /** Let a folder on this machine be a repository to import from and sync with. In single-user mode, also let folder sync use any folder. */
   localGit: boolean;
   /** Git servers on the local network that projects may sync with, each as a name or an address, with a port or without. */
   gitHosts: string[];

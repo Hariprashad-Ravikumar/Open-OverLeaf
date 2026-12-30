@@ -1,0 +1,222 @@
+import { useId, useRef, useState } from 'react';
+import { api, type FolderInfo, type ProjectInfo } from '../api';
+import { Icon, Spinner, toastError, unlessBusy } from '../components/ui';
+import { folders } from '../live';
+
+const SOLO = __BROWSER_EDITION__;
+type Answer = FolderInfo & { files?: number };
+
+const put = (project: ProjectInfo, body: object) => api<Answer>('PUT', `/api/projects/${project.id}/folder-sync`, body);
+
+/** The part of the desktop app that shows the system's own window for folders. */
+const desktop = () => (window as { desktop?: { chooseFolder?: () => Promise<string | null> } }).desktop?.chooseFolder;
+
+const COUNT = (n: number) => (n === 1 ? 'There is 1 file' : `There are ${n} files`);
+
+/** Keeping the project in step with a folder on a disk. */
+export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved: () => void }) {
+  const info = project.folderSync;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [path, setPath] = useState('');
+  /** Files that are in the folder already. It waits for a yes then. */
+  const [files, setFiles] = useState(0);
+  const field = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const owner = project.role === 'owner';
+
+  const run = async (work: () => Promise<Answer | null>) => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await work();
+      setFiles(r?.files ?? 0);
+      if (r && !r.files) {
+        onSaved();
+        // The buttons that were pressed are gone.
+        heading.current?.focus();
+      }
+    } catch (e) {
+      setFiles(0);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const use = (sure: boolean, at = path) => run(() => put(project, { on: true, sure, ...(SOLO ? {} : { path: at }) }));
+  const choose = () =>
+    run(async () => {
+      if (SOLO) return (await folders.choose!()) ? put(project, { on: true }) : null;
+      const at = await desktop()!();
+      if (!at) return null;
+      setPath(at);
+      return put(project, { on: true, path: at });
+    });
+
+  const title = (
+    <h3 ref={heading} tabIndex={-1}>
+      {SOLO || info.anywhere ? 'A folder on this computer' : 'A folder on the server'}
+    </h3>
+  );
+  if (!info.available)
+    return (
+      <>
+        {title}
+        <p className="muted small">
+          {SOLO ? (
+            'This browser cannot open a folder. Chrome, Edge and Opera on a computer can.'
+          ) : (
+            <>
+              Off on this server. The admin can turn it on by pointing <code>OPEN_OVERLEAF_SYNC_DIR</code> at a folder, for example one inside Dropbox.
+            </>
+          )}
+        </p>
+      </>
+    );
+  const why = (
+    <p className="muted small">
+      {SOLO || info.anywhere
+        ? 'Keeps this project in step with a folder on this computer, both ways. Work on the same files in VS Code, Vim or any other editor, or choose a folder that Dropbox syncs.'
+        : "Keeps this project in step with a folder on the server's disk, both ways. If Dropbox, Nextcloud, Syncthing or iCloud syncs that folder, the project is on all your computers."}{' '}
+      When both sides change the same lines, both versions of the file stay.{SOLO && ' It syncs while this page is in front.'}
+    </p>
+  );
+  const wrong = (
+    <p id={`${field}-error`} className={error ? 'field-error' : 'visually-hidden'} role="alert">
+      {error}
+    </p>
+  );
+  const whole = info.shared && (
+    <label className="check">
+      <input type="checkbox" checked={!!info.folder} disabled={!owner} onChange={(e) => put(project, { on: e.target.checked }).then(onSaved, toastError)} />{' '}
+      {info.anywhere ? "Sync this project with a new folder in the server's sync folder" : 'Sync this project with a folder'}
+    </label>
+  );
+
+  if (info.folder)
+    return (
+      <>
+        {title}
+        {why}
+        {info.shared && !info.anywhere ? (
+          <>
+            {whole}
+            <p className="muted small">
+              It is <code>{info.folder}</code> in the server's sync folder.
+            </p>
+            <Trouble project={project} />
+          </>
+        ) : (
+          <>
+            <div className="member-row">
+              <span className="member-name folder-name">
+                In step with <code>{info.folder}</code>
+              </span>
+              {owner && (
+                <button className="small" {...unlessBusy(busy, () => void run(() => put(project, { on: false })))}>
+                  Stop syncing
+                </button>
+              )}
+            </div>
+            <Trouble project={project} />
+          </>
+        )}
+        {wrong}
+      </>
+    );
+  /** Where no window shows the folders, someone types the path, and what is wrong with it stands beside it. */
+  const typed = info.anywhere && owner && !files && !SOLO && !desktop();
+  return (
+    <>
+      {title}
+      {why}
+      {whole}
+      {info.anywhere && owner && files > 0 ? (
+        <div className="note" role="group" aria-label="The folder has files in it">
+          <p>
+            {COUNT(files)} in this folder already. {files === 1 ? 'It becomes' : 'They become'} part of the project. Where a file is on both sides and differs,
+            you get both versions, and nothing is written over.
+          </p>
+          <div className="row">
+            <button className="primary small" autoFocus {...unlessBusy(busy, () => void use(true))}>
+              Use this folder
+            </button>
+            <button className="small" onClick={() => setFiles(0)}>
+              Choose another
+            </button>
+            {busy && <Spinner />}
+          </div>
+        </div>
+      ) : info.anywhere && owner ? (
+        !typed ? (
+          <button {...unlessBusy(busy, () => void choose())}>{busy && <Spinner />} Choose a folder</button>
+        ) : (
+          <form
+            className="folder-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) void use(false);
+            }}
+          >
+            <label>
+              Path of the folder
+              <input
+                value={path}
+                onChange={(e) => (setPath(e.target.value), setError(''))}
+                placeholder="~/Dropbox/Paper"
+                spellCheck={false}
+                autoCapitalize="off"
+                aria-invalid={!!error || undefined}
+                aria-describedby={`${field}-error`}
+              />
+            </label>
+            {wrong}
+            <div className="row end">
+              <button type="submit" disabled={!path.trim()} aria-disabled={busy || undefined}>
+                {busy && <Spinner />} Use this folder
+              </button>
+            </div>
+          </form>
+        )
+      ) : (
+        info.anywhere && <p className="muted small">Only the owner can choose a folder.</p>
+      )}
+      {!typed && wrong}
+    </>
+  );
+}
+
+/** What stands between the project and its folder, with the way on. Null when they are in step. */
+function Trouble({ project, inBar, onLook }: { project: ProjectInfo; inBar?: boolean; onLook?: () => void }) {
+  const { state, why, folder } = project.folderSync;
+  const [busy, setBusy] = useState(false);
+  if (!folder || !state || state === 'ok' || (inBar && project.role !== 'owner')) return null;
+  const act = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    await work().catch(toastError);
+    setBusy(false);
+  };
+  const [text, label, go] =
+    state === 'asks'
+      ? ['The folder is not connected.', 'Reconnect', () => act(() => folders.allow!(project.id))]
+      : state === 'empty'
+        ? [
+            'All files are gone from the synced folder, so nothing was changed here. If it is the right folder, they can be written there again.',
+            'Write the files again',
+            () => act(() => put(project, { on: true, again: true })),
+          ]
+        : [state === 'gone' ? 'The synced folder is not there. When it is back, the sync goes on.' : `Folder sync: ${why}`, inBar && 'Show the folder', onLook];
+  return (
+    <div className={`banner ${state === 'asks' ? 'info' : 'warn'} ${inBar ? '' : 'inline'}`} role="status">
+      <Icon name={state === 'asks' ? 'folder' : 'alert'} /> <span>{text}</span>
+      {label && go && (
+        <button className="small" {...unlessBusy(busy, () => void go())}>
+          {label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The same over the editor, because someone who works in two programs has to know when they part. */
+export const FolderBar = (p: { project: ProjectInfo; onLook: () => void }) => <Trouble inBar {...p} />;
