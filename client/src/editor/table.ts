@@ -59,8 +59,9 @@ const RULE =
   /^\\(hline|toprule|midrule|bottomrule|cmidrule|cline|hhline|Xhline|specialrule|addlinespace|morecmidrules|noalign|firsthline|lasthline)(?![A-Za-z])/;
 const ARGS: Record<string, number> = { cline: 1, hhline: 1, Xhline: 1, specialrule: 3, noalign: 1, cmidrule: 1 };
 /** Commands that change how the rows are read. A table with one of these stays code. */
-const STRANGE = /\\(?:verb|cr|crcr|halign|input|include|catcode|omit|span|csvreader|DTLforeach|foreach|endhead|endfirsthead|endfoot|endlastfoot)(?![A-Za-z])/;
+const STRANGE = /\\(?:cr|crcr|halign|input|include|catcode|omit|span|csvreader|DTLforeach|foreach|endhead|endfirsthead|endfoot|endlastfoot)(?![A-Za-z])/;
 export const TABLES = /\\begin\s*\{(tabular\*?|tabularx)\}/;
+const VERB = /^\\verb\*?([^A-Za-z\s*])[^\n]*?\1/;
 const MOST_CELLS = 3000;
 
 const space = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
@@ -300,6 +301,11 @@ export function readTable(src: string, at: number): Table | null {
         envs--;
         ink(i, i + 4);
         i += 4;
+      } else if (/^\\verb(?![A-Za-z])/.test(rest)) {
+        const verb = VERB.exec(src.slice(i, lineEnd(src, i)));
+        if (!verb) return null;
+        ink(i, i + verb[0].length);
+        i += verb[0].length;
       } else {
         if (STRANGE.test(rest) && STRANGE.exec(rest)!.index === 0) return null;
         if (RULE.test(rest) && !envs) return null;
@@ -368,13 +374,14 @@ export function cellText(typed: string, first = false): { text: string } | { why
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === '\\') {
-      const word = /^\\(?:[A-Za-z@]+|[^])?/.exec(text.slice(i, i + 60))![0];
+      const word = VERB.exec(text.slice(i))?.[0] ?? /^\\(?:[A-Za-z@]+|[^])?/.exec(text.slice(i, i + 60))![0];
+      if (word === '\\verb') return { why: 'The \\verb is not closed yet.' };
       if (word === '\\') return { why: 'The text ends with a backslash. Remove it or finish the command.' };
       if (word === '\\begin') envs++;
       if (word === '\\end') envs--;
       if ((word === '\\\\' || word === '\\tabularnewline') && !depth && !envs)
         return { why: 'A \\\\ would end the row here. Add a row with the buttons above.' };
-      if (STRANGE.test(word) || RULE.test(word)) return { why: `${word} can't go in a cell. Use the code for that.` };
+      if (!VERB.test(word) && (STRANGE.test(word) || RULE.test(word))) return { why: `${word} can't go in a cell. Use the code for that.` };
       out += word;
       i += word.length - 1;
     } else if (c === '%' && !text.slice(i).includes('\n')) out += '\\%';

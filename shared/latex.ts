@@ -19,7 +19,7 @@ const AS_IT_IS = 'verbatim|Verbatim|BVerbatim|LVerbatim|SaveVerbatim|lstlisting|
 const ASIDE = new RegExp(
   [
     `\\\\begin\\{((?:${AS_IT_IS})\\*?)\\}`,
-    '(\\\\iffalse)(?![A-Za-z@])',
+    '(\\\\iffalse)(?![A-Za-z@}])',
     '(\\\\verb\\*?)([^A-Za-z\\s*])[^\\n]{0,1000}?\\4',
     '(\\\\(?:lstinline|mintinline)(?:\\[[^\\]\\n]{0,300}\\])?(?:\\{\\w+\\}(?=\\S))?)(?:\\{[^{}\\n]{0,1000}\\}|([^A-Za-z\\s{\\[])[^\\n]{0,1000}?\\6)',
     '(\\\\(?:url|nolinkurl|path|href|lstinputlisting|hypersetup|lstset)(?:\\[[^\\]\\n]{0,300}\\])?\\s{0,20}\\{)(?:[^{}]|\\{[^{}]{0,500}\\}){0,2000}(?=\\})',

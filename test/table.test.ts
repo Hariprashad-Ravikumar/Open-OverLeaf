@@ -102,8 +102,17 @@ test('what the grid does not know is kept around the cells it does', () => {
   assert.equal(out, ODD.replace('two', 'three'));
 });
 
+test('verbatim text in a cell keeps its signs', () => {
+  const src = '\\begin{tabular}{ll}\\verb|a&{| & b \\\\ c & \\verb*+\\\\+ \\\\\\end{tabular}';
+  assert.deepEqual(grid(src), [
+    ['\\verb|a&{|', 'b'],
+    ['c', '\\verb*+\\\\+'],
+  ]);
+  assert.deepEqual(cellText('\\verb|a&%| %'), { text: '\\verb|a&%| \\%' });
+});
+
 test('tables that cannot be read for sure stay code', () => {
-  for (const body of ['a & \\verb|&| \\\\', 'a & {b \\\\', 'a } & b \\\\', '\\input{rows}', 'a & b \\hline', '\\multicolumn{2}{c}{a} b & c \\\\'])
+  for (const body of ['a & \\verb|& \\\\', 'a & {b \\\\', 'a } & b \\\\', '\\input{rows}', 'a & b \\hline', '\\multicolumn{2}{c}{a} b & c \\\\'])
     assert.equal(readTable(`\\begin{tabular}{ll}\n${body}\n\\end{tabular}`, 0), null, body);
   assert.equal(readTable('\\begin{tabular}{ll} a & b', 0), null);
   assert.equal(readTable('\\begin{tabular}{ll}\\end{tabular}', 0), null);
@@ -149,7 +158,7 @@ test('what is typed becomes LaTeX that stays in its cell', () => {
   assert.deepEqual(cellText('$\\begin{smallmatrix}a & b\\\\c\\end{smallmatrix}$'), { text: '$\\begin{smallmatrix}a & b\\\\c\\end{smallmatrix}$' });
   assert.deepEqual(cellText('[x]', true), { text: '{[}x]' });
   assert.deepEqual(cellText(' a\n\n\nb '), { text: 'a\nb' });
-  for (const bad of ['a {b', 'a} b', '$a', 'a \\\\ b', 'a\\', '\\begin{x}', '\\hline', '\\verb|a|']) assert.ok('why' in cellText(bad), bad);
+  for (const bad of ['a {b', 'a} b', '$a', 'a \\\\ b', 'a\\', '\\begin{x}', '\\hline', '\\verb|a']) assert.ok('why' in cellText(bad), bad);
 });
 
 test('rows are added and deleted with the lines around them left in place', () => {

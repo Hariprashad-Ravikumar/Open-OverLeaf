@@ -69,6 +69,13 @@ export function rich(text: string, macros: Record<string, string>): Node[] {
         continue;
       }
     }
+    const verb = c === '\\' ? /^\\verb\*?([^A-Za-z\s*])([^\n]*?)\1/.exec(text.slice(i)) : null;
+    if (verb) {
+      flush();
+      out.push(el('span', 'v-tt', verb[2]));
+      i += verb[0].length;
+      continue;
+    }
     const word = c === '\\' ? /^\\([A-Za-z]+)\*?\s*/.exec(text.slice(i, i + 60)) : null;
     if (word) {
       const at = i + word[0].length;
