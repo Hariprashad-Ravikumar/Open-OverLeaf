@@ -285,6 +285,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     if (!path) return;
     setFile(path);
     const from = document.activeElement;
+    // A window that closes meanwhile gives the focus back, and that is nobody going anywhere.
+    const closing = from?.closest('.modal, .palette, .menu, .sheet');
     let tries = 60;
     const look = () => {
       const ed = editor.current;
@@ -292,9 +294,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       const now = document.activeElement as HTMLElement | null;
       act(ed);
       // Someone who went somewhere else while the file opened stays there, or what they write would land in the text.
-      const field = now?.closest('input, textarea, select, .modal, .palette, .menu');
-      const went = from !== document.body && from?.isConnected && now !== document.body && !now?.closest('.cm-editor');
-      if (now && now !== from && (field || went)) now.focus({ preventScroll: true });
+      const went = now && now !== from && now !== document.body && !now.closest('.cm-content');
+      if (went && (!closing || now.closest('input, textarea, select, .modal, .palette, .menu'))) now.focus({ preventScroll: true });
     };
     look();
   };
