@@ -211,7 +211,7 @@ export interface SyncSummary {
 export interface Comment {
   id: string;
   threadId: string;
-  /** Empty for a remark on the whole paper. */
+  /** Empty for a comment on the whole paper. */
   file: string;
   anchor: string;
   quote: string;

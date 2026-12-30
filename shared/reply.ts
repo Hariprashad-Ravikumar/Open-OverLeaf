@@ -39,7 +39,7 @@ export interface ReplyPoint extends NewPoint {
 }
 
 export const pointName = (p: Pick<NewPoint, 'label' | 'part'>) => {
-  const own = p.label ? `point ${p.label}` : 'remark';
+  const own = p.label ? `point ${p.label}` : 'comment';
   const name = p.part ? `${p.part}, ${own}` : own;
   return name.charAt(0).toUpperCase() + name.slice(1);
 };
@@ -56,7 +56,7 @@ function bare(line: string): string {
 
 const ORDINAL: Record<string, string> = { first: '1', second: '2', third: '3', fourth: '4', fifth: '5' };
 const TALK = String.raw`(?:comments?|reports?|reviews?|remarks?|feedback|evaluation|assessment|responses?|suggestions?)`;
-/** What may follow the name of a reviewer in a heading: nothing, a remark in parentheses, a code after dashes, or a colon and the text. */
+/** What may follow the name of a reviewer in a heading: nothing, a note in parentheses, a code after dashes, or a colon and the text. */
 const AFTER = String.raw`(?:['’]s?)?\s*(?:${TALK}(?:\s+(?:to|for)\s+(?:the\s+)?authors?)?\s*)?(?:\((?:[^()]|\([^()]*\))*\)\s*)?(?:(?:--+|[–—])[^:]*)?`;
 const REVIEWER = new RegExp(
   String.raw`^(?:${TALK}\s+(?:from|by|of|for)\s+)?(?:the\s+)?(?:(?:second|third|fourth)\s+(?=report))?(?:report\s+(?:of|by)\s+(?:the\s+)?)?(?:official\s+review\s+of\s+\S+\s+by\s+)?(?:(first|second|third|fourth|fifth)\s+)?(?:anonymous\s+)?(reviewer|referee|review)\s*(?:#|no\.?|number|:)?\s*([A-Za-z\d]{4}|\d{1,2}|[A-Z]|[IVX]{1,4})?(?![\w])${AFTER}(?:([:.])\s*(.*))?$`,
@@ -90,7 +90,7 @@ const NOTHING = /^(?:none|n\/?a|no|nothing|nil|not applicable|no (?:further )?(?
 const GOODBYE =
   /^(?:we (?:very much )?look forward to (?:receiving|hearing|your|seeing).{0,120}|(?:yours|very truly yours|sincerely)(?:\s+(?:sincerely|faithfully|truly|yours))?|(?:with\s+)?(?:my\s+|our\s+)?(?:kind|best|warm)(?:est)?\s+(?:regards|wishes)|regards|cordially|respectfully)\s*[,.]?$/i;
 
-/** `next` is the line below. An editor alone on a line is a heading when a remark to the authors follows, and a signature otherwise. */
+/** `next` is the line below. An editor alone on a line is a heading when a comment to the authors follows, and a signature otherwise. */
 function reviewerOf(line: string, next: string): { name: string; rest: string } | null {
   const t = bare(line);
   if (!t || t.length > 2000 || !/^.{0,60}(?:review|referee|editor|area chair)/i.test(t)) return null;

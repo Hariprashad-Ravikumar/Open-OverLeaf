@@ -116,7 +116,7 @@ interface Props {
   symbols: SymbolSource;
   entries: LogEntry[];
   comments: Comment[];
-  /** The words of a remark that is being written. */
+  /** The words of a comment that is being written. */
   draft: string | null;
   /** Draws the notes in the column beside the text. */
   notes: (margin: NoteMargin) => ReactNode;
@@ -711,13 +711,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     view.dispatch({ effects: setErrors.of([...notes].map(([line, text]) => ({ line, text }))) });
   }, [props.entries, props.path, loading]);
 
-  // Where the remarks on this file stand, and the one that is being written.
+  // Where the comments on this file stand, and the one that is being written.
   useEffect(() => {
     const view = viewRef.current;
     const y = yref.current;
     if (!view || !y) return;
     const place = (id: string, kind: Anchor['kind'], anchor: string): Anchor => {
-      // Words that are gone altogether leave their remark at the top.
+      // Words that are gone altogether leave their comment at the top.
       const r = decodeAnchor(y.ydoc, anchor);
       return { id, kind, from: r?.from ?? 0, to: r?.to ?? 0 };
     };

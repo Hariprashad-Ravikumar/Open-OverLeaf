@@ -144,7 +144,7 @@ export function Reply({ projectId, version, readOnly, me, onOpen }: Props) {
           <div className="reply-start">
             <h1>Answer the reviewers</h1>
             <p className="muted">
-              Paste the letter from the journal. Each remark in it becomes a point that you and your co-authors answer, and the answers become the letter you
+              Paste the letter from the journal. Each comment in it becomes a point that you and your co-authors answer, and the answers become the letter you
               send back.
             </p>
             <PasteLetter onUse={(list) => desk.add(list)} />
