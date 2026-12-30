@@ -115,6 +115,8 @@ class SharedDoc {
     this.broadcast(encoding.toUint8Array(enc));
     const conn = origin ? this.conns.get(origin as WebSocket) : undefined;
     if (conn) this.manager.hooks.onEdit(this.projectId, conn.user.id);
+    // Suggestions that go with a restore or a change on disk were decided by nobody.
+    if (origin === 'disk') this.by = null;
     if (origin !== 'disk') this.scheduleWrite();
     this.schedulePersist();
     this.lookTimer ??= setTimeout(() => this.lookAtSuggestions(), 1500);

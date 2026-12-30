@@ -700,6 +700,27 @@ export class Workspace {
   }
 
   // ---------------------------------------------------------------- comments
+  /** Changes what someone wrote. Only they can do that. */
+  editComment(projectId: string, user: UserRow, id: string, typed: unknown): { id: string; body: string; editedAt: number } {
+    const c = this.db.prepare('SELECT user_id, author FROM comments WHERE project_id = ? AND id = ?').get(projectId, id) as
+      { user_id: string; author: string | null } | undefined;
+    if (!c) throw new HttpError(404, 'This comment is gone. Someone deleted it.');
+    if (c.user_id !== user.id || c.author !== null) throw new HttpError(403, 'You can only change your own comments');
+    const body = keepMentions(
+      String(typed ?? '')
+        .trim()
+        .slice(0, 5000),
+      (x) => !!this.role(projectId, x),
+    );
+    if (!body) throw new HttpError(400, 'Write a comment first');
+    const editedAt = Date.now();
+    this.db.prepare('UPDATE comments SET body = ?, edited_at = ? WHERE id = ?').run(body, editedAt, id);
+    // Whoever has not looked yet reads the new words.
+    this.db.prepare('UPDATE waiting SET text = ? WHERE project_id = ? AND comment_id = ?').run(body.slice(0, 1000), projectId, id);
+    this.events.emit(projectId, { type: 'comments' });
+    return { id, body, editedAt };
+  }
+
   /** Starts a thread on a passage, or answers one. With `whole` it is about the whole paper, and its file is an empty name. */
   addComment(projectId: string, user: UserRow, input: Record<string, unknown>, whole = false): { id: string; threadId: string } {
     const body = keepMentions(
@@ -728,27 +749,6 @@ export class Workspace {
     this.events.emit(projectId, { type: 'comments' });
     this.waiting.message(projectId, user.id, body, { id: threadId, file: at.file || null, comment: id });
     return { id, threadId };
-  }
-
-  /** Changes what someone wrote. Only they can do that. */
-  editComment(projectId: string, user: UserRow, id: string, typed: unknown): { id: string; body: string; editedAt: number } {
-    const c = this.db.prepare('SELECT user_id, author FROM comments WHERE project_id = ? AND id = ?').get(projectId, id) as
-      { user_id: string; author: string | null } | undefined;
-    if (!c) throw new HttpError(404, 'This comment is gone. Someone deleted it.');
-    if (c.user_id !== user.id || c.author !== null) throw new HttpError(403, 'You can only change your own comments');
-    const body = keepMentions(
-      String(typed ?? '')
-        .trim()
-        .slice(0, 5000),
-      (x) => !!this.role(projectId, x),
-    );
-    if (!body) throw new HttpError(400, 'Write a comment first');
-    const editedAt = Date.now();
-    this.db.prepare('UPDATE comments SET body = ?, edited_at = ? WHERE id = ?').run(body, editedAt, id);
-    // Whoever has not looked yet reads the new words.
-    this.db.prepare('UPDATE waiting SET text = ? WHERE project_id = ? AND comment_id = ?').run(body.slice(0, 1000), projectId, id);
-    this.events.emit(projectId, { type: 'comments' });
-    return { id, body, editedAt };
   }
 
   // ---------------------------------------------------------------- compile
