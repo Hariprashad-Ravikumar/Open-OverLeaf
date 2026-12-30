@@ -138,17 +138,17 @@ function Finding({ row, onOpen, action }: { row: ClaimRow; onOpen: Open; action:
     <div className={`finding claim ${differs ? 'problem' : 'advice'}`}>
       <Icon name={differs ? 'alert' : 'info'} size={17} title={differs ? 'Differs' : 'Worth a look'} />
       <div>
-        <b>{row.message}</b>
+        <b>{raised(row.message)}</b>
         <Quote spot={row.here} onOpen={onOpen} />
         {row.there && <Quote spot={row.there} onOpen={onOpen} />}
         {row.source && (
-          <blockquote className="claim-quote">
+          <div className="claim-quote">
             <Marked text={row.source.text} number={row.source.number} />
             <footer>
               {row.source.name}
               {row.source.page ? `, page ${row.source.page} of the PDF` : ''}
             </footer>
-          </blockquote>
+          </div>
         )}
         <button className="link small" onClick={action.run}>
           {action.label}
@@ -158,20 +158,23 @@ function Finding({ row, onOpen, action }: { row: ClaimRow; onOpen: Open; action:
   );
 }
 
+/** `m/s^2` and `10^{-3}` with their powers raised. */
+const raised = (text: string) => text.split(/\^(?:\{([-−]?\d+)\}|(\d)(?![\d\p{L}]))/u).map((part, i) => (i % 3 ? part && <sup key={i}>{part}</sup> : part));
+
 function Marked({ text, number }: { text: string; number: string }) {
   const [before, it, after] = around(text, number);
   return (
     <p>
-      {before}
-      {it && <mark>{it}</mark>}
-      {after}
+      {raised(before)}
+      {it && <mark>{raised(it)}</mark>}
+      {raised(after)}
     </p>
   );
 }
 
 function Quote({ spot, onOpen }: { spot: Spot; onOpen: Open }) {
   return (
-    <blockquote className="claim-quote">
+    <div className="claim-quote">
       <Marked text={spot.text} number={spot.number} />
       <footer>
         {placeOf(spot)},{' '}
@@ -179,7 +182,7 @@ function Quote({ spot, onOpen }: { spot: Spot; onOpen: Open }) {
           {spot.file}, line {spot.line}
         </button>
       </footer>
-    </blockquote>
+    </div>
   );
 }
 
@@ -415,22 +418,22 @@ function AskModel({ base, report, model, onOpen }: { base: string; report: Repor
               <Icon name={SAYS[r.answer].icon} size={17} />
               <div>
                 <b>{SAYS[r.answer].title}</b>
-                <blockquote className="claim-quote">
+                <div className="claim-quote">
                   <p>{r.text}</p>
                   <footer>
                     <button className="link small" onClick={() => onOpen(r.file, r.line)}>
                       {r.file}, line {r.line}
                     </button>
                   </footer>
-                </blockquote>
+                </div>
                 {r.quote && (
-                  <blockquote className="claim-quote">
+                  <div className="claim-quote">
                     <p>{r.quote}</p>
                     <footer>
                       {r.name}
                       {r.page ? `, page ${r.page} of the PDF` : ''}
                     </footer>
-                  </blockquote>
+                  </div>
                 )}
                 {!r.quote && <p className="small">{r.name}</p>}
               </div>

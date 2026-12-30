@@ -68,7 +68,7 @@ test('what differs comes first, with both places, and one press goes there', asy
   await page.until(() => page.$('.topbar'), 'the editor');
   await openClaims();
   assert.equal(page.text(page.$('.claims h1')), '1 number differs');
-  assert.match(page.text(page.$('.submit-head')), /2 numbers in the abstract and the conclusion compared with the rest of the paper\. 0 agree\./);
+  assert.match(page.text(page.$('.submit-head')), /2 numbers in the abstract and the conclusion compared with the rest of the paper\. None of them agrees\./);
   const heads = page.$$('.findings > h2').map(page.text);
   assert.deepEqual(heads, ['These differ', 'Worth a look']);
   const first = page.$('.claim.problem');

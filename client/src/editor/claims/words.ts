@@ -31,6 +31,8 @@ export function sortRows(report: ClaimsReport, seen: string[]): Sorted {
   return { differs: open.filter((r) => r.level === 'differs'), look: open.filter((r) => r.level === 'look'), left: all.filter((r) => known.has(signOf(r))) };
 }
 
+const agreeing = (n: number, of: number) => (n ? `${n} ${n === 1 ? 'agrees' : 'agree'}.` : of === 1 ? 'It does not agree.' : 'None of them agrees.');
+
 /** The result in a line, and what was compared. */
 export function headline(report: ClaimsReport, { differs, look, left }: Sorted): { title: string; text: string[] } {
   const { own, cited } = report;
@@ -48,9 +50,9 @@ export function headline(report: ClaimsReport, { differs, look, left }: Sorted):
       ? 'There is no abstract in this paper yet, and no conclusion with results in it.'
       : !own.compared
         ? 'There are no results with an error or a unit in the abstract yet.'
-        : `${count(own.compared, 'number')} in the abstract and the conclusion compared with the rest of the paper. ${own.agree === own.compared ? (own.compared === 1 ? 'It agrees.' : 'All agree.') : `${own.agree} ${own.agree === 1 ? 'agrees' : 'agree'}.`}`,
+        : `${count(own.compared, 'number')} in the abstract and the conclusion compared with the rest of the paper. ${own.agree === own.compared ? (own.compared === 1 ? 'It agrees.' : 'All agree.') : agreeing(own.agree, own.compared)}`,
     cited.compared
-      ? `${count(cited.compared, 'number')} beside a citation compared with the paper that is cited. ${cited.agree === cited.compared ? (cited.compared === 1 ? 'It agrees.' : 'All agree.') : `${cited.agree} ${cited.agree === 1 ? 'agrees' : 'agree'}.`}`
+      ? `${count(cited.compared, 'number')} beside a citation compared with the paper that is cited. ${cited.agree === cited.compared ? (cited.compared === 1 ? 'It agrees.' : 'All agree.') : agreeing(cited.agree, cited.compared)}`
       : '',
   ].filter(Boolean);
   return { title, text };

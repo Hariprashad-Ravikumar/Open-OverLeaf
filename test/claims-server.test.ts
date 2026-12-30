@@ -245,6 +245,10 @@ test('what a model may answer', () => {
 test('text from a PDF is put together again where that is certain', () => {
   const [p1] = passagesOfPdf(['We ob-\ntain x = 0.71+0.05\u22120.03 and d = 1.8 × 10\u221226 e cm, g = 1.246 (28) from the \ufb01t.']);
   assert.equal(p1.text, 'We obtain x = 0.71^{+0.05}_{-0.03} and d = 1.8 × 10^{-26} e cm, g = 1.246(28) from the fit.');
+  assert.equal(
+    passagesOfPdf(['It falls with 9.81(3) m/s2 over 5 cm\u22122 and 3 m 2 s.'])[0].text,
+    'It falls with 9.81(3) m/s^{2} over 5 cm^{-2} and 3 m 2 s.',
+  );
   const many = passagesOfPdf(['A sentence of some words. '.repeat(200), 'x'.repeat(5000)]);
   assert.ok(many.length > 8 && many.every((x) => x.text.length <= 701));
   assert.deepEqual([many[0].page, many.at(-1)!.page], [1, 2]);

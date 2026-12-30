@@ -89,6 +89,8 @@
 }
 .finding {
   display: flex;
+  align-items: flex-start;
+  font-size: 14px;
   gap: 12px;
   padding: 12px 0;
 }

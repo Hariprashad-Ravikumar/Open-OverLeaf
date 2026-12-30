@@ -21,6 +21,11 @@ export function passagesOfPdf(pages: string[]): Passage[] {
       .replace(/(\d)\s?\+\s?(\d*\.\d+)\s?[−–-]\s?(\d*\.\d+)(?![\d.])/g, '$1^{+$2}_{-$3}')
       .replace(/([×·]\s?10)\s?[−–-]\s?(\d{1,2})(?!\d)/g, '$1^{-$2}')
       .replace(/(\.\d+)\s\((\d{1,4})\)/g, '$1($2)')
+      // 9.81 m/s2 and 5 cm−2
+      .replace(
+        /(\d\)?\s?(?:[kmµnfcMGT]?(?:m|eV|s|g|K|Pa|b|pc|mol)|kg)(?:\s?[/·]\s?(?:[kmµnfcMGT]?(?:m|eV|s|g|K|mol|pc)))?)([−–-]?[1-4])(?![\d.])/g,
+        (_, unit, power) => `${unit}^{${power.replace(/[−–]/, '-')}}`,
+      )
       .trim();
     let from = 0;
     for (let k = 1; from < text.length && out.length < MOST; k++) {

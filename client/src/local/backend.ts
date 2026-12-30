@@ -1560,7 +1560,7 @@ export class Backend {
 
   /** The paper as the check of its numbers reads it. */
   private paperOf(p: Open) {
-    const files = [...p.files.keys()].filter((f) => /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|txt|bib|sty|cls|def)$/i.test(f));
+    const files = [...p.files.keys()].filter((f) => /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|bib|sty|cls|def)$/i.test(f));
     const aux = p.build ? [...p.build.aux].filter(([f]) => f.endsWith('.aux')).map(([, data]) => new TextDecoder('latin1').decode(data)) : [];
     const labels = numbersOf(aux);
     return { main: p.meta.main, files: files.map((path) => ({ path, text: this.text(p, path) ?? '' })), label: (l: string) => labels.get(l)?.number };

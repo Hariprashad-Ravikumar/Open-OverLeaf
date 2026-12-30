@@ -118,7 +118,7 @@ function linesOf(text: string): (pos: number) => number {
 
 /** The main document first, then every other file that TeX could read. */
 export const sourcesOf = ({ main, files }: Pick<ClaimsInput, 'main' | 'files'>) => {
-  const tex = files.filter((f) => /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|txt)$/i.test(f.path) && f.path !== main);
+  const tex = files.filter((f) => /\.(tex|ltx|rnw|rtex|bbl|tikz|inc)$/i.test(f.path) && f.path !== main);
   const first = files.find((f) => f.path === main);
   return first ? [first, ...tex].map((f) => ({ path: f.path, src: f.text })) : [];
 };

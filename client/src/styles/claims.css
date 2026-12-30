@@ -12,6 +12,9 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+.claims sup {
+  line-height: 0;
+}
 .claim-quote mark {
   background: var(--search-match);
   color: inherit;
@@ -92,8 +95,10 @@
   gap: 4px 16px;
   font-size: 13px;
 }
-.cited-state .icon {
-  vertical-align: -2px;
+.cited-state > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .cited-do {
   flex: 0 0 auto;
@@ -108,4 +113,23 @@
 }
 .claims-foot p {
   margin: 0 0 4px;
+}
+@media (max-width: 420px) {
+  .submit-parts {
+    padding-inline: 8px;
+  }
+  .submit-parts .seg button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 370px) {
+  /* The first word says enough. A screen reader still hears them all. */
+  .submit-parts .rest {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

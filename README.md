@@ -102,6 +102,17 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - It reads US, UK, Australian and Canadian English. It is better at spelling than at verbs, and it is wrong sometimes. One press puts a mark away or adds the word to your own list.
 - Grammar and spelling come from [Harper](https://writewithharper.com), copyright 2024 Automattic Inc., under the [Apache license 2.0](client/public/licenses/harper.txt). The rules for papers are part of Open-OverLeaf.
 
+**Checking your numbers**
+
+- Open **Submit**, then **Claims**, and every result in the abstract and the conclusion is compared with the rest of the paper: `1.246(28)` in a table and `1.246(82)` in the abstract, a lost minus sign, MeV for GeV, two digits that changed places. You see both sentences, and one press opens either in the source.
+- Rounded values, other units and errors added in squares count as the same. `0.938 GeV` agrees with `938.3(4) MeV`.
+- A number in a sentence with a citation is looked up in the paper that it cites. On a server, one press gets those papers from arXiv. In both editions you can also choose a PDF, which your browser reads and doesn't upload. The server keeps only its text, beside the project and not in it.
+- If you have set up [your own model](#ai-help-with-your-own-model), it can look for the passage behind sentences without a number. It has to quote words that stand in the cited paper, or its answer is left out.
+- This compares numbers. It can't tell whether a claim is right, and it can't say which of two numbers to trust.
+- To see how much it finds, I changed one number at a time in the abstracts of 20 published lattice QCD papers. It showed 145 of 148 changes to results with an error bar, and 104 of 131 to numbers without one. None of 74 harmless rewrites, such as a rounded value, was called a difference, and 4 were listed as worth a look. I used the same papers while I built it, so expect it to do worse on yours. `scripts/claims-bench.ts` runs this again.
+- It misses numbers in pictures, a right number tied to the wrong thing, and changes to short numbers like 2 GeV, because those often stand somewhere else too.
+- The number checks come from [AI Research Auditor](https://github.com/Hariprashad-Ravikumar/AI-Research-Auditor). It knows the names of quantities in lattice QCD. In other fields it goes by values, errors, units and symbols.
+
 **References**
 
 - Type an author, a year or words from the title inside `\cite{}` and pick the paper
@@ -144,17 +155,19 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 **Optional AI help**
 
-- Point Open-OverLeaf at a model on your own machine (Ollama, for example) or at any service with an OpenAI-style API. It can rewrite a selection, draft a passage, and explain a compile error and fix it.
+- Point Open-OverLeaf at a model on your own machine (Ollama, for example) or at any service with an OpenAI-style API. It can rewrite a selection, draft a passage, explain a compile error and fix it, and look up what a cited paper says.
 - Whatever it writes arrives as a suggestion that you accept or reject. With no model set, these buttons don't appear and nothing is sent anywhere.
 
 ## Without a server
 
 The browser edition is a folder of plain files. LaTeX itself runs in the page: pdfTeX, BibTeX and makeindex compiled to WebAssembly, with about 55,000 files of TeX Live 2023 that the page fetches as a paper needs them. Put the folder on any web host, or open it from your own computer as in [Try it](#try-it).
 
-- Projects stay in that browser, on that device. Nothing you write is sent anywhere. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
+- Projects stay in that browser, on that device. Nothing you write is sent anywhere, unless you set up a model of your own and ask it. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
 - After the first compile it works without a connection.
 - It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all the templates.
-- It has no co-authors, GitHub sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
+- It compares your numbers too, and reads the papers you cite from PDFs. It can't get them from arXiv, which doesn't let other pages read its files.
+- AI help works with your own model, which the page asks itself.
+- It has no co-authors, GitHub sync, XeLaTeX, LuaLaTeX, Biber or Word files. Those need a server. A project's .zip moves it from one to the other.
 
 I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.
 
@@ -297,6 +310,8 @@ Off until an admin sets it, under **Account and GitHub** or with the variables b
 
 If you use an outside service instead, the text you ask about is sent to that service.
 
+In the browser edition, set the model under **This browser**. The page asks the address itself, so Ollama has to allow it: start it with `OLLAMA_ORIGINS` set to the address of the page. Safari may refuse an address without https. The key is kept in that browser, readable by anyone who uses it.
+
 ## Configuration
 
 Set these as environment variables (or the matching `bin/open-overleaf.js` flags).
@@ -398,7 +413,7 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.
 - A main document in a subfolder can use files beside it and files named from the top folder, but not `../` paths. Version 0.2.0 and older only find files named from the top folder.
 - Offline typing is kept only while the tab stays open.
-- Lookups by DOI and arXiv number and the Zotero link were tested against stand-in servers, not yet against the live services.
+- Lookups by DOI and arXiv number, getting papers from arXiv, and the Zotero link were tested against stand-in servers, not yet against the live services.
 - The writing checker reads English only. It marks words and sentences, and doesn't rewrite paragraphs or judge the tone. With a model set up, it can suggest another wording for a sentence.
 - One TeX installation serves every project on a server, so per-project TeX Live versions are not possible. The Docker image has TeX Live 2025.
 - It has been tested on Linux. macOS should work the same way, and Windows has not been tested.
