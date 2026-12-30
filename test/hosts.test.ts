@@ -101,6 +101,12 @@ test('an error names the host and what its token needs', () => {
     /Connect git\.example\.org in your account settings, if it runs GitLab/,
   );
   assert.match(friendlyGitError('Permission denied (publickey)', 'git@x.org:a/b.git', null, false), /Permission denied|SSH URL/);
+  const port = 'https://git.example.org:40483/a/b.git';
+  assert.match(
+    friendlyGitError("fatal: could not read Username for 'https://git.example.org:40483'", port, null, false),
+    /needs a login/,
+    'the port has a 404 in it',
+  );
   assert.match(friendlyGitError(`fatal: unable to access '${url}/': Failed to connect`, url, berg, true), /Could not reach/, 'the name has a 403 in it');
 });
 

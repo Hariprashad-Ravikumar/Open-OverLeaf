@@ -585,7 +585,7 @@ test('a conflict with GitHub says so, and one decision leads to the next', async
   await p.sleep(30);
   assert.ok(sync.getAttribute('aria-disabled') && !sync.disabled, 'busy, and still there');
   at(p, sync);
-  assert.equal(p.text(p.$('.modal [role=status]')), 'Syncing with GitHub');
+  assert.equal(p.text(p.$('.modal [role=status]')), 'Syncing with the repository');
   await p.until(() => p.text(focus(p)) === '2 files need a decision', 'the heading of the conflict', 30_000);
   const keep = p.$('[aria-label="Keep mine, one.tex"]');
   keep.focus();

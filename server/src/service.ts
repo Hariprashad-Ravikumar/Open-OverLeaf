@@ -1863,20 +1863,20 @@ const MOVED = /returned error: 30\d/;
 export function friendlyGitError(stderr: string, url: string, host: HostName | null, hasToken: boolean): string {
   const said = G.scrubSecrets(stderr);
   // The numbers of an error can stand in an address as well.
-  const s = said.replaceAll(url, '');
   const where = originOf(url);
+  const s = said.replaceAll(url, '').replaceAll(where ?? url, '');
   const add = host
     ? `add a token for ${host.name} in your account settings`
     : where
       ? `connect ${nameOf(where)} in your account settings, if it runs GitLab, Forgejo or Gitea`
       : null;
   if (MOVED.test(s)) return `${url} sends on to another address, and git does not follow it here. Open it in a browser and use the address you end up at.`;
-  if (/Repository not found|not found|404/i.test(s)) {
+  if (/not found|\b404\b/i.test(s)) {
     if (hasToken && host)
       return `${host.name} could not find ${url}, or your token cannot reach it. Check the name, and that the token has access to this repository. It needs ${TOKEN_NEEDS[host.kind]}.`;
     return `Could not find ${url}. If it's private, ${add ?? 'use an SSH URL, if this server has a key set up'}.`;
   }
-  if (/Authentication failed|could not read Username|403|Permission .* denied|terminal prompts disabled/i.test(s)) {
+  if (/Authentication failed|could not read Username|\b403\b|Permission .* denied|terminal prompts disabled/i.test(s)) {
     if (hasToken && host)
       return `${host.name} refused the token. It may have expired, or it is not good enough for this repository. It needs ${TOKEN_NEEDS[host.kind]}.`;
     return add
