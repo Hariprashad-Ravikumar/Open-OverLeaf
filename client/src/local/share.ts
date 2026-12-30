@@ -60,6 +60,9 @@ export const newRecord = (room: string, secret: string, address: string, joined:
   broken: 0,
 });
 
+/** The settings with the path of the main document, as they are on the screen. */
+export type Settings = Omit<SharedMeta, 'mainPath'>;
+
 /** What the backend does for a shared project. Everything here happens at once, and is written to the database together. */
 export interface Host {
   files(): Map<string, { data: string | Uint8Array }>;
@@ -70,7 +73,7 @@ export interface Host {
   setBlob(path: string, data: Uint8Array): Promise<void>;
   move(moves: [from: string, to: string][]): void;
   remove(paths: string[], by: string | null): void;
-  meta(meta: Omit<SharedMeta, 'main'> & { main: string | null }): void;
+  meta(meta: Settings): void;
   comments(list: Comment[]): void;
   save(changes: Record<string, unknown>): void;
   tell(event: Record<string, unknown>): void;
@@ -134,6 +137,8 @@ export class Shared {
   private groups = 0;
   private pieces = new Pieces();
   private snapshots = new Pieces();
+  /** Numbers of frames that came before the ones that belong in front of them. */
+  private early = new Set<number>();
 
   private ws: WebSocket | null = null;
   private running = false;
@@ -201,7 +206,7 @@ export class Shared {
   }
 
   /** Fills a new room with the project as it is. */
-  async fill(meta: Omit<SharedMeta, 'main'> & { main: string }, comments: Comment[]) {
+  async fill(meta: Settings, comments: Comment[]) {
     for (const [path, { data }] of this.host.files()) await this.put(path, data);
     this.manifest.change(() => {
       this.meta(meta);
@@ -279,12 +284,13 @@ export class Shared {
         if (this.held.has(f.id)) this.held.set(f.id, { ...f, path });
         else this.manifest.move(f.id, path);
         if (this.at.has(f.id)) this.at.set(f.id, path);
+        if (this.manifest.meta().main === f.id) this.manifest.setMeta({ mainPath: path });
       }
     });
     this.reconcile(null);
   }
-  meta({ main, ...meta }: Omit<SharedMeta, 'main'> & { main: string }) {
-    this.manifest.change(() => this.manifest.setMeta({ ...meta, main: this.idAt(main)?.id ?? '' }));
+  meta({ main, ...meta }: Settings) {
+    this.manifest.change(() => this.manifest.setMeta({ ...meta, main: this.idAt(main)?.id ?? '', mainPath: main }));
   }
   comments(list: Comment[]) {
     const ids = new Map([...this.at].map(([id, path]) => [path, id]));
@@ -351,15 +357,17 @@ export class Shared {
       }
     }
     for (const f of list.values()) if (f.blob && !this.record.ever.includes(f.blob)) this.record.ever.push(f.blob);
+    this.refresh();
     this.keep();
     this.fetch();
   }
 
   /** The settings and the comments, as everybody has them now. */
   private refresh() {
-    const { main, ...meta } = this.manifest.meta();
-    this.host.meta({ ...meta, main: this.list().get(main)?.path ?? null });
+    if (this.empty) return;
+    const { main, mainPath, ...meta } = this.manifest.meta();
     const list = this.list();
+    this.host.meta({ ...meta, main: list.get(main)?.path ?? mainPath });
     this.host.comments(this.manifest.comments().map(({ fileId, ...c }) => ({ ...c, file: list.get(fileId)?.path ?? c.file })));
   }
 
@@ -384,7 +392,6 @@ export class Shared {
         this.setStray(doc, before ? Y.mergeUpdates([before, u]) : u);
       }
     }
-    if (first.length) this.refresh();
     if (by) this.host.changedBy(by);
     return parts ?? [];
   }
@@ -661,6 +668,7 @@ export class Shared {
     }
     if (type !== 1) return;
     const kind = kindOf(frame);
+    let upTo = 0;
     if (!plain || (kind !== Kind.LOG && kind !== Kind.SNAPSHOT)) this.unreadable();
     else {
       try {
@@ -671,6 +679,7 @@ export class Shared {
           : kind === Kind.LOG
             ? this.pieces.add(as(some(head.id, 64)), n)
             : this.snapshots.add(as(`${Number(head.upTo)} ${some(head.id, 64)}`), n);
+        if (whole && kind === Kind.SNAPSHOT) upTo = Number(head!.upTo) || 0;
         if (whole)
           for (const p of this.apply(whole)) {
             const rest = this.pieces.add(p, n);
@@ -681,10 +690,14 @@ export class Shared {
         this.unreadable();
       }
     }
-    this.see(n);
+    this.see(n, upTo);
   }
-  private see(n: number) {
-    this.record.seen = Math.max(this.record.seen, n);
+  /** Counts only what came without a gap, so that what the relay left out is asked for again and never tidied away. */
+  private see(n: number, upTo = 0) {
+    if (n > this.record.seen) this.early.add(n);
+    this.record.seen = Math.max(this.record.seen, upTo);
+    for (const k of this.early) if (k <= this.record.seen) this.early.delete(k);
+    while (this.early.delete(this.record.seen + 1)) this.record.seen++;
     this.keep();
   }
   private unreadable() {
@@ -703,6 +716,7 @@ export class Shared {
         if (this.record.epoch !== null || !this.record.joined) this.whole = this.canWrite;
         Object.assign(this.record, { epoch, seen: 0 });
         this.pieces.clear();
+        this.early.clear();
       }
       this.snapshots.clear();
       if (this.trouble !== 'unreadable') this.trouble = null;
@@ -710,7 +724,6 @@ export class Shared {
     } else if (typeof m.ready === 'number') {
       this.ready = true;
       this.tries = 0;
-      this.see(m.ready);
       this.lacking.clear();
       if (this.canWrite && !this.manifest.people().some((p) => p.id === this.person.id && p.name === this.person.name) && this.manifest.meta().name)
         this.introduce();

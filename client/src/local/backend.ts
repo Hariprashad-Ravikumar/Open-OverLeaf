@@ -738,7 +738,7 @@ export class Backend {
       if (p.files.has(rel.slice(0, at))) throw new HttpError(409, `${rel.slice(0, at)} is a file, so nothing can go inside it`);
     if (p.shared && data.length > MAX_SHARED_FILE) throw new HttpError(413, TOO_LARGE_TO_SHARE);
     // Everybody has to have the same text, so there is one encoding for all.
-    if (p.shared && typeof data !== 'string' && isTextPath(rel)) data = this.decoded(p, data);
+    if (p.shared && (typeof data === 'string' || isTextPath(rel))) data = this.decoded(p, data);
     const entry: Entry = { data, mtime: Date.now() };
     p.utf8 = false;
     if (typeof data !== 'string') await this.saveOrRefuse({ [`file/${p.meta.id}/${rel}`]: entry });
@@ -751,7 +751,7 @@ export class Backend {
       p.docs.delete(rel);
       changes[`doc/${p.meta.id}/${rel}`] = undefined;
       doc = undefined;
-    } else if (!doc && p.shared) doc = this.openDoc(p, rel, undefined, sameLines(data as string));
+    } else if (!doc && p.shared && typeof data === 'string') doc = this.openDoc(p, rel, undefined, data);
     if (doc) {
       const text = doc.getText('content');
       doc.transact(() => applyTextDiff(text, text.toString(), this.decoded(p, data)), 'local');
@@ -898,6 +898,12 @@ export class Backend {
     if (known) return known;
     const text = this.text(p, rel);
     if (text === null) throw new HttpError(404, 'File not found');
+    if (p.shared && p.meta.shared !== 'viewer' && typeof p.files.get(rel)!.data !== 'string') {
+      // What got the name of a text by being moved becomes one for everybody, once somebody opens it.
+      await this.put(p, rel, text);
+      const made = p.docs.get(rel);
+      if (made) return made;
+    }
     const state = (this.dirty[`doc/${id}/${rel}`] as Uint8Array | undefined) ?? (await this.store.get<Uint8Array>(`doc/${id}/${rel}`));
     const again = p.docs.get(rel);
     if (again) return again;
@@ -1412,6 +1418,7 @@ export class Backend {
       userName: this.person.name,
       ...(typeof json.source === 'string' && { source: json.source }),
     });
+    p.shared?.comments(p.comments);
     // The place a comment points to is a place in this very document, so the document is kept too.
     const at = p.comments.at(-1)!.file;
     p.meta.stale = true;
@@ -1420,7 +1427,6 @@ export class Backend {
       [`project/${id}`]: p.meta,
       ...(p.files.has(at) ? { [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(await this.doc(id, at)) } : {}),
     });
-    p.shared?.comments(p.comments);
     this.emit(id, { type: 'comments' });
     return { id: cid, threadId: root?.id ?? cid };
   }
@@ -2066,8 +2072,9 @@ export class Backend {
           patch.spelling = spelling;
         }
         if (json.wordGoal !== undefined) patch.wordGoal = readGoal(json.wordGoal);
-        await this.setMeta(id, patch);
+        const saved = this.setMeta(id, patch);
         p.shared?.meta(settingsOf(p.meta));
+        await saved;
         this.emit(id, { type: 'settings' });
         return { ok: true };
       }

@@ -21,8 +21,9 @@ export interface SharedFile {
 }
 export interface SharedMeta {
   name: string;
-  /** The id of the main document. */
+  /** The id of the main document, and the path it had last, for when somebody deletes it. */
   main: string;
+  mainPath: string;
   compiler: string;
   spelling: string | null;
   trackAll: boolean;
@@ -148,6 +149,7 @@ export class Manifest {
     return {
       name: str(at('name'), 150).trim(),
       main: str(at('main'), 64),
+      mainPath: str(at('mainPath'), 1000),
       compiler: str(at('compiler'), 20),
       spelling: typeof at('spelling') === 'string' ? str(at('spelling'), 20) : null,
       trackAll: at('trackAll') === true,
