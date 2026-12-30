@@ -78,7 +78,7 @@ test('the line about references leads to their check, and the one about comments
   await page.press('.modes button', 'Submit');
   const open = await page.until(() => page.byText('.finding.advice', /1 comment is still open/), 'the comment');
   page.click(open.querySelector('button.link'));
-  await page.until(() => /Is this all/.test(page.text(page.$('.left-column'))), 'the notes');
+  await page.until(() => /Is this all/.test(page.$('.left-column')?.textContent ?? ''), 'the notes');
   assert.deepEqual(page.errors, []);
 });
 

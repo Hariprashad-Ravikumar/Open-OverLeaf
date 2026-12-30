@@ -13,6 +13,7 @@ export interface UserRow {
   is_admin: number;
   created_at: number;
   github_token: string | null;
+  zotero_key: string | null;
   github_login: string | null;
   /** Came in through a link without an account. Has no password and reaches only the projects of links they used. */
   guest: number;
@@ -263,6 +264,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['share_links', 'guests', 'INTEGER NOT NULL DEFAULT 0'],
   // The link a guest came through. Their access ends with it.
   ['members', 'link', 'TEXT'],
+  // Sealed, like the GitHub token.
+  ['users', 'zotero_key', 'TEXT'],
   // When a point was deleted. It can be brought back for a while.
   ['reply_points', 'gone', 'INTEGER'],
   ['projects', 'word_goal', 'INTEGER'],

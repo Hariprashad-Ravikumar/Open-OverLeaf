@@ -245,6 +245,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
+  app.delete(
+    '/api/me/zotero',
+    requireUser,
+    h((req) => (refs.forgetZoteroKey(req.user!), { ok: true })),
+  );
+
   const tokenOf = (u: UserRow) => {
     const t = core.githubToken(u);
     if (!t) throw new HttpError(400, 'Add a GitHub token in your account settings first');
@@ -779,10 +785,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/refs/online',
     h((req) => (contribute(req), refs.stopLookUp(pid(req)))),
   );
+  P.get(
+    '/refs/zotero',
+    h((req) => (write(req), { hasKey: !!refs.zoteroKey(req.user!) })),
+  );
   P.post(
     '/refs/zotero',
     json,
-    h((req) => (write(req), refs.zoteroPlaces(str(req.body?.key, 'key').trim()))),
+    h((req) => (write(req), refs.zoteroPlaces(req.user!, typeof req.body?.key === 'string' ? req.body.key.trim() : ''))),
   );
   P.post(
     '/refs',
