@@ -64,6 +64,7 @@ const ALONE: Record<string, Atom> = {
   '°C': ['celsius', '1'],
   '°': ['deg', '1'],
   degrees: ['deg', '1'],
+  deg: ['deg', '1'],
   dB: ['dB', '1'],
   sr: ['sr', '1'],
   atm: ['P', '101325'],
@@ -113,7 +114,7 @@ const NOT_THESE = new Set([
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const known = new Map<string, Atom>();
 for (const [name, [base, scale]] of Object.entries(PREFIXED)) {
-  if (!NEVER_ALONE.has(name)) known.set(name, [base, scale]);
+  known.set(name, [base, scale]);
   for (const [p, e] of Object.entries(PREFIX)) if (!NOT_THESE.has(p + name)) known.set(p + name, [base, String(Dec.of(scale).scale(Number(e)))]);
 }
 for (const [name, atom] of Object.entries(ALONE)) known.set(name, atom);
@@ -137,6 +138,7 @@ export function readAnyUnit(text: string, pos: number): [Unit | null, number] {
     const m = matchAt(ATOM, text, at);
     if (!m) break;
     const { gap, per, u, p, sup } = m.groups!;
+    if (!count && !own[0] && !per && NEVER_ALONE.has(u)) break;
     // Several units stand apart or behind a slash, and 1/s has its slash behind the number.
     if (count ? !gap && !per : (SHORT.has(u) && !gap && !per) || (own[0] && !!per)) break;
     // "3 m s" is three meter seconds in no paper, but "5 s A" at the start of a sentence happens.

@@ -40,6 +40,7 @@ test('results that agree are left alone', () => {
     [r`We find $g_A = 1.246 \pm 0.028$.`, r`The fit gives $g_A = 1.246(28)$.`],
     [r`We find $g_A = 1.246(28)_{\rm stat}(11)_{\rm sys}$.`, r`The fit gives $g_A = 1.246(28)(11)$.`],
     [r`We find $x = 0.71^{+0.05}_{-0.03}$.`, r`The fit gives $x = 0.71^{+0.05}_{-0.03}$.`],
+    [r`The rate is $1.31(4)\times10^{-20}$.`, TABLE(r`a & 1.31(4) & 5`, 'Rates.', r`Run & $\dot P$ ($10^{-20}$) & $n$`)],
     // Counts, years and names of things.
     [r`In 2019 we took 12 samples with SU(3) and $N_f = 2+1$.`, r`Nothing here.`],
     // Another symbol for the same thing, with more in it.
@@ -88,6 +89,7 @@ test('each kind of difference is named', () => {
     found(r`The rate is below 4.5\%.`, r`The rate is above 4.5\%.`),
     /^differs: The abstract gives < 4.5%\. The text gives > 4.5%, as a limit in the other direction\.$/,
   );
+  assert.match(found(r`The solubility is less than 0.5~mg/L.`, r`The solubility exceeds 0.5~mg/L.`), /^(look|differs): .* other direction\.$/);
   assert.match(found(r`We find $g_A = 1.246(11)$.`, TABLE('all & 1.246(28) & 138')), /^differs: .* A table gives 1.246\(28\)/);
   assert.match(found(r`Nothing.`, body, r`We found $g_A = 1.246(11)$.`), /^differs: The conclusion gives 1.246\(11\)\./);
   // The abstract is right, and the text has a slip that only the table shows.

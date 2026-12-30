@@ -125,10 +125,13 @@ const NOT_A_QUANTITY = rx(
   'g',
 );
 const SYMBOL_BEFORE = rx(String.raw`(?<s>[A-Za-zα-ωΑ-Ωℓ⟨|][^\s=≈≃~<>≤≥±;:,]{0,40}(?:\s?[\/_^][^\s=]{1,20})?)\s*(?:=|≈|≃|~|≡|<|>|≤|≥|≲|≳)\s*$`);
-const BOUND_BEFORE = rx(String.raw`(<|≤|≲|>|≥|≳|\bless than|\bbelow|\bat most|\bup to|\bmore than|\babove|\bat least)\s*$`);
+// The last words are not in the auditor.
+const BOUND_BEFORE = rx(
+  String.raw`(\bno more than|\bno less than|<|≤|≲|>|≥|≳|\bless than|\bbelow|\bat most|\bup to|\bmore than|\babove|\bat least|\bexceeds?|\bexceeding|\bunder|\bover)\s*$`,
+);
 const APPROX_BEFORE = rx(String.raw`(~|≈|≃|\babout|\baround|\broughly|\bapproximately|\bnearly|\bapprox\.?)\s*$`);
 const LIST_GAP = rx(String.raw`^\s*(,|–|-|to|and|, and|or|,? respectively)?\s*$`);
-const ABOVE = ['>', '≥', '≳', 'more than', 'above', 'at least'];
+const ABOVE = ['>', '≥', '≳', 'more than', 'above', 'at least', 'no less than', 'exceed', 'exceeds', 'exceeding', 'over'];
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const WORD = rx(String.raw`\b(${WORDS.slice(2).join('|')})\b`, 'gi');
 

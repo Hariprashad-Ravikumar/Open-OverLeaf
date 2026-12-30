@@ -44,6 +44,8 @@ interface Num {
   scale: number;
   digits: string;
   symbol: string;
+  /** The head of its column or its caption names a power of ten that the cell leaves out. */
+  powered: boolean;
 }
 interface Place {
   text: string;
@@ -79,6 +81,11 @@ const digitsOf = (q: Quantity) =>
         .replace(/^0+(?=\d)/, '')
     : sig(q.value);
 
+/** What says something about a cell: the caption, the name of its row, and the head of its column. */
+const headsOf = (text: string, lead: number, start: number) => {
+  const first = text.indexOf(';', lead);
+  return [text.slice(0, lead), text.slice(lead, first < 0 || first > start ? start : first), text.slice(Math.max(lead, text.lastIndexOf(';', start)), start)];
+};
 const HEAD = /([^\s;:]{1,24})(?: [[(][^\])]{0,20}[\])])?: \(?$/;
 function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
   at.count = reading.numbers.length;
@@ -95,6 +102,7 @@ function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
       scale: Number(q.unit?.scale ?? 1),
       digits: digitsOf(q),
       symbol: symbolKey(head),
+      powered: lead > 0 && !/10\^/.test(q.text) && headsOf(at.text, lead, start).some((h) => /10\^\{?[-−]?\d/.test(h)),
     };
   });
 }
@@ -138,7 +146,7 @@ function judge(a: Num, b: Num): Said {
   }
   if (isOk(verdict)) {
     // Q² < 1 here and Q² > 1 there are two ranges. A limit of 4.5% is a result.
-    if (c.bound && s.bound && c.bound !== s.bound) return a.digits.length > 1 ? 'other direction' : verdict;
+    if (c.bound && s.bound && c.bound !== s.bound) return a.digits.length > 1 || (!c.symbol && !s.symbol) ? 'other direction' : verdict;
     return verdict;
   }
   // The place that is compared with gives the value alone, or with a part of the error. That is no contradiction.
@@ -150,10 +158,11 @@ function judge(a: Num, b: Num): Said {
     const sum = s.errors.reduce((n, e) => n.add(errSize(e)), Dec.zero);
     if (sum.sub(errSize(c.errors[0])).abs().lte(c.quantum)) return 'errors added without squares';
   }
+  if (verdict === 'different power of ten' && (a.powered || b.powered)) return errorsLike(c, s) || !c.errors.length ? 'rounded' : 'different uncertainty';
   // The unit may stand in the head of a column or in the sentence before.
   if (verdict === 'different power of ten' && !c.unit !== !s.unit) return none;
   if (verdict === none || verdict.startsWith('inside')) {
-    const units = !c.unit || !s.unit || c.unit.name === s.unit.name;
+    const units = !c.unit || !s.unit || (compatible(c.unit, s.unit) && c.unit.scale.eq(s.unit.scale));
     if (units && c.quantum.eq(s.quantum) && c.value.sign === s.value.sign && slipped(a.digits, b.digits) && errorsLike(c, s)) return 'other digits';
   }
   return verdict;
@@ -176,7 +185,7 @@ function evidence(a: Num, b: Num, said: Said): number {
   }
   // The same limit with the other sign is rarely chance.
   if (said === 'other direction') return sum + 0.75;
-  if (said === 'other digits') return digits >= 3 ? sum + (errors ? 0.75 : 0) : 0;
+  if (said === 'other digits') return digits >= 3 ? sum + (errors ? 1 : 0) : 0;
   if (said === 'belongs to another quantity') return digits >= 3 || errors ? 1 + words * 0.25 : 0;
   if (digits >= 3) sum += digits >= 4 || errors ? 1 : 0.75;
   else if (digits === 2) sum += errors && errorsLike(a.q, b.q) ? 0.75 : errors ? 0.5 : 0.25;
