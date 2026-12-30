@@ -138,6 +138,19 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     if (list.includes(keeper.key)) throw new Error('ps shows it');
   });
 
+  await check('the key is in no file', async () => {
+    const at = app.getPath('userData');
+    await page.session.cookies.flushStore();
+    for (const f of fs.readdirSync(at, { recursive: true }) as string[]) {
+      const file = path.join(at, f);
+      try {
+        if (fs.statSync(file).isFile() && fs.readFileSync(file).includes(keeper.key)) throw new Error(`It is in ${f}`);
+      } catch (e) {
+        // Windows doesn't let two programs read the browser's own files.
+        if (!(e as NodeJS.ErrnoException).code) throw e;
+      }
+    }
+  });
   await check('git is the one that came with the app', async () => {
     const at = await new Promise<string>((resolve, reject) => execFile('git', ['--exec-path'], { env }, (e, o) => (e ? reject(e) : resolve(o.trim()))));
     same(path.resolve(at).startsWith(path.join(resources, 'git')), true, `Git in the app (${at})`);

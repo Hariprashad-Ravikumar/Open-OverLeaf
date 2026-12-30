@@ -93,9 +93,14 @@ jobs:
       contents: write
     uses: ./.github/workflows/browser.yml
 
+  desktop:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+
   publish:
     if: github.ref_type == 'tag'
-    needs: [version, image, package, browser]
+    needs: [version, image, package, browser, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -113,6 +118,18 @@ jobs:
           name: open-overleaf-browser
           path: open-overleaf-browser
       - run: zip -qr1 "open-overleaf-browser-$VERSION.zip" open-overleaf-browser
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: desktop-apps
+          merge-multiple: true
+      - name: Sums, so that people can check what they downloaded
+        run: |
+          ls -l desktop-apps
+          test "$(ls desktop-apps | wc -l)" = 7
+          (cd desktop-apps && sha256sum *) > SHA256SUMS.txt
+          sha256sum open-overleaf-*.tgz open-overleaf-browser-*.zip >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Join the two images under one tag
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -121,7 +138,7 @@ jobs:
         run: |
           gh release view "v$VERSION" > /dev/null 2>&1 || gh release create "v$VERSION" --verify-tag --notes ""
           gh release edit "v$VERSION" --title "Open-OverLeaf $VERSION" --notes-file "docs/releases/$VERSION.md"
-          gh release upload "v$VERSION" open-overleaf-*.tgz open-overleaf-browser-*.zip --clobber
+          gh release upload "v$VERSION" open-overleaf-*.tgz open-overleaf-browser-*.zip desktop-apps/* SHA256SUMS.txt --clobber
 
   check:
     needs: publish
