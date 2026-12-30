@@ -5,7 +5,7 @@
  */
 import { clashes, Lexicon, sayConcept, type Concept, type Mention } from './lexicon.js';
 import { rx } from './pattern.js';
-import { check, isOk, parse, rankOf, type Match, type Quantity } from './quantities.js';
+import { check, isOk, parse, rankOf, type readUnit, type Match, type Quantity } from './quantities.js';
 import { Dec } from './decimal.js';
 
 /** Names like a09m130 or cB211.072.64. Letters and digits together, not a number with a unit. */
@@ -35,8 +35,8 @@ function attributed(text: string, q: Quantity, mentions: Mention[], qs: Quantity
 }
 
 const field = new Lexicon();
-export function readText(text: string, lexicon = field): Reading {
-  const numbers = parse(text);
+export function readText(text: string, unitAt?: typeof readUnit, lexicon = field): Reading {
+  const numbers = parse(text, unitAt);
   const mentions = numbers.length ? lexicon.mentions(text) : [];
   return { text, numbers, mentions, about: numbers.map((q) => attributed(text, q, mentions, numbers)) };
 }

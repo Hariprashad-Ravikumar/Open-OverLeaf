@@ -66,6 +66,14 @@ export class Lexicon {
     }));
   }
 
+  /** The same, with only the quantities that a paper names somewhere, so that they aren't looked for in each sentence. */
+  within(texts: Iterable<string>): Lexicon {
+    const all = [...texts].join('\n');
+    const out = new Lexicon({});
+    out.patterns = this.patterns.filter(({ any, words }) => all.search(any) >= 0 || all.search(words) >= 0);
+    return out;
+  }
+
   /** Every place the text names a known quantity, in order. */
   mentions(text: string): Mention[] {
     const found = new Map<string, Mention>();

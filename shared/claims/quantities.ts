@@ -24,8 +24,10 @@ export interface Unit {
   massDim: number;
   charge: boolean;
   percent: boolean;
+  /** What it measures, for units that are not a power of energy. */
+  kind?: string;
 }
-const compatible = (a: Unit, b: Unit) => a.massDim === b.massDim && a.charge === b.charge;
+export const compatible = (a: Unit, b: Unit) => a.massDim === b.massDim && a.charge === b.charge && a.kind === b.kind;
 
 const ENERGY: Record<string, Dec> = { eV: Dec.of('1e-6'), keV: Dec.of('1e-3'), MeV: Dec.one, GeV: Dec.of(1000), TeV: Dec.of(1000000) };
 const LENGTH: Record<string, Dec> = { fm: Dec.one, cm: Dec.of('1e13'), nm: Dec.of('1e6') };
@@ -36,14 +38,14 @@ const UNIT = rx(
 );
 const PERCENT = rx(String.raw`[ \u00a0]*(?:\\?%|percent\b|per cent\b)`, 'y');
 const RAISED = '⁻¹²³⁴⁵⁶⁷⁸⁹⁰';
-const lowered = (s: string) => s.replace(/[⁻¹²³⁴⁵⁶⁷⁸⁹⁰]/g, (c) => '-1234567890'[RAISED.indexOf(c)]);
+export const lowered = (s: string) => s.replace(/[⁻¹²³⁴⁵⁶⁷⁸⁹⁰]/g, (c) => '-1234567890'[RAISED.indexOf(c)]);
 
-const matchAt = (re: RegExp, text: string, pos: number) => {
+export const matchAt = (re: RegExp, text: string, pos: number) => {
   re.lastIndex = pos;
   return re.exec(text);
 };
 
-function readUnit(text: string, pos: number): [Unit | null, number] {
+export function readUnit(text: string, pos: number): [Unit | null, number] {
   const pct = matchAt(PERCENT, text, pos);
   if (pct) return [{ name: '%', scale: Dec.of('0.01'), massDim: 0, charge: false, percent: true }, pos + pct[0].length];
   const m = matchAt(UNIT, text, pos);
@@ -62,7 +64,7 @@ export interface Err {
   minus: Dec;
   label: string;
 }
-const errSize = (e: Err) => larger(e.plus, e.minus);
+export const errSize = (e: Err) => larger(e.plus, e.minus);
 const inQuadrature = (list: Dec[]) => list.reduce((sum, d) => sum.add(d.mul(d)), Dec.zero).sqrt();
 
 /** One number as written, with its errors, unit and the symbol it was assigned to. */
@@ -130,6 +132,8 @@ const ABOVE = ['>', '≥', '≳', 'more than', 'above', 'at least'];
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const WORD = rx(String.raw`\b(${WORDS.slice(2).join('|')})\b`, 'gi');
 
+const ANY_WORD = new RegExp(WORDS.slice(2).join('|'), 'i');
+
 const dec = (s: string) => Dec.of(s.replace(/[−–]/g, '-').replace(/[,\u2009\s]/g, ''));
 const powerOf = (s: string | undefined) => (s ? Number(lowered(s).replace('−', '-').replace(/\s/g, '')) : 0);
 const quantumOf = (s: string) => (s.includes('.') ? Dec.one.scale(-s.split('.')[1].length) : Dec.one);
@@ -162,7 +166,7 @@ const stripped = (s: string, chars: string) => {
 };
 
 /** All quantities in `text`, left to right. Section numbers, citations and the like are skipped. */
-export function parse(written: string): Quantity[] {
+export function parse(written: string, unitAt = readUnit): Quantity[] {
   // A run of digits this long is data, not a result, and the patterns would try every way to cut it.
   const text = written.replace(/\d{40,}/g, (run) => ' '.repeat(run.length));
   const blocked = [...text.matchAll(NOT_A_QUANTITY)].map((m): [number, number] => [m.index, m.index + m[0].length]);
@@ -177,11 +181,12 @@ export function parse(written: string): Quantity[] {
     const exp = powerOf(g.x);
     // No quantity has a power this large, and lining such numbers up would take forever.
     if (Math.abs(exp) > 400) return;
-    const [unit, end] = readUnit(text, m.index + m[0].length);
+    const [unit, end] = unitAt(text, m.index + m[0].length);
     let before = text.slice(Math.max(0, m.index - 70), m.index);
     while (/[([ ]$/.test(before)) before = before.slice(0, -1);
     const sym = SYMBOL_BEFORE.exec(before);
-    const bnd = BOUND_BEFORE.exec(before);
+    const near = before.slice(-24);
+    const bnd = BOUND_BEFORE.exec(near);
     const start = valueAt(m);
     found.push({
       value: dec(g.v).scale(exp),
@@ -194,17 +199,18 @@ export function parse(written: string): Quantity[] {
       start: m.index,
       end,
       bound: !bnd ? '' : ABOVE.includes(bnd[1]) ? '>' : '<',
-      approx: APPROX_BEFORE.test(before),
+      approx: APPROX_BEFORE.test(near),
     });
     taken.push([start, end]);
   };
 
-  for (const m of text.matchAll(ASYM)) {
+  // Each pattern looks at every letter, and most sentences have none of these signs.
+  for (const m of /[\^_]/.test(text) ? text.matchAll(ASYM) : []) {
     if (!free(m.index, m.index + m[0].length)) continue;
     const g = m.groups!;
     add(m, [{ plus: dec(g.up || g.up2), minus: dec(g.dn || g.dn2), label: '' }]);
   }
-  for (const m of both(text, PM_IN, PM)) {
+  for (const m of /±|\+\/?-/.test(text) ? both(text, PM_IN, PM) : []) {
     if (!free(valueAt(m), m.index + m[0].length)) continue;
     const g = m.groups!;
     add(
@@ -228,16 +234,16 @@ export function parse(written: string): Quantity[] {
     add(m, errors, total ? inLast(total) : null);
   }
   const rest = { errors: [], total: null, symbol: '', bound: '' as const, approx: false };
-  for (const m of text.matchAll(BARE_POW)) {
+  for (const m of /10[\^{⁻−-]/.test(text) ? text.matchAll(BARE_POW) : []) {
     const end0 = m.index + m[0].length;
     const exp = powerOf(m.groups!.x);
     if (!free(m.index, end0, false) || Math.abs(exp) > 400) continue;
     const quantum = Dec.one.scale(exp);
-    const [unit, end] = readUnit(text, end0);
+    const [unit, end] = unitAt(text, end0);
     found.push({ ...rest, value: m.groups!.s ? quantum.neg() : quantum, quantum, unit, text: text.slice(m.index, end), start: m.index, end });
     taken.push([m.index, end]);
   }
-  for (const m of text.matchAll(WORD)) {
+  for (const m of ANY_WORD.test(text) ? text.matchAll(WORD) : []) {
     const end = m.index + m[0].length;
     if (free(m.index, end))
       found.push({ ...rest, value: Dec.of(WORDS.indexOf(m[1].toLowerCase())), quantum: Dec.one, unit: null, text: m[0], start: m.index, end });
@@ -287,7 +293,7 @@ const roundsTo = (src: Dec, claim: Dec, quantum: Dec) =>
     .sub(claim)
     .abs()
     .lte(quantum.div(Dec.of(2)));
-const sig = (d: Dec) => d.trim().abs().n.toString();
+export const sig = (d: Dec) => d.trim().abs().n.toString();
 
 /** Compares uncertainties after moving the source into the claim's units. Null means they agree. */
 function errorsAgree(c: Quantity, s: Quantity, factor: Dec): Verdict | null {
@@ -317,7 +323,7 @@ function errorsAgree(c: Quantity, s: Quantity, factor: Dec): Verdict | null {
   return 'different uncertainty';
 }
 
-const symbolKey = (s: string) => {
+export const symbolKey = (s: string) => {
   const t = s.replace(/[{}\s,()[\]|⟨⟩]/g, '');
   return /^[mM]_/.test(t) ? t.replaceAll('m_', 'M_').toLowerCase() : t;
 };
