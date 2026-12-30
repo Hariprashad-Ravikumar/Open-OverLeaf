@@ -45,6 +45,9 @@ export interface Config {
   aiUrl: string;
   aiModel: string;
   aiKey: string;
+  /** Passes on sealed changes between browsers that share a project of the browser edition, and how much it keeps in bytes. */
+  relay: boolean;
+  relayMax: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -73,5 +76,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),
     aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',
     aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',
+    relay: bool(env.OPEN_OVERLEAF_RELAY, false),
+    relayMax: int(env.OPEN_OVERLEAF_RELAY_MB, 2000) * 1024 * 1024,
   };
 }

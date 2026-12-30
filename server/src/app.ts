@@ -1371,6 +1371,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     res.status(404).json({ error: 'Not found' });
   });
 
+  // The relay speaks only over WebSockets (see ws.ts).
+  app.get(/^\/relay(\/|$)/, (_req, res) => {
+    res
+      .status(config.relay ? 426 : 404)
+      .type('text/plain')
+      .send(config.relay ? 'This is a relay for shared projects. It answers over a WebSocket.\n' : 'This server is no relay.\n');
+  });
+
   const clientDir = [path.resolve(here, '../client'), path.resolve(here, '../../dist/client')].find((d) => fs.existsSync(path.join(d, 'index.html')));
   if (clientDir) {
     app.use(express.static(clientDir, { index: false, maxAge: '1h' }));

@@ -1,5 +1,6 @@
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { relayAddress } from '../../../shared/sharelink';
 import { here, live, tellHere as tell, type EventLink } from '../live';
 import { Backend, FileAnswer, type TemplateSource } from './backend';
 import { WorkerCompiler } from './compiler';
@@ -52,6 +53,11 @@ export async function install(version: string) {
   );
   backend.readPages = async (pdf, pages) => (await import('./pagewords')).pageWords(pdf, pages);
   backend.onSaveError = (e) => tell({ problem: e.message });
+  // Whoever puts this page online can name a relay for their visitors. The project itself names none.
+  void fetch(new URL(`${import.meta.env.BASE_URL}relay.json`, location.href))
+    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => typeof r?.address === 'string' && (backend.relay = relayAddress(r.address)))
+    .catch(() => {});
   backend.onSaved = () => here.problem && tell({ problem: null });
   const leave = () => backend.flushNow();
   addEventListener('beforeunload', (e) => {
@@ -114,13 +120,19 @@ export async function install(version: string) {
   live.events = (projectId) => {
     let off = () => {};
     let held = () => {};
+    let closed = false;
+    const connect = () => closed || void backend.connect(projectId).catch(() => {});
     const link: EventLink = {
       readyState: 0,
       onopen: null,
       onmessage: null,
       onclose: null,
-      send() {},
+      send: (data) => {
+        const m = JSON.parse(String(data));
+        if (m.type === 'focus') void backend.focus(projectId, m.file ?? null).catch(() => {});
+      },
       close() {
+        closed = true;
         off();
         held();
         void backend.close(projectId).catch(() => {});
@@ -133,17 +145,21 @@ export async function install(version: string) {
       link.onopen?.call(link as WebSocket, new Event('open'));
     });
     // Two tabs with the same project would write over each other, so the second one says so.
-    void navigator.locks
-      ?.request(`open-overleaf/${projectId}`, { ifAvailable: true }, (lock) => {
-        if (lock) return new Promise<void>((resolve) => (held = resolve));
-        say({ type: 'elsewhere' });
-      })
-      .catch(() => {});
+    if (!navigator.locks) connect();
+    else
+      void navigator.locks
+        .request(`open-overleaf/${projectId}`, { ifAvailable: true }, (lock) => {
+          if (!lock) return say({ type: 'elsewhere' });
+          connect();
+          return new Promise<void>((resolve) => (held = resolve));
+        })
+        .catch(() => {});
     return link;
   };
 
   live.doc = (projectId, path, ydoc) => {
     const awareness = new Awareness(ydoc);
+    let unwatch = () => {};
     const waiting: (() => void)[] = [];
     const link = {
       awareness,
@@ -161,11 +177,14 @@ export async function install(version: string) {
     void backend.doc(projectId, path).then((kept) => {
       if (link.gone) return;
       Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(kept), 'kept');
-      const out = (u: Uint8Array, origin: unknown) => origin !== 'kept' && Y.applyUpdate(kept, u, 'editor');
+      const out = (u: Uint8Array, origin: unknown) => origin !== 'kept' && backend.mayType(projectId) && Y.applyUpdate(kept, u, 'editor');
       const back = (u: Uint8Array, origin: unknown) => origin !== 'editor' && Y.applyUpdate(ydoc, u, 'kept');
       ydoc.on('update', out);
       kept.on('update', back);
+      void backend.watch(projectId, path, awareness).then((stop) => (link.gone ? stop() : (unwatch = stop)));
       link.destroy = () => {
+        link.gone = true;
+        unwatch();
         ydoc.off('update', out);
         kept.off('update', back);
         awareness.destroy();
