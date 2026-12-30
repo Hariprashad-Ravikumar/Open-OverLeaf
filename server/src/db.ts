@@ -269,6 +269,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['users', 'zotero_key', 'TEXT'],
   // When a point was deleted. It can be brought back for a while.
   ['reply_points', 'gone', 'INTEGER'],
+  // The name and the contents of the zip it came from.
+  ['projects', 'print', 'TEXT'],
   // The language of the spelling check, or off. Empty goes by the document.
   ['projects', 'spelling', 'TEXT'],
   ['projects', 'word_goal', 'INTEGER'],

@@ -410,6 +410,13 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
 
   app.post(
+    '/api/projects/arrived',
+    requireUser,
+    json,
+    h((req) => core.arrived(req.user!, (Array.isArray(req.body?.prints) ? req.body.prints : []).map(String).slice(0, 500))),
+  );
+
+  app.post(
     '/api/projects/import-document',
     requireUser,
     raw,

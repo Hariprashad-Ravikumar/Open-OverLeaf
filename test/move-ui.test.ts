@@ -55,3 +55,24 @@ test('files dropped on the projects page itself open the same list', async () =>
   await page.until(() => /^\/project\//.test(page.w.location.pathname), 'the editor');
   assert.deepEqual(page.errors, []);
 });
+
+test('the same download on another day is found, and comes again only when someone asks', async () => {
+  const later = await openApp(srv.base, ada.cookie);
+  const count = async () => (await ada.call<unknown[]>('GET', '/api/projects')).length;
+  try {
+    const before = await count();
+    await later.until(() => later.$('.page'), 'the projects');
+    const zip = (t: string) => new later.w.File([zipSync({ 'main.tex': doc(t) })], `${t}.zip`);
+    const drop: any = new later.w.Event('drop', { bubbles: true, cancelable: true });
+    drop.dataTransfer = { types: ['Files'], items: [], files: [zip('One'), zip('Two')] };
+    later.$('.page').dispatchEvent(drop);
+    await later.until(() => /2 projects were here already and were left out\./.test(later.$('.move-sum')?.textContent ?? ''), 'the sum', 30_000);
+    assert.equal(await count(), before);
+    later.click(later.byText('.move-row', /Two/).querySelector('button'));
+    await later.until(() => later.byText('.move-row', /Two.*PDF made/), 'the second copy', 60_000);
+    assert.equal(await count(), before + 1);
+    assert.deepEqual(later.errors, []);
+  } finally {
+    later.close();
+  }
+});

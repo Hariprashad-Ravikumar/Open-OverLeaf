@@ -24,7 +24,7 @@ import { anonymousReport, fullReport, openWork, packFiles, type FullReport } fro
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges, wordEdits } from '../../../shared/tracking';
-import { zipGuard } from '../../../shared/zip';
+import { fromBytes, listZip, printOf, zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
 import { LocalLibrary } from './library';
@@ -75,6 +75,8 @@ interface Meta {
   compiler: string;
   trackAll: boolean;
   spelling?: string | null;
+  /** The name and the contents of the zip it came from. */
+  print?: string;
   wordGoal?: WordGoal | null;
   createdAt: number;
   updatedAt: number;
@@ -1315,9 +1317,21 @@ export class Backend {
         if (t.example) await this.addGuide(id, t.main);
         return { id };
       }
-      case 'POST /api/projects/import-zip':
+      case 'POST /api/projects/import-zip': {
         if (!(body instanceof Uint8Array)) throw new HttpError(400, 'Send the zip file as the request body');
-        return this.fromBackup(q.get('name') ?? 'Imported project', body);
+        const name = q.get('name') ?? 'Imported project';
+        const made = await this.fromBackup(name, body);
+        if (!made.id) return made;
+        const meta = this.meta(made.id);
+        meta.print = printOf(name, await listZip(fromBytes(body)).catch(() => []));
+        await this.save({ [`project/${made.id}`]: meta });
+        return made;
+      }
+      case 'POST /api/projects/arrived':
+        return (Array.isArray(json.prints) ? json.prints : []).flatMap((print) => {
+          const p = [...this.metas.values()].find((m) => m.print === print && !m.trashed);
+          return p ? [{ print, id: p.id, name: p.name }] : [];
+        });
       case 'GET /api/library': {
         const { total, entries } = await this.library.search(q.get('q') ?? '');
         return { total, entries: entries.map(({ hay: _hay, ...e }) => e) };

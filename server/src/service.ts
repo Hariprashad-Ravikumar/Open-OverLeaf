@@ -11,7 +11,7 @@ import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
 import { COPY_NOTE } from '../../shared/linked.js';
-import { zipGuard } from '../../shared/zip.js';
+import { fromBytes, listZip, printOf, zipGuard } from '../../shared/zip.js';
 import { readSpelling } from '../../shared/spelling.js';
 import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
@@ -386,7 +386,17 @@ export class Workspace {
     }
     const entries = projectFiles(files);
     if (!entries.length) throw new HttpError(400, 'The zip archive is empty');
-    return this.projectOf(owner, name, entries);
+    const project = await this.projectOf(owner, name, entries);
+    this.db.prepare('UPDATE projects SET print = ? WHERE id = ?').run(printOf(name, await listZip(fromBytes(zip))), project.id);
+    return project;
+  }
+
+  /** Projects of this person that came from these very zips, and are not in the trash. */
+  arrived(user: UserRow, prints: string[]): { print: string; id: string; name: string }[] {
+    const find = this.db.prepare(
+      `SELECT p.print, p.id, p.name FROM projects p JOIN members m ON m.project_id = p.id AND m.user_id = ? WHERE p.print = ? AND p.trashed = 0 ORDER BY p.created_at LIMIT 1`,
+    );
+    return prints.map((print) => find.get(user.id, print) as { print: string; id: string; name: string } | undefined).filter((x) => !!x);
   }
 
   /** A new project with these files in it. */

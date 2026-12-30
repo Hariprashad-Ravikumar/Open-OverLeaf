@@ -1,10 +1,10 @@
 /** Everything from Overleaf in one drop, against a real server and real TeX. */
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { strToU8, zipSync } from 'fflate';
-import { fromBytes, type Source } from '../shared/zip.js';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { fromBytes, listZip, printOf, type Source } from '../shared/zip.js';
 import { MoveRun, type MoveItem } from '../client/src/move/run.js';
-import { startServer, signedIn, waitFor, type Client } from './helpers.js';
+import { client, startServer, signedIn, waitFor, type Client } from './helpers.js';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
@@ -22,6 +22,7 @@ const run = () =>
       progress(1);
       return ada.call('POST', `/api/projects/import-zip?name=${encodeURIComponent(name)}`, await all(src), true);
     },
+    arrived: async (print) => (await ada.call('POST', '/api/projects/arrived', { prints: [print] }))[0] ?? null,
     compile: (id) => ada.call('POST', `/api/projects/${id}/compile`, {}),
   });
 const line = (i: MoveItem) => `${i.name}: ${i.state} ${i.verdict?.text ?? i.why ?? ''}`;
@@ -70,6 +71,30 @@ test('one drop brings every project, makes the PDFs and says what is wrong with 
   assert.equal(again.state, 'skipped');
   assert.equal(again.id, by('My Thesis').id);
   assert.equal((await ada.call<unknown[]>('GET', '/api/projects')).length, 6);
+
+  // Neither does it tomorrow, from another window, though the project has another name by then.
+  await ada.call('PATCH', `/api/projects/${by('My Thesis').id}`, { name: 'Thesis' });
+  const later = run();
+  await later.add([{ name: 'Overleaf Projects (7 items).zip', data: fromBytes(outer) }]);
+  await waitFor(() => !later.busy, 30_000);
+  const known = later.items.find((i) => i.name === 'My Thesis')!;
+  assert.deepEqual([known.state, known.id, known.before], ['skipped', by('My Thesis').id, 'Thesis']);
+  assert.equal(later.before.length, 6);
+  assert.equal((await ada.call<unknown[]>('GET', '/api/projects')).length, 6);
+  // Unless someone wants it twice.
+  later.bringAgain([known]);
+  await waitFor(() => !later.busy, 60_000);
+  assert.equal(known.state, 'done');
+  assert.notEqual(known.id, by('My Thesis').id);
+  assert.equal((await ada.call<unknown[]>('GET', '/api/projects')).length, 7);
+
+  // Nobody else learns from this what someone has.
+  await ada.call('POST', '/api/admin/users', { username: 'bob', name: 'Bob', password: 'correct horse' });
+  const bob = client(srv.base);
+  await bob.call('POST', '/api/login', { username: 'bob', password: 'correct horse' });
+  const print = printOf('Style', await listZip(fromBytes(unzipSync(outer)['Style.zip'])));
+  assert.equal((await ada.call<unknown[]>('POST', '/api/projects/arrived', { prints: [print] })).length, 1);
+  assert.deepEqual(await bob.call('POST', '/api/projects/arrived', { prints: [print] }), []);
 });
 
 test('a project that is too large for the server says so, and the others still come', async () => {
