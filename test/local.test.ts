@@ -131,6 +131,20 @@ test('history keeps every version, shows what changed and brings one back', asyn
   assert.equal(list[0].message, 'Restored an older version');
 });
 
+test('a draft without pictures stays beside the paper', async () => {
+  const s = await start();
+  const { id } = await s.call('POST', '/api/projects', { name: 'Paper', template: 'blank' });
+  const p = `/api/projects/${id}`;
+  const parts: boolean[] = [];
+  s.b.listen(id, (e) => e.type === 'compile' && parts.push(e.part as boolean));
+  const whole = await s.call('POST', `${p}/compile`, {});
+  const draft = await s.call('POST', `${p}/compile`, { draft: true });
+  assert.deepEqual([whole.draft, draft.draft], [false, true]);
+  assert.deepEqual(parts, [false, false, true, true]);
+  assert.equal((await s.call('GET', `${p}/compile`)).buildId, whole.buildId);
+  assert.equal(s.tex.jobs[1].draft, true);
+});
+
 test('a compile gives a PDF and its log, hands over what the last one left, and never runs twice at once', async () => {
   const s = await start();
   const p = await make(s);

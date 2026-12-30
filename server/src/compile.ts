@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
-import { chapterOf } from '../../shared/project.js';
+import { chapterOf, NO_PICTURES } from '../../shared/project.js';
 import { rmrf, walk } from './fsutil.js';
 import { sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
 import { dropFormat, FROM_FORMAT, formatEnv, prepareFormat, readyFormat } from './preamble.js';
@@ -140,9 +140,6 @@ function rcFile(buildDir: string): string {
   if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== LATEXMK_RC) fs.writeFileSync(file, LATEXMK_RC);
   return file;
 }
-
-/** Goes before the document. graphicx then draws a frame with the name of each picture, and no file changes. */
-const NO_PICTURES = String.raw`\PassOptionsToPackage{draft}{graphicx}`;
 
 const AUX = /\.(aux|toc|lof|lot|loa|lol|out|bbl|ind|gls|acr|nlo|nls|thm)$/;
 

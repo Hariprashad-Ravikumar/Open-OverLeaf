@@ -1,4 +1,4 @@
-import { chapterOf } from '../../../../shared/project';
+import { chapterOf, NO_PICTURES } from '../../../../shared/project';
 import type { Engine, Files } from './engine';
 
 export interface Job {
@@ -10,6 +10,8 @@ export interface Job {
   stopOnError?: boolean;
   /** Set only the chapter this file belongs to. */
   only?: string;
+  /** Empty boxes in place of the pictures. */
+  draft?: boolean;
   /** The first run is done and references are being settled. */
   onPartial?(built: Built): void;
 }
@@ -71,7 +73,8 @@ export async function latexmk(engine: Engine, job: Job): Promise<Built> {
   const enc = new TextDecoder();
   const readText = (rel: string) => (job.files.has(rel) ? enc.decode(job.files.get(rel)) : null);
   const part = job.only ? chapterOf(job.main, job.only, readText) : null;
-  const target = part ? `\\includeonly{${part}}\\input{${job.main}}` : job.main;
+  const first = `${job.draft ? NO_PICTURES : ''}${part ? `\\includeonly{${part}}` : ''}`;
+  const target = first ? `${first}\\input{${job.main}}` : job.main;
   const args = ['-fmt=pdflatex', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', `-jobname=${name}`];
   if (job.stopOnError) args.push('-halt-on-error');
   args.push(target);
