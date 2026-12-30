@@ -96,3 +96,25 @@ test('someone who types and compiles while an older version comes back does not 
   assert.match(text.toString(), /^Version one of part 5\.\n\nMore text\.\nx+$/);
   for (let i = 0; i < 60; i++) assert.match(d.read(file(i)), /^Version one/, file(i));
 });
+
+test('a version never holds a file that is only half written', async () => {
+  const { id } = await ada.call('POST', '/api/projects', { name: 'Half' });
+  const folder = path.join(srv.dataDir, 'projects', id);
+  let n = 0;
+  // Like every save: a file beside the real one that is there for a moment.
+  const writing = setInterval(() => {
+    const half = path.join(folder, `.${(++n).toString(16).padStart(16, '0')}.tmp`);
+    fs.writeFileSync(half, 'half');
+    setTimeout(() => fs.rmSync(half), 1);
+  }, 1);
+  try {
+    for (let i = 0; i < 12; i++) {
+      await ada.call('PUT', P(id, '/upload?path=notes.tex'), `Round ${i}`, true);
+      await ada.call('GET', P(id, '/history'));
+    }
+  } finally {
+    clearInterval(writing);
+  }
+  assert.ok(n > 20);
+  assert.doesNotMatch(git(folder, 'log', '--all', '--name-only', '--format='), /\.tmp/);
+});

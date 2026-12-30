@@ -141,7 +141,8 @@ test('code listings may run latexminted inside the sandbox, and nothing else', a
   }
 });
 
-const real = { skip: PATH.split(path.delimiter).some((d) => fs.existsSync(path.join(d, 'latexminted'))) ? false : 'latexminted is not installed' };
+// The one in Ubuntu 26.04 (0.6.0) stops with an error of its own under Python 3.14. The Docker image has one that works, and `smoke.mjs` tries it there.
+const real = { skip: spawnSync('latexminted', ['--version']).status === 0 ? false : 'there is no latexminted that starts' };
 test('a slide with a listing in minted compiles, with its colors', real, async (t) => {
   const mine = process.env.PATH;
   process.env.PATH = PATH;

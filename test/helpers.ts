@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -33,13 +34,22 @@ export async function startServer(extra: Record<string, unknown> = {}) {
   return { ...srv, base, dataDir };
 }
 
+/** A port that nobody uses right now. */
+export const freePort = () =>
+  new Promise<number>((r) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as AddressInfo;
+      s.close(() => r(port));
+    });
+  });
+
 /** The server as people run it, in a process of its own, so that a test can see it end. */
 export async function startProcess(extra: Record<string, string> = {}) {
   const dataDir = extra.OPEN_OVERLEAF_DATA_DIR ?? tempDirSync();
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     OPEN_OVERLEAF_DATA_DIR: dataDir,
-    OPEN_OVERLEAF_PORT: String(20000 + Math.floor(Math.random() * 20000)),
+    OPEN_OVERLEAF_PORT: String(await freePort()),
     ...extra,
   };
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/src/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
