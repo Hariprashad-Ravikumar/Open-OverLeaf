@@ -9,6 +9,8 @@ export interface Finding {
   places?: { file: string; line: number }[];
   /** File names the finding is about, when there is no line to go to. */
   names?: string[];
+  /** The anonymous package takes care of it. */
+  handled?: boolean;
 }
 
 export interface SubmissionInput {

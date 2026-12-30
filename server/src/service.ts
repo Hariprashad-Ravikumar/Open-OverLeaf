@@ -1,4 +1,3 @@
-import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync, strToU8 } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
-import { checkSubmission, latexDate, stripComments, type SubmissionReport } from '../../shared/submit.js';
+import { fullReport, packFiles, type FullReport, type PackOptions } from '../../shared/report.js';
+import { latexDate } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
@@ -24,6 +24,7 @@ import * as G from './git.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { exportAs, importDocument } from './convert.js';
 import { markedPdf } from './marked.js';
+import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
@@ -1114,7 +1115,7 @@ export class Workspace {
 
   // ---------------------------------------------------------------- export
   private checks = new Map<string, ReturnType<Workspace['check']>>();
-  private submissions = new Map<string, { stamp: string; report: SubmissionReport; bbl: { name: string; text: string } | null }>();
+  private submissions = new Map<string, { stamp: string; report: FullReport; bbl: { name: string; text: string } | null }>();
 
   /** Builds the paper in an empty folder and looks it over. The answer holds until a file changes. */
   submission(projectId: string): ReturnType<Workspace['check']> {
@@ -1152,13 +1153,19 @@ export class Workspace {
       );
       const bblFile = path.join(buildDir, `${outputBase(p.main_file)}.bbl`);
       const bbl = fs.existsSync(bblFile) ? fs.readFileSync(bblFile, 'utf8') : null;
-      const report = checkSubmission({
+      const base = outputBase(p.main_file);
+      const report = fullReport({
         mainFile: p.main_file,
         compiler: p.compiler,
         status: r.status,
         entries: r.entries,
         files: list.map((e) => ({ path: e.path, size: e.size, text: isTextPath(e.path) ? (this.docs.readText(projectId, e.path) ?? undefined) : undefined })),
         used: filesRead(dir, buildDir, p.main_file),
+        log: r.log,
+        toc: readHead(path.join(buildDir, `${base}.toc`), 200_000),
+        pages: r.pages,
+        data: (rel) => fs.readFileSync(resolveInside(dir, rel)),
+        pdf: r.pages ? await lookInside(buildDir, `${base}.pdf`) : undefined,
         bbl,
         undecided,
         latex: latexDate(readHead(path.join(buildDir, `${outputBase(p.main_file)}.log`))),
@@ -1173,17 +1180,13 @@ export class Workspace {
   }
 
   /** The source as a journal or arXiv wants it. */
-  async submissionZip(projectId: string, opts: { comments?: boolean; all?: boolean }): Promise<Uint8Array> {
+  async submissionZip(projectId: string, opts: PackOptions): Promise<Uint8Array> {
     const { report, bbl } = await this.submission(projectId);
     const dir = this.dir(projectId);
-    const files: Record<string, Uint8Array> = {};
-    for (const f of opts.all ? [...report.used, ...report.unused] : report.used) {
-      const data = fs.readFileSync(resolveInside(dir, f));
-      files[f] = !opts.comments && /\.(tex|ltx|tikz)$/i.test(f) && isUtf8(data) ? strToU8(stripComments(data.toString('utf8'))) : data;
-    }
-    if (bbl) files[bbl.name] = strToU8(bbl.text);
-    if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
-    return zipSync(files, { level: 6 });
+    return zipSync(
+      packFiles(report, this.project(projectId).main_file, bbl, (f) => fs.readFileSync(resolveInside(dir, f)), opts),
+      { level: 6 },
+    );
   }
 
   zipProject(projectId: string): Uint8Array {
@@ -1209,9 +1212,9 @@ export class Workspace {
 }
 
 // ------------------------------------------------------------------ helpers
-function readHead(file: string): string {
+function readHead(file: string, most = 5000): string {
   try {
-    return fs.readFileSync(file, 'latin1').slice(0, 5000);
+    return fs.readFileSync(file, 'latin1').slice(0, most);
   } catch {
     return '';
   }

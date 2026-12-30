@@ -1,8 +1,11 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import { stripComments, checkSubmission, type Finding } from '../shared/submit.js';
-import { startServer, signedIn, type Client } from './helpers.js';
+import { client, png, startServer, signedIn, type Client } from './helpers.js';
 
 test('comments go, and everything TeX would print stays the same', () => {
   const src = [
@@ -154,4 +157,99 @@ test('files in an old encoding and style files go into the package as they are',
   const zip = unzipSync(new Uint8Array(await (await ada.fetchRaw(`${p}/submission.zip`)).arrayBuffer()));
   assert.deepEqual(Buffer.from(zip['main.tex']), old);
   assert.equal(Buffer.from(zip['mine.sty']).toString(), sty);
+});
+
+test('pages, abstract, pictures and lines are measured in the finished PDF', async () => {
+  const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Measured' })).id}`;
+  const src = String.raw`\documentclass{article}\usepackage{graphicx}\author{Ada Lovelace}\title{T}
+\begin{document}\maketitle
+\begin{abstract}One two three four $x$.\end{abstract}
+\includegraphics[width=4in]{coarse}
+\cite{a}\newpage More text on the second page.
+\noindent\hbox{\vrule width 420pt height 2pt}
+\bibliographystyle{plain}\bibliography{refs}\newpage Appendix.
+\end{document}`;
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src, true);
+  await ada.call('PUT', `${p}/upload?path=coarse.png`, png(200, 100), true);
+  await ada.call('PUT', `${p}/upload?path=refs.bib`, '@article{a, title={Notes}, author={Lovelace, Ada}, year=1843, journal={J}}', true);
+  const r = await ada.call('GET', `${p}/submission`);
+  assert.equal(r.status, 'success');
+  assert.equal(r.measures.pages, 3);
+  assert.equal(r.measures.refs.page, 2);
+  assert.equal(r.measures.abstract, 5);
+  const layout = titles(r.layout).join('\n');
+  assert.match(layout, /1 picture prints at less than 150 dpi/);
+  assert.deepEqual(r.layout.find((f: Finding) => /dpi/.test(f.title)).names, ['coarse.png, 50 dpi']);
+  assert.match(layout, /1 line runs into the margin/);
+  assert.deepEqual(r.blind.names, ['Ada Lovelace']);
+});
+
+const SOURCES: Record<string, string> = {
+  article: String.raw`\documentclass{article}\usepackage{graphicx}\usepackage[pdfauthor={Ada Lovelace}]{hyperref}
+\title{Engines\thanks{Grant RS-18430-77}}\author{Ada Lovelace\\University of London \and Charles Babbage}
+\begin{document}\maketitle Text. % Ada: check
+\section*{Acknowledgements}We thank Charles Babbage's mother.
+\bibliographystyle{plain}\bibliography{refs}\cite{a}\end{document}`,
+  IEEEtran: String.raw`\documentclass[conference]{IEEEtran}
+\title{Engines}\author{\IEEEauthorblockN{Ada Lovelace}\IEEEauthorblockA{University of London\\ada@london.ac.uk}\and\IEEEauthorblockN{Charles Babbage}\IEEEauthorblockA{Cambridge}}
+\begin{document}\maketitle\begin{abstract}A\end{abstract}Text \cite{a}.
+\section*{Acknowledgment}Thanks to Babbage.
+\bibliographystyle{IEEEtran}\bibliography{refs}\end{document}`,
+  'revtex4-2': String.raw`\documentclass[aps,prl,twocolumn]{revtex4-2}
+\begin{document}\title{Engines}\author{Ada Lovelace}\email{ada@london.ac.uk}\affiliation{University of London}\author{Charles Babbage}\affiliation{Cambridge}
+\begin{abstract}A\end{abstract}\maketitle Text \cite{a}.
+\begin{acknowledgments}Thanks to Babbage.\end{acknowledgments}
+\bibliography{refs}\end{document}`,
+  elsarticle: String.raw`\documentclass{elsarticle}
+\begin{document}\begin{frontmatter}\title{Engines}\author[1]{Ada Lovelace\corref{c}}\ead{ada@london.ac.uk}\author[2]{Charles Babbage}\cortext[c]{Ada}
+\affiliation[1]{organization={University of London},city={London}}\affiliation[2]{organization={Cambridge}}
+\begin{abstract}A\end{abstract}\end{frontmatter}Text \cite{a}.
+\section*{Funding}Paid by Babbage.
+\bibliographystyle{elsarticle-num}\bibliography{refs}\end{document}`,
+  llncs: String.raw`\documentclass{llncs}
+\begin{document}\title{Engines}\author{Ada Lovelace\inst{1} \and Charles Babbage\inst{2}}\authorrunning{A. Lovelace}\institute{University of London \email{ada@london.ac.uk} \and Cambridge}
+\maketitle\begin{abstract}A\end{abstract}Text \cite{a}.
+\subsubsection*{Acknowledgements.} Thanks to Babbage.
+\bibliographystyle{splncs04}\bibliography{refs}\end{document}`,
+  acmart: String.raw`\documentclass[sigconf,nonacm]{acmart}
+\begin{document}\title{Engines}\author{Ada Lovelace}\email{ada@london.ac.uk}\affiliation{\institution{University of London}\country{UK}}
+\author{Charles Babbage}\affiliation{\institution{Cambridge}\country{UK}}
+\begin{abstract}
+A
+\end{abstract}
+\maketitle Text \cite{a}.
+\begin{acks}
+Thanks to Babbage.
+\end{acks}
+\bibliographystyle{ACM-Reference-Format}\bibliography{refs}\end{document}`,
+};
+for (const [cls, source] of Object.entries(SOURCES))
+  test(`the anonymous copy of a paper in ${cls} compiles and its PDF names nobody`, async () => {
+    const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: `Lovelace ${cls}` })).id}`;
+    await ada.call('PUT', `${p}/upload?path=main.tex`, source, true);
+    await ada.call('PUT', `${p}/upload?path=refs.bib`, '@article{a, title={Notes}, author={Gauss, C. F.}, year=1801, journal={J}}', true);
+    const report = await ada.call('GET', `${p}/submission`);
+    assert.equal(report.status, 'success', JSON.stringify(report.arxiv[0]));
+    assert.deepEqual(report.blind.names, ['Ada Lovelace', 'Charles Babbage']);
+    assert.ok(report.blind.changes.length >= 2);
+    const res = await ada.fetchRaw(`${p}/submission.zip?blind=1&all=1&comments=1`);
+    assert.doesNotMatch(res.headers.get('content-disposition')!, /Lovelace/);
+    const zip = new Uint8Array(await res.arrayBuffer());
+    for (const [name, data] of Object.entries(unzipSync(zip))) assert.doesNotMatch(strFromU8(data), /Ada|Lovelace|Babbage|London|ada@/, name);
+    const copy = `/api/projects/${(await ada.call('POST', '/api/projects/import-zip?name=copy', zip, true)).id}`;
+    const built = await ada.call('POST', `${copy}/compile`, {});
+    assert.equal(built.status, 'success', JSON.stringify(built.entries[0]));
+    const file = path.join(srv.dataDir, `${cls}.pdf`);
+    fs.writeFileSync(file, Buffer.from(await (await ada.fetchRaw(`${copy}/output.pdf`)).arrayBuffer()));
+    const said = execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' }) + execFileSync('pdfinfo', [file], { encoding: 'utf8' });
+    assert.match(said, /Anonymous authors/i);
+    assert.doesNotMatch(said, /Ada|Lovelace|Babbage|London/);
+  });
+
+test('only people in the project get its report or its package', async () => {
+  await ada.call('POST', '/api/admin/users', { username: 'eve', name: 'Eve', password: 'correct horse' });
+  const eve = client(srv.base);
+  await eve.call('POST', '/api/login', { username: 'eve', password: 'correct horse' });
+  await assert.rejects(eve.call('GET', `/api/projects/${id}/submission`), /404/);
+  assert.equal((await eve.fetchRaw(`/api/projects/${id}/submission.zip?blind=1`)).status, 404);
 });

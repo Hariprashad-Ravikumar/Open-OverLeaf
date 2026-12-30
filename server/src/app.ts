@@ -597,9 +597,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/submission.zip',
     h(async (req, res) => {
       const { project } = read(req);
-      const data = await core.submissionZip(project.id, { comments: req.query.comments === '1', all: req.query.all === '1' });
+      const blind = req.query.blind === '1';
+      const data = await core.submissionZip(project.id, { comments: req.query.comments === '1', all: req.query.all === '1', blind });
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-source.zip`);
+      // The name of a project often holds a name.
+      const name = blind ? 'anonymous-source.zip' : `${encodeURIComponent(safeName(project.name))}-source.zip`;
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${name}`);
       res.end(Buffer.from(data));
     }),
   );

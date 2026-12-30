@@ -429,3 +429,22 @@ test('a file from another project here is a copy that can be fetched again', asy
   await again.call('PUT', `${paper}/upload?path=lit/all.bib`, strToU8('mine'));
   await assert.rejects(again.call('POST', `${paper}/links`, { kind: 'url', url: 'https://example.org/a', path: 'a' }), /server/);
 });
+
+test('the check before submitting measures and hides names here too', async () => {
+  const s = await start();
+  const p = await make(s, 'blank');
+  await s.call(
+    'PUT',
+    `${p}/upload?path=main.tex`,
+    strToU8('\\documentclass{article}\\author{Ada Lovelace}\n% Ada\n\\begin{document}\\begin{abstract}A b c.\\end{abstract}Text\\end{document}'),
+  );
+  s.tex.answer = { log: '[1] (./main.bbl [2])\nOutput written on main.pdf (2 pages, 100 bytes).' };
+  const r = await s.call('GET', `${p}/submission`);
+  assert.deepEqual(r.measures, { pages: 2, refs: { page: 2, alone: false }, abstract: 3 });
+  assert.deepEqual(r.blind.names, ['Ada Lovelace']);
+  const zip = await s.call<FileAnswer>('GET', `${p}/submission.zip?blind=1`);
+  assert.equal(zip.name, 'anonymous-source.zip');
+  const main = strFromU8(unzipSync(zip.data as Uint8Array)['main.tex']);
+  assert.match(main, /\\author\{Anonymous authors\}/);
+  assert.doesNotMatch(main, /Ada/);
+});

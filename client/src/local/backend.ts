@@ -7,7 +7,8 @@ import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
 import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
-import { checkSubmission, latexDate, stripComments } from '../../../shared/submit';
+import { fullReport, packFiles } from '../../../shared/report';
+import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
 import { zipGuard } from '../../../shared/zip';
@@ -795,7 +796,8 @@ export class Backend {
     const bblData = built.aux.get(`${base}.bbl`);
     const bbl = bblData ? new TextDecoder().decode(bblData) : null;
     const { result } = this.toBuild(p, built, Date.now());
-    const report = checkSubmission({
+    const toc = built.aux.get(`${base}.toc`);
+    const report = fullReport({
       mainFile: p.meta.main,
       compiler: p.meta.compiler,
       status: result.status,
@@ -804,6 +806,10 @@ export class Backend {
       used: built.read,
       bbl,
       latex: latexDate(built.log),
+      log: built.log,
+      toc: toc ? new TextDecoder().decode(toc) : '',
+      pages: result.pages,
+      data: (rel) => bytes(p.files.get(rel)!.data),
       undecided: ((await this.handle('GET', `/api/projects/${p.meta.id}/changes`)) as { count: number }[]).reduce((n, c) => n + c.count, 0),
     });
     const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
@@ -1057,15 +1063,10 @@ export class Backend {
         return (await this.submission(p)).report;
       case 'GET /submission.zip': {
         const { report, bbl } = await this.submission(p);
-        const files: Record<string, Uint8Array> = {};
-        for (const f of q.get('all') === '1' ? [...report.used, ...report.unused] : report.used)
-          files[f] =
-            q.get('comments') !== '1' && /\.(tex|ltx|tikz)$/i.test(f) && typeof p.files.get(f)!.data === 'string'
-              ? strToU8(stripComments(read(f) ?? ''))
-              : bytes(p.files.get(f)!.data);
-        if (bbl) files[bbl.name] = strToU8(bbl.text);
-        if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
-        return new FileAnswer(zipSync(files, { level: 6 }), 'application/zip', `${safeName(p.meta.name)}-source.zip`);
+        const opts = { comments: q.get('comments') === '1', all: q.get('all') === '1', blind: q.get('blind') === '1' };
+        const files = packFiles(report, p.meta.main, bbl, (rel) => bytes(p.files.get(rel)!.data), opts);
+        const name = opts.blind ? 'anonymous-source.zip' : `${safeName(p.meta.name)}-source.zip`;
+        return new FileAnswer(zipSync(files, { level: 6 }), 'application/zip', name);
       }
       case 'POST /search': {
         const re = pattern(json as SearchQuery);

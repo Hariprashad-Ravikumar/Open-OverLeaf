@@ -1,0 +1,70 @@
+/* The rules of one journal, at the top of "Check before you submit". */
+.journal {
+  margin: 14px 0 4px;
+  padding: 4px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface-2);
+}
+.journal-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding: 9px 0;
+}
+.journal-row + .journal-row {
+  border-top: 1px solid var(--line);
+}
+.journal-row > span {
+  flex: 1;
+  font-weight: 500;
+}
+.journal-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.journal-row label input:not([type='checkbox']) {
+  width: 72px;
+}
+.journal-has {
+  margin: 0;
+}
+.finding-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.finding-names code {
+  overflow-wrap: anywhere;
+}
+.finding .finding-names code + code {
+  margin-left: 0;
+}
+.blind-note {
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.blind-note p {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0;
+}
+.blind-note p .icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.blind-note ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+.blind-note li {
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
