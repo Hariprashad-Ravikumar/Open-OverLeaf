@@ -101,7 +101,6 @@ export function PdfPane(p: Props) {
         title={c.logs ? 'Back to the pages' : 'What TeX reported'}
       >
         {says.text}
-        <span className="visually-hidden">. Show the log</span>
       </button>
       {/* The seconds of a long compile are not worth hearing one by one. */}
       <span role="status" className="visually-hidden">

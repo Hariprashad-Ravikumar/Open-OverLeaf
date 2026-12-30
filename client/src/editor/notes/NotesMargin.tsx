@@ -3,7 +3,7 @@ import { Icon } from '../../components/ui';
 import type { NoteMargin } from './margin';
 import { noteLabel, type Note } from './model';
 import { NewNote, NoteCard, NoteLine, type NoteTools } from './NoteCard';
-import { Stack } from './Stack';
+import { Stack } from './Placed';
 import { groups } from './stack';
 
 interface Item {

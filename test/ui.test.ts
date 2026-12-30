@@ -46,6 +46,11 @@ async function press(sel: string, text: string | RegExp, what = String(text)) {
   await sleep(20);
 }
 const rail = async (id: string) => click(await until(() => $(`[data-rail="${id}"]`), id));
+/** Back to the contents and the files, from whatever stands in their place. */
+const files = async () => {
+  if (!$('.tree-row')) await rail('files');
+  await until(() => $('.tree-row'), 'the files');
+};
 const labelInput = (label: RegExp) => {
   const l = $$('label').find((x) => label.test(x.textContent));
   return l?.querySelector('input, textarea, select');
@@ -244,7 +249,8 @@ test('the command box opens files, headings and commands from the keyboard', asy
   await until(() => $('.modal .count-total'), 'word count from the command box');
   click($('.modal header .icon-btn'));
   click(byText('.tab', /references\.bib/).querySelector('.tab-close'));
-  await until(() => byText('.tab.active', /main\.tex/), 'back to the first tab');
+  await until(() => /documentclass/.test(w.__oolView?.state.doc.toString()), 'back in the first file');
+  assert.equal($$('.tab').length, 0, 'one file needs no tabs');
 });
 
 test('searching the project jumps to the match', async () => {
@@ -333,6 +339,7 @@ test('a citation goes where it can, and Copy works without a clipboard', async (
   const at = view().state.doc.toString().indexOf('\\end{document}');
   view().dispatch({ changes: { from: at, insert: '\\cite{knuth1984}\n' }, selection: { anchor: at + 15 } });
   for (const file of ['main.tex', 'references.bib']) {
+    await files();
     click(await until(() => byText('.tree-name', file), file));
     await until(() => w.__oolView && /documentclass/.test(view().state.doc.toString()) === (file === 'main.tex'), file);
     if (file === 'references.bib') await sleep(50);
@@ -356,6 +363,7 @@ test('a citation goes where it can, and Copy works without a clipboard', async (
 test('references: paste, check, fix, keep in the library, and cite from there', async () => {
   const view = () => w.__oolView;
   const tab = (name: string) => press('.refs-tabs button', name);
+  await files();
   click(await until(() => byText('.tree-name', 'main.tex'), 'main.tex'));
   await until(() => /documentclass/.test(view().state.doc.toString()), 'the text');
   await rail('refs');
@@ -391,8 +399,7 @@ test('references: paste, check, fix, keep in the library, and cite from there', 
   await until(() => byText('.refs b', 'No library is linked'), 'the empty list');
   await tab('Your library');
   await until(() => byText('.refs-row b', /A Lonely Paper on QCD/), 'the library');
-  click($('.modal header .icon-btn'));
-  await until(() => !$('.modal'), 'the window to close');
+  await files();
 
   // Typing in \cite{} offers the library too, and picking the entry puts it in the project.
   const at = view().state.doc.toString().indexOf('\\end{document}');
@@ -405,8 +412,7 @@ test('references: paste, check, fix, keep in the library, and cite from there', 
   await until(() => byText('.toast', /Added lonely to references\.bib/), 'the note');
   await rail('refs');
   await until(() => $$('.refs-row').find((r) => /Lonely Paper/.test(r.textContent)), 'the entry in the paper');
-  click($('.modal header .icon-btn'));
-  await until(() => !$('.modal'), 'the window to close');
+  await files();
 });
 
 test('share links and word count work', async () => {

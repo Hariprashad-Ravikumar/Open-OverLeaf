@@ -105,7 +105,7 @@ export function Page({ doc, num, size, scale, root, flash, find, active, onDrawn
       layer?.cancel();
     };
   }, [visible, scale, doc, num]);
-  useEffect(() => told.current?.(num, laid), [laid, num]);
+  useEffect(() => void told.current?.(num, laid), [laid, num]);
 
   useEffect(() => {
     if (!textRef.current || !visible) return;

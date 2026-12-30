@@ -4,7 +4,7 @@ import { Icon, toast, toastError } from '../../components/ui';
 import { usePersisted } from '../hooks';
 import type { Note } from '../notes/model';
 import { NewNote, NoteCard, type NoteTools } from '../notes/NoteCard';
-import { Stack } from '../notes/Stack';
+import { Stack } from '../notes/Placed';
 import { PagesMenu, useCompileText } from '../PdfPane';
 import { PdfViewer, type PageSide, type PdfBox, type PdfViewerHandle } from '../PdfViewer';
 import { Sheet } from '../shell/Sheet';

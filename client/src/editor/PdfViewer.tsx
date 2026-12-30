@@ -115,8 +115,8 @@ export function PdfViewer(p: Props) {
   }, [pdf, scale]);
   const told = useRef(p.onPage);
   told.current = p.onPage;
-  useEffect(() => told.current?.(current), [current]);
-  useEffect(() => p.onPdf?.(pdf), [pdf]);
+  useEffect(() => void told.current?.(current), [current]);
+  useEffect(() => void p.onPdf?.(pdf), [pdf]);
 
   const goTo = (page: number, y = 0) => {
     const el = pageEl(page);
