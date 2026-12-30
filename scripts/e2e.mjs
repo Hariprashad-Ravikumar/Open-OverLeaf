@@ -45,7 +45,7 @@ async function person(username, name, options = {}) {
   await page.api('POST', username === 'ada' ? '/api/setup' : '/api/signup', { username, name, email: '', password: 'e2e-password' });
   await page.addInitScript(() => (window.__oolTest = true));
   page.open = async (id) => {
-    await page.goto(`${base}/project/${id}`);
+    await page.goto(`${base}/project/${id}?mode=write`);
     await page.waitForFunction(() => window.__oolView);
   };
   page.text = () => page.evaluate(() => window.__oolView.state.doc.toString());
@@ -101,10 +101,9 @@ try {
 
   await check('a reviewer’s edit is a suggestion that an editor accepts', async () => {
     assert.equal(await rosa.locator('.mode-select').isDisabled(), true);
-    await ada.click('button[title="Suggestions and comments"]');
-    await ada.locator('.change-card', { hasText: 'Rosa suggests this:' }).waitFor();
+    await ada.locator('.cm-notes .note-line', { hasText: 'Rosa suggests this:' }).click();
     assert.match(await ada.locator('.cm-struck').first().textContent(), /Equations get numbers/);
-    await ada.locator('.change-card').getByText('Accept', { exact: true }).click();
+    await ada.locator('.cm-notes .note-card').getByText('Accept', { exact: true }).click();
     await until('settled', async () => (await rosa.locator('.cm-suggested').count()) === 0);
     assert.match(await emmy.text(), /Rosa suggests this:/);
   });
@@ -113,11 +112,15 @@ try {
     await emmy.selectOption('.mode-select', 'suggest');
     await emmy.select('main result');
     await emmy.keyboard.type('key finding');
-    await ada.locator('.change-card', { hasText: 'key finding' }).getByText('Reject', { exact: true }).click();
+    const reject = async () => {
+      await ada.locator('.cm-notes .suggestion', { hasText: 'key finding' }).click();
+      await ada.locator('.cm-notes .note-card').getByText('Reject', { exact: true }).click();
+    };
+    await reject();
     await until('restored', async () => /method and the main result\./.test(await emmy.text()));
     await ada.select('\\maketitle', true);
     await ada.keyboard.press('Control+z');
-    await ada.locator('.change-card', { hasText: 'key finding' }).getByText('Reject', { exact: true }).click();
+    await reject();
     await until('restored again', async () => /method and the main result\./.test(await emmy.text()));
     await emmy.selectOption('.mode-select', 'edit');
   });
@@ -136,7 +139,7 @@ try {
   });
 
   await check('symbols go into math, and references are found by author', async () => {
-    await emmy.click('button[title="Symbols"]');
+    await emmy.click('.format-bar button[aria-label="Symbols"]');
     await emmy.fill('input[aria-label="Search symbols"]', 'tensor');
     await emmy.select('Ada concludes', true);
     await emmy.click('.symbol-grid button[title="\\\\otimes"]');
@@ -172,22 +175,22 @@ try {
   await check('a phone gets a usable editor', async () => {
     const phone = await person('pia', 'Pia', { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
     await ada.api('POST', `/api/projects/${id}/members`, { username: 'pia', role: 'editor' });
+    const shot = (name) => process.env.SHOTS && phone.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
     await phone.open(id);
+    await shot('phone1');
     const box = await phone.locator('.cm-content').boundingBox();
     assert.ok(box.width > 250, `the text is ${Math.round(box.width)} px wide`);
     const wide = await phone.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(wide <= 392, `the page is ${wide} px wide`);
-    const shot = (name) => process.env.SHOTS && phone.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
-    await shot('phone1');
-    await phone.click('.phone-bar [data-rail=pdf]');
+    await phone.click('.phone-bar [data-rail=read]');
     await phone.waitForSelector('.pdf-page canvas');
     await shot('phone2');
-    await phone.click('.phone-bar [data-rail=text]');
+    await phone.click('.phone-bar [data-rail=write]');
     await phone.waitForFunction(() => document.querySelector('.cm-content'));
     await phone.getByText('Visual', { exact: true }).click();
     await phone.locator('.v-title').waitFor();
     await shot('phone3');
-    await phone.click('.phone-bar [data-rail=review]');
+    await phone.click('.phone-bar [data-rail=notes]');
     await shot('phone4');
   });
 

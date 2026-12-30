@@ -97,10 +97,10 @@ await step('the project is there after a reload', async () => {
   await inPdf('Written without a server');
 });
 await step('the history has a version to go back to', async () => {
-  await page.locator('.topbar button', { hasText: 'History' }).click();
+  await page.locator('[data-mode=history]').click();
   await page.locator('.diff-line').first().waitFor();
   await picture('history');
-  await page.locator('.topbar button', { hasText: 'History' }).click();
+  await page.locator('[data-mode=write]').click();
 });
 await step('the submission check compiles from scratch', async () => {
   await page.keyboard.press('Control+k');
@@ -109,6 +109,8 @@ await step('the submission check compiles from scratch', async () => {
   await page.getByText('It compiles from scratch').waitFor({ timeout: 60_000 });
   await picture('submit');
   await page.keyboard.press('Escape');
+  await page.locator('[data-mode=write]').click();
+  await page.waitForSelector('.cm-content');
 });
 await step('the source and the PDF can be downloaded', async () => {
   await page.locator('.project-title').click();

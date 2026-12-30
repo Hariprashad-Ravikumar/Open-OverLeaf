@@ -39,7 +39,7 @@ await call(adaCtx, 'POST', `/api/projects/${id}/compile`, {});
 
 const open = async (ctx) => {
   const page = await ctx.newPage();
-  await page.goto(`${base}/project/${id}`);
+  await page.goto(`${base}/project/${id}?mode=write`);
   await page.waitForFunction(() => window.__oolView);
   await page.waitForSelector('.pdf-page canvas', { timeout: 60_000 });
   return page;
@@ -83,14 +83,10 @@ await Promise.all([
   })(),
 ]);
 await wait(500);
-await ada.click('[data-rail=review]');
-const card = ada.locator('.change-card', { hasText: 'small swings' });
-await card.waitFor();
+await ada.locator('.cm-notes .note-line', { hasText: 'small swings' }).click();
 await wait(1500);
-await card.getByText('Accept', { exact: true }).click();
-await wait(700);
-await ada.click('[data-rail=files]');
-await wait(300);
+await ada.locator('.cm-notes .note-card').getByText('Accept', { exact: true }).click();
+await wait(1000);
 const compiled = ada.waitForResponse((r) => r.url().includes('/compile') && r.request().method() === 'POST');
 await ada.keyboard.press('Control+Enter');
 await compiled;
