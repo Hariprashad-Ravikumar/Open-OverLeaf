@@ -460,6 +460,11 @@ try {
   await p.go('/account');
   await p.waitForSelector('.part');
   await p.shot('57-account');
+  await p.selectOption('label:has-text("Git host") select', 'https://gitlab.com');
+  await p.shot('57-account-gitlab');
+  await p.selectOption('label:has-text("Git host") select', 'other');
+  await p.fill('label:has-text("Address of the server") input', 'git.example.org');
+  await p.shot('57-account-server');
 
   p = await person('ada', { theme: 'dark' });
   await p.go('/');
