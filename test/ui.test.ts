@@ -62,7 +62,8 @@ before(async () => {
   w.fetch = async (input: any, init: any = {}) => {
     const url = new URL(String(input), w.location.href);
     const headers = { ...(init.headers ?? {}), cookie };
-    const res = await fetch(url, { ...init, headers });
+    // Newer Node versions refuse an abort signal that jsdom made.
+    const res = await fetch(url, { ...init, headers, signal: undefined });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
     return res;
@@ -158,7 +159,7 @@ test('typing reaches the server and errors show in the logs with a jump link', a
   const line = view.state.doc.lineAt(view.state.selection.main.head);
   assert.match(line.text, /undefinedmacro/);
   const note = await until(() => $('.cm-inline-error'), 'the error beside its line');
-  assert.match(note.textContent, /Undefined control sequence/);
+  assert.match(note.textContent, /undefinedmacro is misspelled/);
   // Fix it again so later steps compile cleanly.
   view.dispatch({ changes: { from: line.from, to: line.to + 1, insert: '' } });
 });
