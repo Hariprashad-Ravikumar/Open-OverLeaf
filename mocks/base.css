@@ -1,0 +1,10 @@
+@font-face{font-family:Inter;src:url(inter.woff2);font-weight:100 900}
+@font-face{font-family:JB;src:url(jetbrains-mono-regular.woff2)}
+@font-face{font-family:LM;src:url(lmroman10-regular.woff2)}
+@font-face{font-family:LM;src:url(lmroman10-bold.woff2);font-weight:700}
+@font-face{font-family:LM;src:url(lmroman10-italic.woff2);font-style:italic}
+@font-face{font-family:LM17;src:url(lmroman17-regular.woff2)}
+*{box-sizing:border-box;margin:0}body{width:1440px;height:900px;overflow:hidden;font:14px/1.45 Inter;-webkit-font-smoothing:antialiased}
+.r{display:flex;align-items:center}.g{flex:1}
+.code{font:13.5px/23px JB}.code .n{display:inline-block;width:26px;margin-right:18px;text-align:right}
+.code .l{white-space:pre;height:23px}
