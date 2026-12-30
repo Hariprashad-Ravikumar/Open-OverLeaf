@@ -91,6 +91,9 @@ const WISHED =
 /** People in these may be meant one by one: "the group are". */
 const TOGETHER = /^(?:group|pair|class|member|kind|type)$/i;
 
+/** No sentence that starts with these is about the noun behind them. */
+const NO_START =
+  /^(?:The|These|Those|This|That|A|An|Our|Its|Their|To|For|In|On|Of|At|By|With|From|As|If|When|While|Where|Which|What|How|Who|Each|Every|One|None|Neither|Either|Both|All|Some|Any|No|Another|Between|Among|Under|Over|After|Before|Without|Within|Across|Per|Besides|Despite|Given|Using|Like|Unlike|Whether|Because|Since|Although|Though|But|And|Or|So|Thus|Hence|Here|There|Then|Also|We|It|They|He|She|You|I|Let|Does|Do|Did|Is|Are|Was|Were|Has|Have|Can|Could|Should|Would|May|Might|Must|Will|Number|Zed)$/;
 /** Words behind "these" that are several already, or no things at all. */
 const NOT_ONE =
   /(?:s|ed|ing|ly|ia|ta|ma|ca|la|na|ra|ae|i)$|^(?:people|criteria|phenomena|men|women|children|feet|teeth|mice|geese|fish|sheep|deer|staff|police|aircraft|spacecraft|offspring|matrices|vertices|indices|three|four|five|seven|eight|nine|both|latter|former|alone|again|then|also|same|other|even|here|there|that|which|where|when|more|once|never|often|always|together|themselves|either|neither|still|only|just|just|many|very|much|soon|now|thus|hence|will|must|should|could|would|might|have|were|does|taken|chosen|given|shown|combined|above|below|listed)$/i;
@@ -146,13 +149,49 @@ const RULES: Rule[] = [
     say: (m) => agree(m, 2, plural(m[2]), `“${m[1]}” are several, so they take “${plural(m[2])}”.`),
   },
   {
-    re: new RegExp(`${START}(${NOUNS})\\s(is|was|has|${VS})(?![${L}-])`, 'dgiu'),
-    // "Values is" at the start of a sentence, where no word says how many there are.
-    say: (m, line) =>
-      /^\p{Lu}/u.test(m[1]) && /(^|[.!?]\s)$/.test(line.slice(0, m.index))
-        ? agree(m, 2, plural(m[2]), `“${m[1]}” are several, so they take “${plural(m[2])}”.`)
-        : null,
+    // "Values is" and "Machine learning models has" at the start of a sentence, where no word says how many there are.
+    re: new RegExp(
+      `(?<=^|[.!?]["”’)]?\\s)((?:\\p{Lu}[\\p{Ll}-]+\\s)?(?:[\\p{Ll}-]+\\s)?)(${NOUNS}|${oneOf([...SINGULAR.keys()].map(capital))})\\s(is|was|has|${VS})(?![${L}-])`,
+      'dgu',
+    ),
+    say(m) {
+      const [first = '', second = ''] = m[1].trim().split(' ');
+      if (
+        NO_START.test(first) ||
+        (/ing$/i.test(first) && !/^(?:missing|existing|remaining|competing|resulting|training)$/i.test(first)) ||
+        /^(?:of|and|or|to|the|a|an|for|with|by|in|on)$/.test(second)
+      )
+        return null;
+      if (!m[1] && !/^\p{Lu}/u.test(m[2])) return null;
+      return agree(m, 3, plural(m[3]), `“${m[2]}” are several, so they take “${plural(m[3])}”.`);
+    },
   },
+  {
+    re: new RegExp(`(?:${START}|(?<=[.,;]\\sand\\s))(?:[Tt]he|[Oo]ur|[Aa]n?)\\s([A-Z]{2,6})\\s(are|were|have)(?![${L}-])`, 'dgu'),
+    say: (m, line) =>
+      /^(?:US|USA|UK|EU|UN|BBC)$/.test(m[1]) || WISHED.test(line.slice(0, m.index))
+        ? null
+        : agree(m, 2, single(m[2]), `“${m[1]}” is one thing here, so it takes “${single(m[2])}”.`),
+  },
+  {
+    re: new RegExp(`(?<![${L}-])(in|the|of|these|those|our|for|with|by)\\s(to)\\s(${NOUNS})${ENDS}`, 'dgiu'),
+    say: (m) => ({ ...at(m, 2), area: 'grammar', rule: 'Confused', message: 'The number is “two”.', fixes: ['two'] }),
+  },
+  {
+    re: new RegExp(`(?<![${L}-])(large|small|huge|great|considerable|significant|substantial|vast)\\s(amount|number)\\sof(?![${L}-])`, 'dgiu'),
+    say: (m, line) =>
+      /(?:^|[^\p{L}])(?:an?|the|this|that|any|no|every|each|some|very|such|our|its|their|one|same|\p{Ll}+ly|and|or|as|so|too|how)\s$/iu.test(
+        line.slice(0, m.index),
+      )
+        ? null
+        : {
+            area: 'grammar',
+            rule: 'Article',
+            message: `One ${m[2]} needs “a” in front of it.`,
+            fixes: [likeIt(m[0][0], `a ${m[1].toLowerCase()} ${m[2]} of`), `${m[1]} ${m[2]}s of`],
+          },
+  },
+  fixed('(?<=^|[.!?] )However (we|there|they|this|these|our)', 'However, $1', 'A comma goes after “however” at the start of a sentence.', 'Comma'),
   {
     re: new RegExp(
       `(?<![${L}-])(?<!(?:one|each|any|all|some|most|none|either|neither|which|out|half|part|both|two|three|factor)\\sof\\s)(${MANY})\\s((?:${oneOf(COMMON_ADJECTIVES)})\\s)?(${NOUN})${ENDS}`,
@@ -172,7 +211,7 @@ const RULES: Rule[] = [
   },
   {
     re: new RegExp(
-      `(?<![${L}-])(this)\\s(${NOUNS})(?=\\s(?:is|are|was|were|have|has|show|suggest|indicate|agree|can|may|will|do|could|should|imply|confirm|allow|give|depend)(?![${L}-]))`,
+      `(?<![${L}-])(this)\\s(${NOUNS})(?=\\s(?:is|are|was|were|have|has|shows?|suggests?|indicates?|agrees?|can|may|will|do|could|should|imply|implies|confirms?|allows?|gives?|depends?)(?![${L}-]))`,
       'dgiu',
     ),
     say: (m) => agree(m, 1, likeIt(m[1], 'these'), `“${m[2]}” are several, so “these” goes with them.`),
@@ -247,7 +286,7 @@ const RULES: Rule[] = [
   },
   {
     re: new RegExp(
-      `${START}the\\s(?:[\\p{Ll}-]+\\s)?(effect|result|value|size|length|mass|energy|influence|impact|role|quality|aim|purpose|goal|structure|shape|origin|presence|behaviou?r|importance|accuracy|precision|complexity|performance|choice|position|dependence|strength|cost)\\sof\\s(?:(?!(?:and|or|that|which|whose|we|they|both|as|with|in|on)\\s)[\\p{Ll}-]+\\s){1,3}(are|were|have)(?![${L}-])`,
+      `${START}the\\s(?:[\\p{Ll}-]+\\s)?(effect|result|value|size|length|mass|energy|influence|impact|role|quality|aim|purpose|goal|structure|shape|origin|presence|behaviou?r|importance|accuracy|precision|complexity|performance|choice|position|dependence|strength|cost|error|accuracy)\\s(?:of|on|in|for|at|between|from)\\s(?:(?!(?:and|or|that|which|whose|we|they|both|as|with|in|on|can|could|may|might|will|would|should|must|do|does|did|to|not|is|are|was|were|has|have|had)\\s)[\\p{Ll}-]+\\s){1,4}(are|were|have|${V})(?![${L}-])`,
       'dgiu',
     ),
     say: (m, line) =>
@@ -680,7 +719,7 @@ export function scan(src: string, p: Prose): Scan {
         add('ize', way, m.index, end, { [way === 'ize' ? 'ise' : 'ize']: likeIt(word, `${ize[1]}${way === 'ize' ? 'is' : 'iz'}${ize[3]}`) });
       }
       add(`join ${w.replace(/s$/, '')}`, 'closed', m.index, end, { hyphen: PAIRS.has(w) ? likeIt(word, PAIRS.get(w)!) : '' });
-    } else if (/^\p{L}{2,}-\p{L}{3,}$/u.test(w) && !/^(?:re-(?:form|cover|sign|creat|collect|sort|lease|present|mark)|co-op)/.test(w)) {
+    } else if (/^\p{L}{2,}-\p{L}{3,}$/u.test(w) && !/^(?:re-(?:form|cover|sign|creat|collect|sort|lease|present|mark)|co-ops?$)/.test(w)) {
       add(`join ${w.replace('-', '').replace(/s$/, '')}`, 'hyphen', m.index, end, { closed: likeIt(word, w.replace('-', '')) });
     }
   }

@@ -65,7 +65,7 @@ interface Raw {
 
 /** Rules that are wrong about papers more often than right, or that say what one of our own says better. */
 const OFF = `OxfordComma NoOxfordComma NoFrenchSpaces Spaces Dashes NumericRangeEnDash DisjointPrefixes LongSentences UseEllipsisCharacter MergeWords
-  CompoundNouns OrthographicConsistency SentenceCapitalization WrongNegative Overall Excellent MissingTo MissingPreposition RedundantFirsts TransposedSpace
+  CompoundNouns SplitWords OrthographicConsistency SentenceCapitalization WrongNegative Overall Excellent MissingTo MissingPreposition RedundantFirsts TransposedSpace
   EllipsisLength UseTitleCase SpelledNumbers BoringWords AvoidContractions CurrencyPlacement Hedging FillerWords UnclosedQuotes PossessiveNoun`.split(/\s+/);
 /** Things that are never several in English. Harper has more of them, and is wrong about "spacings" and "couplings". */
 const NEVER_MANY =
@@ -484,9 +484,9 @@ export class Desk {
   private misspelled(word: string, line: string, at: number): boolean {
     const w = word.replace(/['’]s$/u, '');
     const low = w.toLowerCase();
-    if (w.length < 3 || /\d/.test(w) || !/\p{Ll}/u.test(w.replace(/s$/, '')) || /\p{Ll}\p{Lu}/u.test(w) || NOT_WORDS.test(w)) return false;
-    // A letter from another alphabet or an accent: a name or a word from another language.
-    if (/[^\p{Script=Latin}\p{P}]/u.test(w) || /[^A-Za-z'’-]/.test(w.normalize('NFC'))) return false;
+    if (w.length < 3 || /[\d.]/.test(w) || !/\p{Ll}/u.test(w.replace(/s$/, '')) || /\p{Ll}\p{Lu}/u.test(w) || NOT_WORDS.test(w)) return false;
+    // A letter from another alphabet, or a capital and an accent: a word from another language, or a name.
+    if (/[^\p{Script=Latin}\p{P}]/u.test(w) || (/^\p{Lu}/u.test(w) && /[^A-Za-z'’-]/.test(w))) return false;
     if (JARGON.has(low) || JARGON.has(low.replace(/s$/, '')) || this.names.has(low) || this.unknown.get(low) === false) return false;
     if (this.options.language !== 'en-CA' && isVariant(w)) return false;
     // Without a language set, only the mix of "organise" and "organize" is worth a word, and another rule says it.
@@ -552,14 +552,8 @@ export class Desk {
             );
           continue;
         }
-        if (r.rule === 'SplitWords') {
-          // Two words run together. The spelling mark on the same word is there already, so this only adds what it could be.
-          const same = all.find((m) => m.rule === 'Spelling' && m.from === r.from + line.at);
-          if (same && same.fixes.length < 3) same.fixes.push(...r.fixes.slice(0, 1).filter((x) => x.split(' ').every((w) => w.length > 2)));
-          continue;
-        }
         if (sensible(r, line.text)) {
-          const area = AREAS[r.kind] ?? 'grammar';
+          const area = r.rule === 'AdjectiveDoubleDegree' ? 'grammar' : (AREAS[r.kind] ?? 'grammar');
           at(
             { from: r.from, to: r.to, area, rule: r.rule, message: plainly(r.message), fixes: r.fixes.slice(0, 3), ...(area === 'spelling' && { near: 1 }) },
             true,
