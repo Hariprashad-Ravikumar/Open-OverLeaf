@@ -158,6 +158,16 @@ test('search, autocomplete, word count and the submission package work without a
   assert.ok(zip['main.tex']);
 });
 
+test('the picture of the first page is kept for the projects page', async () => {
+  const s = await start();
+  const p = await make(s);
+  await assert.rejects(s.call('GET', `${p}/thumb`), /No picture/);
+  await s.call('PUT', `${p}/thumb`, new Uint8Array([1, 2]));
+  const again = await start(s.store);
+  assert.ok((await again.call('GET', '/api/projects'))[0].thumb);
+  assert.deepEqual((await again.call<FileAnswer>('GET', `${p}/thumb`)).data, new Uint8Array([1, 2]));
+});
+
 test('a deleted project leaves nothing behind', async () => {
   const s = await start();
   const p = await make(s);

@@ -758,6 +758,12 @@ export class Backend {
       return { ok: true };
     }
 
+    if (method === 'GET' && rest === '/thumb') {
+      const picture = this.thumbs.get(id);
+      if (!picture) throw new HttpError(404, 'No picture yet');
+      return new FileAnswer(picture, 'image/webp', 'first-page.webp');
+    }
+
     const p = await this.project(id);
     const read = (rel: string) => this.text(p, rel);
     const list = [...p.files].map(([path, f]) => ({ path, size: f.data.length })).sort((a, b) => a.path.localeCompare(b.path));
