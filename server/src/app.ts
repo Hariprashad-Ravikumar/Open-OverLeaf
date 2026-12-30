@@ -906,7 +906,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
   P.get(
     '/finished',
-    h((req) => (read(req), notes.finished(pid(req)))),
+    h((req) => (read(req), notes.finished(pid(req), req.user!.id))),
   );
   P.post(
     '/finished',

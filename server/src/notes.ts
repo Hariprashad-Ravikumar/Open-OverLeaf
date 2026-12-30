@@ -6,6 +6,7 @@ import { gunzip } from 'node:zlib';
 import { anchorAt, anchorsIn, readAnchor } from '../../shared/anchor.js';
 import { HttpError } from '../../shared/errors.js';
 import {
+  kept,
   placeOld,
   pointed,
   lineAt,
@@ -160,7 +161,7 @@ export class Notes {
   private messages(id: string, resolved: boolean, thread?: string): Message[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.thread_id AS threadId, c.file, c.quote, c.body, c.created_at AS createdAt, c.resolved,
+        `SELECT c.id, c.thread_id AS threadId, c.file, c.quote, c.body, c.created_at AS createdAt, c.resolved, c.source,
                 iif(c.author IS NULL, u.id, '') AS userId, coalesce(c.author, u.name) AS userName
          FROM comments c JOIN users u ON u.id = c.user_id
          WHERE c.project_id = ? AND (? OR c.resolved = 0) AND (? IS NULL OR c.thread_id = ?) ORDER BY c.created_at, c.rowid`,
@@ -183,7 +184,7 @@ export class Notes {
   private changed = (id: string) => this.core.docs.pendingChanges(id).map((c) => c.path);
 
   /** The notes with their places, or those of one thread. */
-  private async placed(id: string, { all = false, since = null, thread }: { all?: boolean; since?: number | null; thread?: string } = {}) {
+  private async placed(id: string, { all = false, since = null, thread, me }: { all?: boolean; since?: number | null; thread?: string; me?: string } = {}) {
     const files = (
       this.db
         .prepare('SELECT DISTINCT file FROM comments WHERE project_id = ? AND (? OR resolved = 0) AND (? IS NULL OR thread_id = ?)')
@@ -194,10 +195,10 @@ export class Notes {
     const changed = thread ? [] : this.changed(id);
     await pause();
     const paper = await this.ready(id, () => [...new Set([...files, ...changed])]);
-    return { paper, placed: await inTurns(this.placing(id, paper, this.messages(id, all, thread), this.changes(id, changed), since)) };
+    return { paper, placed: await inTurns(this.placing(id, paper, this.messages(id, all, thread), this.changes(id, changed), since, me)) };
   }
 
-  private placing(id: string, paper: Paper, messages: Message[], changes: { file: string; list: Change[] }[], since: number | null) {
+  private placing(id: string, paper: Paper, messages: Message[], changes: { file: string; list: Change[] }[], since: number | null, me?: string) {
     const anchors = this.db.prepare('SELECT file, anchor FROM comments WHERE project_id = ? AND id = ?');
     const readers = new Map<string, ReturnType<typeof anchorsIn>>();
     const reader = (file: string) => {
@@ -209,6 +210,7 @@ export class Notes {
       messages,
       changes,
       since,
+      me,
       color: colorFor,
       order: filesInOrder(this.core.project(id).main_file, (rel) => this.core.docs.readText(id, rel)),
       anchor: (thread) => {
@@ -225,7 +227,7 @@ export class Notes {
   async list(id: string, user: UserRow, all = false): Promise<NotesAnswer> {
     return this.turns.get(id).run(async () => {
       const last = this.db.prepare('SELECT at FROM finished WHERE project_id = ? AND user_id = ?').get(id, user.id) as { at: number } | undefined;
-      const { paper, placed } = await this.placed(id, { all, since: last?.at });
+      const { paper, placed } = await this.placed(id, { all, since: last?.at, me: user.id });
       return { build: this.shown(id, paper), notes: placed.map((n) => n.note) };
     });
   }
@@ -238,7 +240,7 @@ export class Notes {
   }
 
   // ---------------------------------------------------------------- a new remark
-  async add(id: string, user: UserRow, body: Record<string, unknown>): Promise<{ note: Note; exact: boolean }> {
+  async add(id: string, user: UserRow, body: Record<string, unknown>): Promise<{ note: Note; exact: boolean; part?: true }> {
     if (!String(body.body ?? '').trim()) throw new HttpError(400, 'Write a remark first');
     const at = pointed(body);
     return this.turns.get(id).run(async () => {
@@ -250,13 +252,14 @@ export class Notes {
         const doc = this.core.docs.open(id, found.file).ydoc;
         const place = { file: found.file, anchor: anchorAt(doc, found.from, found.to), quote: quote || paper.place(found.file, found.from, found.to).quote };
         ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, ...place }));
+        this.db.prepare('UPDATE comments SET source = ? WHERE id = ?').run(kept(paper.source(found.file, found.from, found.to)), thread);
       } else {
         if (at?.file !== undefined) throw new HttpError(404, `There is no ${at.file} in this project`);
         // Nobody loses what they wrote because the page came from somewhere else than the source.
         ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, quote }, true));
       }
       const { placed } = await this.placed(id, { all: true, thread });
-      return { note: placed[0].note, exact: found?.exact ?? !at };
+      return { note: placed[0].note, exact: found ? found.exact && !found.part : !at, ...(found?.part && { part: true }) };
     });
   }
 
@@ -307,7 +310,15 @@ export class Notes {
     const { n } = this.db.prepare('SELECT COUNT(*) AS n FROM comments WHERE project_id = ? AND user_id = ? AND created_at > ?').get(id, user.id, last) as {
       n: number;
     };
-    const remarks = n + this.changes(id, this.changed(id)).reduce((sum, c) => sum + c.list.filter((x) => x.user === user.id && x.time > last).length, 0);
+    // The owner has one line for each reader. What they have not looked at yet still counts.
+    const owner = this.core.project(id).owner_id;
+    const unseen = this.db
+      .prepare("SELECT count FROM waiting WHERE user_id = ? AND project_id = ? AND kind = 'finished' AND who = ? AND seen = 0")
+      .get(owner, id, user.id) as { count: number } | undefined;
+    const remarks =
+      (unseen?.count ?? 0) +
+      n +
+      this.changes(id, this.changed(id)).reduce((sum, c) => sum + c.list.filter((x) => x.user === user.id && x.time > last).length, 0);
     // What they say about the whole paper stands with the other remarks, so that it can be answered.
     if (body) this.core.addComment(id, user, { body }, true);
     const at = Date.now();
@@ -317,19 +328,39 @@ export class Notes {
          ON CONFLICT(project_id, user_id) DO UPDATE SET at = excluded.at, remarks = excluded.remarks, body = excluded.body`,
       )
       .run(id, user.id, at, remarks, body);
-    this.core.waiting.add(this.core.project(id).owner_id, id, 'finished', user.id, { text: body, count: remarks });
+    this.core.waiting.add(owner, id, 'finished', user.id, { text: body, count: remarks });
     this.core.events.emit(id, { type: 'finished' });
     return { user: { id: user.id, name: user.name || user.username, color: colorFor(user.id) }, at, remarks, body };
   }
 
-  finished(id: string): Finished[] {
+  finished(id: string, me: string): Finished[] {
     const rows = this.db
       .prepare(
         `SELECT f.user_id AS user, u.name, f.at, f.remarks, f.body FROM finished f JOIN users u ON u.id = f.user_id
          JOIN members m ON m.project_id = f.project_id AND m.user_id = f.user_id WHERE f.project_id = ? ORDER BY f.at DESC`,
       )
       .all(id) as { user: string; name: string; at: number; remarks: number; body: string }[];
-    return rows.map((r) => ({ user: { id: r.user, name: r.name, color: colorFor(r.user) }, at: r.at, remarks: r.remarks, body: r.body }));
+    return rows.map((r) => ({
+      user: { id: r.user, name: r.name, color: colorFor(r.user) },
+      at: r.at,
+      remarks: r.remarks,
+      body: r.body,
+      ...(r.user === me && { since: this.newSince(id, me, r.at) }),
+    }));
+  }
+
+  /** Notes and answers that came after a time, from this person and from everybody else. */
+  private newSince(id: string, me: string, at: number) {
+    const rows = this.db
+      .prepare('SELECT user_id AS user, COUNT(*) AS n FROM comments WHERE project_id = ? AND created_at > ? GROUP BY user_id')
+      .all(id, at) as {
+      user: string;
+      n: number;
+    }[];
+    const changes = this.changes(id, this.changed(id)).flatMap((c) => c.list.filter((x) => x.time > at));
+    const own = changes.filter((c) => c.user === me).length;
+    const sum = (mine: boolean) => rows.reduce((t, r) => t + ((r.user === me) === mine ? r.n : 0), 0);
+    return { own: sum(true) + own, others: sum(false) + changes.length - own };
   }
 
   // ---------------------------------------------------------------- contents

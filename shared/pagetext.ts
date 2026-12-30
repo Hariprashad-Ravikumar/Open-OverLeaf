@@ -709,6 +709,8 @@ export interface Match {
   to: number;
   /** 1 for the very words, less when some of them differ. */
   sure: number;
+  /** Words at one end of what was selected stand somewhere else in the source, behind a figure for example. */
+  part?: boolean;
 }
 
 const common = (a: string, b: string) => {
@@ -739,7 +741,7 @@ export function locate(ix: Index, want: Wanted): Match | null {
     const [first, last] = [ix.gap[a], ix.gap[b]];
     if (first && key[a] !== quote[0] && from - first[0] < 300) from = Math.min(from, first[0]);
     if (last && key[b - 1] !== quote.at(-1) && last[1] - to < 300) to = Math.max(to, last[1]);
-    return { from, to, sure };
+    return { from, to, sure, ...(sure < 1 && lacksEnd(quote, key.slice(a, b)) && { part: true }) };
   };
   const before = turned(foldText((want.before ?? '').slice(-160)));
   const after = foldText((want.after ?? '').slice(0, 160));
@@ -798,6 +800,18 @@ export function locate(ix: Index, want: Wanted): Match | null {
   const sure = 1 - (head.cost + (tail?.cost ?? 160)) / 320;
   if (!tail || tail.cost > 40 || tail.to - head.from < quote.length * 0.4) return range(head.from, Math.min(key.length, head.from + quote.length), sure);
   return range(head.from, tail.to, sure);
+}
+
+/** Whether the first or the last words are not in the text that was found, which is then clearly shorter. */
+function lacksEnd(quote: string, found: string): boolean {
+  if (quote.length - found.length < 12) return false;
+  const size = Math.min(24, quote.length >> 1);
+  const shares = (end: string) => {
+    let n = 0;
+    for (let i = 0; i + 4 <= end.length; i++) if (found.includes(end.slice(i, i + 4))) n++;
+    return n >= (end.length - 3) / 4;
+  };
+  return !shares(quote.slice(0, size)) || !shares(quote.slice(-size));
 }
 
 /** The stretch between `lo` and `hi` that shares most runs of five letters with the words, with room on both sides. */

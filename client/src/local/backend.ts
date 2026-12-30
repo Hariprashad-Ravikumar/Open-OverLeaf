@@ -8,7 +8,7 @@ import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEd
 import { bibFiles, planAdd } from '../../../shared/references';
 import { anchorAt, readAnchor } from '../../../shared/anchor';
 import { annotatedTex, markWords, notesMarkdown, turned, type PageShape, type PageWord } from '../../../shared/notelist';
-import { lineAt, notesOf, Paper, placeOld, pointed, type NotesAnswer, type Placed } from '../../../shared/notes';
+import { kept, lineAt, notesOf, Paper, placeOld, pointed, type NotesAnswer, type Placed } from '../../../shared/notes';
 import { filesInOrder, joinAux } from '../../../shared/outline';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
 import { distinctNames, type DeskPaper, type LastCompile } from '../../../shared/desk';
@@ -1053,10 +1053,11 @@ export class Backend {
           file: found.file,
           anchor: anchorAt(await this.doc(id, found.file), found.from, found.to),
           quote: quote || paper.place(found.file, found.from, found.to).quote,
+          source: kept(paper.source(found.file, found.from, found.to)),
         };
         const { id: thread } = await this.comment(p, { body: json.body, ...(place ?? { quote }) }, !place);
         const notes = await this.placed(p, await this.paper(p), true);
-        return { note: notes.find((n) => n.note.id === thread)!.note, exact: found?.exact ?? !at };
+        return { note: notes.find((n) => n.note.id === thread)!.note, exact: found ? found.exact && !found.part : !at, ...(found?.part && { part: true }) };
       }
       case 'GET /paragraph': {
         const at = pointed(Object.fromEntries(q));
@@ -1144,6 +1145,7 @@ export class Backend {
       resolved: 0,
       userId: ME,
       userName: this.person.name,
+      ...(typeof json.source === 'string' && { source: json.source }),
     });
     // The place a comment points to is a place in this very document, so the document is kept too.
     const at = p.comments.at(-1)!.file;

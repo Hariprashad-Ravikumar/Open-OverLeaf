@@ -209,6 +209,8 @@ export interface Comment {
   userName: string;
   /** Names of the people the text mentions, by id. */
   names?: Record<string, string>;
+  /** What stood there when it was made on the page. */
+  source?: string;
 }
 
 export type Symbols = ReturnType<typeof symbolsOf>;

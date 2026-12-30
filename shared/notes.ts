@@ -63,9 +63,15 @@ export interface Note {
   boxes: PdfBox[];
   /** What to look for in the text of the page, to mark these words and no others. */
   words: string;
+  /** The text here has changed, and no longer has the words that the comment is about. They are what `quote` says. */
+  moved?: boolean;
   /** Came after the person who asks last said they had read the paper. */
   since?: boolean;
 }
+/** How much source is kept with a comment, to tell later whether it changed. */
+const KEPT = 2000;
+export const kept = (source: string) => source.replace(/\s+/g, ' ').trim().slice(0, KEPT);
+
 export interface NotesAnswer {
   /** The compile that `boxes` belong to. */
   build: string | null;
@@ -89,6 +95,8 @@ export interface Found {
   to: number;
   /** Whether these are the very words, and not only their paragraph. */
   exact: boolean;
+  /** Only some of the words are here, and the others stand further away. */
+  part?: boolean;
 }
 
 const number = (v: unknown): number | undefined => (typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : undefined);
@@ -285,6 +293,9 @@ export class Paper {
     return { line, column: from - (read?.lines.start(line) ?? 0) + 1, boxes: p.boxes, words: p.words, quote: p.quote };
   }
 
+  /** A passage as it is typed. */
+  source = (file: string, from: number, to: number) => (this.read(file) ?? '').slice(from, to);
+
   /** The contents of the whole paper, with the numbers and pages of the last compile. */
   outline(main: string): OutlineEntry[] {
     const lines = new Map<string, Lines>();
@@ -340,7 +351,7 @@ export class Paper {
     if (!r) return null;
     r.index ??= indexOf(r.flow);
     const m = locate(r.index, { quote: at.quote ?? '', before: at.before, after: at.after, near, same });
-    return m && { file, from: m.from, to: m.to, exact: true, sure: m.sure };
+    return m && { file, from: m.from, to: m.to, exact: true, sure: m.sure, part: m.part };
   }
 
   /** The file and about the place in it, from SyncTeX or as told. */
@@ -438,6 +449,22 @@ export interface Message {
   userId: string;
   userName: string;
   names?: Record<string, string>;
+  /** What stood there when it was written. Comments from Write and from before 0.3 don't have it. */
+  source?: string | null;
+}
+
+/** Whether the words that a comment is about are gone from its place. */
+function moved(quote: string, source: string | null, now: string, words: string): boolean {
+  const is = kept(now);
+  if (!quote.trim() || (source !== null && is === source)) return false;
+  const [want, has] = [foldText(quote), foldText(words)];
+  if (is.startsWith(kept(quote)) || (want && (has.includes(want) || foldText(is).includes(want)))) return false;
+  // Without the source of then it takes most of the words to be sure, since TeX prints some that no source has.
+  const list = quote
+    .split(/[^\p{L}\p{N}]+/u)
+    .map(foldText)
+    .filter((w) => w.length > 1);
+  return source !== null || list.filter((w) => has.includes(w)).length <= list.length / 2;
 }
 
 /** A note with its place in the file as it is now. */
@@ -457,8 +484,9 @@ export interface ToPlace {
   anchor: (threadId: string) => { from: number; to: number } | null;
   changes: { file: string; list: Change[] }[];
   color: (userId: string) => string;
-  /** When the person who asks last said they had read the paper. */
+  /** When the person who asks last said they had read the paper, and who that is. */
   since: number | null;
+  me?: string;
   order: string[];
 }
 
@@ -467,7 +495,8 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
   const { paper, since } = input;
   const out: Placed[] = [];
   const nobody = { line: null, column: null, boxes: [], words: '' };
-  const fresh = (at: number) => (since === null ? {} : { since: at > since });
+  // Nobody's own words are news to them.
+  const fresh = (list: { by: string; at: number }[]) => (since === null ? {} : { since: list.some((x) => x.at > since && x.by !== input.me) });
   const threads = new Map<string, Message[]>();
   for (const m of input.messages) {
     const own = threads.get(m.threadId);
@@ -486,10 +515,11 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
       note: {
         ...{ id, kind: 'comment', file: root.file || null, ...nobody },
         ...(p && { line: p.line, column: p.column, boxes: p.boxes, words: p.words }),
+        ...(p && moved(root.quote, root.source ?? null, paper.source(root.file!, at!.from, at!.to), p.words) && { moved: true }),
         ...{ user: user(root), at: root.createdAt, quote: p?.quote || root.quote, body: root.body, names: root.names },
         replies: rest.map((m) => ({ id: m.id, user: user(m), at: m.createdAt, body: m.body, names: m.names })),
         resolved: !!root.resolved,
-        ...fresh(Math.max(root.createdAt, ...rest.map((m) => m.createdAt))),
+        ...fresh([root, ...rest].map((m) => ({ by: m.userId, at: m.createdAt }))),
       },
     });
   }
@@ -503,7 +533,7 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
         note: {
           ...{ id: c.ids.join(), kind: 'suggestion', file, line: p.line, column: p.column },
           ...{ user: { id: c.user, name: c.name, color: input.color(c.user) }, at: c.time, quote: p.quote || p.words, resolved: false },
-          ...{ inserted: c.inserted, deleted: c.deleted, ids: c.ids, boxes: p.boxes, words: p.words, ...fresh(c.time) },
+          ...{ inserted: c.inserted, deleted: c.deleted, ids: c.ids, boxes: p.boxes, words: p.words, ...fresh([{ by: c.user, at: c.time }]) },
         },
       });
     }
@@ -518,7 +548,9 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
 export interface Finished {
   user: NoteUser;
   at: number;
-  /** How many remarks they left since the time before. */
+  /** How many notes they left since the time before, or since the owner last looked. */
   remarks: number;
   body: string;
+  /** Only on the line of the person who asks: how many notes and answers came since, their own and those of others. */
+  since?: { own: number; others: number };
 }
