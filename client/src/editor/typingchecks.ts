@@ -25,14 +25,14 @@ export interface Mark extends LogEntry {
   fix?: { label: string; run: (view: EditorView) => void };
 }
 
-/** The marks that the checks made, or all of them with what TeX said. */
-export function marksIn(state: EditorState, file: string, all = false): Mark[] {
+/** The marks that the checks made. */
+export function marksIn(state: EditorState, file: string): Mark[] {
   const out: Mark[] = [];
   forEachDiagnostic(state, (d, from, to) => {
-    if (!all && d.source !== SOURCE) return;
+    if (d.source !== SOURCE) return;
     const action = d.actions?.[0];
     const mark: Mark = {
-      severity: d.severity === 'error' ? 'error' : 'warning',
+      severity: 'warning',
       message: d.message,
       file,
       line: state.doc.lineAt(from).number,

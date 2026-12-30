@@ -27,7 +27,8 @@ export function nextProblem<M extends LogEntry>(
   marks: M[] = [],
 ): LogEntry | M | null {
   const placed = (list: LogEntry[]) => list.filter((e) => e.file && e.line);
-  const list = [...(placed(errors).length ? placed(errors) : placed(warnings)), ...marks];
+  // On the same line the mark comes first, because it knows the place and often the fix.
+  const list = [...marks, ...(placed(errors).length ? placed(errors) : placed(warnings))];
   if (!list.length) return null;
   // The open file first, then the others in the order TeX met them.
   const files = [...new Set(list.map((e) => e.file!))];

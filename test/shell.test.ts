@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { modeKey, modeOf, modesFor, startMode, withMode } from '../client/src/editor/modes.js';
 import { groups, stack } from '../client/src/editor/notes/stack.js';
-import { changeName, clip, filterNotes, fromChanges, fromThreads, noteLabel, step, type Note } from '../client/src/editor/notes/model.js';
+import { changeName, clip, filterNotes, fromChanges, fromThreads, noteLabel, noteSays, start, step, type Note } from '../client/src/editor/notes/model.js';
 import { headingAt, headingOnPage, outlineOf, titleParts, trailTo, type OutlineEntry } from '../client/src/editor/outline.js';
 import { nextProblem, problemsOf, sayProblems } from '../client/src/editor/problems.js';
 import { findWords, textBetween } from '../client/src/editor/page/words.js';
@@ -80,11 +80,15 @@ test('comments and changes become notes with names for their buttons', () => {
   );
   assert.equal(threads.length, 1);
   assert.equal(noteLabel(threads[0]), 'Comment by Ada Lovelace');
+  assert.equal(noteSays(threads[0]), 'Comment by Ada Lovelace: First, on "words"');
   assert.equal(threads[0].replies![0].user.name, 'Emmy');
   const change = { ids: ['x', 'y'], kind: 'replace' as const, from: 0, to: 3, user: 'u1', name: 'Ada', time: 5 };
   const [both] = fromChanges([{ ...change, inserted: 'new', deleted: 'old' }], 'main.tex', [ada]);
   assert.equal(both.id, 'x,y');
   assert.equal(changeName(both), "Ada's replacement");
+  assert.equal(noteSays(both), 'Suggestion by Ada Lovelace: take out "old", put in "new"');
+  assert.equal(start('only when it swings a little', 16), 'only when it…');
+  assert.equal(start('short', 16), 'short');
   assert.equal(changeName({ ...both, inserted: '' }), "Ada's deletion");
   assert.equal(changeName({ ...both, deleted: '' }), "Ada's insertion");
   const all: Note[] = [threads[0], both, { ...threads[0], id: 'whole', file: null, resolved: true }];
@@ -165,6 +169,11 @@ test('problems are counted in words and visited one after another', () => {
   assert.equal(at(nextProblem(p, 'main.tex', 4, -1)), 'two.tex:3');
   assert.equal(at(nextProblem(problemsOf([e('warning', 'a.tex', 2)]), 'b.tex', 1)), 'a.tex:2');
   assert.equal(nextProblem(problemsOf([]), 'b.tex', 1), null);
+  // What was marked while someone typed counts beside what TeX said, and comes first on the same line.
+  const mark = { ...e('warning', 'main.tex', 9), from: 80 };
+  assert.equal(nextProblem(p, 'main.tex', 4, 1, [mark]), mark);
+  assert.equal(at(nextProblem(p, 'main.tex', 1, 1, [mark])), 'main.tex:4');
+  assert.equal(nextProblem(problemsOf([]), 'main.tex', 9, 1, [mark]), mark);
 });
 
 test('words are found on a page whatever TeX did to them', () => {

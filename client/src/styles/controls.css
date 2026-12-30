@@ -334,7 +334,8 @@ label.inline {
 .seg button.active:hover:not(:disabled) {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(27, 29, 34, 0.16);
+  /* An edge that can be seen: the plate alone is too close to its track. */
+  box-shadow: 0 0 0 1px var(--field-line);
 }
 [data-theme='dark'] .seg button.active,
 [data-theme='dark'] .seg button.active:hover:not(:disabled) {

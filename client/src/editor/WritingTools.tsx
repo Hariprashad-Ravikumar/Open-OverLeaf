@@ -241,7 +241,7 @@ function TextMenu({
   );
   const edit = !p.readOnly;
   // What is wrong at the cursor. With a mouse this shows over the mark.
-  const wrong = marksIn(view.state, p.file ?? '', true).filter((m) => m.from <= main.head && main.head <= m.to);
+  const wrong = marksIn(view.state, p.file ?? '').filter((m) => m.from <= main.head && main.head <= m.to);
   /** Pressed once more, the keys for this menu give the browser's own one, which knows the spelling. */
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
