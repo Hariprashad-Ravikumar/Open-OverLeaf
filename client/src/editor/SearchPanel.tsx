@@ -22,6 +22,10 @@ interface Answer {
   cut: boolean;
 }
 
+/** What stands before a match and after it, cut between two words, with dots where the line goes on. */
+export const beforeHit = (text: string, most = 12) => (text.length <= most ? text : `…${text.slice(-most).replace(/^\S*\s+(?=\S)/, '')}`);
+export const afterHit = (text: string, most = 80) => (text.length <= most ? text : `${text.slice(0, most).replace(/(\S)\s+\S*$/, '$1')}…`);
+
 interface Props {
   projectId: string;
   readOnly: boolean;
@@ -190,21 +194,16 @@ export function SearchPanel({ projectId, readOnly, suggesting, version, text, as
               <span className="count quiet">{hits.length}</span>
             </button>
             {!closed.has(file) &&
-              hits.map((h, i) => {
-                // Long lines are shown around the match.
-                const from = Math.max(0, h.at - 12);
-                return (
-                  <button key={i} className="find-hit" onClick={() => onOpen(h)} title={`${file}, line ${h.line}`}>
-                    <span className="ln">{h.line}</span>
-                    <span className="find-text">
-                      {from > 0 && '…'}
-                      {h.text.slice(from, h.at)}
-                      <mark>{h.text.slice(h.at, h.at + h.length)}</mark>
-                      {h.text.slice(h.at + h.length, h.at + h.length + 80)}
-                    </span>
-                  </button>
-                );
-              })}
+              hits.map((h, i) => (
+                <button key={i} className="find-hit" onClick={() => onOpen(h)} title={`${file}, line ${h.line}`}>
+                  <span className="ln">{h.line}</span>
+                  <span className="find-text">
+                    {beforeHit(h.text.slice(0, h.at))}
+                    <mark>{h.text.slice(h.at, h.at + h.length)}</mark>
+                    {afterHit(h.text.slice(h.at + h.length))}
+                  </span>
+                </button>
+              ))}
           </section>
         ))}
       </div>

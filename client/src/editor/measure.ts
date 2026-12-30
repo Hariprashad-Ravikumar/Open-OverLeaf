@@ -14,6 +14,15 @@ export function measureAgain(view: EditorView) {
   view.dispatch({ effects: turn.reconfigure(turn.get(view.state) === one ? two : one) });
 }
 
+/** How much of the lower end of a box lies behind a bar over it. */
+export const behind = (box: { bottom: number }, bar: { top: number; height: number } | undefined) =>
+  bar ? Math.max(0, Math.min(bar.height, box.bottom - bar.top)) : 0;
+
+/** In a low window the bar at the bottom of a phone lies over the text. The line someone types on stays above it. */
+export const clearOfBar: Extension = EditorView.scrollMargins.of((view) => ({
+  bottom: behind(view.scrollDOM.getBoundingClientRect(), document.querySelector('.phone-bar')?.getBoundingClientRect()),
+}));
+
 /** Measures the lines again whenever the text gets another width. */
 export const watchWidth: Extension = [
   turn.of(one),

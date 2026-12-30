@@ -5,6 +5,7 @@ import { LogPanel } from './LogPanel';
 import { PdfViewer, type PdfBox, type PdfViewerHandle } from './PdfViewer';
 import { Present, usePresent } from './page/Present';
 import type { Pdf } from './page/usePdf';
+import type { OutlineEntry } from './outline';
 import { compileSays, problemsOf } from './problems';
 import type { Compiling } from './shell/useCompile';
 import { useHere } from '../live';
@@ -51,23 +52,24 @@ interface MenuProps {
   undecided?: number;
   /** Whether a tab that follows each compile is of use to this person. */
   follows?: boolean;
-  onPrint?: (withNotes: boolean) => void;
+  onPrint?: (withNotes: boolean, pages?: { from: number; to: number }) => void;
+  /** The pages of the chapter, or the section, that someone is in. */
+  chapter?: { from: number; to: number; level: number } | null;
   close: () => void;
   onPresent: () => void;
 }
 
 /** What can be done with the finished pages. The same in Write and in Read. */
-export function PagesMenu({ projectId, build, withNotes, undecided = 0, follows = true, onPrint, close, onPresent }: MenuProps) {
+export function PagesMenu({ projectId, build, withNotes, undecided = 0, follows = true, onPrint, chapter, close, onPresent }: MenuProps) {
   const base = `/api/projects/${projectId}`;
   return (
     <>
-      {undecided > 0 && <p className="menu-says">Includes {undecided === 1 ? '1 undecided suggestion' : `${undecided} undecided suggestions`}</p>}
       <a href={`${base}/output.pdf?download=1`} onClick={close}>
-        <Icon name="download" /> Download the PDF
+        <Icon name="download" /> Download the PDF{undecided > 0 && ', suggestions included'}
       </a>
       {undecided > 0 && (
         <a href={`${base}/output.pdf?clean=1&download=1`} onClick={close}>
-          <Icon name="download" /> Without the undecided suggestions
+          <Icon name="download" /> Download the PDF without suggestions
         </a>
       )}
       {withNotes && (
@@ -83,6 +85,11 @@ export function PagesMenu({ projectId, build, withNotes, undecided = 0, follows 
       {onPrint && withNotes && (
         <button onClick={() => (close(), onPrint(true))}>
           <Icon name="print" /> Print with the notes
+        </button>
+      )}
+      {onPrint && withNotes && chapter && (
+        <button onClick={() => (close(), onPrint(true, chapter))}>
+          <Icon name="print" /> Print this {chapter.level === 1 ? 'chapter' : 'section'} with its notes
         </button>
       )}
       {__BROWSER_EDITION__ || !follows ? (
@@ -113,6 +120,8 @@ interface Props {
   dark: boolean;
   withNotes: boolean;
   undecided: number;
+  /** Tells which numbers are printed on the pages. */
+  outline: OutlineEntry[];
   onFirstPage?: (canvas: HTMLCanvasElement) => void;
   /** Someone asked for the full screen. */
   present: boolean;
@@ -182,6 +191,7 @@ export function PdfPane(p: Props) {
       <PdfViewer
         ref={viewer}
         url={url}
+        outline={p.outline}
         highlight={p.highlight}
         onBackward={p.onBackward}
         dark={p.dark}

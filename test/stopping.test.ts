@@ -58,7 +58,7 @@ test('a remote that never answers does not hold up a server that stops', async (
   const silent = net.createServer(() => {});
   await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
   const { port } = silent.address() as net.AddressInfo;
-  const srv = await startServer();
+  const srv = await startServer({ gitHosts: ['127.0.0.1'] });
   const ada = await signedIn(srv.base);
   const id = await project(ada, 'Hi');
   const remote = `http://127.0.0.1:${port}/paper.git`;
@@ -69,10 +69,17 @@ test('a remote that never answers does not hold up a server that stops', async (
       .split('\n')
       .filter((l) => l.includes(`127.0.0.1:${port}`));
   await waitFor(() => remotes().length > 2, 10_000);
+  await waitFor(() => srv.core.project(id).remote_url === remote);
+  const said = srv.core.sync(id, srv.db.prepare('SELECT * FROM users').get() as any, 'x').then(
+    () => 'nothing',
+    (e) => e.message,
+  );
+  await sleep(300);
   const begun = Date.now();
   await srv.stop();
   assert.ok(Date.now() - begun < 4000, `it took ${Date.now() - begun} ms`);
   assert.deepEqual(remotes(), []);
+  assert.match(await said, /was stopped, because the project was deleted or the server is restarting/);
   silent.close();
 });
 

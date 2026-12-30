@@ -3,7 +3,7 @@ import { publicUser, requireAdmin, requireUser, type Auth } from './auth.js';
 import type { Config } from './config.js';
 import type { DB, Role, UserRow } from './db.js';
 import { Devices } from './devices.js';
-import { colorFor } from './events.js';
+import { colorFor, colorIn } from './colors.js';
 import { Limiter, newId } from './security.js';
 import { HttpError, type Workspace } from './service.js';
 import { bareName } from '../../shared/people.js';
@@ -62,7 +62,10 @@ export function guestGate() {
   };
 }
 
-const inviteRole = (v: unknown): Role => (v === 'viewer' || v === 'reviewer' ? v : 'editor');
+const inviteRole = (v: unknown = 'editor'): Role => {
+  if (v === 'viewer' || v === 'reviewer' || v === 'editor') return v;
+  throw new HttpError(400, 'Choose what they may do: viewer, reviewer or editor');
+};
 const text = (v: unknown, what: string): string => {
   if (typeof v !== 'string') throw new HttpError(400, `Missing ${what}`);
   return v;
@@ -92,7 +95,7 @@ export class People {
         "SELECT u.id, u.username, u.name, u.guest, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY m.role = 'owner' DESC, u.name",
       )
       .all(projectId) as { id: string; username: string; name: string; guest: number; role: Role }[];
-    return rows.map((m) => ({ ...m, username: viewer.guest || m.guest ? '' : m.username, guest: !!m.guest, color: colorFor(m.id) }));
+    return rows.map((m) => ({ ...m, username: viewer.guest || m.guest ? '' : m.username, guest: !!m.guest, color: colorIn(this.db, projectId, m.id) }));
   }
 
   // ---------------------------------------------------------------- roles

@@ -84,8 +84,7 @@ function GuestForm({ token, invitation, session, signIn }: { token: string; invi
       <label>
         Your name
         <span className="hint" id="guest-note">
-          You don't need an account. Others see your name with "(guest)" behind it. This browser remembers you. On another device you can go on as the same
-          person: the menu under the name of the project has a link for that.
+          You don't need an account. Others see your name with "(guest)" after it.
         </span>
         <input
           autoFocus

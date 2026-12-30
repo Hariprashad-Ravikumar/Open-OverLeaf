@@ -47,6 +47,8 @@ export interface Note {
   /** Where it stands in the PDF, and the words to look for there. */
   boxes?: NoteBox[];
   words?: string;
+  /** A point in the PDF that was chosen where there are no words, such as one in a figure. */
+  spot?: { page: number; x: number; y: number };
   /** Came after this person last said they had read the paper. */
   since?: boolean;
   /** The words that stand there now are not the ones it was written about. */

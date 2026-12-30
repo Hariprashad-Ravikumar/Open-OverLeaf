@@ -236,7 +236,8 @@ button.fold:focus-visible::after {
   background: var(--hover);
 }
 .tree-row.current {
-  font-weight: 600;
+  background: var(--pressed);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .tree-row:focus-visible {
   outline-offset: -2px;
@@ -298,7 +299,7 @@ button.fold:focus-visible::after {
 }
 .tree-hint {
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: 13px;
   padding: 12px 10px;
 }
 /* ------------------------------------------------------------------ search in all files */

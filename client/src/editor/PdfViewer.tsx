@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { askText, Icon, Menu, keys } from '../components/ui';
 import type { NoteBox } from './notes/model';
+import { differ, foliosOf, pageName, sheetOf } from '../../../shared/folios';
 import { findAll, newLine } from './page/find';
 import { PAGE_TOP, pageTops, scaleFor, type Zoom } from './page/geometry';
 import { placeOf } from './page/links';
@@ -14,7 +15,8 @@ export interface PageSide {
   scale: number;
 }
 export interface PdfViewerHandle {
-  goTo(page: number, y?: number): void;
+  /** With `there`, the page takes the focus: whoever pressed a heading or a link goes on reading at that place. */
+  goTo(page: number, y?: number, there?: boolean): void;
   current(): number;
   /** The place at the top of the screen, in points. */
   here(): { page: number; y: number };
@@ -42,6 +44,10 @@ interface Props {
   onUncover?: () => void;
   /** A new PDF is being made. */
   busy?: boolean;
+  /** Tells which numbers are printed on the pages. */
+  outline?: { page: number | null; folio?: string | null }[];
+  /** A name under which this device keeps the place someone was reading at. */
+  remember?: string;
   /** Pages that fit the width don't grow wider than this. */
   maxWidth?: number;
   /** Stands above the first page. */
@@ -64,7 +70,7 @@ interface Props {
 
 /** The pages of a PDF in one long column, with the bar above them. */
 export function PdfViewer(p: Props) {
-  const { url, highlight, dark, covered, busy, beside } = p;
+  const { url, highlight, dark, covered, busy, beside, remember } = p;
   const scroller = useRef<HTMLDivElement>(null);
   const { pdf, error } = usePdf(url);
   const doc = pdf?.doc ?? null;
@@ -74,7 +80,7 @@ export function PdfViewer(p: Props) {
     return z === null ? 'width' : z === 'width' || z === 'page' ? z : Number(z);
   });
   const [box, setBox] = useState({ width: 600, height: 800 });
-  const [current, setCurrent] = useState(1);
+  const [current, setCurrent] = useState(() => (p.remember && readPlace(p.remember)?.page) || 1);
   const [invert, setInvert] = useState(() => localStorage.getItem('ool.pdfInvert') === '1');
   const flash = useRef<Flash | null>(null);
   const [finding, setFinding] = useState(false);
@@ -100,7 +106,8 @@ export function PdfViewer(p: Props) {
   const pageEl = (n: number) => scroller.current?.querySelector<HTMLElement>(`[data-page="${n}"]`);
 
   // The place someone reads stays put when a new PDF comes or the pages change their size.
-  const reading = useRef({ page: 1, part: -1, left: 0 });
+  const reading = useRef((remember && readPlace(remember)) || { page: 1, part: -1, left: 0 });
+  const keeping = useRef(0);
   const onScroll = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
@@ -112,8 +119,12 @@ export function PdfViewer(p: Props) {
       setCurrent(Number(page.dataset.page));
       break;
     }
-    if (top) reading.current = { page: Number(top.dataset.page), part: (el.scrollTop - top.offsetTop) / (top.offsetHeight || 1), left: el.scrollLeft };
-  }, []);
+    if (!top) return;
+    reading.current = { page: Number(top.dataset.page), part: (el.scrollTop - top.offsetTop) / (top.offsetHeight || 1), left: el.scrollLeft };
+    if (!remember) return;
+    clearTimeout(keeping.current);
+    keeping.current = window.setTimeout(() => keepPlace(remember, reading.current), 400);
+  }, [remember]);
   useLayoutEffect(() => {
     const { page, part, left } = reading.current;
     const el = pageEl(Math.min(page, sizes.length));
@@ -126,9 +137,14 @@ export function PdfViewer(p: Props) {
   useEffect(() => void told.current?.(current), [current]);
   useEffect(() => void p.onPdf?.(pdf), [pdf]);
 
-  const goTo = (page: number, y = 0) => {
+  const goTo = (page: number, y = 0, there = false) => {
     const el = pageEl(page);
-    if (el && scroller.current) scroller.current.scrollTo({ top: Math.max(0, el.offsetTop + y * scale - (y ? 80 : 8)) });
+    if (!el || !scroller.current) return;
+    const top = Math.max(0, el.offsetTop + y * scale - (y ? 80 : 8));
+    // Pages that change their size right after this keep the new place, not the one before.
+    reading.current = { page, part: (top - el.offsetTop) / (el.offsetHeight || 1), left: scroller.current.scrollLeft };
+    scroller.current.scrollTo({ top });
+    if (there) el.focus({ preventScroll: true });
   };
   useImperativeHandle(p.ref, () => ({
     goTo,
@@ -144,7 +160,7 @@ export function PdfViewer(p: Props) {
     const place = doc && (await placeOf(doc, dest).catch(() => null));
     if (!place) return;
     setFrom({ page: current, top: scroller.current?.scrollTop ?? 0 });
-    goTo(place.page, place.y);
+    goTo(place.page, place.y, true);
   };
 
   // From the source: scroll to the box and flash it.
@@ -197,6 +213,9 @@ export function PdfViewer(p: Props) {
     setFinding(false);
     scroller.current?.focus({ preventScroll: true });
   };
+  /** The number on each page. Papers with a title page or a foreword don't count their sheets. */
+  const folios = useMemo(() => foliosOf(p.outline ?? [], sizes.length), [sizes.length, p.outline]);
+  const numbered = differ(folios);
   const zoomBy = (f: number) => setZoom(Math.min(5, Math.max(0.25, Math.round(scale * f * 100) / 100)));
 
   return (
@@ -218,8 +237,8 @@ export function PdfViewer(p: Props) {
         {doc && !covered && (
           <>
             <div className="pdf-pages">
-              <PageBox current={current} count={sizes.length} onGo={goTo} />
-              <span className="muted">of {sizes.length}</span>
+              <PageBox current={current} folios={folios} onGo={goTo} />
+              <span className="muted">{numbered ? `(${current} of ${sizes.length})` : `of ${sizes.length}`}</span>
             </div>
             <div className="pdf-zoom">
               <button className="icon-btn" onClick={() => zoomBy(1 / 1.15)} title="Zoom out" aria-label="Zoom out">
@@ -287,8 +306,14 @@ export function PdfViewer(p: Props) {
                     <button
                       onClick={async () => {
                         close();
-                        const n = Number(await askText({ title: 'Go to a page', label: `Page, 1 to ${sizes.length}`, value: String(current), action: 'Go' }));
-                        if (n >= 1 && n <= sizes.length) goTo(Math.round(n));
+                        const typed = await askText({
+                          title: 'Go to a page',
+                          label: numbered ? 'Page, as printed on it' : `Page, 1 to ${sizes.length}`,
+                          value: (numbered && folios[current - 1]) || String(current),
+                          action: 'Go',
+                        });
+                        const n = sheetOf(numbered ? folios : sizes.map(() => null), typed ?? '');
+                        if (n) goTo(n, 0, true);
                       }}
                     >
                       <Icon name="arrowRight" /> Go to a page
@@ -325,6 +350,7 @@ export function PdfViewer(p: Props) {
                 className="small ghost pdf-return"
                 onClick={() => {
                   scroller.current?.scrollTo({ top: from.top });
+                  pageEl(from.page)?.focus({ preventScroll: true });
                   setFrom(null);
                 }}
               >
@@ -358,7 +384,6 @@ export function PdfViewer(p: Props) {
             <span className="muted small" role="status">
               {q ? (hits.length ? `${Math.min(at, hits.length - 1) + 1} of ${hits.length}` : 'None') : ''}
             </span>
-            {hit && p.found?.(hit.page)}
             <button className="icon-btn" onClick={() => step(-1)} disabled={!hits.length} aria-label="Previous match">
               <Icon name="arrowUp" size={14} />
             </button>
@@ -368,6 +393,7 @@ export function PdfViewer(p: Props) {
             <button className="icon-btn" onClick={closeFind} aria-label="Close search">
               <Icon name="close" size={14} />
             </button>
+            {hit && p.found && <span className="pdf-find-acts">{p.found(hit.page)}</span>}
           </div>
         )}
         <div
@@ -406,7 +432,7 @@ export function PdfViewer(p: Props) {
                     key={i}
                     doc={doc}
                     num={i + 1}
-                    count={sizes.length}
+                    name={numbered ? pageName(folios, i + 1) : `Page ${i + 1} of ${sizes.length}`}
                     size={s}
                     scale={scale}
                     root={scroller}
@@ -435,13 +461,31 @@ export function PdfViewer(p: Props) {
   );
 }
 
-/** The page number, which can be typed over. */
-function PageBox({ current, count, onGo }: { current: number; count: number; onGo: (n: number) => void }) {
+const placeKey = (name: string) => `ool.place.${name}`;
+function readPlace(name: string): { page: number; part: number; left: number } | null {
+  try {
+    const [page, part] = JSON.parse(localStorage.getItem(placeKey(name)) ?? '') as number[];
+    return page >= 1 && Number.isFinite(part) ? { page, part, left: 0 } : null;
+  } catch {
+    return null;
+  }
+}
+function keepPlace(name: string, { page, part }: { page: number; part: number }) {
+  try {
+    localStorage.setItem(placeKey(name), JSON.stringify([page, Math.round(part * 1000) / 1000]));
+  } catch {
+    /* Storage is full or off. The next visit starts on the first page. */
+  }
+}
+
+/** The page number, which can be typed over. It is the printed one where the pages have other numbers than the sheets. */
+function PageBox({ current, folios, onGo }: { current: number; folios: (string | null)[]; onGo: (n: number) => void }) {
+  const own = differ(folios);
   const [typed, setTyped] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const go = () => {
-    const n = Number(typed);
-    if (typed && n >= 1 && n <= count) onGo(Math.round(n));
+    const n = typed === null ? null : sheetOf(own ? folios : folios.map(() => null), typed);
+    if (n) onGo(n);
     setTyped(null);
   };
   // The field keeps the focus after Enter, with the number ready to type over.
@@ -452,8 +496,8 @@ function PageBox({ current, count, onGo }: { current: number; count: number; onG
     <input
       ref={field}
       aria-label="Page"
-      inputMode="numeric"
-      value={typed ?? current}
+      inputMode={own ? 'text' : 'numeric'}
+      value={typed ?? (own ? (folios[current - 1] ?? '') : current)}
       onFocus={(e) => e.target.select()}
       onChange={(e) => setTyped(e.target.value)}
       onBlur={go}

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { typedText } from '../../../../shared/typed';
 import { ApiError, get, post } from '../../api';
 import { Icon, keys, Spinner, toast } from '../../components/ui';
 import { useKept } from '../notes/kept';
@@ -15,6 +16,8 @@ interface Paragraph {
   anchor: string;
   /** Where the words that were picked stand in it. */
   words?: { from: number; to: number };
+  /** Some of the words that were picked stand somewhere else. */
+  part?: boolean;
 }
 
 interface Props {
@@ -37,6 +40,8 @@ interface Typed {
   of: string;
   text: string;
   whole: boolean;
+  /** Its writer says that it is LaTeX. Otherwise every sign in it shows on the page as it is. */
+  latex?: boolean;
 }
 
 /** Whether a passage has anything in it that only LaTeX understands. */
@@ -100,13 +105,17 @@ export function SourceBox({ projectId, at, suggest, decides, onOpen, onSaved, on
     el.style.height = `${Math.min(el.scrollHeight + 2, 420)}px`;
   }, [text, par, whole]);
 
-  const change = (next: string) => setTyped(par && next !== old ? { at: here, of: par.text, text: next, whole } : null);
+  /** The whole paragraph with the new words in it, and how it goes into the source. */
+  const next = par ? par.text.slice(0, part.from) + text + par.text.slice(part.to) : '';
+  const made = useMemo(() => (par && changed ? typedText(par.text, next) : null), [par, next, changed]);
+  const latex = !!typed?.latex;
+
+  const change = (next: string) => setTyped(par && next !== old ? { at: here, of: par.text, text: next, whole, latex } : null);
   /** What was typed for the words stays when the rest of the paragraph shows. */
   const showAll = () => {
     if (!par) return;
-    const next = par.text.slice(0, part.from) + text + par.text.slice(part.to);
     setWhole(true);
-    setTyped(next === par.text ? null : { at: here, of: par.text, text: next, whole: true });
+    setTyped(next === par.text ? null : { at: here, of: par.text, text: next, whole: true, latex });
   };
   const close = () => {
     setTyped(null);
@@ -114,10 +123,11 @@ export function SourceBox({ projectId, at, suggest, decides, onOpen, onSaved, on
   };
   const save = async () => {
     if (!par || !changed || busy) return;
+    if (!latex && made?.broken) return setError(made.broken);
     setBusy(true);
     try {
-      const { words: _words, ...place } = par;
-      await post(base, { ...place, old: par.text, text: par.text.slice(0, part.from) + text + par.text.slice(part.to), suggest });
+      const { words: _words, part: _part, ...place } = par;
+      await post(base, { ...place, old: par.text, text: next, suggest, latex });
       toast(!suggest ? 'Saved' : decides ? `${decides} decides about your suggestion` : 'Suggested. It waits until someone accepts it.', 'success');
       setTyped(null);
       onSaved();
@@ -163,6 +173,20 @@ export function SourceBox({ projectId, at, suggest, decides, onOpen, onSaved, on
             {whole ? 'The paragraph' : 'Replace these words with'}
             <textarea ref={field} className="source-field" spellCheck value={text} onChange={(e) => change(e.target.value)} />
           </label>
+          {par.part && <p className="muted small">You chose words from more than one passage. These are the ones in the first.</p>}
+          {!!(made?.signs.length || latex) && (
+            <div className="source-signs small">
+              {!latex && (
+                <p>
+                  The page will show {made!.signs.length === 1 ? 'the sign' : 'the signs'} <code>{made!.signs.join(' ')}</code> as you typed{' '}
+                  {made!.signs.length === 1 ? 'it' : 'them'}.
+                </p>
+              )}
+              <label className="check">
+                <input type="checkbox" checked={latex} onChange={(e) => typed && setTyped({ ...typed, latex: e.target.checked })} /> What I typed is LaTeX
+              </label>
+            </div>
+          )}
           {hasSigns(old) && (
             <p className="muted small">
               Signs like <code>{/\\[A-Za-z]+(\{[^{}]*\})?/.exec(old)?.[0].slice(0, 24) ?? (old.match(/[$~&#^_%{}]/)?.[0] || '~')}</code> belong to LaTeX. Leave

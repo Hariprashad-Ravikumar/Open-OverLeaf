@@ -14,14 +14,30 @@
   padding: 4px 2px;
   border: none;
   background: none;
-  font-size: 11px;
+  position: relative;
+  font-size: 12px;
   color: var(--ink-2);
 }
 .phone-bar button:hover:not(:disabled) {
   background: none;
 }
 .phone-bar button.on {
-  color: var(--accent-ink);
+  color: var(--ink);
+}
+/* The ink bar of the stages, at the edge of the screen above it. */
+.phone-bar button.on::before {
+  content: '';
+  position: absolute;
+  inset: -4px 10px auto;
+  height: 3px;
+  background: var(--brand);
+}
+/* Messages stand above the bar, one at a time, and leave the text in view. */
+body:has(.phone-bar) .toasts {
+  bottom: calc(62px + env(safe-area-inset-bottom));
+}
+body:has(.phone-bar) .toast:not(:last-child) {
+  display: none;
 }
 .phone-icon {
   position: relative;
@@ -77,6 +93,24 @@
 }
 .ed.phone .cm-content {
   font-size: 15px;
+}
+/* All of the bar over the text fits: the two ways to show it, undo, redo, a comment, insert and how edits are made. */
+.ed.phone .format-bar {
+  gap: 0;
+  padding: 0 6px;
+}
+.ed.phone .format-bar .seg {
+  margin-right: 4px;
+}
+.ed.phone .format-bar .seg button {
+  padding-inline: 6px;
+}
+.ed.phone .format-bar .icon-btn {
+  min-width: 34px;
+}
+.ed.phone .mode-select {
+  padding: 3px 22px 3px 8px;
+  background-position: right 4px center;
 }
 .ed.phone .pdf-toolbar {
   height: 44px;
@@ -233,6 +267,15 @@
   }
   .paper-rows td {
     height: 48px;
+    padding-block: 4px;
+  }
+  /* The name has the line for itself, and what is new about the project stands under it. */
+  .paper-rows .col-title > div {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  .paper-rows .project-name {
+    flex: 0 0 100%;
   }
   .first-desk {
     padding-top: 12px;
@@ -329,6 +372,9 @@
     min-width: 36px;
     min-height: 36px;
   }
+  .column-place {
+    width: 36px;
+  }
   .palette kbd {
     display: none;
   }
@@ -393,10 +439,39 @@
     padding-block: 2px calc(2px + env(safe-area-inset-bottom));
   }
   .phone-bar button {
+    flex-direction: row;
     min-height: 34px;
     font-size: 13px;
   }
+  .phone-bar button.on::before {
+    top: -2px;
+  }
+  /* No icons, and the counts behind the words. */
   .phone-icon {
+    order: 1;
+  }
+  .phone-icon .icon,
+  .phone-icon:not(:has(.count)) {
+    display: none;
+  }
+  .phone-icon .count {
+    position: static;
+  }
+  /* What gets the focus, or the cursor, is not put behind the bar at the bottom. */
+  html:has(.phone-bar) {
+    scroll-padding-bottom: 38px;
+  }
+  body:has(.phone-bar) .toasts {
+    bottom: 46px;
+  }
+  /* The text starts at the top, and the way out lies beside its first lines. */
+  .ed[class*='focus-'] .cm-editor .cm-content {
+    padding-top: 8px;
+  }
+  button.leave-focus {
+    inset: 4px 8px auto auto;
+  }
+  .read-hint {
     display: none;
   }
   .ed.phone .left-column {

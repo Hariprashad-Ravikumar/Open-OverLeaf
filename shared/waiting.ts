@@ -1,5 +1,6 @@
 /** What waits for someone, and what to say about it. */
-export type WaitingKind = 'mention' | 'reply' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished' | 'resolved' | 'accepted' | 'rejected';
+export type WaitingKind =
+  'mention' | 'reply' | 'reopened' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished' | 'resolved' | 'accepted' | 'rejected';
 
 export interface WaitingItem {
   id: string;
@@ -39,6 +40,8 @@ export function sayWaiting(i: WaitingItem): string {
       return i.threadId ? `mentioned you in ${theComment(i)}` : 'mentioned you in the chat';
     case 'reply':
       return `replied to ${theComment(i)}`;
+    case 'reopened':
+      return `opened ${theComment(i)} again`;
     case 'suggestion':
       return `suggested ${i.count === 1 ? 'a change' : `${i.count} changes`} in ${i.file}`;
     case 'access':
@@ -57,6 +60,19 @@ export function sayWaiting(i: WaitingItem): string {
     case 'rejected':
       return `${i.kind} ${i.count === 1 ? 'your suggestion' : `${i.count} of your suggestions`}`;
   }
+}
+
+/** What is new in one project for someone who left notes there: "2 answers for you, 1 of your notes was decided on". Empty when nothing is. */
+export function sayNews(items: WaitingItem[]): string {
+  const fresh = items.filter((i) => !i.seen);
+  const answers = fresh.filter((i) => i.kind === 'reply' || i.kind === 'mention').length;
+  const decided = fresh.filter((i) => ['resolved', 'accepted', 'rejected'].includes(i.kind)).reduce((n, i) => n + i.count, 0);
+  return [
+    answers && `${answers === 1 ? '1 answer' : `${answers} answers`} for you`,
+    decided && `${decided} of your notes ${decided === 1 ? 'was' : 'were'} decided on`,
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
 /** Where pressing it leads. The editor reads the part after the question mark. */

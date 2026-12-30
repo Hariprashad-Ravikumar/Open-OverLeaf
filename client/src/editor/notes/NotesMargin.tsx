@@ -6,9 +6,6 @@ import { NewNote, NoteCard, NoteLine, type NoteTools } from './NoteCard';
 import { Stack } from './Placed';
 import { groups } from './stack';
 
-/** Room for the link above the notes. */
-const HEAD = 36;
-
 interface Item {
   id: string;
   want: number;
@@ -25,7 +22,6 @@ export interface MarginNotes {
   onActive: (id: string | null, focus?: boolean) => void;
   /** Back into the text. */
   onLeave: () => void;
-  onAll: () => void;
   draft: { quote: string } | null;
   drafting: boolean;
   onDraft: (body: string) => void;
@@ -43,7 +39,6 @@ export function NotesMargin({
   focus,
   onActive,
   onLeave,
-  onAll,
   draft,
   drafting,
   onDraft,
@@ -78,14 +73,9 @@ export function NotesMargin({
 
   if (layout === 'wide')
     return (
-      <>
-        <button className="all-notes link small" data-rail="review" onClick={onAll}>
-          All notes
-        </button>
-        <Stack items={items.map((i) => ({ ...i, want: Math.max(i.want, HEAD) }))} active={at} label="Notes in this file">
-          {({ id, note }) => (note && id !== at ? <NoteLine note={note} onOpen={() => onActive(id, true)} /> : card(id, note))}
-        </Stack>
-      </>
+      <Stack items={items} active={at} label="Notes in this file">
+        {({ id, note }) => (note && id !== at ? <NoteLine note={note} onOpen={() => onActive(id, true)} /> : card(id, note))}
+      </Stack>
     );
 
   const open = phone ? undefined : items.find((i) => i.id === at);

@@ -78,22 +78,6 @@ export function noreplyEmail(user: GitHubUser): string {
   return `${user.id}+${user.login}@users.noreply.github.com`;
 }
 
-/**
- * Accepts "owner/repo", a github.com URL, an SSH URL or any other git URL, and returns
- * a URL git can use. Non-GitHub hosts (GitLab, Gitea, a server of your own) pass through.
- */
-export function normalizeRemote(input: string): string {
-  const s = input.trim();
-  if (/^[\w.-]+\/[\w.-]+$/.test(s)) return `https://github.com/${s.replace(/\.git$/, '')}.git`;
-  const gh = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(s);
-  if (gh) return `https://github.com/${gh[1]}/${gh[2]}.git`;
-  if (/^(https?:\/\/|git@|ssh:\/\/|file:\/\/|\/)/.test(s)) {
-    if (/^https?:\/\/[^/]*@/.test(s)) throw Object.assign(new Error('Put the token in your account settings, not in the URL'), { status: 400 });
-    return s;
-  }
-  throw Object.assign(new Error('Enter owner/repo or a git URL'), { status: 400 });
-}
-
 export function isGitHubUrl(url: string): boolean {
   return /^https:\/\/github\.com\//.test(url);
 }

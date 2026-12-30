@@ -49,9 +49,6 @@
   max-width: 100%;
   padding: 3px 8px;
 }
-[data-theme='dark'] .project-title {
-  font: 600 19px/1.2 var(--serif);
-}
 .project-title span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -101,10 +98,17 @@
 .modes button.on {
   color: var(--ink);
 }
-/* Where the button for the column stands in the stages that have one. */
+/* Where the button for the column stands in the stages that have one, and as wide: its icon, its padding and its edge. */
 .column-place {
-  width: 28px;
+  width: 29px;
   flex-shrink: 0;
+}
+/* Always room for the count, so that the stages stay where they are when it comes or goes. */
+.modes button[data-mode='read'] {
+  padding-right: 18px;
+}
+.modes button[data-mode='read'].on::after {
+  right: 18px;
 }
 /* The ink bar under the current stage. */
 .modes button.on::after {
@@ -115,6 +119,8 @@
   background: var(--brand);
 }
 .mode-count {
+  position: absolute;
+  left: calc(100% - 14px);
   font-size: 12px;
   font-weight: 600;
   color: var(--amber);
@@ -151,14 +157,15 @@
 .presence {
   display: flex;
   align-items: center;
-  padding-left: 7px;
+  padding-left: 3px;
 }
 .avatar-btn {
   border: 2px solid var(--canvas);
   padding: 0;
   min-height: 0;
   border-radius: 50%;
-  margin-left: -7px;
+  /* More overlap would cover the letters of the one before. */
+  margin-left: -3px;
   background: var(--canvas);
 }
 .avatar-btn:hover:not(:disabled) {
@@ -326,9 +333,6 @@ button.leave-focus {
 .focus-text .cm-editor .cm-scroller {
   justify-content: safe center;
 }
-.focus-text .cm-editor .cm-gutters {
-  opacity: 0.6;
-}
 .focus-text .cm-editor .cm-content,
 .focus-both .cm-editor .cm-content {
   padding-top: 48px;
@@ -394,7 +398,7 @@ button.leave-focus {
 }
 .tab-folder {
   color: var(--ink-3);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -661,7 +665,7 @@ button.leave-focus {
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-s);
-  font-size: 12.5px;
+  font-size: 13px;
   min-height: 28px;
   padding: 3px 9px;
 }
@@ -673,7 +677,7 @@ button.leave-focus {
   flex-direction: row;
   align-items: center;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
   padding: 0 4px;
 }
@@ -722,7 +726,7 @@ button.leave-focus {
   min-height: 26px;
   padding: 2px 8px;
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: 13px;
   border-radius: 5px;
 }
 .selection-tools button:hover:not(:disabled) {
@@ -902,7 +906,7 @@ button.leave-focus {
   background: none;
   min-height: 26px;
   padding: 2px 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--ink-2);
   border-radius: var(--r-s);
@@ -926,7 +930,7 @@ button.leave-focus {
   height: 34px;
   padding: 0;
   font-family: var(--serif);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 400;
 }
 .symbol-grid button:hover:not(:disabled) {
@@ -999,6 +1003,7 @@ button.compile-status.on {
   color: var(--ink);
 }
 .compile-status.error,
+button.compile-status.error.on,
 button.compile-status.error:hover:not(:disabled) {
   color: var(--red);
   font-weight: 600;
@@ -1050,6 +1055,13 @@ button.compile-more {
   gap: 24px;
   width: max-content;
   min-width: 100%;
+}
+/* The narrow column has just the room for two buttons. */
+.cm-notes .note-actions {
+  margin-left: -6px;
+}
+.cm-notes .note-actions button {
+  padding-inline: 6px;
 }
 /* The space between pages is PAGE_GAP in page/geometry.ts. */
 .pdf-page {
@@ -1152,6 +1164,10 @@ button.compile-more {
   text-align: right;
   margin-right: 4px;
 }
+/* The last lines of the paper can be scrolled out from under it. */
+.pdf-stage:has(.error-strip) .pdf-scroll {
+  padding-bottom: 72px;
+}
 /* It lies over the foot of the page, so that a mistake never moves the page. */
 .error-strip {
   position: absolute;
@@ -1206,7 +1222,11 @@ button.compile-more {
   }
 }
 @container pdf (max-width: 440px) {
-  .pdf-find-btn,
+  .pdf-find-btn {
+    display: none;
+  }
+}
+@container pdf (max-width: 410px) {
   .pdf-pages .muted {
     display: none;
   }
@@ -1377,7 +1397,7 @@ button.compile-more {
   background: none;
   min-height: 52px;
   padding: 0;
-  font-size: 15.5px;
+  font-size: 16px;
   color: var(--ink);
 }
 .palette-input input:focus-visible {
@@ -1418,7 +1438,7 @@ button.compile-more {
 }
 .palette-note {
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .palette-item kbd {

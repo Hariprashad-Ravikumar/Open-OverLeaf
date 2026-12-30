@@ -53,6 +53,7 @@ function hintFor(message: string, context = ''): string | undefined {
   if (m) return `No bibliography entry has the key "${m[1]}". Check the .bib file and the key.`;
   if (/Reference `([^']+)'/.test(message)) return 'No \\label has this name. Check the spelling.';
   if (/There were undefined references/.test(message)) return 'Some \\ref or \\cite targets were not found.';
+  if (/Invalid UTF-8 byte/.test(message)) return 'This file is in an old text encoding. Open it and type something, and it is saved as UTF-8.';
   if (/Emergency stop/.test(message)) return 'TeX stopped early. Is \\end{document} missing?';
   return cause({ message })?.todo;
 }
@@ -89,8 +90,17 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
     return null;
   };
 
+  /** What TeX had read when it noticed that something is still open. It writes that before the error. */
+  let runaway = '';
+  const withRunaway = (message: string, ctx: string[]) => {
+    const text = [/ended (?:while scanning|before)/.test(message) ? runaway : '', ...ctx].join('\n').trim();
+    runaway = '';
+    return text;
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (/^Runaway (argument|definition|text|preamble)\?$/.test(line)) runaway = `${line}\n${lines[i + 1] ?? ''}`;
 
     // file:line: message   (from -file-line-error)
     const fle = /^((?:\.{0,2}\/|\/|[A-Za-z]:[\\/])?[^:\s][^:]*\.[A-Za-z0-9]+):(\d+): (.*)$/.exec(line);
@@ -113,7 +123,7 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
         message,
         file: normalizeFile(fle[1], projectDir),
         line: lineNo,
-        context: ctx.join('\n').trim(),
+        context: withRunaway(message, ctx),
         hint: hintFor(message, ctx.join('\n')),
       });
       continue;
@@ -153,7 +163,7 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
       }
       // Skip duplicates of an error already reported in file:line form.
       const dup = entries.find((e) => e.severity === 'error' && e.message === message && (lineNo === null || e.line === lineNo));
-      if (!dup) entries.push({ severity: 'error', message, file: realTop(), line: lineNo, context: ctx.join('\n').trim(), hint: hintFor(message) });
+      if (!dup) entries.push({ severity: 'error', message, file: realTop(), line: lineNo, context: withRunaway(message, ctx), hint: hintFor(message) });
       continue;
     }
 
@@ -232,6 +242,76 @@ export function markLoads(entries: LogEntry[], read: (file: string) => string | 
     const line = lines.findLast((l) => e.line === null || l <= e.line) ?? lines[0];
     return line ? { ...e, line } : e;
   });
+}
+
+/** Why an EPS picture is not in the PDF, and what to do about it. */
+export const NO_EPS = {
+  missing: {
+    why: 'Ghostscript, which TeX needs for EPS files, is not installed on this server',
+    todo: 'Ask whoever runs the server to install ghostscript. Until then, save the picture as PDF and upload that.',
+  },
+  apart: {
+    why: 'this server converts EPS files only when it can keep compiles apart from each other',
+    todo: 'Save the picture as PDF and upload that, or ask the admin about OPEN_OVERLEAF_SANDBOX in the README.',
+  },
+  browser: { why: 'TeX in the browser cannot read EPS files', todo: 'Save the picture as PDF and upload that.' },
+  failed: {
+    why: 'Ghostscript could not convert it',
+    todo: 'The file may be damaged or cut short. Make it again, or save it as PDF in the program it came from.',
+  },
+};
+
+/**
+ * Says at each \includegraphics which EPS picture was left out. TeX puts a box there and often writes nothing about it.
+ * `read` are the files TeX read, or null where it had a program to convert them, because then it reports what went wrong.
+ */
+export function epsLeftOut(
+  entries: LogEntry[],
+  no: { why: string; todo: string },
+  files: string[],
+  read: string[] | null,
+  text: (file: string) => string | null,
+): LogEntry[] {
+  const eps = files.filter((f) => /\.eps$/i.test(f));
+  if (!eps.length) return entries;
+  const find = (name: string) => {
+    const clean = name
+      .trim()
+      .replace(/^\.\//, '')
+      .replace(/\.eps$/i, '');
+    return eps.find((f) => f.slice(0, -4) === clean) ?? eps.find((f) => f.slice(0, -4).endsWith(`/${clean}`));
+  };
+  const about = (file: string) => ({
+    severity: 'error' as const,
+    message: `The picture ${file} is not in the PDF, because ${no.why}.`,
+    context: '',
+    hint: no.todo,
+  });
+  const said = new Set<string>();
+  const out = entries.map((e) => {
+    const name = e.severity === 'error' && /File [`']([^']+?)(?:-eps-converted-to\.pdf)?' not found/.exec(e.message)?.[1];
+    const file = name && !/\.(?!eps$)\w+$/i.test(name) && find(name);
+    if (!file) return e;
+    said.add(`${e.file} ${e.line}`);
+    return { ...e, ...about(file) };
+  });
+  if (!read) return out;
+  const left = new Set(read.filter((f) => eps.includes(f)));
+  const texts = read.filter((f) => /\.(tex|ltx|tikz)$/i.test(f)).map((f) => ({ file: f, code: mask(text(f) ?? '') }));
+  // Someone who asked for boxes in place of all pictures knows.
+  if (texts.some((t) => /\\(?:documentclass|usepackage)\s*\[[^\]]*\bdraft\b[^\]]*\]\s*\{(?!microtype|showlabels)[^}]*\}/.test(t.code))) return out;
+  const placed = new Set<string>();
+  for (const { file, code } of texts)
+    for (const m of code.matchAll(/\\(?:includegraphics\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^}]+)\}|e?psfig\s*\{[^}]*?\b(?:file|figure)\s*=\s*([^,}]+))/g)) {
+      const name = m[1] ?? m[2];
+      const picture = /\.(?!eps\s*$)\w+\s*$/i.test(name) ? undefined : find(name);
+      if (!picture || !left.has(picture)) continue;
+      placed.add(picture);
+      const line = code.slice(0, m.index).split('\n').length;
+      if (!said.has(`${file} ${line}`)) out.push({ ...about(picture), file, line });
+    }
+  for (const f of left) if (!placed.has(f)) out.push({ ...about(f), file: null, line: null });
+  return out;
 }
 
 const UNRESOLVED = /\bcitation .*undefined|undefined (references|citations)|empty bibliography|\(re\)run (biber|bibtex)/i;

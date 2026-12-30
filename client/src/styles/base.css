@@ -35,7 +35,7 @@ a:hover {
   text-decoration: underline;
 }
 /* In a sentence, color alone does not make a link. */
-:is(p, label, .muted, .last-facts) a:not(.button) {
+:is(p, label, ol li, .muted, .last-facts) a:not(.button) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -49,19 +49,15 @@ h1 {
   font: 28px/1.2 var(--title);
   margin: 0 0 16px;
 }
-[data-theme='dark'] h1 {
-  font-family: var(--serif);
-  font-weight: 600;
-}
 /* Thin letters look thinner on dark. Heavier ones would make everything bold, so the strokes grow a little. */
-[data-theme='dark'] :is(.toc-line, .project-name, .move-name, .cm-visual .cm-content) {
+[data-theme='dark'] :is(h1, .project-title, .last-paper h2, .history-what h2, .modal header h2, .toc-line, .project-name, .move-name, .cm-visual .cm-content) {
   -webkit-text-stroke: 0.3px currentColor;
 }
 [data-theme='dark'] :is(.toc-line.todo, .cm-visual :is(.v-chip, .v-setup, .v-code, .v-tt, .v-env:not(.v-named))) {
   -webkit-text-stroke: 0;
 }
 h2 {
-  font: 700 17px/1.3 var(--serif);
+  font: 700 16px/1.3 var(--serif);
   margin: 0 0 10px;
   display: flex;
   align-items: center;
@@ -94,7 +90,7 @@ kbd {
   color: var(--ink-2);
 }
 .small {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .center {
   text-align: center;
@@ -146,8 +142,10 @@ kbd {
     .history-item[aria-selected='true'],
     .mention-list li[aria-selected='true'],
     .settings-tabs button[aria-selected='true'],
+    .tree-row.current,
     .note-card.active,
     .modes button.on,
+    .phone-bar button.on,
     .dash-filters button.active
   ) {
     outline: 2px solid Highlight;

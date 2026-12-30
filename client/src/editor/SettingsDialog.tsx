@@ -50,7 +50,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       [`${isMac ? 'Ctrl' : 'Alt'}+1 to 4`, 'Write, Read, History, Submit'],
       ['Ctrl+\\', 'Show or hide the contents and files'],
       ['Mod+Shift+Enter', 'Focus on the text, Escape to leave'],
-      ['F6', 'Move between the parts of the screen, in place of the address bar'],
+      ['F6', 'Next part of the screen'],
       ['F8', 'Next problem, with Shift the one before'],
       ['F9', 'Next note, with Shift the one before'],
     ],
@@ -100,7 +100,9 @@ const SHORTCUTS: [string, [string, string][]][] = [
 ];
 
 export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, onAutoCompile, readOnly, start = 'project', onClose, onSaved }: Props) {
-  const [tab, setTab] = useState<SettingsTab>(start);
+  // A guest can change nothing about the project, and doesn't know what a compiler is.
+  const groups = project.me.guest ? TABS.slice(1) : TABS;
+  const [tab, setTab] = useState<SettingsTab>(project.me.guest && start === 'project' ? 'editor' : start);
   const [, , theme] = useTheme();
   const prose = prefs.prose ?? NO_PROSE;
   const texFiles = tree.filter((e) => e.type === 'file' && /\.(tex|ltx)$/i.test(e.path)).map((e) => e.path);
@@ -115,7 +117,7 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
   return (
     <Modal title="Settings" onClose={onClose} wide className="settings">
       <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings" onKeyDown={tabKeys}>
-        {TABS.map((g) => (
+        {groups.map((g) => (
           <div key={g.who} role="presentation">
             <span className="settings-who">{g.who}</span>
             {g.tabs.map(([id, label]) => (
@@ -159,7 +161,7 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
                 onChange={(e) => save({ spelling: e.target.value || null })}
                 aria-label="Language of the spelling check"
               >
-                <option value="">{project.language ? `As in the document: ${languageName(project.language)}` : 'As your browser is set'}</option>
+                <option value="">{project.language ? `Document\'s: ${languageName(project.language)}` : "Browser\'s language"}</option>
                 <option value="off">Off</option>
                 {SPELLING.map(([code, name]) => (
                   <option key={code} value={code}>

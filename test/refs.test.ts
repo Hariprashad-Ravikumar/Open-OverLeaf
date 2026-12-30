@@ -38,6 +38,7 @@ const web = http.createServer((req, res) => {
       return res.end(Array.from({ length: n }, (_, i) => `@article{item${start + i},\n\ttitle = {Paper ${start + i}},\n\tyear = {2020}\n}`).join('\n\n'));
     }
     if (url.pathname === '/refs.bib') return res.end('@book{knuth, title = {The {\\TeX}book}, author = "Donald E. Knuth", year = 1984}');
+    if (url.pathname === '/old.bib') return res.end(Buffer.from('@book{p, title = {M\xe9thodes}, author = "Poincar\xe9", year = 1892}', 'latin1'));
     if (url.pathname === '/hop') return (res.writeHead(302, { location: 'http://127.0.0.1:1/' }), res.end());
     if (url.pathname === '/v1/chat/completions') return json({ choices: [{ message: { content: '<think>hm</think>```latex\nBetter text.\n```' } }] });
     res.statusCode = 404;
@@ -193,6 +194,12 @@ test('someone replaces their old zotero.bib in the panel, with the key from the 
   }
 });
 
+test('a .bib from before UTF-8 comes in from its address with its accents', async () => {
+  await ada.call('POST', `/api/projects/${id}/refs`, { kind: 'url', url: `${base}/old.bib`, file: 'old.bib' });
+  const text = await ada.fetchRaw(`/api/projects/${id}/raw?path=old.bib`).then((r) => r.text());
+  assert.match(text, /Méthodes.*Poincaré/);
+});
+
 test('a .bib address works, and an existing file is never overwritten', async () => {
   await assert.rejects(ada.call('POST', `/api/projects/${id}/refs`, { kind: 'url', url: `${base}/refs.bib`, file: 'references.bib' }), /already has text/);
   const list = await ada.call('POST', `/api/projects/${id}/refs`, { kind: 'url', url: `${base}/refs.bib`, file: 'linked.bib' });
@@ -210,7 +217,20 @@ test('adding an entry avoids duplicates and key clashes', async () => {
 });
 
 test('addresses on private networks are refused by default, also after a redirect', async () => {
-  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1', '0.0.0.0'])
+  for (const ip of [
+    '127.0.0.1',
+    '10.1.2.3',
+    '192.168.1.1',
+    '169.254.169.254',
+    '100.64.0.1',
+    '::1',
+    'fd00::1',
+    '::ffff:127.0.0.1',
+    '0.0.0.0',
+    '2002:7f00:1::',
+    '64:ff9b:1::a01:203',
+    '::10.1.2.3',
+  ])
     assert.ok(isPrivateAddress(ip), ip);
   for (const ip of ['1.1.1.1', '140.82.112.3', '2606:4700::1111']) assert.ok(!isPrivateAddress(ip), ip);
   for (const u of [base, 'http://localhost/', 'http://[::1]/', 'http://2130706433/', 'http://0x7f.1/'])

@@ -5,7 +5,7 @@ import { textsOf } from '../keep';
 import { useHere } from '../live';
 import { TitlePage } from '../pages/TitlePage';
 import { navigate, useLocation } from '../router';
-import { useKeptFocus } from '../components/focus';
+import { useLastResort } from '../components/focus';
 import { heardWaiting } from '../components/WaitingList';
 import { DeviceDialog } from '../pages/Device';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
@@ -26,7 +26,8 @@ import { noteSays, step, type Note } from './notes/model';
 import { NewNote, NoteCard, type NoteTools } from './notes/NoteCard';
 import { NotesMargin } from './notes/NotesMargin';
 import { useNotes } from './notes/useNotes';
-import { headingAt, headingOnPage, trailTo, type OutlineEntry } from './outline';
+import { foliosOf } from '../../../shared/folios';
+import { headingAt, headingOnPage, titleParts, trailTo, type OutlineEntry } from './outline';
 import { PageTab } from './page/PageTab';
 import { printPdf } from './page/print';
 import { ReadView } from './page/ReadView';
@@ -136,7 +137,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [settled, setSettled] = useState(0);
   const [finished, setFinished] = useState(0);
   /** Whether the list of all notes starts with the resolved ones in it. */
-  const [withResolved, setWithResolved] = useState(false);
+  const [withResolved, setWithResolved] = useState<boolean | 'mine'>(false);
+  /** The version that a reader wants to compare the paper with. */
+  const [changedSince, setChangedSince] = useState<string | null>(null);
   const [chatVersion, setChatVersion] = useState(0);
   const [unread, setUnread] = useState(0);
   const [replyVersion, setReplyVersion] = useState(0);
@@ -160,6 +163,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const modes = modesFor({ role, guest });
   const isTex = isTexFile(file);
   const writes = mode === 'write';
+  /** Someone who came to read, and not to see the source. */
+  const reads = !writes && (guest || role === 'viewer');
   /** The open file is in the editor now, which knows its suggestions better than the server. */
   const editing = writes && !!tree.find((e) => e.path === file)?.text;
   const links = useLinks(projectId, treeVersion, tree);
@@ -231,6 +236,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       void paper.loadSymbols();
       void paper.loadComments();
       paper.filesChanged();
+      c.back();
       setChatVersion((v) => v + 1);
       setReplyVersion((v) => v + 1);
     },
@@ -265,7 +271,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     if (arrived && panel !== 'search')
       (document.querySelector<HTMLElement>('.sheet .panel-head h2') ?? find('.left-column h2 button, .left-column h2'))?.focus();
   }, [arrived]);
-  const openPanel = (p: Panel | null, resolved = false) => {
+  const openPanel = (p: Panel | null, resolved: boolean | 'mine' = false) => {
     setWithResolved(resolved);
     setArrived((n) => n + 1);
     if (mode !== 'write' && mode !== 'read') go('write');
@@ -303,8 +309,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     editor.current?.focus();
   };
   // Whatever goes away with the focus in it: the text or the pages take it.
-  useKeptFocus(screen, () => {
-    if (phone) return find('.phone-bar .on') ?? find('[data-region-start]');
+  useLastResort(() => {
+    if (phone && !focus) return find('.phone-bar .on') ?? find('[data-region-start]');
     if (!writes) return find('[data-region-start]');
     editor.current?.focus();
   });
@@ -312,6 +318,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     setFocus(null);
     if (phone) setSmallColumn(false);
     setSubmitPart(undefined);
+    setChangedSince(null);
     go(m);
     // Whoever pressed Write goes on in the text, unless something there took the focus.
     if (m === 'write' && !writes) inText((ed) => document.activeElement?.closest('.modes, .phone-bar') && ed.focus());
@@ -338,6 +345,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     };
     look();
   };
+  // Focus is about the text, so whoever presses it goes on there.
+  useEffect(() => void (focus && inText((ed) => ed.focus())), [!!focus]);
   const goTo = (path: string, line?: number) => inText((ed) => (line ? ed.gotoLine(line) : ed.focus()), path);
   const openHit = (h: SearchHit) => inText((ed) => ed.selectSpan(h.line, h.column, h.length), h.file);
   const showPage = () => {
@@ -374,10 +383,30 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const here = mode === 'read' ? headingOnPage(outline, page) : headingAt(outline, file, cursor.line);
   const trail = useMemo(() => trailTo(outline, headingAt(outline, file, cursor.line)), [outline, file, cursor.line]);
   const openEntry = (o: OutlineEntry) => {
-    if (mode !== 'read') return goTo(o.file, o.line);
+    if (reads) go('read');
+    else if (mode !== 'read') return goTo(o.file, o.line);
     if (phone) setSmallColumn(false);
-    if (o.page !== null) viewer.current?.goTo(o.page);
+    if (o.page !== null) viewer.current?.goTo(o.page, 0, true);
     void forward(o.file, o.line, 0, o.page !== null);
+  };
+  const folios = useMemo(() => foliosOf(outline, Math.max(0, ...outline.map((o) => o.page ?? 0))), [outline]);
+  /** "2 Model, page 4", for people who know the paper and not its files. */
+  const whereIs = (n: Note) => {
+    if (!n.file) return 'The whole paper';
+    const head = outline[headingAt(outline, n.file, n.line ?? 0)];
+    const at = n.spot?.page ?? n.boxes?.[0]?.page;
+    const number = at ? folios[at - 1] : null;
+    return (
+      [
+        head &&
+          `${head.number ?? ''} ${titleParts(head.title)
+            .map((x) => x.text)
+            .join('')}`.trim(),
+        at && (number ? `page ${number}` : `sheet ${at}`),
+      ]
+        .filter(Boolean)
+        .join(', ') || 'In the paper'
+    );
   };
 
   // ------------------------------------------------------------ notes
@@ -607,7 +636,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       e.preventDefault();
       return setCommands((was) => (was ? null : 'all'));
     }
-    if (document.querySelector('.modal, .present')) return;
+    if (document.querySelector('.modal, .palette, .present')) return;
     const m = modeKey(e, isMac);
     if (m && (modes.header.includes(m) || modes.menu.includes(m))) return (done(), chooseMode(m));
     if (mod && e.shiftKey && !e.altKey && key === 'f') return (e.preventDefault(), openPanel('search'));
@@ -804,6 +833,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     <AllNotes
       key={String(withResolved)}
       resolved={withResolved}
+      where={reads ? whereIs : undefined}
       notes={notes.all}
       tools={tools}
       file={file}
@@ -931,7 +961,6 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         focus={active?.focus ?? 0}
         onActive={setActive}
         onLeave={() => editor.current?.focus()}
-        onAll={() => openPanel('notes')}
         draft={draft?.file === file ? draft : null}
         drafting={drafting}
         onDraft={(body) => void sendDraft(body)}
@@ -969,6 +998,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onShowPage={pageHidden && !phone ? () => setPageHidden(false) : undefined}
           prefs={prefs}
           symbols={() => symbols.current}
+          outline={outline}
           entries={c.result?.entries ?? []}
           comments={comments}
           draft={draft?.file === file ? draft.anchor : null}
@@ -1010,6 +1040,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
                 const view = editor.current?.view();
                 if (view) m.fix?.run(view);
               }}
+              notes={notes.open}
+              onNotes={phone ? undefined : () => openPanel('notes')}
               listing={listing}
               onList={setListing}
               onJump={goTo}
@@ -1048,6 +1080,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             dark={theme === 'dark'}
             withNotes={withNotes}
             undecided={notes.all.filter((n) => n.kind === 'suggestion').length}
+            outline={outline}
             onFirstPage={(canvas) => void savePicture(canvas)}
             present={presenting}
             onPresenting={() => setPresenting(false)}
@@ -1088,7 +1121,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onMode={chooseMode}
           onPalette={() => setCommands('all')}
           onShare={SOLO || guest ? undefined : () => setDialog('share')}
-          onFollow={(p) => p.file && goTo(p.file)}
+          onFollow={reads ? undefined : (p) => p.file && goTo(p.file)}
           menu={(close) => (
             <ProjectMenu
               close={close}
@@ -1114,13 +1147,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         />
       )}
       {focus && (
-        <button className="small ghost leave-focus" onClick={() => setFocus(null)} title="Escape">
+        <button className="small leave-focus" onClick={() => setFocus(null)} title="Escape">
           Leave focus
         </button>
       )}
 
       {sync?.merging && (
-        <div className="banner warn">
+        <div className="banner warn" role="status">
           <Icon name="alert" /> A GitHub merge is waiting for you. {sync.conflicts.length === 1 ? '1 file needs' : `${sync.conflicts.length} files need`} a
           decision.
           <button className="small" onClick={() => setDialog('sync')}>
@@ -1140,7 +1173,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <div className="banner info" role="status">
           <Spinner /> No connection to the server.{' '}
           {keeps
-            ? 'What you type is kept on this device, and sent when the connection is back.'
+            ? "What you type is safe on this device, and is sent when the connection is back. Keep this page open: it can't load again until then."
             : 'Keep this tab open: this browser lets nothing be stored, so what you type is only in this tab until the connection is back.'}
         </div>
       )}
@@ -1149,7 +1182,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         {leftColumn}
         {mode === 'history' ? (
           <main className="stage" data-region="page">
-            <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} />
+            <HistoryView key={changedSince} projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} since={changedSince} />
           </main>
         ) : mode === 'submit' ? (
           <main className="stage" data-region="page">
@@ -1171,7 +1204,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               writes={modes.header.includes('write')}
               settled={settled}
               finished={finished}
-              onNotes={(resolved) => openPanel('notes', resolved)}
+              outline={outline}
+              onNotes={(mine) => openPanel('notes', mine && 'mine')}
+              onChanges={(version) => (setChangedSince(version), go('history'))}
               compiling={c}
               notes={notes.all}
               onPage={notes.onPage}
@@ -1209,7 +1244,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               icon: 'pdf',
               label: 'Read',
               on: mode === 'read' && !column && panel !== 'notes',
-              count: problems.errors.length,
+              count: reads || guest ? 0 : problems.errors.length,
               onClick: () => (setPanel(null), chooseMode('read')),
             },
             ...(modes.header.includes('write')
@@ -1263,11 +1298,15 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       {commands && (
         <Palette
           commands={commandList}
-          files={tree.filter((e) => e.type === 'file' && !/(^|\/)\.gitkeep$/.test(e.path)).map((e) => e.path)}
+          files={reads ? [] : tree.filter((e) => e.type === 'file' && !/(^|\/)\.gitkeep$/.test(e.path)).map((e) => e.path)}
           outline={outline}
           only={commands === 'only'}
           onFile={(p) => goTo(p)}
-          onLine={(l, f) => (f ? goTo(f, l) : inText((ed) => ed.gotoLine(l)))}
+          onLine={(l, f) => {
+            const o = reads && outline.find((x) => x.file === f && x.line === l);
+            if (o) return openEntry(o);
+            return f ? goTo(f, l) : inText((ed) => ed.gotoLine(l));
+          }}
           onClose={() => setCommands(null)}
         />
       )}
@@ -1298,7 +1337,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onStatus={paper.setSync}
         />
       )}
-      {dialog === 'share' && <ShareDialog project={project} members={members} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
+      {dialog === 'share' && (
+        <ShareDialog project={project} members={members} present={presence} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />
+      )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
       {dialog === 'device' && <DeviceDialog onClose={() => setDialog(null)} />}
       {links.dialog}

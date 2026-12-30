@@ -78,3 +78,56 @@ test('deletions carry over, but a folder that vanishes does not empty the projec
   assert.ok(fs.existsSync(path.join(project, 'main.tex')));
   assert.ok(fs.existsSync(path.join(folder, 'main.tex')));
 });
+
+test('what someone types while the folder is merged in stays, with and without a deleted file beside it', async () => {
+  const { docId } = await ada.call('GET', `/api/projects/${id}/doc?path=main.tex`);
+  const doc = srv.core.docs.get(id, docId)!;
+  const f = path.join(folder, 'main.tex');
+  for (const [round, gone] of [false, true, false, true].entries()) {
+    put(path.join(folder, 'gone.txt'), 'x');
+    doc.text.insert(0, `R${round}:\n`);
+    await sync();
+    doc.text.insert(3, ' here ');
+    put(f, `${read(f)}% other editor ${round}\n`);
+    if (gone) fs.rmSync(path.join(folder, 'gone.txt'));
+    let typed = '';
+    let on = true;
+    const done = sync().finally(() => (on = false));
+    while (on) {
+      const letter = 'abcdefghij'[typed.length % 10];
+      doc.text.insert(9 + typed.length, letter);
+      typed += letter;
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    await done;
+    // What was left for later comes with the next rounds.
+    await sync();
+    await sync();
+    assert.ok(typed.length > 0);
+    for (const text of [doc.text.toString(), read(f), read(path.join(project, 'main.tex'))]) {
+      assert.ok(text.startsWith(`R${round}: here ${typed}\n`), text.slice(0, 200));
+      assert.equal(text.split(`% other editor ${round}`).length, 2);
+    }
+    assert.equal(fs.existsSync(path.join(project, 'gone.txt')), !gone);
+  }
+  assert.ok(
+    !fs
+      .readdirSync(folder)
+      .some((n) => /main \(from folder/.test(n) && n.includes(new Date().toISOString().slice(0, 13)) && read(path.join(folder, n)).includes('other editor')),
+  );
+});
+
+test('a file with Windows line ends merges after someone edited it here', async () => {
+  const lines = Array.from({ length: 40 }, (_, i) => `Paragraph ${i} of the paper.`);
+  put(path.join(folder, 'win.tex'), lines.join('\r\n'));
+  await sync();
+  const { docId } = await ada.call('GET', `/api/projects/${id}/doc?path=win.tex`);
+  const doc = srv.core.docs.get(id, docId)!;
+  doc.text.insert(0, 'New: ');
+  put(path.join(folder, 'win.tex'), lines.join('\r\n').replace('Paragraph 30 ', 'Paragraph thirty '));
+  await sync();
+  const want = `New: ${lines.join('\n').replace('Paragraph 30 ', 'Paragraph thirty ')}`;
+  assert.equal(doc.text.toString(), want);
+  assert.equal(read(path.join(folder, 'win.tex')).replace(/\r/g, ''), want);
+  assert.ok(!fs.readdirSync(folder).some((n) => /^win .*from folder/.test(n)));
+});
