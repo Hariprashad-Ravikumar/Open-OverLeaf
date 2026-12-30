@@ -269,7 +269,7 @@ const plainKey = (k: string) =>
 
 /** Commands every LaTeX has, or that the letter loads. All others are defined on top, so that none can stop it. */
 const KNOWN = new Set(
-  'begin end item textbf textit emph texttt textsc underline textsuperscript textsubscript footnote par ldots dots quad qquad section frac sqrt sum int prod lim left right alpha beta gamma delta epsilon varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega times cdot pm leq geq le ge neq approx sim equiv infty partial nabla in to rightarrow leftarrow Rightarrow mathrm mathbf mathcal mathbb mathit text hat bar vec tilde dot ddot langle rangle sin cos tan log ln exp min max hline ensuremath textbackslash textasciitilde textasciicircum textless textgreater textbar textquotedbl quotedblbase itshape ttfamily'.split(
+  'point begin end item textbf textit emph texttt textsc underline textsuperscript textsubscript footnote par ldots dots quad qquad section frac sqrt sum int prod lim left right alpha beta gamma delta epsilon varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega times cdot pm leq geq le ge neq approx sim equiv infty partial nabla in to rightarrow leftarrow Rightarrow mathrm mathbf mathcal mathbb mathit text hat bar vec tilde dot ddot langle rangle sin cos tan log ln exp min max hline ensuremath textbackslash textasciitilde textasciicircum textless textgreater textbar textquotedbl quotedblbase itshape ttfamily'.split(
     ' ',
   ),
 );

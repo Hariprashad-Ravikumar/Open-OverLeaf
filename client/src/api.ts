@@ -43,7 +43,9 @@ export async function saveFile(url: string): Promise<string> {
       res.status,
     );
   const link = URL.createObjectURL(await res.blob());
-  const name = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'download');
+  const name = decodeURIComponent(
+    /filename\*=UTF-8''(.+)$/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? res.headers.get('x-file-name') ?? 'download',
+  );
   Object.assign(document.createElement('a'), { href: link, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(link), 60_000);
   return name;

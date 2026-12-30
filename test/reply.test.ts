@@ -1,7 +1,7 @@
 /** Splitting decision letters into points, and writing the answer. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { macrosOf, passagesOf, pointName, relocate, ReplyBook, splitLetter, type NewPoint } from '../shared/reply.js';
+import { macrosOf, paragraphAt, passagesOf, pointName, relocate, ReplyBook, splitLetter, type NewPoint } from '../shared/reply.js';
 import { letterMarkdown, letterTex } from '../shared/letter.js';
 
 /** One line for each point: who, which part, the reviewer's own number, and how it starts. */
@@ -474,4 +474,12 @@ test('the letter has every point, answer and quotation, and says what has no ans
   assert.match(md, /## Reviewer 1\n/);
   assert.match(md, /### Major comments, point 1\n\n> First\.\n>\n> Second paragraph\.\n/);
   assert.match(md, /\*\*Taken out\*\* \(main\.tex/);
+});
+
+test('a line is quoted with its paragraph', () => {
+  const text = 'One\n\nTwo a\nTwo b\nTwo c\n\nThree';
+  assert.deepEqual(paragraphAt(text, 4), { line: 3, quote: 'Two a\nTwo b\nTwo c' });
+  assert.deepEqual(paragraphAt(text, 99), { line: 7, quote: 'Three' });
+  assert.deepEqual(paragraphAt('\\section{A}\nText\nmore\n\\end{document}', 2), { line: 2, quote: 'Text\nmore' });
+  assert.ok(paragraphAt('x\n'.repeat(500), 250).quote.split('\n').length < 40);
 });

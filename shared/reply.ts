@@ -464,3 +464,21 @@ export function macrosOf(texts: string[]): Map<string, string> {
   }
   return out;
 }
+
+/** The paragraph around a line, for quoting. A very long one is cut at the end of a line. */
+export function paragraphAt(text: string, line: number): { line: number; quote: string } {
+  const lines = text.split('\n');
+  let from = Math.min(Math.max(1, line), lines.length) - 1;
+  let to = from;
+  const ends = (l: string) =>
+    !l.trim() || /^\s*\\(?:(?:begin|end)\s*\{document\}|(?:chapter|(?:sub){0,2}section|maketitle|bibliography\w*|appendix)\b)/.test(l);
+  while (from > 0 && !ends(lines[from - 1]) && line - from < 15) from--;
+  while (to < lines.length - 1 && !ends(lines[to + 1]) && to - from < 30) to++;
+  return {
+    line: from + 1,
+    quote: lines
+      .slice(from, to + 1)
+      .join('\n')
+      .trim(),
+  };
+}
