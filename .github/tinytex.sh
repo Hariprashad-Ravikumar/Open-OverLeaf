@@ -20,6 +20,7 @@ esac
 ls -a "$to" | grep -i tinytex
 rm -rf tinytex-file assets.txt
 bin=$(find "$to" -maxdepth 3 -type d -path '*TinyTeX/bin/*' 2> /dev/null | head -1)
+export PATH="$bin:$PATH"
 if [ $# -gt 1 ]; then
   tlmgr="$bin/tlmgr"
   [ "$RUNNER_OS" = Windows ] && tlmgr="$bin/tlmgr.bat"
@@ -29,6 +30,6 @@ if [ $# -gt 1 ]; then
   "$tlmgr" install "${@:2}"
 fi
 # Its installer makes the formats on Windows, and here nobody ran that.
-[ "$RUNNER_OS" != Windows ] || "$bin/fmtutil-sys.exe" --all > fmtutil.txt 2>&1 || tail -20 fmtutil.txt
+[ "$RUNNER_OS" != Windows ] || fmtutil-sys.exe --all > fmtutil.txt 2>&1 || tail -20 fmtutil.txt
 rm -f fmtutil.txt
 "$bin/pdflatex" --version | head -1

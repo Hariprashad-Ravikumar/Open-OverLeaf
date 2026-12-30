@@ -6,7 +6,7 @@ import { createInflateRaw } from 'node:zlib';
 import { HttpError } from '../../shared/errors.js';
 import { projectFiles } from '../../shared/project.js';
 import { dataStart, listZip, openEntry, zipGuard, type Source, type ZipEntry } from '../../shared/zip.js';
-import { cleanRelPath, resolveInside } from './paths.js';
+import { cleanRelPath, forWindows, resolveInside } from './paths.js';
 import { writeFileAtomic } from './fsutil.js';
 
 /** Files up to this size are unpacked in memory, which is faster. */
@@ -58,6 +58,8 @@ export async function unzipProject(file: string, dir: string, most: number): Pro
       let rel: string;
       try {
         rel = cleanRelPath(name);
+        // A zip from another system may have names that Windows can't have. The file comes in under one that is close.
+        if (process.platform === 'win32') rel = forWindows(rel);
       } catch {
         continue;
       }

@@ -48,6 +48,9 @@ const BASE_ENV: Record<string, string> = {
   GIT_ALLOW_PROTOCOL: 'http:https:ssh',
 };
 
+/** Windows has paths of up to 260 letters unless a program asks for more. */
+const LONG = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+
 /** Who git signs in as. GitHub takes any name with a token. */
 export interface SignIn {
   login: string;
@@ -76,7 +79,7 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
   env.GIT_AUTHOR_EMAIL ??= 'open-overleaf@localhost';
   env.GIT_COMMITTER_NAME ??= env.GIT_AUTHOR_NAME;
   env.GIT_COMMITTER_EMAIL ??= env.GIT_AUTHOR_EMAIL;
-  const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...args];
+  const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...LONG, ...args];
   return new Promise((resolve, reject) => {
     // Git starts helpers for a transfer. In a group of their own, all of them can be ended.
     const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: GROUPS && !!opts.signal, windowsHide: true });

@@ -71,7 +71,9 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
   const text = () => inPage('return document.body.innerText') as Promise<string>;
   const picture = async (name: string, of = window) => {
     await wait(700);
-    fs.writeFileSync(path.join(out, `${name}.png`), (await of.webContents.capturePage()).toPNG());
+    // Without a graphics card the first try sometimes fails.
+    const shot = (await until(`the picture ${name}`, () => of.webContents.capturePage())) as Electron.NativeImage;
+    fs.writeFileSync(path.join(out, `${name}.png`), shot.toPNG());
   };
   /** A request from the app's own page. */
   const call = async (method: string, url: string, body?: unknown) => {
