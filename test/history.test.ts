@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { client, signedIn, startServer, type Client } from './helpers.js';
-import type { HistoryEntry } from '../client/src/api.js';
+import type { HistoryEntry } from '../server/src/git.js';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;

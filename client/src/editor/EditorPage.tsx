@@ -1188,7 +1188,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         {full === 'reply' ? (
           <Reply projectId={projectId} version={replyVersion} readOnly={locked} onOpen={goTo} onClose={() => setFull(null)} />
         ) : showHistory ? (
-          <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} onClose={() => setShowHistory(false)} />
+          <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} />
         ) : (
           <>
             {sidePanel}

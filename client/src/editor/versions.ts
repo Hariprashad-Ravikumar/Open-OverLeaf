@@ -95,8 +95,7 @@ function lineByLine(out: string[], come: string[]): Line[] {
   const worth = pairs.map((l) => l.map((p) => (alike(p) ? p.reduce((n, [op, t]) => n + (op ? 0 : size(t)), 1) : 0)));
   const best = Array.from({ length: out.length + 1 }, () => new Array<number>(come.length + 1).fill(0));
   for (let i = out.length - 1; i >= 0; i--)
-    for (let j = come.length - 1; j >= 0; j--)
-      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], worth[i][j] ? worth[i][j] + best[i + 1][j + 1] : 0);
+    for (let j = come.length - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], worth[i][j] ? worth[i][j] + best[i + 1][j + 1] : 0);
   const lines: Line[] = [];
   let [i, j] = [0, 0];
   while (i < out.length || j < come.length) {
@@ -184,7 +183,7 @@ export function folded(rows: Row[]): Fold[] {
     if (last && last.fold === null && fold === null) last.rows.push(...list);
     else out.push({ fold, rows: list, section });
   };
-  for (let i = 0; i < rows.length; ) {
+  for (let i = 0; i < rows.length;) {
     let end = i;
     while (end < rows.length && rows[end].kind === rows[i].kind) end++;
     const run = rows.slice(i, end);

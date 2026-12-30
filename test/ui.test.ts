@@ -200,7 +200,7 @@ test('GitHub panel links a repository and pushes', async () => {
 test('history lists saved versions and commits', async () => {
   await press('.topbar button', /History/);
   await until(() => $$('.history-item').length >= 2, 'history items');
-  assert.ok(byText('.kind', 'commit'));
+  assert.ok(byText('.history-item .kind', 'Git'));
   await until(() => $('.diff-line') || $('.diff.muted'), 'diff view');
   w.__oolView = undefined;
   click(byText('.topbar button', /History/));
