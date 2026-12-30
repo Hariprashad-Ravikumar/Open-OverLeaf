@@ -75,6 +75,18 @@ export function AccountPage({ session }: { session: Session }) {
                 .map(([e]) => e)
                 .join(', ')}
             </dd>
+            {user.isAdmin && !!status.tex.missing?.length && (
+              <>
+                <dt>Not installed</dt>
+                <dd>
+                  {status.tex.missing.map((m) => (
+                    <div key={m.name}>
+                      <code>{m.name}</code>, for {m.for}
+                    </div>
+                  ))}
+                </dd>
+              </>
+            )}
             <dt>Compiles</dt>
             <dd>
               {status.sandboxed

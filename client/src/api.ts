@@ -78,7 +78,16 @@ export interface Status {
   guests?: boolean;
   signedIn: boolean;
   sandboxed: boolean;
-  tex: { latexmk: boolean; synctex: boolean; latexdiff?: boolean; pandoc?: boolean; engines: Record<string, boolean>; version: string | null };
+  tex: {
+    latexmk: boolean;
+    synctex: boolean;
+    latexdiff?: boolean;
+    pandoc?: boolean;
+    engines: Record<string, boolean>;
+    version: string | null;
+    /** Programs that some papers need and this server doesn't have. */
+    missing?: { name: string; for: string }[];
+  };
 }
 
 export interface TreeEntry {

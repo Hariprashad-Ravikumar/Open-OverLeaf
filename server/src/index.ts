@@ -40,6 +40,7 @@ if (isMain) {
       console.log(`Data folder: ${config.dataDir}`);
       if (!tex.latexmk) console.warn('Warning: latexmk was not found, so documents will not compile. Install TeX Live or use the Docker image.');
       else console.log(tex.version ?? 'TeX found');
+      for (const m of tex.latexmk ? tex.missing : []) console.warn(`Not installed: ${m.name}, for ${m.for}`);
       if (config.singleUser) console.log('Single-user mode: no sign-in. Keep the server on 127.0.0.1.');
       let stopping = false;
       for (const sig of ['SIGINT', 'SIGTERM'] as const) {

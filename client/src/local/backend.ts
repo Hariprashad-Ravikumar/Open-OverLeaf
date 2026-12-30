@@ -2,7 +2,7 @@ import { gunzipSync, strToU8, unzipSync, zipSync } from 'fflate';
 import * as Y from 'yjs';
 import { parseBib, tidy } from '../../../shared/bibtex';
 import { HttpError } from '../../../shared/errors';
-import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
+import { lacksReferences, markLoads, noReferences, parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
@@ -904,17 +904,15 @@ export class Backend {
   }
 
   private toBuild(p: Open, b: Built, started: number, last: Build | null, files?: Files): Build {
-    const entries = parseTexLog(b.log, '/work');
+    let entries = markLoads(parseTexLog(b.log, '/work'), (f) => this.text(p, f));
     if (b.blg) entries.push(...parseBibLog(b.blg, 'bibtex'));
-    if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')) && !b.blg)
-      entries.push({
-        severity: 'warning',
-        message: 'The bibliography needs Biber, which does not run in the browser.',
-        file: p.meta.main,
-        line: null,
-        context: '',
-        hint: 'Load biblatex as \\usepackage[backend=bibtex]{biblatex} to use BibTeX here.',
-      });
+    if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')) && !b.blg && lacksReferences(b.log))
+      entries = noReferences(
+        entries,
+        p.meta.main,
+        'The list of references needs Biber, which does not run in the browser.',
+        'Load biblatex as \\usepackage[backend=bibtex]{biblatex} to use BibTeX here.',
+      );
     const failed = entries.some((e) => e.severity === 'error');
     if (!b.pdf && !entries.length)
       entries.push({

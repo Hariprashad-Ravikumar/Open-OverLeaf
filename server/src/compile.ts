@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { numbersMoved, parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
+import { lacksReferences, markLoads, noReferences, numbersMoved, parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
 import { joinAux } from '../../shared/outline.js';
 import { chapterOf, NO_PICTURES } from '../../shared/project.js';
 import { rmrf, walk, writeFileAtomic } from './fsutil.js';
@@ -58,8 +58,28 @@ export function outputBase(mainFile: string): string {
   return path.basename(mainFile).replace(/\.(tex|ltx)$/i, '');
 }
 
+/** Whether a program can be started by its name. */
+export const installed = (cmd: string) =>
+  (process.env.PATH ?? '').split(path.delimiter).some((dir) => ['', '.exe', '.bat', '.cmd'].some((ext) => dir && fs.existsSync(path.join(dir, cmd + ext))));
+
+/** Programs that a compile can do without until a paper needs them. */
+const HELPERS = {
+  biber: 'the list of references of papers that use biblatex',
+  bibtex: 'the list of references of papers that use BibTeX',
+  makeindex: 'indexes, glossaries and lists of symbols',
+  latexdiff: 'the PDF with marked changes between two versions',
+  pandoc: 'opening and saving Word files',
+  pdftotext: 'exact marks in the PDF with the comments, and the check of fonts and pictures',
+};
+
 /** Finds the TeX tools once, so the UI can say what is missing. */
-export async function detectTex(): Promise<{ latexmk: boolean; synctex: boolean; engines: Record<Engine, boolean>; version: string | null }> {
+export async function detectTex(): Promise<{
+  latexmk: boolean;
+  synctex: boolean;
+  engines: Record<Engine, boolean>;
+  version: string | null;
+  missing: { name: string; for: string }[];
+}> {
   const has = (cmd: string, args: string[] = ['--version']) =>
     new Promise<string | null>((resolve) => {
       const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -80,6 +100,7 @@ export async function detectTex(): Promise<{ latexmk: boolean; synctex: boolean;
     synctex: synctex !== null,
     engines: { pdflatex: !!pdflatex, xelatex: !!xelatex, lualatex: !!lualatex },
     version: pdflatex?.split('\n')[0] ?? null,
+    missing: Object.entries(HELPERS).flatMap(([name, what]) => (installed(name) ? [] : [{ name, for: what }])),
   };
 }
 
@@ -419,11 +440,22 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   }
 
   const log = readLog(outDir, base);
-  const entries = parseTexLog(log, opts.projectDir);
+  let entries = markLoads(parseTexLog(log, opts.projectDir), reader(opts.projectDir));
   const blg = path.join(only ? opts.buildDir : outDir, `${base}.blg`);
   if (fs.existsSync(blg)) {
     const text = fs.readFileSync(blg, 'utf8');
     entries.push(...parseBibLog(text, /biber/i.test(text.slice(0, 200)) ? 'biber' : 'bibtex'));
+  }
+  if (lacksReferences(log)) {
+    const biber = fs.existsSync(path.join(outDir, `${base}.bcf`));
+    const program = biber ? 'Biber' : /^\\bibdata\{/m.test(auxOf(outDir, base)) ? 'BibTeX' : null;
+    if (program && !installed(program.toLowerCase()))
+      entries = noReferences(
+        entries,
+        opts.mainFile,
+        `${program} is not installed on this server, so the list of references is missing.`,
+        `Ask whoever runs the server to install ${program.toLowerCase()}.${biber ? ' Until then, \\usepackage[backend=bibtex]{biblatex} makes the list with BibTeX.' : ''}`,
+      );
   }
   if (/Could not start latexmk/.test(output)) {
     entries.unshift({

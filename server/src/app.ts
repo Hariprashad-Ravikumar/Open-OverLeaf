@@ -127,7 +127,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       allowSignup: auth.signupAllowed(),
       guests: auth.guestsAllowed(),
       signedIn: !!req.user,
-      tex: { ...(await tex()), latexdiff: hasLatexdiff(), pandoc: hasPandoc() },
+      tex: { ...(await tex()), latexdiff: hasLatexdiff(), pandoc: hasPandoc(), ...(!req.user && { missing: undefined }) },
       sandboxed: core.sandboxed,
     })),
   );

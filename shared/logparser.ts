@@ -4,6 +4,7 @@
  * log far easier to read than the default 79-column wrapped output.
  */
 
+import { mask } from './latex.js';
 import { cause } from './moving.js';
 
 export type Severity = 'error' | 'warning' | 'typesetting';
@@ -210,6 +211,35 @@ function dedupe(entries: LogEntry[]): LogEntry[] {
     seen.add(k);
     return true;
   });
+}
+
+/** Marks the line that loads a package or a class that is not there. TeX says so only when it has read on. */
+export function markLoads(entries: LogEntry[], read: (file: string) => string | null): LogEntry[] {
+  return entries.map((e) => {
+    const name = e.severity === 'error' && e.file ? /File [`']([^']+)\.(?:sty|cls)' not found/.exec(e.message)?.[1] : undefined;
+    const text = name && mask(read(e.file!) ?? '');
+    if (!text) return e;
+    const lines = [...text.matchAll(/\\(?:usepackage|RequirePackage|documentclass|LoadClass)(?:WithOptions)?\s*(?:\[[^\]]*\]\s*)?\{([^}]*)\}/g)].flatMap(
+      (m) => {
+        let at = m.index + m[0].lastIndexOf('{') + 1;
+        return m[1].split(',').flatMap((part) => {
+          const start = at + part.search(/\S|$/);
+          at += part.length + 1;
+          return part.trim() === name ? [text.slice(0, start).split('\n').length] : [];
+        });
+      },
+    );
+    const line = lines.findLast((l) => e.line === null || l <= e.line) ?? lines[0];
+    return line ? { ...e, line } : e;
+  });
+}
+
+const UNRESOLVED = /\bcitation .*undefined|undefined (references|citations)|empty bibliography|\(re\)run (biber|bibtex)/i;
+/** Whether the list of references is missing, or some of what the text cites. */
+export const lacksReferences = (log: string) => /Citation .*undefined|undefined citations|Empty bibliography/i.test(log);
+/** One error in the place of a warning for each citation, when the program that makes the list of references is not there. */
+export function noReferences(entries: LogEntry[], file: string, message: string, hint: string): LogEntry[] {
+  return [{ severity: 'error', message, file, line: null, context: '', hint }, ...entries.filter((e) => e.severity === 'error' || !UNRESOLVED.test(e.message))];
 }
 
 /** Whether another run would print other numbers. Packages also ask for one because of contents and bookmarks. */
