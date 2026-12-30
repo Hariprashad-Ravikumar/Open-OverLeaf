@@ -25,6 +25,7 @@ export function fakeWorker() {
       desk.hear(structuredClone(m));
     },
     terminate: () => void (over = true),
+    over: () => over,
   };
   const desk = new Desk(linter, (m) => setImmediate(() => !over && worker.onmessage?.({ data: structuredClone(m) })), rest);
   return worker;

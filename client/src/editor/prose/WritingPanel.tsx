@@ -31,6 +31,8 @@ function rowsOf(marks: ListedMark[], paper: boolean): Row[] {
   }
   return [...rows.values()];
 }
+/** The last words before a mark, so that the mark itself stands in the first line. */
+const shorter = (s: string) => (s.length > 24 ? `… ${s.slice(-24).replace(/^\S*\s+/, '')}` : s);
 const places = (n: number) => `${n} ${n === 1 ? 'place' : 'places'}`;
 
 /** Everything that the writing checker found, in the left column. */
@@ -184,7 +186,7 @@ function RowView({ row, paper, prose, ed }: { row: Row; paper: boolean; prose: P
     <div className="writing-row">
       <button className="writing-go" onClick={() => prose.go(m)}>
         <span className="writing-words">
-          {m.before && `${m.before.length > 24 ? `…${m.before.slice(-24)}` : m.before}`}
+          {shorter(m.before)}
           <mark>{m.said}</mark>
           {m.after}
         </span>

@@ -142,9 +142,12 @@ export function proseMarks(host: () => ProseHost | null, path: string): Extensio
         this.later(0);
       }
       update(u: ViewUpdate) {
-        const line = u.state.doc.lineAt(u.state.selection.main.head).number;
+        const { head } = u.state.selection.main;
+        const line = u.state.doc.lineAt(head).number;
         if (u.docChanged) {
-          this.typing = true;
+          let typed = false;
+          u.changes.iterChangedRanges((_a, _b, from, to) => void (typed ||= from <= head && head <= to));
+          this.typing = typed || (this.typing && line === this.line);
           this.all = null;
           this.drawn = null;
           this.later(WAIT);
