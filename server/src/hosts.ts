@@ -238,7 +238,7 @@ export class GitHosts {
           headers: { Accept: 'application/json', ...sign(token), ...(body ? { 'Content-Type': 'application/json' } : {}) },
           ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
           // An answer that sends us on gets no token.
-          follow: false,
+          stay: true,
           allowPrivate: mayBePrivate(this.config, hostname.replace(/^\[|\]$/g, ''), port || '443'),
           timeoutMs: 20_000,
         });

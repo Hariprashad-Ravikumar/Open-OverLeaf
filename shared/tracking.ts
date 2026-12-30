@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { takeOut } from './textdiff.js';
 
 /**
  * Tracked changes on a shared document.
@@ -78,15 +79,58 @@ export function hasInsertions(doc: Y.Doc): boolean {
   return readRuns(doc).some((r) => r.ins);
 }
 
+interface Struck {
+  id: string;
+  index: number;
+  del: Deletion;
+}
+
 /** Suggested deletions with their current place in the text, in reading order. */
-export function readDeletions(doc: Y.Doc): { id: string; index: number; del: Deletion }[] {
-  const out: { id: string; index: number; del: Deletion }[] = [];
-  const place = deletionMap(doc).size > 3 ? placer(doc) : (pos: unknown) => placeOf(doc, pos);
+export function readDeletions(doc: Y.Doc): Struck[] {
+  const out: (Struck & { rank: number })[] = [];
+  const place = deletionMap(doc).size > 1 ? placer(doc) : (pos: unknown) => ({ index: placeOf(doc, pos), rank: 0 });
   deletionMap(doc).forEach((del, id) => {
     if (!del || !Array.isArray(del.runs)) return;
-    out.push({ id, index: place(del.pos), del });
+    out.push({ id, del, ...place(del.pos) });
   });
-  return out.sort((a, b) => a.index - b.index || (a.id < b.id ? -1 : 1));
+  return out.sort((a, b) => a.index - b.index || a.rank - b.rank || (a.id < b.id ? -1 : 1)).map(({ id, index, del }) => ({ id, index, del }));
+}
+
+/**
+ * Which deletion sits inside which. Each has one place at most: where two hold the same one, the inner of the two counts,
+ * and of deletions that hold each other, as edits made at the same time can leave them, the first in reading order is the outer one.
+ */
+function nesting(all: Struck[]): { roots: Struck[]; parent: (id: string) => Struck | undefined; inside: (d: Struck) => [Struck, number][] } {
+  const byId = new Map(all.map((d) => [d.id, d]));
+  const holders = new Map<string, string[]>();
+  for (const d of all) for (const [id] of d.del.inner ?? []) if (id !== d.id && byId.has(id)) holders.set(id, [...(holders.get(id) ?? []), d.id]);
+  const above = (id: string) => {
+    const seen = new Set<string>();
+    const todo = [id];
+    while (todo.length) for (const h of holders.get(todo.pop()!) ?? []) if (!seen.has(h)) todo.push((seen.add(h), h));
+    return seen;
+  };
+  const parent = new Map<string, string>();
+  const within = (id: string | undefined, outer: string): boolean => id !== undefined && (id === outer || within(parent.get(id), outer));
+  for (const { id } of all.toReversed()) {
+    const list = [...new Set(holders.get(id))];
+    if (list.length > 1) {
+      const over = new Map(list.map((h) => [h, above(h)]));
+      const depth = (h: string) => list.filter((o) => over.get(h)!.has(o)).length;
+      list.sort((a, b) => depth(b) - depth(a));
+    }
+    const h = list.find((x) => !within(x, id));
+    if (h !== undefined) parent.set(id, h);
+  }
+  return {
+    roots: all.filter((d) => !parent.has(d.id)),
+    parent: (id) => byId.get(parent.get(id) ?? ''),
+    inside: (d) => {
+      const seen = new Set<string>();
+      const list = (d.del.inner ?? []).filter(([id]) => parent.get(id) === d.id && !seen.has(id) && seen.add(id));
+      return list.map(([id, off]): [Struck, number] => [byId.get(id)!, off]).sort((a, b) => a[1] - b[1]);
+    },
+  };
 }
 
 /** Where a position that follows the text is now. */
@@ -99,26 +143,35 @@ export function placeOf(doc: Y.Doc, pos: unknown): number {
   }
 }
 
-/** The same for many positions, with a single walk through the text. Good until the text changes. */
-function placer(doc: Y.Doc): (pos: unknown) => number {
-  const starts = new Map<Y.Item, number>();
-  let at = 0;
+/**
+ * The same for many positions, with a single walk through the text. Good until the text changes.
+ * `rank` counts the letters that are gone too, so it tells the order of what stands at one place.
+ */
+function placer(doc: Y.Doc): (pos: unknown) => { index: number; rank: number } {
+  const starts = new Map<Y.Item, { at: number; rank: number }>();
+  let [at, rank] = [0, 0];
   for (let item = content(doc)._start; item; item = item.right) {
-    starts.set(item, at);
+    starts.set(item, { at, rank });
     if (!item.deleted && item.countable) at += item.length;
+    rank += item.length;
   }
   return (pos) => {
     let id = (pos as { item?: { client: number; clock: number } } | null)?.item;
-    if (!id || Y.getState(doc.store, id.client) <= id.clock) return placeOf(doc, pos);
+    const far = () => ({ index: placeOf(doc, pos), rank: 0 });
+    if (!id || Y.getState(doc.store, id.client) <= id.clock) return far();
     for (;;) {
       const item: Y.Item | Y.GC = Y.getItem(doc.store, Y.createID(id.client, id.clock));
       const start = item instanceof Y.Item ? starts.get(item) : undefined;
-      if (start === undefined) return placeOf(doc, pos);
+      if (start === undefined) return far();
       const off: number = id.clock - item.id.clock;
       // Words that an undo brought back are other letters, and the old ones say which.
       const again = (item as Y.Item).redone;
-      if (again) id = { client: again.client, clock: again.clock + off };
-      else return Math.min(at, start + (item.deleted || !(item as Y.Item).countable ? 0 : off + ((pos as { assoc?: number }).assoc! < 0 ? 1 : 0)));
+      if (again) {
+        id = { client: again.client, clock: again.clock + off };
+        continue;
+      }
+      const past = off + ((pos as { assoc?: number }).assoc! < 0 ? 1 : 0);
+      return { index: Math.min(at, start.at + (item.deleted || !(item as Y.Item).countable ? 0 : past)), rank: start.rank + past };
     }
   };
 }
@@ -148,6 +201,22 @@ export function pinner(doc: Y.Doc): (index: number, assoc: number) => Y.Relative
 
 /** Sticks to the character on the left, so a replacement typed here lands after the struck text. */
 const anchorAt = (doc: Y.Doc, index: number) => Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(content(doc), index, -1));
+
+const joinRuns = (runs: Run[]) => runs.map((r) => r.s).join('');
+const lengthOf = (runs: Run[]) => runs.reduce((n, r) => n + r.s.length, 0);
+
+/** Sticks to what is right before the character at `index`, also when that is gone. An undo can bring it back. */
+function anchorBehind(doc: Y.Doc, index: number) {
+  let at = 0;
+  let last: { client: number; clock: number } | null = null;
+  for (let item = content(doc)._start; item; item = item.right) {
+    if (!item.deleted && !item.countable) continue;
+    const take = item.deleted ? item.length : Math.min(item.length, index - at);
+    if (take) last = { client: item.id.client, clock: item.id.clock + take - 1 };
+    if (!item.deleted && (at += item.length) > index) break;
+  }
+  return last ? { tname: 'content', item: last, assoc: -1 } : anchorAt(doc, index);
+}
 
 function sliceRuns(runs: Run[], from: number, to: number): Run[] {
   const out: Run[] = [];
@@ -181,13 +250,19 @@ const markAt = (runs: Run[], index: number) => (index < 0 ? undefined : sliceRun
 /** Inserts text with exactly the given mark. Without attributes Yjs would copy the neighbour's. */
 const put = (text: Y.Text, index: number, s: string, ins?: Mark) => text.insert(index, s, ins ? { ins } : {});
 
+/** Text with a mark of its own. The mark is set in a second step so that its end belongs to it, and not to a suggestion next to it that an undo can take away. */
+function putNew(text: Y.Text, index: number, s: string, ins: Mark) {
+  text.insert(index, s, {});
+  text.format(index, s.length, { ins });
+}
+
 /** Applies plain edits. Typing inside someone's insertion stays part of that insertion. */
 export function applyPlain(doc: Y.Doc, edits: Edit[], marked: boolean): void {
   const text = content(doc);
   const mark = marked ? markFinder(readRuns(doc)) : null;
   // From the end, so that places further up stay where they are.
   for (const e of edits.toReversed()) {
-    if (e.to > e.from) text.delete(e.from, e.to - e.from);
+    if (e.to > e.from) takeOut(text, e.from, e.to - e.from);
     if (!e.insert) continue;
     const left = mark?.(e.from - 1);
     put(text, e.from, e.insert, left && left.id === mark?.(e.to)?.id ? left : undefined);
@@ -253,10 +328,10 @@ function applyTrackedMany(doc: Y.Doc, edits: Edit[], user: TrackedUser, now: num
       }
       continue;
     }
-    text.delete(e.from, e.to - e.from);
+    takeOut(text, e.from, e.to - e.from);
     const id = newMarkId();
     map.set(id, { id, u: user.id, n: user.name, t: now, pos: anchorAt(doc, e.from), runs: [{ s: plain.slice(e.from, e.to) }] });
-    if (e.insert) put(text, e.from, e.insert, { id: newMarkId(), u: user.id, n: user.name, t: now });
+    if (e.insert) putNew(text, e.from, e.insert, { id: newMarkId(), u: user.id, n: user.name, t: now });
   }
 }
 
@@ -266,42 +341,52 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
   const text = content(doc);
   const map = deletionMap(doc);
   for (const { from, to, insert } of edits) {
+    let struck: Deletion | null = null;
     if (to > from) {
       const runs = readRuns(doc);
       const removed = sliceRuns(runs, from, to);
       if (removed.some((r) => r.ins?.u !== user.id)) {
         // Neighbouring deletions by the same person become one, in reading order.
-        const near = readDeletions(doc).filter((d) => d.index >= from && d.index <= to);
-        // One that sits inside someone else's struck text can't be merged; it stays its own entry.
-        const nested = new Set(near.flatMap((d) => (d.del.u === user.id ? [] : (d.del.inner ?? []).map(([id]) => id))));
-        const mine = near.filter((d) => d.del.u === user.id && !nested.has(d.id));
-        const held = new Set(mine.flatMap((d) => (d.del.inner ?? []).map(([id]) => id)));
+        const all = readDeletions(doc);
+        const { roots, inside } = nesting(all);
+        const mine: string[] = [];
         const kept: Run[] = [];
         const inner: [string, number][] = [];
-        const size = () => kept.reduce((n, r) => n + r.s.length, 0);
+        const size = () => lengthOf(kept);
         let i = from;
         const takeUpTo = (end: number) => {
           // Someone's own suggested text just goes away.
           for (const r of sliceRuns(runs, i, end)) if (r.ins?.u !== user.id) push(kept, r.s, r.ins);
           i = Math.max(i, end);
         };
-        // At one position the person's own struck text comes first, then what others struck later.
-        for (const d of [...near].sort((a, b) => a.index - b.index || Number(b.del.u === user.id) - Number(a.del.u === user.id))) {
-          if (nested.has(d.id)) continue;
+        const take = (d: Struck) => {
+          // One that sits inside someone else's struck text can't be merged; it stays its own entry.
+          if (d.del.u !== user.id) return void inner.push([d.id, size()]);
+          mine.push(d.id);
+          let done = 0;
+          for (const [other, off] of inside(d)) {
+            for (const r of sliceRuns(d.del.runs, done, off)) push(kept, r.s, r.ins);
+            done = Math.max(done, off);
+            take(other);
+          }
+          for (const r of sliceRuns(d.del.runs, done, Infinity)) push(kept, r.s, r.ins);
+        };
+        for (const d of roots) {
+          if (d.index < from || d.index > to) continue;
           takeUpTo(d.index);
-          if (d.del.u === user.id) {
-            const start = size();
-            for (const [id, off] of d.del.inner ?? []) inner.push([id, start + off]);
-            for (const r of d.del.runs) push(kept, r.s, r.ins);
-          } else if (!held.has(d.id)) inner.push([d.id, size()]);
+          take(d);
         }
         takeUpTo(to);
-        text.delete(from, to - from);
-        const id = mine[0]?.id ?? newMarkId();
-        for (const d of mine.slice(1)) map.delete(d.id);
-        map.set(id, { id, u: user.id, n: user.name, t: now, pos: anchorAt(doc, from), runs: kept, ...(inner.length ? { inner } : {}) });
+        // Beside words that someone else struck, it keeps its side of them when they come back.
+        const beside = roots.some((d) => d.index === from && d.del.u !== user.id);
+        const pos = beside ? anchorBehind(doc, from) : anchorAt(doc, from);
+        takeOut(text, from, to - from);
+        const id = mine[0] ?? newMarkId();
+        for (const other of mine.slice(1)) map.delete(other);
+        struck = { id, u: user.id, n: user.name, t: now, pos, runs: kept, ...(inner.length ? { inner } : {}) };
+        map.set(id, struck);
       } else {
-        text.delete(from, to - from);
+        takeOut(text, from, to - from);
       }
     }
     if (insert) {
@@ -309,12 +394,13 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
       const left = markAt(runs, from - 1);
       const right = markAt(runs, from);
       const own = left?.u === user.id ? left : right?.u === user.id ? right : null;
-      put(text, from, insert, own ?? { id: newMarkId(), u: user.id, n: user.name, t: now });
+      if (own) put(text, from, insert, own);
+      else putNew(text, from, insert, { id: newMarkId(), u: user.id, n: user.name, t: now });
+      // The new words belong behind the struck ones.
+      if (struck && placeOf(doc, struck.pos) !== from) map.set(struck.id, { ...struck, pos: anchorAt(doc, from) });
     }
   }
 }
-
-const joinRuns = (runs: Run[]) => runs.map((r) => r.s).join('');
 
 /** Every suggestion in reading order. A deletion with the same person's text right after it reads as one replacement. */
 export function listChanges(doc: Y.Doc): Change[] {
@@ -368,7 +454,7 @@ export function evenLines(doc: Y.Doc, origin: unknown): void {
     // From the end, so that places further up stay where they are.
     for (let i = s.lastIndexOf('\r'); i >= 0; i = i ? s.lastIndexOf('\r', i - 1) : -1) {
       if (s[i + 1] !== '\n') put(text, i + 1, '\n', mark(i));
-      text.delete(i, 1);
+      takeOut(text, i, 1);
     }
     for (const [id, d] of struck) {
       const whole = joinRuns(d.runs);
@@ -400,61 +486,91 @@ export function settle(doc: Y.Doc, ids: string[] | null, accept: boolean): void 
     if (r.ins && (!want || want.has(r.ins.id))) spans.push({ from: i, to: i + r.s.length });
     i += r.s.length;
   }
-  const dels = readDeletions(doc).filter((d) => !want || want.has(d.id));
-  if (accept) {
-    for (const s of spans) text.format(s.from, s.to - s.from, { ins: null });
-    for (const d of dels) map.delete(d.id);
-    return;
-  }
-  for (const s of spans.reverse()) text.delete(s.from, s.to - s.from);
-  const todo = new Set(dels.map((d) => d.id));
-  while (todo.size) {
-    const left = readDeletions(doc).filter((d) => todo.has(d.id));
-    // A deletion made around another one goes back first, so the inner one finds its place again.
-    const inside = new Set(left.flatMap((d) => (d.del.inner ?? []).map(([id]) => id)));
-    const d = left.find((x) => !inside.has(x.id)) ?? left[0];
+  if (accept) for (const s of spans) text.format(s.from, s.to - s.from, { ins: null });
+  else for (const s of spans.reverse()) takeOut(text, s.from, s.to - s.from);
+  if (accept && !want) return [...map.keys()].forEach((id) => map.delete(id));
+  const todo = new Set([...map.keys()].filter((id) => !want || want.has(id)));
+  for (;;) {
+    const all = readDeletions(doc);
+    const { roots, parent, inside } = nesting(all);
+    const waits = (d: Struck | undefined): boolean => !!d && (todo.has(d.id) || waits(parent(d.id)));
+    // A deletion made around another one goes first, so the inner one finds its place again. What stands last goes first too.
+    const d = all.findLast((x) => todo.has(x.id) && !waits(parent(x.id)));
     if (!d) break;
     todo.delete(d.id);
     map.delete(d.id);
-    // Still struck by someone else around it: the text goes back into their deletion, in its place.
-    const outer = readDeletions(doc).find((x) => x.del.inner?.some(([id]) => id === d.id));
+    // Rejecting both the deletion and the insertion it removed leaves nothing to put back.
+    const back = (runs: Run[]) => (accept ? [] : runs.filter((r) => !(r.ins && (!want || want.has(r.ins.id)))));
+    const kept = back(d.del.runs);
+    const held = inside(d).map(([x, off]): [Struck, number] => [x, lengthOf(back(sliceRuns(d.del.runs, 0, off)))]);
+    // At the edge of what someone else struck it stands next to that, and their deletion moves to its own side.
+    let [left, right]: Struck[][] = [[], []];
+    let [at, outer] = [d, parent(d.id)];
+    const freed = new Set([d.id]);
+    for (; outer; at = outer, outer = parent(outer.id)) {
+      const list = inside(outer);
+      const k = list.findIndex(([x]) => x === at);
+      const first = list[k][1] <= 0;
+      if (!first && list[k][1] < lengthOf(outer.del.runs)) break;
+      const out = (first ? list.slice(0, k) : list.slice(k + 1)).map(([x]) => x);
+      if (first)
+        [left, right] = [
+          [...out, ...left],
+          [...right, outer],
+        ];
+      else
+        [left, right] = [
+          [outer, ...left],
+          [...right, ...out],
+        ];
+      for (const x of [...out, at]) freed.add(x.id);
+      map.set(outer.id, { ...outer.del, inner: (outer.del.inner ?? []).filter(([id]) => !freed.has(id)) });
+    }
+    // Struck by someone else around it too: the text goes back into their deletion, in its place.
     if (outer) {
-      const spot = outer.del.inner!.find(([id]) => id === d.id)![1];
-      const back = d.del.runs.filter((r) => !(r.ins && (!want || want.has(r.ins.id))));
-      const size = joinRuns(back).length;
+      const spot = outer.del.inner!.find(([id]) => id === at.id)![1];
       const joined: Run[] = [];
-      for (const r of [...sliceRuns(outer.del.runs, 0, spot), ...back, ...sliceRuns(outer.del.runs, spot, Infinity)]) push(joined, r.s, r.ins);
+      for (const r of [...sliceRuns(outer.del.runs, 0, spot), ...kept, ...sliceRuns(outer.del.runs, spot, Infinity)]) push(joined, r.s, r.ins);
+      const row: [string, number][] = [
+        ...left.map((x): [string, number] => [x.id, spot]),
+        ...held.map(([x, o]): [string, number] => [x.id, spot + o]),
+        ...right.map((x): [string, number] => [x.id, spot + lengthOf(kept)]),
+      ];
       const inner: [string, number][] = [];
       let passed = false;
       for (const [id, off] of outer.del.inner!) {
-        if (id === d.id) {
+        if (id !== at.id) inner.push([id, passed ? off + lengthOf(kept) : off]);
+        else if (!passed) {
+          inner.push(...row);
           passed = true;
-          for (const [i2, o2] of d.del.inner ?? []) inner.push([i2, spot + Math.min(o2, size)]);
-        } else inner.push([id, passed ? off + size : off]);
+        }
       }
       map.set(outer.id, { ...outer.del, runs: joined, inner });
       continue;
     }
-    let at = d.index;
-    let offset = 0;
-    const moved: { offset: number; at: number }[] = [];
-    for (const r of d.del.runs) {
-      moved.push({ offset, at });
-      offset += r.s.length;
-      // Rejecting both the deletion and the insertion it removed leaves nothing to put back.
-      if (r.ins && (!want || want.has(r.ins.id))) continue;
-      put(text, at, r.s, r.ins);
-      at += r.s.length;
-      moved[moved.length - 1].at = at - r.s.length;
+    const start = at.index;
+    let end = start;
+    for (const r of kept) {
+      put(text, end, r.s, r.ins);
+      end += r.s.length;
     }
-    moved.push({ offset, at });
-    for (const [id, off] of d.del.inner ?? []) {
-      const other = map.get(id);
-      if (!other) continue;
-      const k = moved.findLastIndex((m) => m.offset <= off);
-      const target = Math.min(moved[k].at + (off - moved[k].offset), moved[k + 1]?.at ?? at);
-      if (placeOf(doc, other.pos) !== target) map.set(id, { ...other, pos: anchorAt(doc, target) });
-    }
+    // What was struck at the same place keeps its side of the text that is back.
+    const here = roots.filter((x) => x.index === start);
+    const k = here.indexOf(at);
+    const rows = new Map<number, Struck[]>();
+    const stand = (x: Struck, index: number) => rows.set(index, [...(rows.get(index) ?? []), x]);
+    for (const x of [...here.slice(0, k), ...left]) stand(x, start);
+    for (const [x, off] of held) stand(x, start + off);
+    for (const x of [...right, ...here.slice(k + 1)]) stand(x, end);
+    const pin = (x: Struck, pos: unknown, before?: Struck) => {
+      const now = map.get(x.id)!;
+      // Two at one letter keep their order: the second holds the first, as if it had been struck after it.
+      const inner = [...(before ? [[before.id, 0] as [string, number]] : []), ...(now.inner ?? []).filter(([id]) => id !== before?.id)];
+      map.set(x.id, { ...now, pos, inner });
+      for (const [y] of inside(x)) if (!freed.has(y.id)) pin(y, pos);
+    };
+    for (const [index, row] of rows)
+      if (row.some((x) => !here.includes(x) || placeOf(doc, x.del.pos) !== index)) row.forEach((x, n) => pin(x, anchorAt(doc, index), row[n - 1]));
   }
 }
 
@@ -479,43 +595,35 @@ export function viewWithout(doc: Y.Doc, userId: string): string {
   if (raw.some((d) => typeof d.insert !== 'string')) return 'embedded object';
   const slice = slicer(readRuns(doc));
   const all = readDeletions(doc);
-  const out: Run[] = [];
-  let length = 0;
-  const add = (rs: Run[]) => {
+  const { roots, inside } = nesting(all);
+  // What others struck stands in the text too, with the id of the deletion, so that it shows when it was moved.
+  const out: (Run & { by?: string })[] = [];
+  const add = (rs: Run[], by?: string) => {
     for (const r of rs) {
       if (r.ins?.u === userId) continue;
-      push(out, r.s, r.ins);
-      length += r.s.length;
+      const last = out.at(-1);
+      if (last && last.by === by && last.ins?.id === r.ins?.id && last.ins?.u === r.ins?.u) last.s += r.s;
+      else out.push({ s: r.s, ins: r.ins, by });
     }
   };
-  const held = new Map<string, number>();
-  const others: [string, number, unknown][] = [];
-  const byId = new Map(all.map((d) => [d.id, d.del]));
-  // Own deletions that sit inside someone else's, which in turn sits inside an own one.
-  const nestedIn = (otherId: string) => (byId.get(otherId)?.inner ?? []).filter(([id]) => byId.get(id)?.u === userId).map(([id]) => id);
-  const nested = new Set(all.flatMap((d) => (d.del.u === userId ? (d.del.inner ?? []).flatMap(([id]) => nestedIn(id)) : [])));
-  const restore = (del: Deletion) => {
+  const restore = (d: Struck) => {
+    const by = d.del.u === userId ? undefined : d.id;
     let done = 0;
-    for (const [id, off] of del.inner ?? []) {
-      add(sliceRuns(del.runs, done, off));
-      done = off;
-      held.set(id, length);
-      for (const k of nestedIn(id)) restore(byId.get(k)!);
+    for (const [other, off] of inside(d)) {
+      add(sliceRuns(d.del.runs, done, off), by);
+      done = Math.max(done, off);
+      restore(other);
     }
-    add(sliceRuns(del.runs, done, Infinity));
+    add(sliceRuns(d.del.runs, done, Infinity), by);
   };
   let i = 0;
-  for (const d of [...all].sort((a, b) => a.index - b.index || Number(b.del.u === userId) - Number(a.del.u === userId))) {
-    if (nested.has(d.id)) continue;
+  for (const d of roots) {
     add(slice(i, d.index));
     i = d.index;
-    if (d.del.u === userId) restore(d.del);
-    else {
-      const { pos: _pos, inner: _inner, ...rest } = d.del;
-      others.push([d.id, held.get(d.id) ?? length, rest]);
-    }
+    restore(d);
   }
   add(slice(i, Infinity));
+  const others = all.filter((d) => d.del.u !== userId).map(({ id, del: { pos: _pos, inner: _inner, ...rest } }) => [id, rest] as const);
   others.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return JSON.stringify([out, others, [...doc.share.keys()].filter((k) => k !== 'content' && k !== 'deletions')]);
 }
@@ -558,26 +666,20 @@ export function wordEdits(from: string, to: string, offset = 0): Edit[] {
 
 /** The text as it would be with every suggestion rejected. `settle` gives the same, one after the other and in the document itself. */
 export function textBefore(doc: Y.Doc): string {
-  const all = readDeletions(doc);
-  const byId = new Map(all.map((d) => [d.id, d.del]));
-  const held = new Set(all.flatMap((d) => (d.del.inner ?? []).map(([id]) => id)));
+  const { roots: spots, inside } = nesting(readDeletions(doc));
   let out = '';
   const add = (runs: Run[]) => {
     for (const r of runs) if (!r.ins) out += r.s;
   };
-  const restore = (del: Deletion) => {
+  const restore = (d: Struck) => {
     let done = 0;
-    for (const [id, off] of del.inner ?? []) {
-      add(sliceRuns(del.runs, done, off));
-      done = off;
-      const other = byId.get(id);
-      byId.delete(id);
-      if (other) restore(other);
+    for (const [other, off] of inside(d)) {
+      add(sliceRuns(d.del.runs, done, off));
+      done = Math.max(done, off);
+      restore(other);
     }
-    add(sliceRuns(del.runs, done, Infinity));
+    add(sliceRuns(d.del.runs, done, Infinity));
   };
-  // At one place, what stands last in the list goes back first.
-  const spots = all.filter((d) => !held.has(d.id)).sort((a, b) => a.index - b.index || (a.id < b.id ? 1 : -1));
   let at = 0;
   let next = 0;
   for (const r of readRuns(doc)) {
@@ -585,11 +687,11 @@ export function textBefore(doc: Y.Doc): string {
     for (; next < spots.length && spots[next].index < at + r.s.length; next++) {
       if (!r.ins) out += r.s.slice(from - at, spots[next].index - at);
       from = spots[next].index;
-      restore(spots[next].del);
+      restore(spots[next]);
     }
     if (!r.ins) out += r.s.slice(from - at);
     at += r.s.length;
   }
-  for (; next < spots.length; next++) restore(spots[next].del);
+  for (; next < spots.length; next++) restore(spots[next]);
   return out;
 }

@@ -3,7 +3,7 @@ import net from 'node:net';
 import { HttpError } from '../../shared/errors.js';
 import type { Config } from './config.js';
 import { tokenAuth, type SignIn } from './git.js';
-import { isPrivateAddress } from './net.js';
+import { fetchPublic, isPrivateAddress } from './net.js';
 
 /**
  * Accepts "owner/repo", a github.com URL, an SSH URL or any other git URL, and returns
@@ -62,17 +62,12 @@ export async function remoteEnv(
   }
   const host = hostOf(url);
   if (!host) throw new HttpError(400, 'Git cannot use that address. Unlink the repository and link it again with owner/repo or a git URL.');
-  const set: [string, string][] = [
-    ['submodule.recurse', 'false'],
-    ['fetch.recurseSubmodules', 'false'],
-    ...(typeof signIn === 'string' ? tokenAuth(url, signIn) : tokenAuth(url, signIn?.token, signIn?.login)),
-  ];
+  const auth = typeof signIn === 'string' ? tokenAuth(url, signIn) : tokenAuth(url, signIn?.token, signIn?.login);
+  const set: [string, string][] = [['submodule.recurse', 'false'], ['fetch.recurseSubmodules', 'false'], ...auth];
   const known = PUBLIC.includes(host.name);
   const inside = mayBePrivate(config, host.name, host.port);
-  // Where an answer sends git on to is not checked, so git doesn't go there. A sign-in is for this address
-  // alone. Links to github.com count on being sent on when someone renames a repository, and it only sends on to itself.
-  const followed = signIn ? host.name === 'github.com' : known || config.privateUrls;
-  set.push(['http.followRedirects', followed ? 'initial' : 'false']);
+  // Where an answer sends git on to is not checked, so git doesn't go there. With a sign-in, `movedTo` finds the new address first.
+  set.push(['http.followRedirects', (known || config.privateUrls) && !auth.length ? 'initial' : 'false']);
   if (!known && !inside) {
     const found = await addresses(host.name);
     if (found.some(isPrivateAddress))
@@ -87,6 +82,27 @@ export async function remoteEnv(
     GIT_CONFIG_COUNT: String(set.length),
     ...Object.fromEntries(set.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k] as const, [`GIT_CONFIG_VALUE_${i}`, v] as const])),
   };
+}
+
+/** Where github.com keeps a repository that got another name. Null when that is not on github.com. */
+export async function movedTo(url: string, token: string, ask = fetchPublic): Promise<string | null> {
+  const here = (x: URL) => x.origin === 'https://github.com' && !x.username && !x.password;
+  if (!URL.canParse(url)) return null;
+  let at = new URL(`${url.replace(/\/$/, '')}/info/refs?service=git-upload-pack`);
+  // A private repository only says where it went to those who may read it.
+  const headers = { Authorization: `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`, 'Git-Protocol': 'version=2' };
+  for (let hops = 0; hops < 5 && here(at); hops++) {
+    const r = await ask(at.href, { headers, stay: true, timeoutMs: 15_000 }).catch(() => null);
+    if (!r) return null;
+    const next = r.status >= 300 && r.status < 400 ? r.headers.location : undefined;
+    if (!next) {
+      const now = at.href.replace(/\/info\/refs(?:\?.*)?$/, '');
+      return r.status === 200 && now !== url ? now : null;
+    }
+    if (!URL.canParse(next, at.href)) return null;
+    at = new URL(next, at);
+  }
+  return null;
 }
 
 async function addresses(name: string): Promise<string[]> {

@@ -19,9 +19,11 @@ for (const [a, p] of [
 ] as const)
   blocked.addSubnet(a, p, 'ipv4');
 for (const [a, p] of [
-  ['::', 128],
-  ['::1', 128],
+  // The first four hold an IPv4 address, which can be any.
+  ['::', 96],
   ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['2002::', 16],
   ['fc00::', 7],
   ['fe80::', 10],
   ['ff00::', 8],
@@ -44,8 +46,8 @@ export interface FetchOptions {
   timeoutMs?: number;
   method?: 'GET' | 'POST';
   body?: string;
-  /** False gives back an answer that points to another address as it is. */
-  follow?: boolean;
+  /** Give the answer that says where to go on, and don't go there. */
+  stay?: boolean;
 }
 
 export interface Fetched {
@@ -82,7 +84,8 @@ export async function fetchPublic(input: string, opts: FetchOptions = {}, hops =
   };
   const res = await new Promise<Fetched>((resolve, reject) => {
     const mod = url.protocol === 'https:' ? https : http;
-    const req = mod.request(
+    const send = (opts.method ?? 'GET') === 'GET' ? mod.get : mod.request;
+    const req = send(
       url,
       {
         method: opts.method ?? 'GET',
@@ -112,14 +115,16 @@ export async function fetchPublic(input: string, opts: FetchOptions = {}, hops =
         r.on('error', reject);
       },
     );
-    req.end(opts.body);
+    // A GET has been sent off already.
+    if (opts.method === 'POST') req.end(opts.body);
     req.on('error', (e) => reject(e.name === 'TimeoutError' || e.name === 'AbortError' ? new Error(`${host} took too long to answer`) : e));
   });
-  if (res.status >= 300 && res.status < 400 && res.headers.location && opts.follow !== false) {
+  if (!opts.stay && res.status >= 300 && res.status < 400 && res.headers.location) {
     if (hops >= 6) throw new Error('That address redirects too many times');
     const next = new URL(res.headers.location, url);
-    // Keys are for the host they were meant for.
-    const headers = next.host === url.host ? opts.headers : opts.headers?.Accept ? { Accept: opts.headers.Accept } : undefined;
+    // Keys are for the host they were meant for, and never go on without TLS.
+    const same = next.host === url.host && !(url.protocol === 'https:' && next.protocol === 'http:');
+    const headers = same ? opts.headers : opts.headers?.Accept ? { Accept: opts.headers.Accept } : undefined;
     return fetchPublic(next.href, { ...opts, headers }, hops + 1);
   }
   return res;

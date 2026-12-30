@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { applyTextDiff } from '../../shared/textdiff.js';
+import { applyTextDiff, takeOut } from '../../shared/textdiff.js';
 import { applyTracked, wordEdits, type TrackedUser } from '../../shared/tracking.js';
 import { ApiError, isOffline } from './api.js';
 import type { DocLink } from './live.js';
@@ -534,7 +534,7 @@ function dropOthers(doc: Y.Doc, known: Uint8Array, own: Set<number>) {
     if (!own.has(client) && old < item.length) spans.push([at + old, item.length - old]);
     at += item.length;
   }
-  for (const [from, size] of spans.reverse()) textOf(doc).delete(from, size);
+  for (const [from, size] of spans.reverse()) takeOut(textOf(doc), from, size);
 }
 
 /** Two tabs that find the same text must not both put it in. */

@@ -93,6 +93,19 @@ test('who decided is still known when others type in the same moment', async () 
   assert.deepEqual(say, { 'two ': 'rejected by ADA', 'Very soon ': 'accepted by ADA', 'About ': 'rejected by bob' });
 });
 
+test('words typed between struck ones and new ones make two suggestions, and each decision is told', async () => {
+  const { id, a, z, zoe } = await open('One two three.');
+  z.doc.transact(() => applyTracked(z.doc, [{ from: 4, to: 8, insert: 'five ' }], zoe));
+  await waitFor(() => listChanges(a.doc).length === 1);
+  // The server has looked at the list by then.
+  await waitFor(async () => (await ada.call('GET', `/api/projects/${id}/changes`))[0]?.count === 1);
+  a.text.insert(4, 'or ', {});
+  await waitFor(() => z.text.toString() === 'One or five three.');
+  const put = listChanges(a.doc).find((c) => c.inserted)!;
+  a.doc.transact(() => settle(a.doc, put.ids, false));
+  await waitFor(async () => (await people.zoe.call('GET', `/api/projects/${id}/outcome`)).suggestions.rejected === 1);
+});
+
 test('a suggestion that is decided at once is told to its author as well', async () => {
   const { id, a, z, zoe } = await open('One two three.');
   z.doc.transact(() => applyTracked(z.doc, [{ from: 4, to: 8, insert: '' }], zoe));

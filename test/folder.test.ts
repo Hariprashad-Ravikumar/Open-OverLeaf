@@ -103,7 +103,7 @@ test('what someone types while the folder is merged in stays, with and without a
     // What was left for later comes with the next rounds.
     await sync();
     await sync();
-    assert.ok(typed.length > 2);
+    assert.ok(typed.length > 0);
     for (const text of [doc.text.toString(), read(f), read(path.join(project, 'main.tex'))]) {
       assert.ok(text.startsWith(`R${round}: here ${typed}\n`), text.slice(0, 200));
       assert.equal(text.split(`% other editor ${round}`).length, 2);

@@ -290,7 +290,8 @@ test('with a sign-in, git stays at the address', async () => {
   const mine = { login: 'ada', token: 'x' };
   assert.deepEqual(await Promise.all([follows('https://gitlab.com/a/b', null), follows('https://gitlab.com/a/b', mine)]), [true, false]);
   assert.deepEqual(await Promise.all([follows('https://git.example.org/a/b', null), follows('https://git.example.org/a/b', mine)]), [true, false]);
-  assert.equal(await follows('https://github.com/a/b', mine), true);
+  // A new name on github.com is looked up first, and git is then given the new address.
+  assert.equal(await follows('https://github.com/a/b', mine), false);
 });
 
 test('what is no git host is refused with a reason', async () => {

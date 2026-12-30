@@ -17,6 +17,8 @@ export interface Typed {
 const BROKEN =
   'A bracket or a $ sign that belongs to LaTeX is gone from these words, and the paper would not compile without it. Put it back, or leave a comment instead.';
 
+const HALVED = 'A LaTeX command is cut in two in these words, and the paper would not compile. Put its two halves together again, or leave a comment instead.';
+
 /** What a sign means where it stands. The words after \url show every sign, and those after \ref are only a name. */
 type Where = 'text' | 'math' | 'url' | 'name' | 'verbatim';
 /** A command, a sign or a letter. Comments and \verb|...| are one piece. */
@@ -162,6 +164,10 @@ const SIGNS: Record<string, string> = {
   '>': '\\textgreater{}',
   '|': '\\textbar{}',
 };
+const TYPED = new Map(Object.entries(SIGNS).map(([sign, tex]) => [tex, sign]));
+/** The way back, for showing people their words as they typed them. */
+export const asTyped = (tex: string) => tex.replace(/\\(?:text[a-z]+\{\}|[{}$&#_%])/g, (s) => TYPED.get(s) ?? s);
+
 /** Someone who writes 5\% knows what they do. */
 const READY = /^\\[%&#_${}]$/;
 
@@ -175,6 +181,21 @@ function shown(s: string, where: Where, columns: boolean, strict: boolean): stri
   // In a formula, x_2 and \alpha are what someone means who types them.
   if (where === 'math' && (/^[$#]+$/.test(s) || (s === '&' && !columns))) return [...s].map((c) => SIGNS[c]).join('');
   return where === 'math' && s === '\\' ? '\\backslash ' : s;
+}
+
+/** Whether something was typed into the name of a command, as in \\r5ef. */
+function halved(was: Unit[], units: Unit[], now: string): boolean {
+  const count = (list: Unit[], s: string) => list.filter((u) => u.s === s).length;
+  const names = new Set(was.map((u) => u.s).filter((s) => /^\\[A-Za-z]{2,}$/.test(s)));
+  return [...names].some((s) => {
+    if (count(units, s) >= count(was, s)) return false;
+    for (let k = 1; k < s.length; k++) {
+      // Right behind the backslash only something without a space, since \% and the like stand in many texts.
+      const between = k > 1 ? String.raw`[A-Za-z]{0,20}[^A-Za-z\\{}\n][^\\{}\n]{0,40}?` : String.raw`[A-Za-z]{0,20}[^A-Za-z\\{}\s][^\\{}\s]{0,40}?`;
+      if (new RegExp(String.raw`\\${s.slice(1, k)}${between}${s.slice(k)}(?![A-Za-z])`).test(now)) return true;
+    }
+    return false;
+  });
 }
 
 /** Turns what somebody typed over `old` into LaTeX that says the same. */
@@ -206,8 +227,8 @@ export function typedText(old: string, now: string): Typed {
     let text = '';
     units.forEach(({ s }, i) => {
       const where = reading.where[i];
-      // x_2 was in a formula, and the formula is gone.
-      const lost = kept(i) && /^[_^&]$/.test(s) && where === 'text' && before.where[from[i]] === 'math';
+      // x_2 was in a formula, or f_1 in a \ref, and that is gone.
+      const lost = kept(i) && /^[_^&]$/.test(s) && where === 'text' && ['math', 'name', 'url'].includes(before.where[from[i]]);
       if (comment(s) || (kept(i) && !lost)) return void (text += s);
       if (s === '\n' && reading.inside[i] && /\n[ \t]*$/.test(text)) return void (text += ' ');
       const next = shown(s, where, reading.columns[i], strict);
@@ -216,6 +237,7 @@ export function typedText(old: string, now: string): Typed {
     });
     return { text, signs: [...signs] };
   };
+  if (halved(was, units, now)) return { ...write((i) => from[i] >= 0, false), broken: HALVED };
   const right = (t: Typed) => !before.whole || readUnits(t.text, cut(t.text)).whole;
   const stayed = (i: number) => from[i] >= 0;
   const first = write(stayed, false);

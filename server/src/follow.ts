@@ -16,6 +16,8 @@ interface Spot {
 export class Follow {
   /** A suggestion came or went since `from`. */
   news = false;
+  /** One suggestion became two, and somebody could decide on them one by one. */
+  parted = false;
   private known = new Set<string>();
   private spots: Spot[] = [];
 
@@ -25,7 +27,7 @@ export class Follow {
 
   /** Starts again from the suggestions as they are now. */
   start(kept: Kept[]) {
-    this.news = false;
+    this.news = this.parted = false;
     this.known = new Set(kept.flatMap((k) => k.change.ids));
     this.spots = kept.map((k) => ({ kept: k, from: k.change.from, to: k.change.inserted ? k.change.to : k.change.from + k.after.length, moved: false }));
   }
@@ -61,6 +63,9 @@ export class Follow {
           // A place holds on to a letter, the one before a deletion and the first one of new words.
           const right = !!s.kept.change.inserted || !s.kept.change.from;
           if (s.to < at || (s.to === at && s.from < at)) continue;
+          // Between struck words and the ones that take their place: from here on these are two suggestions.
+          if (s.from === at && s.kept.change.inserted && s.kept.change.deleted && !(mark && s.kept.change.ids.includes(mark.id)))
+            this.news = this.parted = true;
           if (s.from > at || (s.from === at && right)) [s.from, s.to] = [s.from + size, s.to + size];
           else [s.to, s.moved] = [s.to + size, true];
         }

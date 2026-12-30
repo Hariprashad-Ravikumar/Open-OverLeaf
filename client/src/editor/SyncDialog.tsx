@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from '../router';
 import { del, get, post, timeAgo, type SyncStatus, type SyncSummary } from '../api';
 import { HostChoice, RepoList, TokenHint, useHosts } from '../components/hosts';
@@ -36,11 +36,15 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
     onStatus(s);
   };
 
+  // An answer that comes after a newer one is old news.
+  const asked = useRef(0);
   const load = async (fetch = false) => {
+    const mine = ++asked.current;
     try {
-      apply(await get<SyncStatus>(`/api/projects/${projectId}/sync${fetch ? '?fetch=1' : ''}`));
+      const s = await get<SyncStatus>(`/api/projects/${projectId}/sync${fetch ? '?fetch=1' : ''}`);
+      if (mine === asked.current) apply(s);
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === asked.current) setError((e as Error).message);
     }
   };
 
@@ -373,7 +377,7 @@ function ConflictView({
   const heading = useRef<HTMLHeadingElement>(null);
   const finish = useRef<HTMLButtonElement>(null);
   // The buttons that were here are gone, and this is what came in their place.
-  useEffect(() => heading.current?.focus(), []);
+  useLayoutEffect(() => heading.current?.focus(), []);
   useKeptFocus(list, () => finish.current, '.conflict-row', 'button');
   return (
     <div className="conflict-view" ref={list}>
