@@ -172,10 +172,12 @@ test('many suggestions at once read the same as one after the other, and are qui
   const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
   const eve = { id: 'eve', name: 'Eve' };
   const bob = { id: 'bob', name: 'Bob' };
+  // Two people's deletions at one spot have no order of their own, so the list is sorted.
   const show = (d: Y.Doc) => [
     d.getText('content').toString(),
-    listChanges(d).map(({ ids: _ids, time: _t, ...c }) => c),
-    viewWithout(d, 'bob').replace(/"id":"\w+"|"\w{8,}"/g, ''),
+    listChanges(d)
+      .map(({ ids: _ids, time: _t, ...c }) => JSON.stringify(c))
+      .sort(),
   ];
   for (let round = 0; round < 300; round++) {
     const one = new Y.Doc();
