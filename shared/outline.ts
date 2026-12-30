@@ -250,6 +250,8 @@ export function outlineOf(input: {
   /** The .aux files of the last compile in reading order, or null when there was none. */
   aux: string | null;
   page: (file: string, pos: number) => number | null;
+  /** All pages that hold something of its line, where there can be more than one. */
+  pages?: (file: string, pos: number) => number[];
 }): OutlineEntry[] {
   const { main, read } = input;
   const all: { item: Item; file: string; back: boolean }[] = [];
@@ -281,10 +283,17 @@ export function outlineOf(input: {
   }
   const counted = known.size ? null : count(all);
   let level = 1;
+  /** How far the sheets are ahead of the printed numbers. */
+  let ahead: number | null = null;
   return all.map(({ item, file }) => {
     const l = known.get(item);
     if (item.kind === 'section') level = item.level;
-    const page = input.page(file, item.pos) ?? (/^\d+$/.test(l?.folio ?? '') ? Number(l!.folio) : null);
+    const folio = /^\d+$/.test(l?.folio ?? '') ? Number(l!.folio) : null;
+    // Of two pages, the one that the printed number stands for.
+    const right = folio !== null && ahead !== null ? input.pages?.(file, item.pos).find((p) => p - folio === ahead) : undefined;
+    const found = right ?? input.page(file, item.pos);
+    if (found !== null && folio !== null) ahead = found - folio;
+    const page = found ?? (/^\d+$/.test(l?.folio ?? '') ? Number(l!.folio) : null);
     const title = item.text[0] === '\0' ? item.text.slice(1) : titleText(item.text, input.macros);
     return {
       kind: item.kind as OutlineEntry['kind'],

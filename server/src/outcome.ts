@@ -111,7 +111,7 @@ export class Outcomes {
     const threads = this.db
       .prepare(
         `SELECT r.resolved, (SELECT MAX(c.created_at) FROM comments c WHERE c.project_id = r.project_id AND c.thread_id = r.id AND c.user_id != r.user_id) AS answer
-         FROM comments r WHERE r.project_id = ? AND r.user_id = ? AND r.id = r.thread_id AND r.author IS NULL
+         FROM comments r WHERE r.project_id = ? AND r.user_id = ? AND r.id = r.thread_id AND r.author IS NULL AND r.closing IS NULL
            AND (r.resolved = 0 OR (r.resolved_by IS NOT r.user_id AND coalesce(r.resolved_at, 0) >= ?))`,
       )
       .all(projectId, userId, since ?? 0) as { resolved: number; answer: number | null }[];

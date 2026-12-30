@@ -127,7 +127,7 @@ await ada.shot('review');
 await emmy.select('Clock makers');
 await emmy.click('.format-bar button[aria-label="Comment"]');
 await emmy.fill('.note-card.new textarea', 'Which clock makers? A reference would help here.');
-await emmy.click('.note-card.new button:has-text("Add comment")');
+await emmy.click('.note-card.new button:has-text("Comment")');
 await ada.click('[data-mode=read]');
 await ada.locator('.page-notes .note-card.comment').click();
 await ada.waitForSelector('.page-mark.comment');

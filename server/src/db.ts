@@ -313,6 +313,12 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['comments', 'author', 'TEXT'],
   // What stood at its place when a comment was made on the page.
   ['comments', 'source', 'TEXT'],
+  // The point that someone chose on a figure, counted from the caption.
+  ['comments', 'spot', 'TEXT'],
+  // The last words of someone who has read the paper. They are no comment that waits for something.
+  ['comments', 'closing', 'INTEGER'],
+  // The version that someone had read.
+  ['finished', 'version', 'TEXT'],
   // When a thread was resolved, and by whom.
   ['comments', 'resolved_at', 'INTEGER'],
   ['comments', 'resolved_by', 'TEXT'],

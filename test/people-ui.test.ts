@@ -235,6 +235,14 @@ test('a guest has a page of their own, and turns into an account there', async (
   const p = open('/', guest.cookie);
   await p.until(() => p.byText('.guest-projects a', 'Shared paper'), 'the project');
   assert.ok(!p.$('.new-btn'));
+  // Six papers fill the screen, so what happened stands above them, and with each one.
+  const emmy = client(srv.base, guest.cookie);
+  const { note } = await emmy.call('POST', `/api/projects/${id}/notes`, { body: 'Is that so?' });
+  await emmy.call('POST', `/api/projects/${id}/finished`, {});
+  await ada.call('POST', `/api/projects/${id}/comments`, { threadId: note.id, body: 'It is.' });
+  const news = open('/', guest.cookie);
+  const own = await news.until(() => news.byText('.guest-projects li', /You finished on \d+ \w+ ?2 answers for you/), 'the news of the paper');
+  assert.ok(news.$('.waiting').compareDocumentPosition(own) & 4, 'the list of news comes first');
   const [username, password] = await p.until(() => p.$$('.grid2 input').length === 2 && p.$$('.grid2 input'), 'the form');
   const send = () =>
     p

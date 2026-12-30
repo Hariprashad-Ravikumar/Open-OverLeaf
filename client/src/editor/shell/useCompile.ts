@@ -28,14 +28,15 @@ export function useCompile(projectId: string, file: string | null, online = true
   const timer = useRef(0);
 
   const compile = useCallback(
-    async (byItself = false) => {
+    async (byItself = false, whole = false) => {
       if (busy.current) return;
       busy.current = true;
       changed.current = false;
       setStale(false);
       setRunning(true);
       try {
-        const { file, only, draft, stopOnError } = now.current;
+        const { file, stopOnError } = now.current;
+        const [only, draft] = whole ? [false, false] : [now.current.only, now.current.draft];
         const chapter = only && file && /\.(tex|ltx)$/i.test(file) ? file : undefined;
         const r = await post<CompileResult>(`/api/projects/${projectId}/compile`, { stopOnError, only: chapter, draft });
         setResult(r);
@@ -114,6 +115,14 @@ export function useCompile(projectId: string, file: string | null, online = true
     setRunning(false);
     if (!now.current.only && !now.current.draft) latest().catch(() => {});
   };
+  /** The pages of the whole paper, for whoever reads it: new ones, or the last ones in place of a preview of one chapter. */
+  const whole = (make: boolean) =>
+    make
+      ? compile(true, true)
+      : latest().then(
+          (there) => (there ? undefined : compile(true, true)),
+          () => {},
+        );
   const byHand = () => {
     setAsked((n) => n + 1);
     return compile();
@@ -143,6 +152,7 @@ export function useCompile(projectId: string, file: string | null, online = true
     setDraft: again<boolean>('draft', setDraft),
     asked,
     compile: byHand,
+    whole,
     stop: () => void post(`/api/projects/${projectId}/compile/stop`).catch(toastError),
     clean: async () => {
       await del(`/api/projects/${projectId}/cache`).catch(toastError);

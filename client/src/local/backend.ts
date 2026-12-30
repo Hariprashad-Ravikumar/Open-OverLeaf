@@ -20,8 +20,21 @@ import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
 import { anchorAt, readAnchor } from '../../../shared/anchor';
-import { annotatedTex, markNote, notesMarkdown, turned, type PageShape, type PageWord } from '../../../shared/notelist';
-import { kept, lineAt, notesOf, Paper, placeOld, pointed, type NotesAnswer, type Placed } from '../../../shared/notes';
+import { annotatedTex, markNote, notesMarkdown, onPages, rangeOf, turned, turnedSpot, type PageShape, type PageWord } from '../../../shared/notelist';
+import {
+  kept,
+  keptSpot,
+  lineAt,
+  newText,
+  notesOf,
+  pagesOld,
+  Paper,
+  placeOld,
+  pointed,
+  type NotesAnswer,
+  type PagesAge,
+  type Placed,
+} from '../../../shared/notes';
 import { filesInOrder, joinAux } from '../../../shared/outline';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
 import { NO_OUTCOME } from '../../../shared/outcome';
@@ -1180,6 +1193,7 @@ export class Backend {
           anchor: anchorAt(await this.doc(id, found.file), found.from, found.to),
           quote: quote || paper.place(found.file, found.from, found.to).quote,
           source: kept(paper.source(found.file, found.from, found.to)),
+          spot: keptSpot(at, paper.boxes(found.file, found.from, found.to)),
         };
         const { id: thread } = await this.comment(p, { body: json.body, ...(place ?? { quote }) }, !place);
         const notes = await this.placed(p, await this.paper(p), true);
@@ -1199,7 +1213,8 @@ export class Backend {
         if (p.links.some((l) => l.path === file)) throw new HttpError(409, COPY_NOTE);
         let at = find();
         const suggested = p.meta.trackAll || !!json.suggest;
-        const { old, text } = json as { old: string; text: string };
+        const { old } = json as { old: string };
+        const text = newText(json);
         if (text !== old) {
           if (!suggested) await this.snapshot(p, `Before a change in ${file}`);
           at = find();
@@ -1209,6 +1224,8 @@ export class Backend {
         const to = at + text.length;
         return { file, line: lineAt(this.text(p, file) ?? '', at), from: at, to, text, ...(await stand(file, at, to)), suggested };
       }
+      case 'GET /pages':
+        return this.pagesAge(p);
       // Nobody else reads a paper that stays in this browser.
       case 'GET /finished':
         return [];
@@ -1220,9 +1237,18 @@ export class Backend {
         return new FileAnswer(notesMarkdown(p.meta.name, list, paper.outline(p.meta.main)), 'text/markdown', `${safeName(p.meta.name)}-notes.md`);
       }
       case 'GET /notes.pdf':
-        return new FileAnswer(await this.notesPdf(p, paper), 'application/pdf', `${safeName(p.meta.name)}-notes.pdf`);
+        return new FileAnswer(await this.notesPdf(p, paper, rangeOf(q.get('pages'))), 'application/pdf', `${safeName(p.meta.name)}-notes.pdf`);
     }
     throw new HttpError(404, 'This part needs an Open-OverLeaf server');
+  }
+
+  /** When the pages were made, and whether the text has changed since. */
+  private pagesAge(p: Open): PagesAge {
+    const b = p.build;
+    const at = b?.pdf && b.texts ? parseInt(b.result.buildId.split('-')[0], 36) : null;
+    if (!at) return { at, old: false };
+    const files = [...p.files].map(([path, f]) => ({ path, mtime: f.mtime }));
+    return { at, old: pagesOld(b!.texts!, new Set(b!.read), (f) => this.text(p, f), files, at) };
   }
 
   /** The PDF of the paper without the suggestions that nobody decided about. */
@@ -1241,28 +1267,30 @@ export class Backend {
   }
 
   /** The finished PDF with the notes as highlights. TeX makes it, as on a server. */
-  private async notesPdf(p: Open, paper: Paper): Promise<Uint8Array> {
+  private async notesPdf(p: Open, paper: Paper, asked: { from: number; to: number } | null = null): Promise<Uint8Array> {
     const pdf = p.build?.pdf;
     if (!pdf) throw new HttpError(404, 'There is no PDF yet. Compile first.');
     const outline = paper.outline(p.meta.main);
     const placed = await this.placed(p, paper, false);
-    if (!placed.length) return pdf;
+    if (!placed.length && !asked) return pdf;
     const notes = placed.map(({ note, from, to }) => ({ note, guess: note.file && note.boxes.length ? paper.boxes(note.file, from, to, true) : [] }));
     const on = [...new Set(notes.flatMap((n) => n.note.boxes.map((b) => b.page)))];
     const seen = await this.readPages?.(pdf, on).catch(() => null);
-    const marked = notes.map(({ note, guess }) => {
+    const all = notes.map(({ note, guess }) => {
       const [boxes, near] = [note.boxes, guess].map((list) => list.map((b) => turned(b, seen?.shapes[b.page - 1])));
       const pages = new Set(boxes.map((b) => b.page));
-      return markNote(note, seen?.words.filter((w) => pages.has(w.page)) ?? [], boxes, near);
+      return markNote(note, seen?.words.filter((w) => pages.has(w.page)) ?? [], boxes, near, turnedSpot(note.spot, seen?.shapes[(note.spot?.page ?? 1) - 1]));
     });
     const pages = seen?.shapes.length || p.build!.result.pages || Math.max(1, ...(paper.build?.sync?.pages.keys() ?? []));
+    const range = asked ? { from: Math.min(asked.from, pages), to: Math.min(asked.to, pages) } : undefined;
     const text = annotatedTex({
       name: p.meta.name,
+      range,
       pdf: 'paper.pdf',
       pages,
       width: seen?.shapes[0]?.width ?? 595,
       a4: (seen?.shapes[0]?.height ?? 842) > 800,
-      marked,
+      marked: range ? onPages(all, range) : all,
       outline,
       at: Date.now(),
     });
@@ -1286,6 +1314,8 @@ export class Backend {
     const root = json.threadId ? p.comments.find((c) => c.id === json.threadId) : null;
     if (json.threadId && !root) throw new HttpError(404, 'Thread not found');
     if (!root && !whole && typeof json.anchor !== 'string') throw new HttpError(400, 'anchor is missing');
+    // An answer says that something is left to do.
+    for (const c of p.comments) if (root && c.threadId === root.id) c.resolved = 0;
     p.comments.push({
       id: cid,
       threadId: root?.id ?? cid,
@@ -1298,6 +1328,7 @@ export class Backend {
       userId: ME,
       userName: this.person.name,
       ...(typeof json.source === 'string' && { source: json.source }),
+      ...(typeof json.spot === 'string' && { spot: json.spot }),
     });
     // An answer to a resolved comment says that it is not dealt with.
     if (root) for (const c of p.comments) if (c.threadId === root.id) c.resolved = 0;
@@ -1607,7 +1638,7 @@ export class Backend {
     }
     if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
     if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
-    if (/^\/(notes|notes\.pdf|notes\.md|paragraph|finished|outcome|outline)$/.test(rest)) return this.notes(p, method, rest, q, json);
+    if (/^\/(notes|notes\.pdf|notes\.md|paragraph|finished|outcome|outline|pages)$/.test(rest)) return this.notes(p, method, rest, q, json);
     switch (`${method} ${rest}`) {
       case 'GET ': {
         p.meta.visitedAt = Date.now();

@@ -196,6 +196,10 @@
   gap: 2px;
   min-width: 0;
 }
+.guest-news {
+  font-weight: 500;
+  color: var(--accent-ink);
+}
 .narrow > .waiting {
   margin-bottom: 32px;
 }

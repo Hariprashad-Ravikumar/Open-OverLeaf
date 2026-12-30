@@ -45,9 +45,9 @@ test('the line says what happened and nothing about what did not', () => {
     decided: [],
   });
   const now = new Date(2026, 11, 30).getTime();
-  assert.equal(sayOutcome(o({ resolved: 2, answered: 1 }), now), 'Since you read it on 23 December: 2 of your 6 comments are dealt with, 1 has an answer.');
-  assert.equal(sayOutcome(o({ resolved: 6 }), now), 'Since you read it on 23 December: all 6 of your comments are dealt with.');
-  assert.equal(sayOutcome(o({ total: 1, resolved: 1 }, {}, null), now), 'Your comment is dealt with.');
+  assert.equal(sayOutcome(o({ resolved: 2, answered: 1 }), now), 'Since you read it on 23 December: 2 of your 6 comments are resolved, 1 has an answer.');
+  assert.equal(sayOutcome(o({ resolved: 6 }), now), 'Since you read it on 23 December: all 6 of your comments are resolved.');
+  assert.equal(sayOutcome(o({ total: 1, resolved: 1 }, {}, null), now), 'Your comment is resolved.');
   assert.equal(sayOutcome(o({ total: 1, answered: 1 }, {}, null), now), 'Your comment has an answer.');
   assert.equal(
     sayOutcome(o({ answered: 2 }, { accepted: 1, rejected: 2 }, null), now),
@@ -58,13 +58,13 @@ test('the line says what happened and nothing about what did not', () => {
   const gone = (...by: string[]) => by.map((name, i) => ({ id: String(i), body: 'State the number.', quote: 'fast', by: name, at }));
   const say = (comments: Partial<Outcome['comments']>, by: string[], suggestions = {}) =>
     sayOutcome({ ...o(comments, suggestions, null), deleted: gone(...by) }, now);
-  assert.equal(say({ resolved: 2 }, ['Maya Lind']), '2 of your 6 comments are dealt with, 1 was deleted by Maya Lind.');
+  assert.equal(say({ resolved: 2 }, ['Maya Lind']), '2 of your 6 comments are resolved, 1 was deleted by Maya Lind.');
   assert.equal(
     say({ answered: 1 }, ['Maya', 'Maya', 'Ada'], { accepted: 1 }),
     '1 of your 6 comments has an answer, 3 were deleted by Maya and Ada, 1 suggestion was accepted.',
   );
   assert.equal(say({ total: 0 }, ['Maya']), '1 of your comments was deleted by Maya.');
-  assert.equal(say({ total: 1, resolved: 1 }, ['Maya']), 'Your comment is dealt with, 1 more was deleted by Maya.');
+  assert.equal(say({ total: 1, resolved: 1 }, ['Maya']), 'Your comment is resolved, 1 more was deleted by Maya.');
 });
 
 let srv: Awaited<ReturnType<typeof startServer>>;

@@ -9,7 +9,9 @@ export interface OutlineEntry {
   title: string;
   file: string;
   line: number;
+  /** The sheet of the PDF, counted from 1, and the number that is printed on it. */
   page: number | null;
+  folio?: string | null;
 }
 
 /** The headings of one file, numbered the way the class would, for when the whole paper isn't known. */

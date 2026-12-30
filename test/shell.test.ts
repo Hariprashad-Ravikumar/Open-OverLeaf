@@ -26,6 +26,8 @@ test('a project opens where it should', () => {
   assert.equal(withMode('/project/x', 'read'), '/project/x?mode=read');
   assert.equal(startMode(null, null, owner, true), 'read', 'on a phone');
   assert.equal(startMode(null, null, viewer, false), 'read');
+  assert.equal(startMode(null, 'write', viewer, false), 'read', 'one look at the source is not where a reader wants to be next week');
+  assert.equal(startMode(null, 'write', { role: 'reviewer', guest: true }, false), 'read');
   assert.equal(startMode(null, null, { role: 'reviewer', guest: false }, false), 'read');
   assert.deepEqual(modesFor(viewer).header, ['read']);
   assert.deepEqual(modesFor({ role: 'viewer', guest: false }).header, ['read', 'history']);

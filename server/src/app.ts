@@ -26,6 +26,7 @@ import { entryIn, Library } from './library.js';
 import { References } from './refs.js';
 import { LinkedFiles } from './linked.js';
 import { Notes } from './notes.js';
+import { rangeOf } from '../../shared/notelist.js';
 import { Replies } from './reply.js';
 import { AnonymousCopies } from './submit.js';
 import { openWork } from '../../shared/report.js';
@@ -953,7 +954,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/notes.pdf',
     h(async (req, res) => {
       const { project } = read(req);
-      const data = await notes.pdf(project.id);
+      const data = await notes.pdf(project.id, rangeOf(req.query.pages) ?? undefined);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Cache-Control', 'no-store');
       // Printing opens it in the page, and everything else saves it.
@@ -961,6 +962,19 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       res.setHeader('Content-Disposition', `${how}; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-notes.pdf`);
       res.end(data);
     }),
+  );
+  // For whoever reads: how old the pages are, where some words stand on them, and what they had read before.
+  P.get(
+    '/pages',
+    h((req) => (read(req), notes.pages(pid(req)))),
+  );
+  P.get(
+    '/place',
+    h((req) => (read(req), notes.place(pid(req), req.query))),
+  );
+  P.get(
+    '/since',
+    h(async (req) => (read(req), (await notes.since(pid(req), req.user!, req.query.at)) ?? null)),
   );
   P.get(
     '/paragraph',

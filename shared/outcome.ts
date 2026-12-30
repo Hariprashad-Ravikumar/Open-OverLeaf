@@ -47,10 +47,10 @@ export function sayOutcome({ since, comments: c, suggestions: s, deleted = [] }:
   if (c.resolved)
     parts.push(
       mine
-        ? `${mine} is dealt with`
+        ? `${mine} is resolved`
         : c.resolved === c.total
-          ? `all ${c.total} of your comments are dealt with`
-          : `${c.resolved} of your ${c.total} comments ${c.resolved === 1 ? 'is' : 'are'} dealt with`,
+          ? `all ${c.total} of your comments are resolved`
+          : `${c.resolved} of your ${c.total} comments ${c.resolved === 1 ? 'is' : 'are'} resolved`,
     );
   if (c.answered) {
     const has = c.answered === 1 ? 'has' : 'have';

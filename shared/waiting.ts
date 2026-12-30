@@ -62,6 +62,19 @@ export function sayWaiting(i: WaitingItem): string {
   }
 }
 
+/** What is new in one project for someone who left notes there: "2 answers for you, 1 of your notes was decided on". Empty when nothing is. */
+export function sayNews(items: WaitingItem[]): string {
+  const fresh = items.filter((i) => !i.seen);
+  const answers = fresh.filter((i) => i.kind === 'reply' || i.kind === 'mention').length;
+  const decided = fresh.filter((i) => ['resolved', 'accepted', 'rejected'].includes(i.kind)).reduce((n, i) => n + i.count, 0);
+  return [
+    answers && `${answers === 1 ? '1 answer' : `${answers} answers`} for you`,
+    decided && `${decided} of your notes ${decided === 1 ? 'was' : 'were'} decided on`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
 /** Where pressing it leads. The editor reads the part after the question mark. */
 export function placeOf(i: WaitingItem): string {
   const q = new URLSearchParams();

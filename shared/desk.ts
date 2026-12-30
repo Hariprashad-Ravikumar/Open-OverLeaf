@@ -38,6 +38,8 @@ export interface DeskPaper {
   remarks: number;
   /** When this person last had it open. */
   visitedAt: number | null;
+  /** When this person last said that they have read it. */
+  finishedAt?: number | null;
   /** How many people have it open, and who they are, without the person who asks. */
   online: number;
   here: DeskPerson[];

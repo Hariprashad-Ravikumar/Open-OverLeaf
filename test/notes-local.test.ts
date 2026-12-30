@@ -63,6 +63,13 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   const { buildId } = await call('POST', `${p}/compile`, {});
   const page: Word[] = wordsOf(path.join(tex.dir, 'main.pdf'));
   assert.equal((await call<any[]>('GET', `${p}/outline`))[0].page, 1);
+  // The pages know whether the text has changed since.
+  const age = () => call<{ at: number; old: boolean }>('GET', `${p}/pages`);
+  assert.deepEqual([(await age()).old, Date.now() - (await age()).at < 60_000], [false, true]);
+  await call('PUT', `${p}/upload?path=main.tex`, new TextEncoder().encode(`${main}% later\n`));
+  assert.equal((await age()).old, true);
+  await call('PUT', `${p}/upload?path=main.tex`, new TextEncoder().encode(main));
+  assert.equal((await age()).old, false);
 
   const { note, exact } = await call<{ note: Note; exact: boolean }>('POST', `${p}/notes`, { ...dragged(page, 'energy', 'density', 2), body: 'Which?' });
   assert.deepEqual([exact, note.file, note.line, note.words, note.boxes.length > 0], [true, 'main.tex', 4, 'energy density', true]);
@@ -141,4 +148,10 @@ test('a comment can be corrected without a server too', async () => {
   assert.ok(c.editedAt);
   await assert.rejects(b.handle('PATCH', `${p}/comments/${note.id}`, { body: '' }), /Write a comment/);
   assert.equal(((await b.handle('GET', `${p}/outcome`)) as any).comments.total, 0);
+  // An answer to a comment that is dealt with opens it again.
+  const states = async () => ((await b.handle('GET', `${p}/comments`)) as any[]).map((x) => x.resolved);
+  await b.handle('POST', `${p}/comments/${note.id}/resolve`, { resolved: true });
+  assert.deepEqual(await states(), [1]);
+  await b.handle('POST', `${p}/comments`, { threadId: note.id, body: 'No, it is not.' });
+  assert.deepEqual(await states(), [0, 0]);
 });

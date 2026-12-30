@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { DeskPaper } from '../../../shared/desk';
+import { dayOf } from '../../../shared/outcome';
 import { bareName } from '../../../shared/people';
+import { sayNews } from '../../../shared/waiting';
 import { get, patch, post, timeAgo, type User } from '../api';
 import { Icon, Modal, Spinner, toast, toastError } from '../components/ui';
-import { WaitingList } from '../components/WaitingList';
+import { useWaiting, WaitingList } from '../components/WaitingList';
 import { Link, navigate } from '../router';
 import type { Session } from '../main';
 import { AppHeader } from './AppHeader';
@@ -17,6 +19,7 @@ export function GuestPage({ session }: { session: Session }) {
   const [projects, setProjects] = useState<DeskPaper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState(bareName(user.name));
+  const { items: news } = useWaiting();
 
   const load = () =>
     get('/api/projects').then(
@@ -28,12 +31,14 @@ export function GuestPage({ session }: { session: Session }) {
     void load();
   }, []);
   const open = projects?.filter((p) => !p.trashed);
+  const newsOf = (id: string) => sayNews((news ?? []).filter((i) => i.project.id === id));
 
   return (
     <div className="page">
       <AppHeader session={session} />
       <main className="narrow">
         <h1>Shared with you</h1>
+        <WaitingList quiet />
         {error ? (
           <div className="banner error inline" role="alert">
             <Icon name="alert" />
@@ -58,14 +63,15 @@ export function GuestPage({ session }: { session: Session }) {
                     {p.name}
                   </Link>
                   <span className="muted">
-                    {p.owner}, {timeAgo(p.updatedAt)}
+                    {p.owner}, changed {timeAgo(p.updatedAt)}
                   </span>
+                  {p.finishedAt && <span className="muted">You finished on {dayOf(p.finishedAt)}</span>}
+                  {newsOf(p.id) && <b className="guest-news">{newsOf(p.id)}</b>}
                 </div>
               </li>
             ))}
           </ul>
         )}
-        <WaitingList quiet />
 
         <Part title="Your name" lead="Others see it on your comments and suggestions.">
           <form

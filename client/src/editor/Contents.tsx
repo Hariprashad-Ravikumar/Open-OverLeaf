@@ -74,7 +74,7 @@ export function Contents({ outline, here, onOpen, empty }: Props) {
                 <span className="toc-leader" aria-hidden />
                 <span className="toc-page">
                   <span className="visually-hidden">page </span>
-                  {o.page}
+                  {o.folio ?? o.page}
                 </span>
               </>
             )}

@@ -27,7 +27,7 @@ test('a click finds the smallest mark under it, and a bar stays on the page', ()
   assert.equal(keepOn(500, 220, 600), 372);
   assert.equal(keepOn(-20, 220, 600), 8);
   assert.equal(keepOn(100, 220, 600), 100);
-  assert.deepEqual([1200, 860, 792, 770].map(columnFor), [324, 324, 292, 0]);
+  assert.deepEqual([1200, 960, 930, 820].map(columnFor), [324, 324, 292, 0]);
 });
 
 test('a selection holds on to the last words and not to the empty page', () => {

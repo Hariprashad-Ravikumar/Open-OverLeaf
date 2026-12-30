@@ -252,6 +252,17 @@ export async function history(dir: string, limit = 200): Promise<HistoryEntry[]>
   return [...snaps, ...commits].sort((a, b) => b.time - a.time).slice(0, limit);
 }
 
+/** The last version that was there at some moment. Null when the project is younger. */
+export async function versionAt(dir: string, at: number): Promise<string | null> {
+  const found = await Promise.all(
+    [SNAPSHOT_REF, 'HEAD'].map((ref) =>
+      git(dir, ['log', '-1', '--first-parent', '--format=%ct %H', `--before=@${Math.floor(at / 1000)}`, ref], { check: false }),
+    ),
+  );
+  const last = found.flatMap((r) => (r.code === 0 && r.stdout.trim() ? [r.stdout.trim().split(' ')] : [])).sort((a, b) => Number(b[0]) - Number(a[0]))[0];
+  return last?.[1] ?? null;
+}
+
 /** History entries for specific versions, wherever they are. */
 export async function entriesFor(dir: string, shas: string[]): Promise<HistoryEntry[]> {
   const out: HistoryEntry[] = [];

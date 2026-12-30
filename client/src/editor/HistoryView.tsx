@@ -10,6 +10,8 @@ interface Props {
   readOnly: boolean;
   /** Whether latexdiff is there to mark the changes on the page. */
   marked: boolean;
+  /** The version that someone had read, to start with what changed since. */
+  since?: string | null;
   onClose?: () => void;
 }
 
@@ -18,19 +20,19 @@ const STATUS: Record<string, string> = { A: 'new', D: 'deleted' };
 const KEPT = 'The paper as it is now is kept in History first, so nothing is lost.';
 
 /** Every version of the paper, and what changed between any two of them. */
-export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
+export function HistoryView({ projectId, readOnly, marked, since, onClose }: Props) {
   const url = `/api/projects/${projectId}/history`;
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [error, setError] = useState('');
   const [limit, setLimit] = useState(200);
   const [sha, setSha] = useState('');
   /** What the version is compared with: "before", "now" or the id of another one. */
-  const [other, setOther] = useState('before');
+  const [other, setOther] = useState(since ?? 'before');
   const [named, setNamed] = useState(false);
   const [query, setQuery] = useState('');
-  const [view, setView] = useState<'text' | 'page'>('text');
+  const [view, setView] = useState<'text' | 'page'>(since && marked ? 'page' : 'text');
   /** A phone shows the list or a version. */
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(!!since);
   const alone = useMedia('(max-width: 720px)');
   const box = useRef<HTMLDivElement>(null);
   const turned = useRef(false);
@@ -45,6 +47,8 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
       const list = await get<HistoryEntry[]>(`${url}?limit=${limit}`);
       setEntries(list);
       setError('');
+      // One from long ago is further down than the list goes at first.
+      if (since && limit < 20_000 && list.length >= limit && !list.some((e) => e.sha === since)) setLimit(20_000);
       then?.(list);
     } catch (e) {
       setError((e as Error).message);
