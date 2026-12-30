@@ -47,7 +47,14 @@ test('limits and the double-blind switch change the list and the package', async
   assert.equal(page.text(own.querySelector('.places button')), 'main.tex, line 5');
   assert.ok(page.byText('.finding.ok', /The author block says who you are.*Ada Lovelace/));
   assert.match(page.text(page.$('.blind-note')), /cannot promise/);
-  assert.match(page.$('.submit-pack a.button').getAttribute('href'), /submission\.zip\?blind=1$/);
+  const pdf = await page.until(() => page.$('.submit-pack a.button.primary'), 'the anonymous PDF', 60_000);
+  assert.equal(page.text(pdf), 'Download the anonymous PDF');
+  assert.match(pdf.getAttribute('href'), /submission\.pdf$/);
+  assert.match(page.byText('.submit-pack a.button', 'Download the anonymous source').getAttribute('href'), /submission\.zip\?blind=1$/);
+  assert.match(page.text(page.$('.journal-has')), /^The anonymous copy: 2 pages/);
+  await page.type(page.field(/^Pages at most/), '8 pages');
+  assert.equal(page.field(/^Pages at most/).getAttribute('aria-invalid'), 'true');
+  assert.match(page.text(page.$('#journal-bad')), /whole number/);
   page.click(own.querySelector('.places button'));
   await page.until(() => !page.$('.submit-view') && page.w.__oolView, 'the text');
   assert.deepEqual(page.errors, []);

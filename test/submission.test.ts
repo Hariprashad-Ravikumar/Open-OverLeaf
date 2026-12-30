@@ -1,7 +1,7 @@
 /** How the check of a finished paper is put in order, and what is said about the package. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ANY_JOURNAL, lengths, packText, packUrl, sortReport, verdict } from '../client/src/editor/submission.js';
+import { notANumber, ANY_JOURNAL, lengths, packText, packUrl, sortReport, verdict } from '../client/src/editor/submission.js';
 import type { FullReport } from '../shared/report.js';
 import type { Finding } from '../shared/submit.js';
 
@@ -33,6 +33,19 @@ test('names count only when reviewers must not see them, and limits only when th
   assert.deepEqual(titles(s.fix), ['7 pages before the references, and the limit is 6', 'A font is missing']);
   assert.deepEqual(titles(s.look), ['Your own earlier work', 'A suggestion is not decided']);
   assert.deepEqual(titles(s.handled), ['The author block']);
+});
+
+test('the pages of the anonymous copy are the ones that count, and what is wrong with it comes first', () => {
+  const anonymous = { status: 'success', pdf: true, measures: { pages: 5, refs: null, abstract: 180 }, names: [] };
+  const journal = { ...ANY_JOURNAL, blind: true, pages: '6' };
+  assert.ok(titles(sortReport(report({ anonymous }), journal).fine).includes('5 pages, of 6'));
+  assert.ok(titles(sortReport(report({ anonymous }), { ...journal, blind: false }).fix).includes('9 pages, and the limit is 6'));
+  const named = sortReport(report({ anonymous: { ...anonymous, names: ['Ada Lovelace'] } }), journal);
+  assert.equal(named.fix[0].title, 'The first page of the anonymous PDF still says Ada Lovelace');
+  const broken = sortReport(report({ anonymous: { ...anonymous, status: 'error', pdf: false, error: 'Missing $.' } }), journal);
+  assert.match(broken.fix[1].title, /does not compile/);
+  assert.match(broken.fix[0].title, /9 pages/, 'without a copy, the paper itself is counted');
+  assert.equal(notANumber('8 pages') && notANumber('1,000') && !notANumber('') && !notANumber(' 8 '), true);
 });
 
 test('the verdict says what is left to do', () => {

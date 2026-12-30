@@ -17,8 +17,9 @@ import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
 import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
+import { hidePdfAuthor } from '../../../shared/blind';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../../shared/reply';
-import { fullReport, packFiles } from '../../../shared/report';
+import { anonymousReport, fullReport, packFiles, type FullReport } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges, wordEdits } from '../../../shared/tracking';
@@ -134,6 +135,8 @@ interface Open {
   comments: Comment[];
   build: Build | null;
   part: Build | null;
+  /** The copy without the authors, and the state of the project it was made from. */
+  anonymous?: { of: string; pdf: Uint8Array | null };
   sync: { of: Uint8Array; data: Sync } | null;
   paper: Paper | null;
   /** Whether something changed since the last saved version. */
@@ -974,6 +977,34 @@ export class Backend {
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
   }
 
+  /** Changes when the text or the files do. */
+  private stamp = (p: Open) => JSON.stringify([p.meta.main, [...p.files].map(([rel, f]) => [rel, f.data.length, f.mtime])]);
+
+  /** The report together with the copy without the authors, compiled as reviewers will get it. */
+  private async anonymous(p: Open): Promise<FullReport> {
+    const of = this.stamp(p);
+    const { report, bbl } = await this.submission(p);
+    const files = packFiles(report, p.meta.main, bbl, (rel) => bytes(p.files.get(rel)!.data), { blind: true });
+    const built = await this.compiler.compile({ files: new Map(Object.entries(files)), main: p.meta.main, aux: new Map() });
+    const { result } = this.toBuild(p, built, Date.now(), null);
+    const toc = [...built.aux].find(([name]) => name.endsWith('.toc'))?.[1];
+    const pdf = built.pdf ? (hidePdfAuthor(built.pdf) ?? built.pdf) : null;
+    p.anonymous = { of, pdf };
+    const first = pdf && (await this.readPages?.(pdf, [1]).catch(() => null));
+    return {
+      ...report,
+      anonymous: anonymousReport(report, {
+        status: result.status,
+        entries: result.entries,
+        pages: result.pages,
+        pdf: !!pdf,
+        log: built.log,
+        toc: toc ? new TextDecoder().decode(toc) : '',
+        first: first ? first.words.map((w) => w.text).join(' ') : undefined,
+      }),
+    };
+  }
+
   // ---------------------------------------------------------------- remarks and changes on the page
   private async paper(p: Open): Promise<Paper> {
     p.paper ??= new Paper(
@@ -1504,7 +1535,12 @@ export class Backend {
       case 'GET /download.zip':
         return new FileAnswer(this.zip(p), 'application/zip', `${safeName(p.meta.name)}.zip`);
       case 'GET /submission':
-        return (await this.submission(p)).report;
+        return q.get('blind') === '1' ? await this.anonymous(p) : (await this.submission(p)).report;
+      case 'GET /submission.pdf': {
+        if (p.anonymous?.of !== this.stamp(p)) await this.anonymous(p);
+        if (!p.anonymous?.pdf) throw new HttpError(400, 'The anonymous copy has no PDF, because it did not compile. Submit says what went wrong.');
+        return new FileAnswer(p.anonymous.pdf, 'application/pdf', 'anonymous.pdf');
+      }
       case 'GET /submission.zip': {
         const { report, bbl } = await this.submission(p);
         const opts = { comments: q.get('comments') === '1', all: q.get('all') === '1', blind: q.get('blind') === '1' };

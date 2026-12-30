@@ -34,6 +34,7 @@ import { markedPdf } from './marked.js';
 import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
+import { anonymousDir } from './submit.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
 
 export { HttpError };
@@ -495,6 +496,7 @@ export class Workspace {
     rmrf(this.dir(projectId));
     rmrf(this.stateDir(projectId));
     rmrf(this.buildDir(projectId));
+    rmrf(anonymousDir(this.config, projectId));
   }
 
   updateSettings(

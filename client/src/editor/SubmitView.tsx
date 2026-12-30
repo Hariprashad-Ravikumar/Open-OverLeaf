@@ -5,7 +5,7 @@ import { Reply } from '../reply/Reply';
 import type { FullReport } from '../../../shared/report';
 import { usePersisted } from './hooks';
 import { Switch } from './SettingsDialog';
-import { ANY_JOURNAL, lengths, packText, packUrl, sortReport, verdict, type Journal, type Row } from './submission';
+import { notANumber, ANY_JOURNAL, anonymousPdf, lengths, packText, packUrl, sortReport, verdict, type Journal, type Row } from './submission';
 
 export type SubmitPart = 'check' | 'reply';
 type Open = (file: string, line?: number) => void;
@@ -53,6 +53,8 @@ const reports = new Map<string, { report: FullReport; at: number }>();
 
 /** Looks the paper over before it goes to arXiv or a journal, and packs its source. */
 function CheckPaper({ projectId, onOpen }: { projectId: string; onOpen: Open }) {
+  const [journal, setJournal] = usePersisted<Journal>(`ool.submit.${projectId}`, ANY_JOURNAL);
+  const { blind } = journal;
   const [found, setFound] = useState(reports.get(projectId) ?? null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -61,7 +63,7 @@ function CheckPaper({ projectId, onOpen }: { projectId: string; onOpen: Open }) 
     let off = false;
     setBusy(true);
     setError('');
-    get<FullReport>(`/api/projects/${projectId}/submission`)
+    get<FullReport>(`/api/projects/${projectId}/submission${blind ? '?blind=1' : ''}`)
       .then((report) => {
         const next = { report, at: Date.now() };
         reports.set(projectId, next);
@@ -70,7 +72,7 @@ function CheckPaper({ projectId, onOpen }: { projectId: string; onOpen: Open }) 
       .catch((e: Error) => off || setError(e.message))
       .finally(() => off || setBusy(false));
     return () => void (off = true);
-  }, [projectId, round]);
+  }, [projectId, round, blind]);
   const again = () => setRound(round + 1);
 
   if (!found)
@@ -95,7 +97,7 @@ function CheckPaper({ projectId, onOpen }: { projectId: string; onOpen: Open }) 
   return (
     <div className="submit-sheet">
       <div className="submit-page">
-        <Report projectId={projectId} report={found.report} onOpen={onOpen}>
+        <Report projectId={projectId} report={found.report} busy={busy} journal={journal} setJournal={setJournal} onOpen={onOpen}>
           <div className="submit-again">
             <span className="muted small" role="status">
               {error ? `The check did not finish: ${error}` : busy ? 'Checking again' : `Checked ${timeAgo(found.at)}`}
@@ -110,15 +112,29 @@ function CheckPaper({ projectId, onOpen }: { projectId: string; onOpen: Open }) 
   );
 }
 
-function Report({ projectId, report, onOpen, children }: { projectId: string; report: FullReport; onOpen: Open; children: React.ReactNode }) {
+const bad = (text: string) => (notANumber(text) ? { 'aria-invalid': true, 'aria-describedby': 'journal-bad' } : {});
+
+interface ReportProps {
+  projectId: string;
+  report: FullReport;
+  /** A newer report is on its way. */
+  busy: boolean;
+  journal: Journal;
+  setJournal: (change: (j: Journal) => Journal) => void;
+  onOpen: Open;
+  children: React.ReactNode;
+}
+
+function Report({ projectId, report, busy, journal, setJournal, onOpen, children }: ReportProps) {
   const [comments, setComments] = useState(false);
   const [all, setAll] = useState(false);
-  const [journal, setJournal] = usePersisted<Journal>(`ool.submit.${projectId}`, ANY_JOURNAL);
   const set = (change: Partial<Journal>) => setJournal((j) => ({ ...j, ...change }));
   const { blind } = journal;
   const sorted = sortReport(report, journal);
   const says = verdict(sorted);
   const pack = { blind, comments, all };
+  const copy = blind ? report.anonymous : undefined;
+  const measures = copy?.pdf ? copy.measures : report.measures;
   return (
     <>
       <header className="submit-head">
@@ -136,16 +152,27 @@ function Report({ projectId, report, onOpen, children }: { projectId: string; re
         </label>
         <label>
           Pages at most
-          <input inputMode="numeric" value={journal.pages} placeholder="Any" onChange={(e) => set({ pages: e.target.value })} />
+          <input inputMode="numeric" value={journal.pages} placeholder="Any" {...bad(journal.pages)} onChange={(e) => set({ pages: e.target.value })} />
         </label>
         <label className="check">
           <input type="checkbox" checked={journal.countRefs} onChange={(e) => set({ countRefs: e.target.checked })} /> References count
         </label>
         <label>
           Words in the abstract
-          <input inputMode="numeric" value={journal.abstract} placeholder="Any" onChange={(e) => set({ abstract: e.target.value })} />
+          <input
+            inputMode="numeric"
+            value={journal.abstract}
+            placeholder="Any"
+            {...bad(journal.abstract)}
+            onChange={(e) => set({ abstract: e.target.value })}
+          />
         </label>
-        <p className="muted small journal-has">{lengths(report.measures)}</p>
+        {(notANumber(journal.pages) || notANumber(journal.abstract)) && (
+          <p className="small journal-bad" id="journal-bad" role="alert">
+            Type a whole number, such as 8. Until then this limit is not checked.
+          </p>
+        )}
+        <p className="muted small journal-has">{lengths(measures, measures !== report.measures)}</p>
       </section>
 
       {sorted.fix.length > 0 && <Findings title="To fix" list={sorted.fix} onOpen={onOpen} />}
@@ -183,9 +210,26 @@ function Report({ projectId, report, onOpen, children }: { projectId: string; re
                 )}
               </div>
             )}
-            <a className="button primary" href={packUrl(projectId, pack)}>
-              <Icon name="download" size={15} /> Download the {blind && 'anonymous '}package
-            </a>
+            <div className="submit-get">
+              {blind &&
+                (copy?.pdf ? (
+                  <a className="button primary" href={anonymousPdf(projectId)}>
+                    <Icon name="pdf" size={15} /> Download the anonymous PDF
+                  </a>
+                ) : (
+                  <button className="primary" disabled>
+                    {busy ? <Spinner size={13} /> : <Icon name="pdf" size={15} />} {busy ? 'Making the anonymous PDF' : 'There is no anonymous PDF'}
+                  </button>
+                ))}
+              <a className={`button ${blind ? '' : 'primary'}`} href={packUrl(projectId, pack)}>
+                <Icon name="download" size={15} /> Download the {blind ? 'anonymous source' : 'package'}
+              </a>
+              {copy?.pdf && (
+                <a href={anonymousPdf(projectId, true)} target="_blank" rel="noreferrer">
+                  Read the anonymous PDF in a new tab
+                </a>
+              )}
+            </div>
           </>
         )}
       </section>

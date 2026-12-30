@@ -10,6 +10,37 @@ export interface FullReport extends SubmissionReport {
   layout: Finding[];
   measures: Measures;
   blind: BlindReport;
+  /** The copy without the authors, compiled. Only made when someone asks for it. */
+  anonymous?: AnonymousReport;
+}
+
+export interface AnonymousReport {
+  status: string;
+  /** Why there is no PDF, or what went wrong in it. */
+  error?: string;
+  pdf: boolean;
+  measures: Measures;
+  /** Authors whose full name still stands on the first page. */
+  names: string[];
+}
+
+/** What the finished copy is like. `texts` are its pages in words and `first` the first one, where something here can read them. */
+export function anonymousReport(
+  report: FullReport,
+  built: { status: string; entries: SubmissionInput['entries']; pages?: number; pdf: boolean; log: string; toc: string; texts?: string[]; first?: string },
+): AnonymousReport {
+  const first = (built.texts?.[0] ?? built.first ?? '').replace(/\s+/g, ' ');
+  return {
+    status: built.status,
+    error: built.status === 'success' ? undefined : (built.entries.find((e) => e.severity === 'error')?.message ?? 'TeX stopped before it was done.'),
+    pdf: built.pdf,
+    measures: {
+      pages: built.pages ?? null,
+      refs: built.pages ? referencesStart(built.texts ?? null, built.toc, built.log) : null,
+      abstract: report.measures.abstract,
+    },
+    names: report.blind.names.filter((n) => first.includes(n)),
+  };
 }
 
 export interface FullInput extends SubmissionInput {

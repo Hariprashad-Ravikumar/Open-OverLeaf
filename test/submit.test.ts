@@ -148,6 +148,37 @@ test('two people who check at the same time get the same right answer', async ()
   assert.deepEqual(a, b);
 });
 
+test('the anonymous copy is compiled, measured and there as a PDF', async () => {
+  const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Blind' })).id}`;
+  const src = String.raw`\documentclass{article}\usepackage{hyperref}\hypersetup{pdfauthor={Ada Lovelace}}\author{Ada Lovelace}\title{T}
+\begin{document}\maketitle
+Text of the first page.\newpage Second page.\newpage
+\section*{Acknowledgements}We thank Charles.
+\end{document}`;
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src, true);
+  const r = await ada.call('GET', `${p}/submission?blind=1`);
+  assert.equal(r.measures.pages, 3);
+  assert.equal(r.anonymous.status, 'success');
+  assert.equal(r.anonymous.measures.pages, 2, 'the acknowledgements had a page of their own');
+  assert.deepEqual(r.anonymous.names, []);
+  const res = await ada.fetchRaw(`${p}/submission.pdf`);
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+  assert.match(res.headers.get('content-disposition')!, /attachment.*anonymous\.pdf/);
+  const pdf = Buffer.from(await res.arrayBuffer());
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.doesNotMatch(pdf.toString('latin1'), /Lovelace/);
+  assert.match((await ada.fetchRaw(`${p}/submission.pdf?view=1`)).headers.get('content-disposition')!, /^inline/);
+
+  // A name in the title is not taken out, and the copy says that it shows.
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('\\title{T}', '\\title{The Engine of Ada Lovelace}'), true);
+  assert.deepEqual((await ada.call('GET', `${p}/submission?blind=1`)).anonymous.names, ['Ada Lovelace']);
+
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('Second page', '\\undefinedthing \\input{nowhere}'), true);
+  const broken = await ada.call('GET', `${p}/submission?blind=1`);
+  assert.notEqual(broken.anonymous.status, 'success');
+  assert.ok(broken.anonymous.error);
+});
+
 test('files in an old encoding and style files go into the package as they are', async () => {
   const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Old', template: 'blank' })).id}`;
   const old = Buffer.from('\\documentclass{article}\\usepackage[latin1]{inputenc}\\usepackage{mine}\\begin{document}caf\xe9 % x\n\\end{document}\n', 'latin1');

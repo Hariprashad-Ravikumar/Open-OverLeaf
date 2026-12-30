@@ -24,6 +24,7 @@ import { References } from './refs.js';
 import { LinkedFiles } from './linked.js';
 import { Notes } from './notes.js';
 import { Replies } from './reply.js';
+import { AnonymousCopies } from './submit.js';
 import { Assistant, type AiTask } from './ai.js';
 
 import { colorFor } from './events.js';
@@ -96,6 +97,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const library = new Library(db);
   const linked = new LinkedFiles(config, db, core);
   const replies = new Replies(config, db, core);
+  const anonymous = new AnonymousCopies(config, core);
   const notes = new Notes(db, core);
   const assistant = new Assistant(config, db, core.secrets);
   const people = new People(config, db, core, auth);
@@ -660,7 +662,24 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   P.get(
     '/submission',
-    h(async (req) => (read(req), (await core.submission(pid(req))).report)),
+    h(async (req) => {
+      read(req);
+      const { report } = await core.submission(pid(req));
+      if (req.query.blind !== '1') return report;
+      return { ...report, anonymous: (await anonymous.make(pid(req))).report };
+    }),
+  );
+  P.get(
+    '/submission.pdf',
+    h(async (req, res) => {
+      read(req);
+      const { file } = await anonymous.make(pid(req));
+      if (!file) throw new HttpError(400, 'The anonymous copy has no PDF, because it did not compile. Submit says what went wrong.');
+      res.setHeader('Content-Type', 'application/pdf');
+      // The name of a project often holds a name.
+      res.setHeader('Content-Disposition', `${req.query.view === '1' ? 'inline' : 'attachment'}; filename*=UTF-8''anonymous.pdf`);
+      res.end(fs.readFileSync(file));
+    }),
   );
   P.get(
     '/submission.zip',
