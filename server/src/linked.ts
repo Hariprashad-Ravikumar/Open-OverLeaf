@@ -69,6 +69,8 @@ export class LinkedFiles {
     }
     const at = Date.now();
     this.core.fill(projectId, user, path, await this.get(from, user));
+    // A sync or an older version can take a file away without a word to its link.
+    this.db.prepare('DELETE FROM file_sources WHERE project_id = ? AND path = ?').run(projectId, path);
     this.db
       .prepare('INSERT INTO file_sources (id, project_id, user_id, path, kind, config, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(newId(9), projectId, user.id, path, 'url' in from ? 'url' : 'project', this.core.secrets.seal(JSON.stringify(from)), at);
@@ -129,7 +131,7 @@ export class LinkedFiles {
     if (r.status !== 200) throw new HttpError(502, `The website answered with an error (${r.status}). Try again later.`);
     if (!r.data.length) throw new HttpError(400, 'The file at that address is empty');
     if (/^text\/html/i.test(r.headers['content-type'] ?? '') && !/\.html?$/i.test(nameFrom(url)))
-      throw new HttpError(400, 'That address is a web page, and not the file itself. Look for a link that says Raw or Download, and copy that.');
+      throw new HttpError(400, 'That address shows a web page about the file. Look there for a link that says Raw or Download, and copy that.');
     return r.data;
   }
 }

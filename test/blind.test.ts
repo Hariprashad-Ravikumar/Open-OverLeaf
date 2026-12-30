@@ -156,6 +156,15 @@ test('a paper that is anonymous already gets a clean answer', () => {
   assert.deepEqual(r.changes, []);
 });
 
+test('a name with accents is found on its line, however it is written', () => {
+  const body = `${'caf\\\'e na\\"ive '.repeat(30)}\nplain\nThe M{\\"u}ller bound, and M\\"uller again.\nAlso Müller.`;
+  const r = report({ 'main.tex': doc('\\author{Eva M\\"uller}', body) });
+  assert.deepEqual(
+    find(r.findings, /name.*text/)!.places,
+    [6, 6, 7].map((line) => ({ file: 'main.tex', line: line + 1 })),
+  );
+});
+
 test('names in citation keys and in the bibliography are left alone', () => {
   const r = report({
     'main.tex': doc('\\author{Jane Smith}', '\\cite{Smith:2020abc} and \\citep[see][p.~2]{Smith2019}.'),

@@ -46,11 +46,13 @@ export const pointName = (p: Pick<NewPoint, 'label' | 'part'>) => {
 
 // ---------------------------------------------------------------- reading the letter
 /** A line without the dashes, stars and hashes that set headings apart. */
-const bare = (line: string) =>
-  line
-    .replace(/^[\s>*_=~#|-]+/, '')
-    .replace(/[\s*_=~|-]+$/, '')
-    .trim();
+function bare(line: string): string {
+  const mark = (c: string | undefined, more: string) => c !== undefined && (more.includes(c) || !c.trim());
+  let [from, to] = [0, line.length];
+  while (from < to && mark(line[from], '>*_=~#|-')) from++;
+  while (to > from && mark(line[to - 1], '*_=~|-')) to--;
+  return line.slice(from, to);
+}
 
 const ORDINAL: Record<string, string> = { first: '1', second: '2', third: '3', fourth: '4', fifth: '5' };
 const TALK = String.raw`(?:comments?|reports?|reviews?|remarks?|feedback|evaluation|assessment|responses?|suggestions?)`;
@@ -448,7 +450,7 @@ export function macrosOf(texts: string[]): Map<string, string> {
   for (const raw of texts) {
     const s = raw.replace(/(^|[^\\])%.*$/gm, '$1');
     for (const m of s.matchAll(
-      /\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\*?\s*\{?\s*\\([A-Za-z]+)\s*\}?\s*((?:\[[^\]]*\]){0,2})\s*(?=\{)/g,
+      /\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\*?\s*\{?\s*\\([A-Za-z]+)\s*\}?\s*((?:\[[^\]]{0,200}\]){0,2})\s*(?=\{)/g,
     )) {
       const body = group(s, m.index + m[0].length);
       if (body && body.length < 2000 && !/@/.test(body)) out.set(m[1], `\\providecommand{\\${m[1]}}${m[2]}${body}`);

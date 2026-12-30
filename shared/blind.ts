@@ -124,12 +124,12 @@ const EXTRA: Record<string, number> = Object.fromEntries(
 
 const ACK = String.raw`acknowledg(?:e?ments?|ing)|funding(?: information| statement)?|financial support|author(?:s|'s|s')? contributions?|credit author(?:ship)? contribution statement|about the authors?|author information|biograph(?:y|ies)`;
 const HEAD = new RegExp(
-  String.raw`\\(chapter|section|subsection|subsubsection|paragraph|subparagraph|bmhead)\*?\s*(?:\[[^\]]*\])?\{\s*(?:[\d.]+\s+)?(?:${ACK})\s*[.:]?\s*\}`,
+  String.raw`\\(chapter|section|subsection|subsubsection|paragraph|subparagraph|bmhead)\*?\s{0,40}(?:\[[^\]]*\])?\{\s{0,40}(?:[\d.]+\s+)?(?:${ACK})\s{0,40}[.:]?\s{0,40}\}`,
   'gi',
 );
 /** A bold or slanted word at the start of a paragraph, as in short letters. */
 const RUN_IN = new RegExp(
-  String.raw`(?:\\noindent\s*)?(?:\\(?:textbf|textit|emph|textsc)\{\s*(?:${ACK})\s*[.:]?(?:---?)?\s*\}|\{\\(?:bf|it|em|sc|bfseries|itshape|scshape)\s*(?:${ACK})\s*[.:]?\s*\})`,
+  String.raw`(?:\\noindent\s{0,40})?(?:\\(?:textbf|textit|emph|textsc)\{\s{0,40}(?:${ACK})\s{0,40}[.:]?(?:---?)?\s{0,40}\}|\{\\(?:bf|it|em|sc|bfseries|itshape|scshape)\s{0,40}(?:${ACK})\s{0,40}[.:]?\s{0,40}\})`,
   'gi',
 );
 const LEVEL = ['chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph'];
@@ -155,7 +155,7 @@ function cuts(s: string, acm: boolean): Cut[] {
   for (const m of s.matchAll(/\\author\b\*?/g)) {
     const a = args(s, m.index + m[0].length);
     if (!a || NOBODY.test(s.slice(a.list[0].from, a.list[0].to).trim())) continue;
-    if (/\\(?:new|renew|provide)command\*?\s*\{?\s*$|\\(?:let|def)\s*$|\\let\\\w+\s*$/.test(s.slice(0, m.index))) continue;
+    if (/\\(?:new|renew|provide)command\*?\s*\{?\s*$|\\(?:let|def)\s*$|\\let\\\w+\s*$/.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
     if (authors++) drop(m.index, a.end, 'author');
     else {
       const extra = acm ? '\n\\affiliation{\\institution{Anonymous}\\country{Anonymous}}' : '';
@@ -207,7 +207,7 @@ function cuts(s: string, acm: boolean): Cut[] {
   for (const m of s.matchAll(RUN_IN))
     out.push({ from: m.index, to: until(m.index + m[0].length, String.raw`\n[ \t]*\n|\\(?:part|${LEVEL.join('|')})\b|${STOP}`), insert: '', what: 'ack' });
   for (const m of s.matchAll(/(?<![{\w])\\(?:acknowledge?ments?|ack)\b(?!\s*\}|@)/gi)) {
-    if (/\\(?:new|renew|provide)command\*?\s*$|\\(?:let|def)\s*$/.test(s.slice(0, m.index))) continue;
+    if (/\\(?:new|renew|provide)command\*?\s*$|\\(?:let|def)\s*$/.test(s.slice(Math.max(0, m.index - 60), m.index))) continue;
     const at = m.index + m[0].length;
     const a = /^\s*\{/.test(s.slice(at, at + 20)) ? args(s, at) : null;
     if (a) drop(m.index, a.end, 'ack');
@@ -231,7 +231,20 @@ const apply = (text: string, list: Cut[]) => {
   }
   return out + text.slice(at);
 };
-const lineAt = (s: string, i: number) => s.slice(0, i).split('\n').length;
+/** Answers on which line a position is, for many positions in one text. */
+function liner(s: string): (i: number) => number {
+  const ends: number[] = [];
+  for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', i + 1)) ends.push(i);
+  return (at) => {
+    let [low, high] = [0, ends.length];
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (ends[mid] < at) low = mid + 1;
+      else high = mid;
+    }
+    return low + 1;
+  };
+}
 const isTex = (p: string) => /\.(tex|ltx)$/i.test(p);
 
 /** The files that the main document brings in, and what they bring in. */
@@ -263,11 +276,12 @@ export function blindCopy(files: Map<string, string>, mainFile: string, used: st
     const cut = apply(text, list);
     const plainText = isTex(path) ? stripComments(cut) : cut;
     if (isTex(path) && plainText !== cut) comments++;
+    const lineOf = liner(text);
     const lines = (what: Cut['what'][]) =>
       list
         .filter((c) => what.includes(c.what))
         .map((c) => {
-          const [a, b] = [lineAt(text, c.from), lineAt(text, c.from + text.slice(c.from, c.to).trimEnd().length)];
+          const [a, b] = [lineOf(c.from), lineOf(c.from + text.slice(c.from, c.to).trimEnd().length)];
           return a === b ? `line ${a}` : `lines ${a} to ${b}`;
         })
         .join(', ');
@@ -335,6 +349,21 @@ const personal = (address: string) => {
   }
 };
 
+/** A text in paragraphs, and long ones in parts, so that no search has to look back over more than a page. */
+function* windows(s: string): Generator<{ from: number; piece: string }> {
+  const most = 1500;
+  let from = 0;
+  while (from < s.length) {
+    const blank = s.slice(from, from + most + 1).search(/\n[ \t]*\n/);
+    let to = blank > 0 ? from + blank : Math.min(s.length, from + most);
+    // A word is not cut in two, unless it is longer than any word.
+    if (blank <= 0 && to < s.length) to = Math.max(s.lastIndexOf(' ', to), s.lastIndexOf('\n', to), from + most / 2) + 1;
+    const piece = s.slice(from, to);
+    if (piece.trim()) yield { from, piece };
+    from = Math.max(to, from + 1);
+  }
+}
+
 export interface BlindReport {
   names: string[];
   findings: Finding[];
@@ -377,14 +406,18 @@ export function checkBlind(input: BlindInput): BlindReport {
   const anyWord = wordsOf([...new Set(names.flatMap((x) => x.split(/[ .]+/)))].filter((w) => w.length > 2 && !PARTICLE.test(w)));
   for (const [file, text] of tex) {
     const mask = codeOnly(text);
+    const lineOf = liner(text);
     const list = cuts(mask, false);
-    for (const c of list) found[c.what].push({ file, line: lineAt(text, c.from + (/^\s*/.exec(text.slice(c.from))?.[0].length ?? 0)), text: '' });
+    for (const c of list) found[c.what].push({ file, line: lineOf(c.from + (/^\s*/.exec(text.slice(c.from))?.[0].length ?? 0)), text: '' });
     // Only what the copy would still hold counts from here on.
-    let left = mask;
-    for (const c of list) left = left.slice(0, c.from) + left.slice(c.from, c.to).replace(/[^\n]/g, ' ') + left.slice(c.to);
+    const left = apply(
+      mask,
+      list.map((c) => ({ ...c, insert: mask.slice(c.from, c.to).replace(/[^\n]/g, ' ') })),
+    );
     const look = (kind: keyof typeof found, re: RegExp, keep: (hit: string) => boolean = () => true, where = left) => {
-      for (const m of where.matchAll(re))
-        if (keep(m[1] ?? m[0])) found[kind].push({ file, line: lineAt(where, m.index), text: (m[1] ?? m[0]).replace(/\s+/g, ' ').trim() });
+      const at = where === left ? lineOf : liner(where);
+      for (const { from, piece } of windows(where))
+        for (const m of piece.matchAll(re)) if (keep(m[0])) found[kind].push({ file, line: at(from + m.index), text: m[0].replace(/\s+/g, ' ').trim() });
     };
     look('own', OWN);
     look('grant', GRANT);
@@ -492,7 +525,7 @@ const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCas
 /** Accents written as commands, turned into letters where that keeps every position before them on its line. */
 const plainAccents = (s: string) =>
   s.includes('\\')
-    ? s.replace(/\{?\\(["'`^~=.uvHcrk])\s*\{?\\?([A-Za-z])\}?\}?/g, (all, accent: string, letter: string) => {
+    ? s.replace(/\{?\\(["'`^~=.uvHcrk])[ \t]*\{?\\?([A-Za-z])\}?\}?/g, (all, accent: string, letter: string) => {
         const mark = {
           '"': '\u0308',
           "'": '\u0301',
