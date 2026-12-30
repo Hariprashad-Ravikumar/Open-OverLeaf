@@ -167,6 +167,16 @@ const slipOf = (word: string, x: string) => {
   return n === 1 || (n === 2 && word.length > 6 && word.slice(0, 2) === x.slice(0, 2) && word.slice(-2) === x.slice(-2));
 };
 
+/**
+ * Slips that people make each time they write a word: two letters the wrong way round as in "recieve", one that should be
+ * double as in "occured", and one of three vowels for another as in "seperate". No term of a field looks like that by chance.
+ */
+const habit = (word: string, x: string) => {
+  if (word.length < 6 || apart(word, x) !== 1) return false;
+  if (strange(word, x) === 0) return true;
+  const single = (w: string) => w.replace(/(.)\1/g, '$1');
+  return single(word) === single(x) || (word.length > 6 && word.length === x.length && word.replace(/[aei]/g, 'a') === x.replace(/[aei]/g, 'a'));
+};
 /** Nothing else is meant. */
 const FINE: string[] = [];
 /** A word in small letters, without what makes it somebody's. */
@@ -535,7 +545,7 @@ export class Desk {
       if (!fixes.some((x) => apart(low, x) === 1 && low.length > 4)) return null;
     }
     // What a paper writes three times is a term of its field, unless only one letter is wrong in a word that everybody uses.
-    if (this.uses(low) >= 3 && !fixes.some((x) => OFTEN.has(x) || this.uses(x) > 0)) return null;
+    if (this.uses(low) >= 3 && !fixes.some((x) => OFTEN.has(x) || this.uses(x) > 0 || habit(low, x))) return null;
     const own = (x: string) => this.uses(x) > 0;
     return likely(low, fixes)
       .filter((x) => !isRude(x, own))

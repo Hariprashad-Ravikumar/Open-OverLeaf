@@ -243,6 +243,13 @@ test('a term that stands there again and again is left alone, and a slip in a wo
   await quiet(['The snerble is new. We take a snerble. Each snerble is small.']);
   const found = brief(await read('The calibraton is new. We take a calibraton and a calibraton, and then the calibration is done.'));
   assert.deepEqual(found, Array(3).fill('calibraton > calibration'));
+  for (const [slip, word] of [
+    ['recieved', 'received'],
+    ['occured', 'occurred'],
+    ['seperate', 'separate'],
+    ['definately', 'definitely'],
+  ])
+    assert.deepEqual(brief(await read(`It is ${slip} now. It was ${slip} then. Both are ${slip} here.`)), Array(3).fill(`${slip} > ${word}`));
 });
 
 test('names and addresses on a title page without \\author are no sentences', async () => {
