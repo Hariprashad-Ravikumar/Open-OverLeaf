@@ -7,6 +7,7 @@ import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
+import { distinctNames, type DeskPaper, type LastCompile } from '../../../shared/desk';
 import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
@@ -69,6 +70,13 @@ interface Meta {
   archived?: boolean;
   /** When the picture of the first page was made. */
   thumb: number | null;
+  /** Small numbers for the projects page, so that it doesn't have to read the projects. */
+  facts?: { words: number; suggestions: number; remarks: number };
+  /** The numbers are older than the text. */
+  stale?: boolean;
+  pages?: number;
+  compile?: LastCompile;
+  visitedAt?: number;
 }
 interface Entry {
   data: string | Uint8Array;
@@ -131,6 +139,8 @@ export interface Person {
 const ME = 'me';
 const COLOR = '#4353d9';
 const SNAPSHOT_EVERY = 5 * 60_000;
+/** What the projects page may spend on counting again before it answers. */
+const COUNTING_MS = 150;
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => (b % 36).toString(36)).join('');
 const bytes = (d: string | Uint8Array) => (typeof d === 'string' ? strToU8(d) : d);
 const safeName = (s: string) => s.replace(/[^\w .()-]+/g, '_').trim() || 'project';
@@ -364,8 +374,10 @@ export class Backend {
   /** Lets go of a project nobody looks at any more. */
   async close(id: string) {
     const p = await this.open.get(id);
-    if (!p) return;
+    if (!p || !this.metas.has(id)) return;
+    p.meta.visitedAt = Date.now();
     if (p.edited) await this.snapshot(p, 'Edits');
+    await this.count(p);
     await this.flush();
     if (this.listeners.get(id)?.size) return;
     this.open.delete(id);
@@ -437,12 +449,72 @@ export class Backend {
 
   private touch(p: Open) {
     p.meta.updatedAt = Date.now();
+    p.meta.stale = true;
     p.edited ||= Date.now();
     void this.save({ [`project/${p.meta.id}`]: p.meta }, true);
   }
 
   private setMeta(id: string, patch: Partial<Meta>) {
     return this.save({ [`project/${id}`]: Object.assign(this.meta(id), patch) });
+  }
+
+  // ---------------------------------------------------------------- the projects page
+  private async undecided(p: Open): Promise<{ path: string; count: number }[]> {
+    const id = p.meta.id;
+    const out: { path: string; count: number }[] = [];
+    const cut = `doc/${id}/`.length;
+    await this.flush();
+    for (const key of await this.store.keys(`doc/${id}/`)) {
+      const doc = await this.doc(id, key.slice(cut)).catch(() => null);
+      const count = doc ? listChanges(doc).length : 0;
+      if (count) out.push({ path: key.slice(cut), count });
+    }
+    return out;
+  }
+
+  private async count(p: Open) {
+    p.meta.stale = false;
+    const w = wordCountOf(p.meta.main, (rel) => this.text(p, rel));
+    p.meta.facts = {
+      words: w.words + w.headers + w.captions,
+      suggestions: (await this.undecided(p)).reduce((n, c) => n + c.count, 0),
+      remarks: p.comments.filter((c) => c.id === c.threadId && !c.resolved).length,
+    };
+    if (this.metas.has(p.meta.id)) await this.save({ [`project/${p.meta.id}`]: p.meta }, true);
+  }
+
+  private async list(): Promise<DeskPaper[]> {
+    const until = Date.now() + COUNTING_MS;
+    for (const m of [...this.metas.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
+      if (Date.now() > until) break;
+      if (!m.trashed && (m.stale || !m.facts)) await this.project(m.id).then((p) => this.count(p), console.error);
+    }
+    return [...this.metas.values()]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        role: 'owner',
+        owner: this.person.name,
+        updatedAt: p.updatedAt,
+        createdAt: p.createdAt,
+        trashed: p.trashed,
+        archived: !!p.archived,
+        remote: null,
+        thumb: p.thumb,
+        tags: p.tags,
+        pages: p.pages ?? null,
+        words: p.facts?.words ?? null,
+        wordGoal: p.wordGoal ?? null,
+        compile: p.compile ?? null,
+        suggestions: p.facts?.suggestions ?? 0,
+        remarks: p.facts?.remarks ?? 0,
+        visitedAt: p.visitedAt ?? null,
+        online: 0,
+        here: [],
+        people: [],
+        others: 0,
+      }));
   }
 
   // ---------------------------------------------------------------- files
@@ -747,7 +819,10 @@ export class Backend {
     if (opts.only) p.part = build;
     else {
       p.build = build;
-      if (this.metas.has(id)) void this.save({ [`build/${id}`]: build }, true);
+      const { status, entries, pages } = build.result;
+      p.meta.compile = { state: status, errors: entries.filter((e) => e.severity === 'error').length, at: Date.now() };
+      if (pages) p.meta.pages = pages;
+      if (this.metas.has(id)) void this.save({ [`build/${id}`]: build, [`project/${id}`]: p.meta }, true);
     }
     return build.result;
   }
@@ -954,22 +1029,16 @@ export class Backend {
       case 'GET /api/templates':
         return this.templates.map(({ files: _files, ...t }) => t);
       case 'GET /api/projects':
-        return [...this.metas.values()]
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-          .map((p) => ({
-            id: p.id,
-            name: p.name,
-            role: 'owner',
-            owner: this.person.name,
-            updatedAt: p.updatedAt,
-            createdAt: p.createdAt,
-            trashed: p.trashed,
-            remote: null,
-            online: 0,
-            thumb: p.thumb,
-            tags: p.tags,
-            archived: !!p.archived,
-          }));
+        return this.list();
+      case 'GET /api/projects.zip': {
+        const ids = [...new Set((q.get('ids') ?? '').split(','))].filter(Boolean);
+        if (!ids.length) throw new HttpError(400, 'Select a paper first');
+        return new FileAnswer(
+          await this.zipOf(ids.map((id) => this.meta(id))),
+          'application/zip',
+          `open-overleaf-${new Date().toISOString().slice(0, 10)}.zip`,
+        );
+      }
       case 'POST /api/projects': {
         const t = this.templates.find((x) => x.id === (json.template ?? 'blank'));
         if (!t) throw new HttpError(400, 'Unknown template');
@@ -1013,14 +1082,18 @@ export class Backend {
 
   /** Every project as its own zip, in one zip. Each can be uploaded here or on a server. */
   private async backup(): Promise<Uint8Array> {
+    const kept = [...this.metas.values()].filter((m) => !m.trashed);
+    if (!kept.length) throw new HttpError(400, 'There are no projects to back up');
+    return this.zipOf(kept);
+  }
+
+  private async zipOf(metas: Meta[]): Promise<Uint8Array> {
+    const names = distinctNames(
+      metas.map((m) => safeName(m.name)),
+      '.zip',
+    );
     const out: Record<string, Uint8Array> = {};
-    for (const m of this.metas.values()) {
-      if (m.trashed) continue;
-      let name = safeName(m.name);
-      for (let n = 2; out[`${name}.zip`]; n++) name = `${safeName(m.name)} ${n}`;
-      out[`${name}.zip`] = this.zip(await this.project(m.id));
-    }
-    if (!Object.keys(out).length) throw new HttpError(400, 'There are no projects to back up');
+    for (const [i, m] of metas.entries()) out[names[i]] = this.zip(await this.project(m.id));
     return zipSync(out, { level: 0 });
   }
 
@@ -1098,7 +1171,8 @@ export class Backend {
     if (resolve) {
       if (method === 'DELETE') p.comments = p.comments.filter((c) => c.id !== resolve[1] && c.threadId !== resolve[1]);
       else for (const c of p.comments) if (c.threadId === resolve[1]) c.resolved = json.resolved === false ? 0 : 1;
-      await this.save({ [`comments/${id}`]: p.comments });
+      p.meta.stale = true;
+      await this.save({ [`comments/${id}`]: p.comments, [`project/${id}`]: p.meta });
       this.emit(id, { type: 'comments' });
       return { ok: true };
     }
@@ -1106,6 +1180,8 @@ export class Backend {
     if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
     switch (`${method} ${rest}`) {
       case 'GET ': {
+        p.meta.visitedAt = Date.now();
+        void this.save({ [`project/${id}`]: p.meta }, true);
         const info: ProjectInfo = {
           id,
           name: p.meta.name,
@@ -1133,7 +1209,7 @@ export class Backend {
           patch.name = String(json.name).trim().slice(0, 150);
           if (!patch.name) throw new HttpError(400, 'Name cannot be empty');
         }
-        if (json.mainFile !== undefined) patch.main = cleanRelPath(json.mainFile);
+        if (json.mainFile !== undefined) Object.assign(patch, { main: cleanRelPath(json.mainFile), stale: true });
         if (json.compiler !== undefined) patch.compiler = String(json.compiler);
         if (json.trackAll !== undefined) patch.trackAll = !!json.trackAll;
         if (json.wordGoal !== undefined) patch.wordGoal = readGoal(json.wordGoal);
@@ -1149,6 +1225,8 @@ export class Backend {
           `Copy of ${p.meta.name}`,
         );
         await this.setMeta(copy.id, { compiler: p.meta.compiler });
+        const picture = this.thumbs.get(id);
+        if (picture) await this.inProject('PUT', copy.id, '/thumb', q, {}, picture, str);
         return { id: copy.id };
       }
       case 'GET /tree':
@@ -1242,17 +1320,8 @@ export class Backend {
         if (replaced) this.emit(id, { type: 'tree' });
         return { replaced, files };
       }
-      case 'GET /changes': {
-        const out: { path: string; count: number }[] = [];
-        const cut = `doc/${id}/`.length;
-        await this.flush();
-        for (const key of await this.store.keys(`doc/${id}/`)) {
-          const doc = await this.doc(id, key.slice(cut)).catch(() => null);
-          const count = doc ? listChanges(doc).length : 0;
-          if (count) out.push({ path: key.slice(cut), count });
-        }
-        return out;
-      }
+      case 'GET /changes':
+        return this.undecided(p);
       case 'GET /comments':
         return p.comments;
       case 'POST /comments': {
@@ -1275,7 +1344,12 @@ export class Backend {
         });
         // The place a comment points to is a place in this very document, so the document is kept too.
         const at = p.comments.at(-1)!.file;
-        await this.save({ [`comments/${id}`]: p.comments, ...(p.files.has(at) ? { [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(await this.doc(id, at)) } : {}) });
+        p.meta.stale = true;
+        await this.save({
+          [`comments/${id}`]: p.comments,
+          [`project/${id}`]: p.meta,
+          ...(p.files.has(at) ? { [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(await this.doc(id, at)) } : {}),
+        });
         this.emit(id, { type: 'comments' });
         return { id: cid, threadId: root?.id ?? cid };
       }

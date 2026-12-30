@@ -540,3 +540,42 @@ test('answers to reviewers are kept in the browser, linked to changes and writte
   await again.call('DELETE', p);
   assert.deepEqual(await s.store.keys('reply/'), []);
 });
+
+test('the projects page knows words, pages, the last compile and what waits, after a reload too', async () => {
+  const s = await start();
+  const p = await make(s);
+  const id = p.split('/').pop()!;
+  const row = async (x = s) => (await x.call('GET', '/api/projects'))[0];
+  const first = await row();
+  assert.deepEqual([first.words, first.pages, first.compile, first.suggestions, first.remarks, first.visitedAt], [3, null, null, 0, 0, null]);
+  const doc = await s.b.doc(id, 'ch/one.tex');
+  doc.transact(() => doc.getText('content').insert(0, 'Zero '), 'editor');
+  await s.call('POST', `${p}/replace`, { query: 'three', replacement: '3', suggest: true });
+  const { threadId } = await s.call('POST', `${p}/comments`, { body: 'Why?', file: 'ch/one.tex', anchor: '{}', quote: 'two' });
+  await s.call('POST', `${p}/comments`, { body: 'Because', threadId });
+  await s.call('POST', `${p}/compile`, {});
+  let now = await row();
+  assert.deepEqual([now.words, now.pages, now.suggestions, now.remarks], [4, 2, 1, 1]);
+  assert.equal(now.compile.state, 'success');
+  await s.call('GET', p);
+  await s.b.flush();
+  const again = await start(s.store);
+  now = await row(again);
+  assert.deepEqual([now.words, now.pages, now.suggestions, now.remarks, now.visitedAt > 0], [4, 2, 1, 1, true]);
+  await again.call('POST', `${p}/comments/${threadId}/resolve`, {});
+  assert.equal((await row(again)).remarks, 0);
+  again.tex.answer = { pdf: null, log: '! Undefined control sequence.\nl.1 \\x\n' };
+  await again.call('POST', `${p}/compile`, {});
+  now = await row(again);
+  assert.deepEqual([now.compile.state, now.pages], ['error', 2]);
+});
+
+test('some projects come as one zip of zips', async () => {
+  const s = await start();
+  const ids = [await make(s), await make(s), await make(s)].map((p) => p.split('/').pop());
+  const out = unzipSync((await s.call<FileAnswer>('GET', `/api/projects.zip?ids=${ids[0]},${ids[2]}`)).data as Uint8Array);
+  assert.deepEqual(Object.keys(out), ['Paper _ co.zip', 'Paper _ co 2.zip']);
+  assert.ok(unzipSync(out['Paper _ co.zip'])['ch/one.tex']);
+  await assert.rejects(s.call('GET', '/api/projects.zip?ids='), /Select a paper/);
+  await assert.rejects(s.call('GET', '/api/projects.zip?ids=nothere'), /not in this browser/);
+});
