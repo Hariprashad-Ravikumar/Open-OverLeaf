@@ -55,7 +55,8 @@ try {
   const ada = await signedIn(app.base, 'ada');
   const P = (id: string, rest: string) => `/api/projects/${id}${rest}`;
   const connect = (token: string) => ada.call('PUT', '/api/me/hosts', { kind: 'forgejo', origin, token });
-  const repos = () => ada.call('GET', `/api/hosts/repos?origin=${encodeURIComponent(origin)}`);
+  const listed = () => ada.call('GET', `/api/hosts/repos?origin=${encodeURIComponent(origin)}`);
+  const repos = async () => (await listed()).repos;
   const project = async (n: string) => (await ada.call('POST', '/api/projects', { name: n, template: 'blank' })).id as string;
   const fails = async (what: Promise<unknown>, words: RegExp) => {
     const e: any = await what.then(
@@ -114,14 +115,23 @@ try {
 
   console.log('More repositories than fit on one page');
   await connect(full);
-  for (let i = 0; i < 55; i++)
-    execFileSync('curl', [
-      ...['-sf', '-o', '/dev/null', '--cacert', cert.trust.GIT_SSL_CAINFO, '-H', `Authorization: token ${full}`, '-H', 'Content-Type: application/json'],
-      ...['-d', JSON.stringify({ name: `many-${i}` }), `${origin}/api/v1/user/repos`],
-    ]);
+  const curl = (...args: string[]) =>
+    execFileSync('curl', ['-sf', '--cacert', cert.trust.GIT_SSL_CAINFO, '-H', `Authorization: token ${full}`, ...args], { encoding: 'utf8', maxBuffer: 1e8 });
+  const add = (n: string) => curl('-H', 'Content-Type: application/json', '-d', JSON.stringify({ name: n }), `${origin}/api/v1/user/repos`);
+  const own = JSON.parse(curl(`${origin}/swagger.v1.json`)).paths['/user/repos'].get.parameters;
+  console.log(`  can be sorted by: ${JSON.stringify(own.find((x: any) => x.name === 'order_by'))}`);
+  for (let i = 0; i < 55; i++) add(`many-${i}`);
   const all = await repos();
   assert.equal(new Set(all.map((r: any) => r.fullName)).size, 56);
   assert.match(all[0].fullName, /many-/, 'the last changed one first');
+
+  console.log('More than are listed');
+  for (let i = 0; i < 205; i++) add(`more-${i}`);
+  // Times are whole seconds there. By its name this one would be the last.
+  await sleep(1500);
+  add('zz-newest');
+  const cut = await listed();
+  assert.deepEqual([cut.repos.length, cut.more, cut.repos[0].fullName], [250, true, 'ada-l/zz-newest']);
   console.log(`Forgejo ${version}: everything worked`);
 } catch (e) {
   console.error(e);

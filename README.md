@@ -253,6 +253,8 @@ If your git server is on your own network, name it in `OPEN_OVERLEAF_GIT_HOSTS` 
 
 The sync with Forgejo is tested against a real server on every change. GitLab is tested against a stand-in that I wrote from its documentation, so if something is off there, [open an issue](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/issues/new/choose).
 
+`owner/repo` on its own always means a repository on GitHub. For any other host, enter the whole address or pick from the list. The list has up to 500 repositories, or 250 on Codeberg, Forgejo and Gitea, and says so when there are more.
+
 Public repositories can be imported without a token. SSH URLs (`git@github.com:owner/repo.git`) use the SSH keys of the account Open-OverLeaf runs under.
 
 ### Writing with a co-author
@@ -400,6 +402,8 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.
 - A main document in a subfolder can use files beside it and files named from the top folder, but not `../` paths. Version 0.2.0 and older only find files named from the top folder.
 - Offline typing is kept only while the tab stays open.
+- A GitLab server that lives under a path, like `https://example.org/gitlab`, can't be connected with a token. A token here belongs to a whole server, never to a part of one. SSH addresses work.
+- With more than 250 repositories on Gitea, or on Forgejo before version 11, the list to pick from can miss the newest ones. Type the address instead.
 - Lookups by DOI and arXiv number and the Zotero link were tested against stand-in servers, not yet against the live services.
 - One TeX installation serves every project on a server, so per-project TeX Live versions are not possible. The Docker image has TeX Live 2025.
 - It has been tested on Linux. macOS should work the same way, and Windows has not been tested.
