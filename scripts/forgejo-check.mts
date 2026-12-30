@@ -114,6 +114,8 @@ try {
 
   console.log('More repositories than fit on one page');
   await connect(full);
+  // Forgejo keeps these times in whole seconds, and the sync before this may have been in the same one.
+  await new Promise((r) => setTimeout(r, 1500));
   for (let i = 0; i < 55; i++)
     execFileSync('curl', [
       ...['-sf', '-o', '/dev/null', '--cacert', cert.trust.GIT_SSL_CAINFO, '-H', `Authorization: token ${full}`, '-H', 'Content-Type: application/json'],

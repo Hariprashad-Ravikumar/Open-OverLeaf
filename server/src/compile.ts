@@ -317,6 +317,9 @@ function searchPaths(projectDir: string, mainFile: string, pictures: string[]): 
   return { TEXINPUTS: list('TEXINPUTS', [...tex, ...pictures]), BIBINPUTS: list('BIBINPUTS', bib), BSTINPUTS: list('BSTINPUTS', bib) };
 }
 
+/** Folders as the system writes them and as TeX does, which has only forward slashes on Windows too. */
+const bothWays = (dirs: string[]) => [...new Set(dirs.flatMap((d) => [d, d.split(path.sep).join('/')]))];
+
 const reader = (projectDir: string) => (rel: string) => {
   try {
     return fs.readFileSync(path.join(projectDir, rel), 'utf8');
@@ -575,10 +578,18 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     entries = opts.draft ? entries.filter((e, i) => told[i] === e) : told;
   }
   // Where the server keeps its files is nobody's business.
-  const roots = [...new Set([outDir, opts.buildDir, opts.projectDir])].sort((a, b) => b.length - a.length);
+  const roots = bothWays([outDir, opts.buildDir, opts.projectDir]).sort((a, b) => b.length - a.length);
   const generated = (name: string) => (/^[^/\\]+\.(bbl|vrb)$/.test(name) ? textAt(path.join(outDir, name)) : null);
   entries = settlePlaces(entries, { mainFile: opts.mainFile, files: names, read, text: inProject, made: generated, roots });
-  const bare = (s: string) => [...roots, path.dirname(opts.buildDir)].reduce((t, r) => t.replaceAll(`${r}/`, '').replaceAll(r, '.'), s);
+  const bare = (s: string) =>
+    [...roots, ...bothWays([path.dirname(opts.buildDir)])].reduce(
+      (t, r) =>
+        t
+          .replaceAll(`${r}/`, '')
+          .replaceAll(r + path.sep, '')
+          .replaceAll(r, '.'),
+      s,
+    );
 
   // When no file changed, latexmk runs nothing. The pages of the last run are then still right, if it made any.
   const pdfNow = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;

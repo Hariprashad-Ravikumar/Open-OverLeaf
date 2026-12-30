@@ -52,7 +52,7 @@ const same = (projectDir: string, s: State, preamble: string) =>
 
 /** Flags that start TeX from the frozen preamble. TeX finds it through TEXFORMATS. */
 export const FROM_FORMAT = [`-fmt=${NAME}`, '-progname=pdflatex'];
-export const formatEnv = (buildDir: string) => ({ TEXFORMATS: `${dirOf(buildDir)}:` });
+export const formatEnv = (buildDir: string) => ({ TEXFORMATS: `${dirOf(buildDir)}${path.delimiter}` });
 
 /** Whether there is a tested format for this preamble. */
 export function readyFormat(projectDir: string, buildDir: string, mainFile: string): boolean {
@@ -114,7 +114,7 @@ export async function prepareFormat(
   const root = path.resolve(projectDir) + path.sep;
   for (const m of fs.readFileSync(path.join(dir, `${NAME}.fls`), 'utf8').matchAll(/^INPUT (.*)$/gm)) {
     const abs = path.resolve(projectDir, m[1]);
-    const rel = abs.startsWith(root) ? abs.slice(root.length) : null;
+    const rel = abs.startsWith(root) ? abs.slice(root.length).split(path.sep).join('/') : null;
     if (rel && rel !== mainFile && fs.existsSync(abs)) state.deps[rel] = sha(fs.readFileSync(abs));
   }
   for (const e of walk(buildDir)) {
