@@ -179,6 +179,18 @@ await step('the project and a folder keep in step, also after a reload', async (
   await page.waitForFunction(() => window.__oolView?.state.doc.toString().includes('Typed here.'));
   await type('Typed here.', 'And after a reload. ');
   await until('it stopped after a reload', async () => (await there('main.tex')).includes('And after a reload.'));
+  // After a start the browser usually wants to be asked again, which this folder of its own never does.
+  await page.evaluate(() => {
+    let answer = 'prompt';
+    FileSystemHandle.prototype.queryPermission = async () => answer;
+    FileSystemHandle.prototype.requestPermission = async () => (answer = 'granted');
+  });
+  await page.getByText('The folder is not connected.').waitFor({ timeout: 10_000 });
+  await picture('folder-reconnect');
+  await type('Typed here.', 'And then. ');
+  await page.getByRole('button', { name: 'Reconnect' }).click();
+  await page.getByText('The folder is not connected.').waitFor({ state: 'detached', timeout: 10_000 });
+  await until('it did not go on after that', async () => (await there('main.tex')).includes('And then.'));
   await dialog();
   await page.getByRole('button', { name: 'Stop syncing' }).click();
   await page.getByRole('button', { name: 'Choose a folder' }).waitFor();
