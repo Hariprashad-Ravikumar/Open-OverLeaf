@@ -152,7 +152,7 @@ test('search, autocomplete, word count and the submission package work without a
   const s = await start();
   const p = await make(s);
   assert.equal((await s.call('POST', `${p}/search`, { query: 'TWO' })).hits[0].file, 'ch/one.tex');
-  assert.deepEqual((await s.call('GET', `${p}/symbols`)).labels, [{ name: 'a', file: 'main.tex', line: 1 }]);
+  assert.deepEqual((await s.call('GET', `${p}/symbols`)).labels, [{ name: 'a', file: 'main.tex', line: 1, kind: 'section', text: '' }]);
   assert.equal((await s.call('GET', `${p}/wordcount`)).words, 3);
   assert.ok((await s.call('GET', `${p}/submission`)).used.includes('main.tex'));
   const zip = unzipSync((await s.call<FileAnswer>('GET', `${p}/submission.zip`)).data as Uint8Array);

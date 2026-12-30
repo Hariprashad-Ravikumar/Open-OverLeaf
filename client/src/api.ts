@@ -1,4 +1,4 @@
-import type { Citation } from '../../shared/bibtex';
+import type { symbolsOf } from '../../shared/project';
 
 export class ApiError extends Error {
   constructor(
@@ -184,13 +184,7 @@ export interface Comment {
   userName: string;
 }
 
-export interface Symbols {
-  labels: { name: string; file: string; line: number }[];
-  cites: Citation[];
-  commands: string[];
-  environments: string[];
-  files: string[];
-}
+export type Symbols = ReturnType<typeof symbolsOf>;
 
 export function timeAgo(ms: number): string {
   const s = Math.round((Date.now() - ms) / 1000);

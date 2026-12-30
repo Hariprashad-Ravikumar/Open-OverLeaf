@@ -1157,11 +1157,19 @@ export class Workspace {
     return zipSync(files, { level: 6 });
   }
 
-  /** Labels, citation keys and macros across the project, for autocomplete. */
+  /** Labels, citation keys and macros across the project, for autocomplete and for looking things up. */
   symbols(projectId: string) {
+    // The numbers that labels got are in the .aux files of the last compile.
+    const build = this.buildDir(projectId);
+    const aux = fs.existsSync(build)
+      ? walk(build)
+          .filter((e) => e.type === 'file' && e.path.endsWith('.aux') && e.size < 2_000_000 && !/^(part-|served\/)/.test(e.path))
+          .map((e) => fs.readFileSync(path.join(build, e.path), 'latin1'))
+      : [];
     return symbolsOf(
       walk(this.dir(projectId)).filter((e) => e.type === 'file'),
       (rel) => this.docs.readText(projectId, rel),
+      aux,
     );
   }
 

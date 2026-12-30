@@ -4,6 +4,8 @@ export interface BibEntry {
   fields: Record<string, string>;
   /** The entry exactly as written. */
   raw: string;
+  /** Where it starts in the file. */
+  at: number;
 }
 
 /** Reads BibTeX entries. It balances braces and quotes, expands @string names and skips anything broken. */
@@ -74,7 +76,7 @@ export function parseBib(src: string): BibEntry[] {
     const closed = src[i] === '}' || src[i] === ')';
     if (closed) i++;
     if (type === 'string') for (const [k, v] of Object.entries(fields)) strings[k] = v;
-    else out.push({ type, key, fields, raw: src.slice(start, i) });
+    else out.push({ type, key, fields, raw: src.slice(start, i), at: start });
   }
   return out;
 }
@@ -138,8 +140,27 @@ export interface Citation {
   year: string;
   venue: string;
   file: string;
+  /** The authors in full, as far as they fit on a few lines. */
+  people?: string;
+  line?: number;
+  /** Other keys for the same entry. */
+  ids?: string[];
   /** Lower-case text that a search looks through. */
   hay: string;
+}
+
+function names(field: string | undefined): string {
+  const all = (field ?? '')
+    .split(/\s+and\s+/i)
+    .filter(Boolean)
+    .map((n) => plain(n.includes(',') ? n.split(',').reverse().join(' ') : n));
+  return all.length > 8 ? `${all.slice(0, 6).join(', ')} and ${all.length - 6} others` : all.join(', ');
+}
+
+/** An entry of a bibliography written by hand, with \\bibitem. */
+export function bibItem(key: string, text: string, file: string, line: number): Citation {
+  const title = plain(text.replace(/\\newblock/g, ' ')).slice(0, 250);
+  return { key, type: 'bibitem', title, authors: '', year: '', venue: '', file, line, hay: fold(`${key} ${title}`) };
 }
 
 export function toCitation(e: BibEntry, file: string): Citation {
@@ -155,6 +176,8 @@ export function toCitation(e: BibEntry, file: string): Citation {
     year: plain(year),
     venue,
     file,
+    people: names(f.author ?? f.editor),
+    ...(f.ids ? { ids: f.ids.split(',').map((x) => x.trim()) } : {}),
     hay: fold([e.key, title, plain(f.author ?? f.editor), year, venue, f.doi ?? '', plain(f.keywords)].join(' ')),
   };
 }

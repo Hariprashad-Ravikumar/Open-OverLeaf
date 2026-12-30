@@ -1081,7 +1081,11 @@ export class Backend {
       case 'GET /refs':
         return [];
       case 'GET /symbols':
-        return symbolsOf(list, read);
+        return symbolsOf(
+          list,
+          read,
+          p.build ? [...p.build.aux].filter(([f]) => f.endsWith('.aux')).map(([, data]) => new TextDecoder('latin1').decode(data)) : [],
+        );
       case 'GET /wordcount':
         return wordCountOf(p.meta.main, read);
       case 'GET /sync':

@@ -37,7 +37,8 @@ export function rowsOf(clip: { html: string; text: string }, parse: (html: strin
 }
 
 const number = /^[-+−]?[\d,.\s]*\d(?:[eE][-+]?\d+)?\s*%?$/;
-function cell(text: string): string {
+/** Plain text as LaTeX. */
+export function texOf(text: string): string {
   if (/^[-−]\d[\d,.]*$/.test(text)) return `$-${text.slice(1)}$`;
   return text.replace(/[\\{}$&#^_%~]/g, (c) =>
     c === '\\' ? '\\textbackslash{}' : c === '~' ? '\\textasciitilde{}' : c === '^' ? '\\textasciicircum{}' : `\\${c}`,
@@ -46,7 +47,7 @@ function cell(text: string): string {
 
 /** LaTeX for these cells. `|` marks where the cursor goes. Inside a tabular, only the rows. */
 export function table(rows: string[][], doc: string, inside: boolean): string {
-  const lines = rows.map((r) => `${r.map(cell).join(' & ')} \\\\`);
+  const lines = rows.map((r) => `${r.map(texOf).join(' & ')} \\\\`);
   if (inside) return `${lines.join('\n')}\n`;
   const nice = /\\usepackage(\[[^\]]*\])?\{[^}]*\bbooktabs\b/.test(doc);
   const rule = (name: string) => `    \\${nice ? name : 'hline'}`;
