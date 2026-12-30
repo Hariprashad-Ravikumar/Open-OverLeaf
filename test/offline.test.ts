@@ -18,7 +18,16 @@ let c: Client;
 let id: string;
 const pages: Page[] = [];
 
-const up = async () => (srv = await start({ port, host: '127.0.0.1', dataDir, snapshotMinutes: 60 } as any));
+const up = async () => {
+  srv = await start({ port, host: '127.0.0.1', dataDir, snapshotMinutes: 60 } as any);
+  // Node may still hold a connection to the server from before.
+  await waitFor(() =>
+    fetch(`${base}/api/status`).then(
+      (r) => r.ok,
+      () => false,
+    ),
+  );
+};
 const down = () => srv.stop();
 const onDisk = (file: string) => fs.readFileSync(path.join(dataDir, 'projects', id, file), 'utf8');
 const visit = (at: string, store: Store, cookie = c.cookie) => {

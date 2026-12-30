@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { takeOut } from '../../shared/textdiff.js';
 import { deletionMap, placeOf, type Deletion } from '../../shared/tracking.js';
 
 /** The words of a deletion that was rejected, and where they went back in. */
@@ -63,7 +64,7 @@ export class Decisions {
     for (const e of extra) {
       const [from, to] = [placeOf(this.doc, e.from), placeOf(this.doc, e.to)];
       const at = this.text.toString().slice(from, to).indexOf(e.text);
-      if (at >= 0) this.doc.transact(() => this.text.delete(from + at, e.text.length), 'server');
+      if (at >= 0) this.doc.transact(() => takeOut(this.text, from + at, e.text.length), 'server');
     }
     for (const [id, del] of before) if (!map.has(id)) this.remember(id, del, put);
   }

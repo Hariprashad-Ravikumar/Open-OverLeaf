@@ -82,7 +82,10 @@ export function guestGate(roleIn: (projectId: string, userId: string) => Role | 
   };
 }
 
-const inviteRole = (v: unknown): Role => (v === 'viewer' || v === 'reviewer' ? v : 'editor');
+const inviteRole = (v: unknown = 'editor'): Role => {
+  if (v === 'viewer' || v === 'reviewer' || v === 'editor') return v;
+  throw new HttpError(400, 'Choose what they may do: viewer, reviewer or editor');
+};
 const text = (v: unknown, what: string): string => {
   if (typeof v !== 'string') throw new HttpError(400, `Missing ${what}`);
   return v;

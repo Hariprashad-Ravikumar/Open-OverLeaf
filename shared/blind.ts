@@ -12,7 +12,7 @@ interface Cut {
   from: number;
   to: number;
   insert: string;
-  what: 'author' | 'ack' | 'meta' | 'extra';
+  what: 'author' | 'ack' | 'meta' | 'extra' | 'command';
 }
 
 /** The end of a {group} or [option] that starts at `i`, or -1. */
@@ -84,8 +84,111 @@ function ownWords(texts: Iterable<string>): Set<string> {
   return out;
 }
 
+/** A command that the paper defines. `from` and `to` are the place of what it stands for, and null where that is another command. */
+interface Definition {
+  file: string;
+  body: string;
+  place: { from: number; to: number } | null;
+  params: number;
+  /** What the first argument is when it is left out. */
+  first?: string;
+}
+type Definitions = Map<string, Definition[]>;
+
+/** The commands that a paper defines, in the order of its files. The texts have their comments blanked. */
+function definitions(texts: Iterable<[file: string, text: string]>): Definitions {
+  const out: Definitions = new Map();
+  const start =
+    /\\(?:((?:new|renew|provide)command|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand)\*?\s*\{?\s*|[gex]?def\s*|(let)\s*)\\([A-Za-z@]+)/g;
+  for (const [file, s] of texts)
+    for (const m of s.matchAll(start)) {
+      const [, kind, alias, name] = m;
+      let at = m.index + m[0].length;
+      const skip = (re: RegExp) => {
+        const x = re.exec(s.slice(at, at + 200))?.[0] ?? '';
+        at += x.length;
+        return x;
+      };
+      const add = (d: Omit<Definition, 'file'>) => out.set(name, [...(out.get(name) ?? []), { file, ...d }]);
+      let params = 0;
+      let first: string | undefined;
+      if (kind) {
+        skip(/^\s*\}?\s*/);
+        const group = () => {
+          const end = closing(s, at);
+          const text = end < 0 ? '' : s.slice(at + 1, end - 1);
+          if (end > 0) at = end;
+          skip(/^\s*/);
+          return text;
+        };
+        if (kind.endsWith('DocumentCommand')) params = s[at] === '{' ? group().replace(/\{[^{}]*\}|[^A-Za-z]/g, '').length : 0;
+        else {
+          if (s[at] === '[') params = Number(group()) || 0;
+          if (s[at] === '[') first = group();
+        }
+      } else if (!alias) params = new Set(skip(/^[^{}\\]*/).match(/#\d/g)).size;
+      const other = /^\s*=?\s*(\\[A-Za-z@]+)/.exec(s.slice(at, at + 100));
+      const end = alias || s[at] !== '{' ? -1 : closing(s, at);
+      if (end > 0) add({ body: s.slice(at + 1, end - 1), place: { from: at + 1, to: end - 1 }, params, first });
+      else if (other) add({ body: other[1], place: null, params: 0 });
+    }
+  return out;
+}
+
+/** What stands beside a name: notes, marks and addresses. */
+const ASIDE =
+  'thanks|footnote|footnotemark|inst|corref|fnref|orcid\\w*|orcidlink|email|Email|ead|texttt|url|IEEEauthorrefmark|sthanks|addr|authormark|thanksref|cormark|fnmark|affil|textsuperscript|sup|href|IEEEmembership|vspace|hspace';
+const aside = new RegExp(`^(?:${ASIDE})$`);
+
+/** Puts what the commands of the paper stand for in their place. */
+function expand(text: string, defs: Definitions, budget = { left: 2000 }, depth = 0): string {
+  let out = '';
+  let at = 0;
+  for (const m of text.matchAll(/\\([A-Za-z@]+)/g)) {
+    const d = defs.get(m[1])?.at(-1);
+    if (m.index < at || !d || depth > 8 || Object.hasOwn(AUTHORS, m[1]) || aside.test(m[1]) || budget.left-- <= 0) continue;
+    let end = m.index + m[0].length;
+    const given: string[] = [];
+    if (d.first !== undefined) {
+      const to = text[end] === '[' ? closing(text, end) : -1;
+      given.push(to > 0 ? text.slice(end + 1, to - 1) : d.first);
+      if (to > 0) end = to;
+    }
+    const a = given.length < d.params ? args(text, end, d.params - given.length) : null;
+    if (a) {
+      given.push(...a.list.map(({ from, to }) => text.slice(from, to)));
+      end = a.end;
+    }
+    out += text.slice(at, m.index) + expand(d.body, defs, budget, depth + 1).replace(/#(\d)/g, (_all, n: string) => given[Number(n) - 1] ?? '');
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
+/** The commands of the paper that a text uses, by themselves or through each other. */
+function reached(texts: Iterable<string>, defs: Definitions): Set<string> {
+  const out = new Set<string>();
+  const todo = [...texts];
+  while (todo.length)
+    for (const m of todo.pop()!.matchAll(/\\([A-Za-z@]+)/g)) {
+      if (out.has(m[1]) || !defs.has(m[1])) continue;
+      out.add(m[1]);
+      todo.push(...defs.get(m[1])!.map((d) => d.body));
+    }
+  return out;
+}
+
+/** Commands that say how something looks and stand for no words. */
+const LOOKS =
+  /^(?:and|And|AND|today|par|hfill?|null|relax|protect|xspace|ignorespaces|unskip|centering|raggedright|newline|linebreak|break|q?quad|(?:big|med|small)skip|tiny|scriptsize|footnotesize|small|normalsize|[lL]arge|LARGE|[hH]uge|bf|it|sc|rm|sf|tt|em|(?:bf|md)series|(?:it|sc|sl|up)shape|(?:rm|sf|tt)family|normalfont|(?:text)?d?dag(?:ger)?|(?:text)?asterisk\w*|S|P|maketitle|IEEEauthorblock[AN]|text(?:bf|it|rm|sc|sf|tt|md|up|sl|normal)|emph|mbox|makebox|fnm|sur|begin|end)$/;
+/** A command that stands where a name should, when nothing in the files says what it is. */
+const unreadable = (part: string): string | null => {
+  const name = /^[\s{}]*\\([A-Za-z@]+)[\s{}]*$/.exec(part)?.[1];
+  return name && !LOOKS.test(name) && !aside.test(name) ? `\\${name}` : null;
+};
+
 /** Every place in a file that is there to name the authors, also where it names nobody. */
-function authorBlocks(s: string, own: Set<string>): { from: number; to: number; put: string; texts: string[]; blank: boolean }[] {
+function authorBlocks(s: string, own: Set<string>, defs: Definitions): { from: number; to: number; put: string; texts: string[]; blank: boolean }[] {
   const out = [];
   const top = /\\maketitle\b|\\begin\s*\{abstract\}|\\section\b/.exec(s)?.index ?? s.length;
   for (const m of s.matchAll(/\\([A-Za-z]+)\b\*?/g)) {
@@ -97,8 +200,16 @@ function authorBlocks(s: string, own: Set<string>): { from: number; to: number; 
     if (!a) continue;
     const split = m[1] === 'name' && s[a.end] === '{';
     if (split) a = args(s, m.index + m[0].length, 2) ?? a;
-    const list = a.list.map(({ from, to }) => s.slice(from, to));
+    const list = a.list.map(({ from, to }) => expand(s.slice(from, to), defs));
     const texts = split ? [list.join(' ')] : names.flatMap((i) => list[i] ?? []);
+    // A command can have more than one meaning, such as one for each version of the paper.
+    for (const c of reached([s.slice(m.index, a.end)], defs))
+      texts.push(
+        ...defs
+          .get(c)!
+          .slice(0, -1)
+          .map((d) => expand(d.body, defs)),
+      );
     out.push({
       from: m.index,
       to: a.end,
@@ -113,23 +224,40 @@ function authorBlocks(s: string, own: Set<string>): { from: number; to: number; 
 const TITLES =
   /^(?:(?:(?:Prof|Dr|Priv|Doz|Dipl|Ing|Mag|Univ|habil|rer|nat|phil|med|h|c|em|Mr|Mrs|Ms|Mx)\.[\s-]*)|(?:Professor|Doctor|Prof|Dr|PD|Sir|Dame)\s+)+(?=\p{Lu})/u;
 
-/** The people named in the author commands of a document. */
-export function authorNames(src: string, own: Set<string> = ownWords([src])): string[] {
+const defined = (src: string) => definitions([['', codeOnly(src)]]);
+
+/** The people named in the author commands of a document. `unread` gets the commands that nobody can say the meaning of. */
+export function authorNames(src: string, own: Set<string> = ownWords([src]), defs: Definitions = defined(src), unread: string[] = []): string[] {
   const s = codeOnly(src);
+  const blocks = authorBlocks(s, own, defs);
+  return [
+    ...new Set(
+      blocks.flatMap((b) => {
+        const names = namesIn(b.texts, unread);
+        // Words in a command that nobody knows can be a name in any spelling.
+        const odd = names.length || b.blank ? [] : b.texts.flatMap((t) => [...t.matchAll(/\\([A-Za-z@]+)/g)].map((m) => m[1]));
+        for (const c of new Set(odd)) if (!LOOKS.test(c) && !aside.test(c) && !unread.includes(`\\${c}`)) unread.push(`\\${c}`);
+        return names;
+      }),
+    ),
+  ];
+}
+
+/** The people named in what an author command holds. */
+function namesIn(texts: string[], unread: string[] = []): string[] {
   const out: string[] = [];
-  for (let text of authorBlocks(s, own).flatMap((b) => b.texts)) {
+  for (let text of texts) {
     const blocks = [...text.matchAll(/\\IEEEauthorblockN\s*/g)].map((b) => args(text, b.index + b[0].length)?.list[0]).filter((x) => !!x);
     if (blocks.length) text = blocks.map((b) => text.slice(b.from, b.to)).join(' \\and ');
-    text = dropCommands(
-      text,
-      /\\(?:thanks|footnote|footnotemark|inst|corref|fnref|orcid\w*|orcidlink|email|Email|ead|texttt|url|IEEEauthorrefmark|sthanks|addr|authormark|thanksref|cormark|fnmark|affil|textsuperscript|sup|href|IEEEmembership|vspace|hspace)\b\*?/g,
-    )
+    text = dropCommands(text, new RegExp(String.raw`\\(?:${ASIDE})\b\*?`, 'g'))
       .replace(/\$[^$]*\$/g, ' ')
       .replace(/~/g, ' ');
     for (const person of text.split(/\\(?:and|AND|And)\b|\\qquad|\\quad/)) {
       // What follows a line break is where people work, unless the line names more people.
       person.split(/\\\\(?:\[[^\]]*\])?|\\newline\b/).forEach((line, i) => {
         for (const part of line.split(/,|;|\s(?:and|und|et|y|&|\\&)\s/)) {
+          const odd = unreadable(part);
+          if (odd && !unread.includes(odd)) unread.push(odd);
           const name = plain(part.replace(/\\(?:bf|it|rm|sf|large|Large|small|textbf|textit|textrm|name|centering)\b/g, ''))
             .replace(/[*†‡§¶\d]+/g, ' ')
             .replace(/\s+/g, ' ')
@@ -177,7 +305,7 @@ const CAPITAL = String.raw`\p{Lu}[\p{L}'’-]+`;
 const KIND = String.raw`(?:University|Universit(?:ät|aet|é|à|y|eit|et|etet|at|as)|Universi(?:dad|dade|teit|tet|tetet)|Institute|Institut|Instituto|College|Hochschule|Polytechnic|Laborator(?:y|ies)|Observatory|Hospital)`;
 
 /** What stands in the author block about where the authors work, down to the words that name one place: "Heidelberg", "New Mexico", "CERN". */
-export function workplaces(src: string, names: string[]): string[] {
+export function workplaces(src: string, names: string[], defs: Definitions = defined(src)): string[] {
   const s = codeOnly(src);
   const lines: string[] = [];
   const own =
@@ -187,7 +315,7 @@ export function workplaces(src: string, names: string[]): string[] {
     if (!a) continue;
     // Each line, each part between commas and each inner command stands for itself.
     const { from, to } = a.list.at(-1)!;
-    const text = s.slice(from, to).replace(/\\(?:thanks|email|ead|texttt|url|href|orcid\w*)\b\*?\s*\{[^{}]*\}/g, '\n');
+    const text = expand(s.slice(from, to), defs).replace(/\\(?:thanks|email|ead|texttt|url|href|orcid\w*)\b\*?\s*\{[^{}]*\}/g, '\n');
     lines.push(
       ...text
         .split(/\\\\(?:\[[^\]]*\])?|\\(?:and|And|AND|newline|quad|qquad|institution|city|IEEEauthorblock[AN]|inst|affiliation)\b|[,;\n]/)
@@ -253,7 +381,7 @@ const ACK_FILE = /(?:^|\/)(?:acknowledg\w*|acks?|thanks|funding|biograph\w*|bios
 const STOP = String.raw`\\(?:bibliography|bibliographystyle|printbibliography|appendix|backmatter|clearpage|newpage|balance)\b|\\begin\{(?:thebibliography|appendix|appendices|figure|table|references)\*?\}|\\end\{(?:document|appendices)\}|\\(?:input|include|subfile)\s*\{(?![^}]*(?:ack|thank|fund|bio)[^}]*\})`;
 
 /** Everything in one file that can go. `s` is its text with comments and verbatim passages blanked. */
-function cuts(s: string, acm: boolean, own: Set<string>): Cut[] {
+function cuts(s: string, acm: boolean, own: Set<string>, defs: Definitions): Cut[] {
   const out: Cut[] = [];
   /** A line that held nothing else goes too. */
   const whole = (from: number, to: number): [number, number] => {
@@ -274,7 +402,7 @@ function cuts(s: string, acm: boolean, own: Set<string>): Cut[] {
     done.add(put);
     out.push({ from, to, insert: put + extra, what });
   };
-  for (const b of authorBlocks(s, own))
+  for (const b of authorBlocks(s, own, defs))
     if (!b.blank) instead(b.from, b.to, b.put, 'author', acm ? '\n\\affiliation{\\institution{Anonymous}\\country{Anonymous}}' : '');
   for (const m of s.matchAll(/\\([A-Za-z]+)\b\*?/g)) {
     if (m[1] === 'markboth') {
@@ -339,10 +467,13 @@ function cuts(s: string, acm: boolean, own: Set<string>): Cut[] {
   }
   for (const m of s.matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g)) if (ACK_FILE.test(m[1].trim())) drop(m.index, m.index + m[0].length, 'ack');
 
-  // What lies inside something that already goes needs no change of its own.
-  out.sort((a, b) => a.from - b.from || b.to - a.to);
+  return apart(out);
+}
+
+/** What lies inside something that already goes needs no change of its own. */
+function apart(list: Cut[]): Cut[] {
   const kept: Cut[] = [];
-  for (const c of out) if (!kept.length || c.from >= kept[kept.length - 1].to) kept.push(c);
+  for (const c of list.sort((a, b) => a.from - b.from || b.to - a.to)) if (!kept.length || c.from >= kept[kept.length - 1].to) kept.push(c);
   return kept;
 }
 
@@ -355,6 +486,57 @@ const apply = (text: string, list: Cut[]) => {
   }
   return out + text.slice(at);
 };
+/** What goes, file by file, and what the check knows about the authors by then. */
+function plan(files: Map<string, string>, used: string[], acm: boolean) {
+  const masks = [...files].flatMap(([p, t]): [string, string][] => (used.includes(p) && /\.(tex|ltx|sty|cls)$/i.test(p) ? [[p, codeOnly(t)]] : []));
+  const papers = masks.filter(([p]) => !/\.cls$/i.test(p));
+  const own = ownWords(papers.map(([, t]) => t));
+  const defs = definitions(papers);
+  const unread: string[] = [];
+  const names = [...new Set(papers.filter(([p]) => isTex(p)).flatMap(([, t]) => authorNames(t, own, defs, unread)))];
+  // A style file defines the commands for authors, so only what it tells the PDF is about this paper.
+  const list = new Map(masks.map(([p, t]) => [p, cuts(t, acm, own, defs).filter((c) => isTex(p) || c.what === 'meta')]));
+
+  // The names can stand in commands that the paper made for them. What these say goes too, unless the text still needs it.
+  const gone: string[] = [];
+  const stays: string[] = [];
+  const places = [...defs.values()].flat();
+  for (const [p, t] of masks) {
+    for (const c of list.get(p)!) {
+      const text = t.slice(c.from, c.to);
+      gone.push(text);
+      if (c.what !== 'extra' || /^\s*\\markboth/.test(text)) continue;
+      for (const [, x] of text.matchAll(/\{([^{}]*)\}/g)) {
+        const odd = unreadable(expand(x, defs));
+        if (odd && !unread.includes(odd)) unread.push(odd);
+      }
+    }
+    const all = [...list.get(p)!, ...places.filter((d) => d.file === p && d.place).map((d) => ({ ...d.place!, insert: '' }))].sort((a, b) => a.from - b.from);
+    let at = 0;
+    for (const c of all) {
+      if (c.from > at) stays.push(t.slice(at, c.from));
+      at = Math.max(at, c.to);
+    }
+    stays.push(t.slice(at));
+  }
+  const needed = reached(
+    stays.map((t) => t.replace(new RegExp(DEFINES, 'g'), ' ')),
+    defs,
+  );
+  for (const name of reached(gone, defs))
+    for (const d of defs.get(name)!) {
+      if (!d.place || !/\p{L}{2}/u.test(plain(d.body))) continue;
+      const people = namesIn([expand(d.body, defs)]).some((x) => names.some((n) => ` ${n} `.includes(` ${x} `)));
+      if (!people && needed.has(name)) continue;
+      list.get(d.file)!.push({ ...d.place, insert: people ? 'Anonymous authors' : '', what: 'command' });
+    }
+  for (const [p, l] of list) list.set(p, apart(l));
+  return { own, defs, names, unread, list };
+}
+/** The start of a definition, up to the command that it is for. */
+const DEFINES =
+  /\\(?:(?:(?:new|renew|provide)command|DeclareRobustCommand|(?:New|Renew|Provide|Declare)DocumentCommand)\*?\s*\{?|[gex]?def|let)\s*\\[A-Za-z@]+/;
+
 /** Answers on which line a position is, for many positions in one text. */
 function liner(s: string): (i: number) => number {
   const ends: number[] = [];
@@ -416,17 +598,15 @@ export function blindCopy(files: Map<string, string>, mainFile: string, used: st
   const changes: string[] = [];
   let comments = 0;
   const acm = /\\documentclass\s*(?:\[[^\]]*\])?\s*\{acmart\}/.test(files.get(mainFile) ?? '');
-  const own = ownWords([...files].flatMap(([p, t]) => (/\.(tex|ltx|sty)$/i.test(p) && used.includes(p) ? [codeOnly(t)] : [])));
+  const what = plan(files, used, acm).list;
   for (const [path, text] of files) {
     if (used.includes(path) && /\.bib$/i.test(path)) {
       const { text: next, gone } = blindBib(text);
       if (gone.length) changes.push(`${path}: took out ${gone.join(', ')}, which can hold your folders and notes`);
       out.set(path, next);
     }
-    if (!used.includes(path) || !/\.(tex|ltx|sty|cls)$/i.test(path)) continue;
-    const mask = codeOnly(text);
-    // A style file defines these commands, so only what it tells the PDF is about this paper.
-    const list = cuts(mask, acm, own).filter((c) => isTex(path) || c.what === 'meta');
+    const list = what.get(path);
+    if (!list) continue;
     const cut = apply(text, list);
     const plainText = isTex(path) ? stripComments(cut) : cut;
     if (isTex(path) && plainText !== cut) comments++;
@@ -444,6 +624,7 @@ export function blindCopy(files: Map<string, string>, mainFile: string, used: st
     say(['extra'], 'took out addresses, thanks and running heads');
     say(['ack'], 'took out acknowledgements, funding and author notes');
     say(['meta'], 'the PDF no longer names an author');
+    say(['command'], 'took the authors out of the commands that you made for them');
     out.set(path, plainText);
   }
   if (comments) changes.push(`Took the comments out of ${comments} file${comments === 1 ? '' : 's'}`);
@@ -535,17 +716,17 @@ export interface BlindInput {
 export function checkBlind(input: BlindInput): BlindReport {
   const texts = new Map(input.files.filter((f) => f.text !== undefined).map((f) => [f.path, f.text!]));
   const tex = [...texts].filter(([p]) => isTex(p) && input.used.includes(p));
-  const own = ownWords([...texts].flatMap(([p, t]) => (/\.(tex|ltx|sty)$/i.test(p) && input.used.includes(p) ? [codeOnly(t)] : [])));
-  const names = [...new Set(tex.flatMap(([, t]) => authorNames(t, own)))];
+  const { own, defs, names, unread, list: what } = plan(texts, input.used, false);
   const surnames = [...new Set(names.map(surname).filter((s) => s !== null))];
   const { changes } = blindCopy(texts, input.mainFile, input.used);
   const findings: Finding[] = [];
   type Hit = { file: string; line: number; text: string };
-  const found: Record<'author' | 'ack' | 'meta' | 'extra' | 'own' | 'grant' | 'link' | 'mail' | 'name' | 'first' | 'place' | 'comment', Hit[]> = {
+  const found: Record<'author' | 'ack' | 'meta' | 'extra' | 'command' | 'own' | 'grant' | 'link' | 'mail' | 'name' | 'first' | 'place' | 'comment', Hit[]> = {
     author: [],
     ack: [],
     meta: [],
     extra: [],
+    command: [],
     own: [],
     grant: [],
     link: [],
@@ -566,12 +747,12 @@ export function checkBlind(input: BlindInput): BlindReport {
   const family = `(?!\\s+(?:\\p{Lu}\\.\\s*)*(?:${surnames.map(esc).join('|') || '$^'})(?!\\p{L}))`;
   const calls = firsts.map((w) => (ORDINARY.test(w) ? `${esc(w)}(?=\\s*:)` : esc(w) + family));
   const anyFirst = calls.length ? new RegExp(`(?<![\\p{L}\\d])(?:${calls.join('|')})(?![\\p{L}\\d])`, 'gu') : null;
-  const places = [...new Set(tex.flatMap(([, t]) => workplaces(t, names)))];
+  const places = [...new Set(tex.flatMap(([, t]) => workplaces(t, names, defs)))];
   const anyPlace = wordsOf(places);
   for (const [file, text] of tex) {
     const mask = codeOnly(text);
     const lineOf = liner(text);
-    const list = cuts(mask, false, own);
+    const list = what.get(file)!;
     for (const c of list) found[c.what].push({ file, line: lineOf(c.from + (/^\s*/.exec(text.slice(c.from))?.[0].length ?? 0)), text: '' });
     // Only what the copy would still hold counts from here on.
     const left = apply(
@@ -598,6 +779,8 @@ export function checkBlind(input: BlindInput): BlindReport {
       }
     }
   }
+  for (const [file, list] of what)
+    if (!isTex(file)) for (const c of list) if (c.what === 'command') found.command.push({ file, line: liner(texts.get(file)!)(c.from), text: '' });
   const add = (level: Finding['level'], title: string, detail: string, hits: Hit[], more: Partial<Finding> = {}) =>
     findings.push({ level, title, detail, places: hits.map(({ file, line }) => ({ file, line })), ...more });
   const each = (hits: Hit[]) => [...new Set(hits.map((h) => h.text))].slice(0, 6);
@@ -611,7 +794,7 @@ export function checkBlind(input: BlindInput): BlindReport {
       found.author,
       { handled: true },
     );
-  else if (tex.some(([, t]) => authorBlocks(codeOnly(t), own).length)) findings.push({ level: 'ok', title: 'The author block names nobody', detail: '' });
+  else if (tex.some(([, t]) => authorBlocks(codeOnly(t), own, defs).length)) findings.push({ level: 'ok', title: 'The author block names nobody', detail: '' });
   else {
     const main = codeOnly(texts.get(input.mainFile) ?? '');
     const at = [main.search(/\\maketitle\b|\\begin\s*\{titlepage\}/), main.indexOf('\\begin{document}'), 0].find((i) => i >= 0);
@@ -622,6 +805,15 @@ export function checkBlind(input: BlindInput): BlindReport {
       [{ file: input.mainFile, line: main.slice(0, at).split('\n').length, text: '' }],
     );
   }
+  if (unread.length)
+    add(
+      'problem',
+      `${unread.length === 1 ? 'A command' : 'Some commands'} in the author block could not be read`,
+      `Nothing in your files says what ${unread.slice(0, 5).join(', ')} ${unread.length === 1 ? 'stands' : 'stand'} for. Look where ${unread.length === 1 ? 'it is' : 'they are'} defined, and take the names out there.`,
+      found.author.length ? found.author : found.extra,
+      { names: unread.slice(0, 6) },
+    );
+  if (found.command.length) add('problem', 'Commands that you made hold a name or an address', 'The author block uses them.', found.command, { handled: true });
   if (found.extra.length)
     add('problem', 'Addresses, thanks or running heads name you', 'Commands such as \\thanks, \\email and \\affiliation are filled in.', found.extra, {
       handled: true,

@@ -43,7 +43,7 @@ import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { anonymousDir } from './submit.js';
 import { isGitHubUrl, repoWebUrl } from './github.js';
-import { normalizeRemote, remoteEnv } from './remotes.js';
+import { movedTo, normalizeRemote, remoteEnv } from './remotes.js';
 
 export { HttpError };
 
@@ -1392,11 +1392,18 @@ export class Workspace {
     });
   }
 
-  /** Has git talk to a remote, if it may go there. GitLab sends an address without .git at its end on to the one with it. */
+  /**
+   * Has git talk to a remote, if it may go there. GitLab sends an address without .git at its end on to the one with it,
+   * and GitHub sends the old name of a repository on to the new one.
+   */
   private async transfer(url: string, token: string | null, run: (url: string, env: Record<string, string>) => Promise<G.GitResult>) {
+    // The address in its usual spelling, as new links have it.
+    if (/^https?:/i.test(url) && URL.canParse(url)) url = new URL(url).href;
     const r = await run(url, await remoteEnv(this.config, url, token));
-    if (r.code === 0 || !MOVED.test(r.stderr) || !/^https?:.*[^/]$/.test(url) || url.endsWith('.git')) return r;
-    const again = await run(`${url}.git`, await remoteEnv(this.config, url, token));
+    if (r.code === 0 || !MOVED.test(r.stderr)) return r;
+    const next = token ? await movedTo(url, token) : /^https?:.*[^/]$/.test(url) && !url.endsWith('.git') ? `${url}.git` : null;
+    if (!next) return r;
+    const again = await run(next, await remoteEnv(this.config, next, token));
     return again.code === 0 ? again : r;
   }
 

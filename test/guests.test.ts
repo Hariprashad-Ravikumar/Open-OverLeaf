@@ -172,6 +172,17 @@ test('a guest reaches only the project of the link and nothing that needs an acc
   assert.equal((await fetch(`${srv.base}/mcp`, { method: 'POST', headers: { cookie: g.cookie, 'content-type': 'application/json' }, body: '{}' })).status, 401);
 });
 
+test('viewer, reviewer and editor are the roles to choose from', async () => {
+  const { token } = await link('viewer');
+  const g = await guest(token);
+  for (const role of ['admin', 'owner', '', null, 7]) {
+    await assert.rejects(ada.call('PATCH', url(`/members/${g.id}`), { role }), status(400));
+    await assert.rejects(ada.call('POST', url('/members'), { username: 'nobody', role }), status(400));
+    await assert.rejects(ada.call('POST', url('/share-links'), { role }), status(400));
+  }
+  assert.equal((await g.call('GET', url())).role, 'viewer');
+});
+
 test('an owner decides what a guest may do, and can not bring one into another project by username', async () => {
   const { token } = await link('viewer');
   const g = await guest(token);

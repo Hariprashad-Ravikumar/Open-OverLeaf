@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { typedText } from '../shared/typed.js';
+import { asTyped, typedText } from '../shared/typed.js';
 
 const OLD = 'The standard deviation was 0.03 in all cases. The first equation is';
 const over = (s: string, old = OLD, what = '0.03') =>
@@ -85,6 +85,27 @@ test('a bracket that is gone is told, since the paper would not compile', () => 
     assert.match(typedText(old, now).broken ?? '', /Put it back/, now);
   // What was broken before is no fault of whoever changes a word there.
   assert.equal(typedText('A \\emph{very long row', 'A \\emph{very short row').broken, undefined);
+});
+
+test('a command with something typed into its name is told as well', () => {
+  const old = 'See \\ref{f_1} and \\emph{this} now.';
+  for (const now of ['See \\r5%ef{f_1} and \\emph{this} now.', 'See \\5%ref{f_1} and \\emph{this} now.', 'See \\ref{f_1} and \\em so ph{this} now.'])
+    assert.match(typedText(old, now).broken ?? '', /cut in two/, now);
+  for (const now of [
+    'See \\eqref{f_1} and \\emph{this} now.',
+    'See 5\\% of ref and \\emph{this} now.',
+    'See 5% and \\ref{f_1} and \\emph{this} now.',
+    'See and this now.',
+  ])
+    assert.equal(typedText(old, now).broken, undefined, now);
+  // The name of a figure without its command is a word like any other.
+  assert.equal(typedText(old, 'See f_1 and \\emph{this} now.').text, 'See f\\_1 and \\emph{this} now.');
+});
+
+test('words are shown to people as they typed them', () => {
+  for (const typed of ['10^3', '5% of R&D', 'a_b ~ <c> | {d} $5 #1 \\'])
+    assert.equal(asTyped(typedText('It was 0.03 then', `It was ${typed} then`).text), `It was ${typed} then`);
+  assert.equal(asTyped('\\emph{so} \\textbf{it}'), '\\emph{so} \\textbf{it}');
 });
 
 test('a long paragraph takes no time', () => {

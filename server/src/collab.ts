@@ -184,7 +184,7 @@ class SharedDoc {
 
   /** Says whose edit comes next. What was decided before it belongs to the one before. */
   turn(userId: string | null) {
-    if (this.by === userId) return;
+    if (this.by === userId && !this.follow.parted) return;
     if (this.lookTimer && this.follow.news) this.lookAtSuggestions();
     else this.follow.refresh();
     this.by = userId;
