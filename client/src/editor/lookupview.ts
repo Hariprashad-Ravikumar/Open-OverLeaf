@@ -115,14 +115,24 @@ const cardField = StateField.define<Tooltip | null>({
 export function lookupTools(host: () => WritingHost, path: string, macros: (doc: string) => Record<string, string>): Extension {
   const find = (view: EditorView, thing: Thing) => lookUp(thing, view.state.doc.toString(), path, host().symbols());
   const here = (view: EditorView) => thingAt(view.state.doc.toString(), view.state.selection.main.head);
+  /** The answer with names and numbers as they are now, or as they were when the server takes its time. */
+  const findFresh = async (view: EditorView, thing: Thing) => {
+    await Promise.race([host().fresh(), new Promise((ok) => setTimeout(ok, 500))]);
+    return find(view, thing);
+  };
   /** Goes to where it is, or says why that is not possible. */
   const go = (view: EditorView, thing: Thing): boolean => {
-    const { at, title } = find(view, thing);
-    if (at) host().open(at);
-    else view.dispatch({ effects: showCard.of({ pos: thing.from, make: () => card({ title }, host().projectId, {}, null) }) });
+    const now = find(view, thing);
+    if (now.at) host().open(now.at);
+    else
+      void findFresh(view, thing).then((found) => {
+        if (!view.dom.isConnected) return;
+        if (found.at) host().open(found.at);
+        else view.dispatch({ effects: showCard.of({ pos: Math.min(thing.from, view.state.doc.length), make: () => card(found, host().projectId, {}, null) }) });
+      });
     return true;
   };
-  const make = (view: EditorView, thing: Thing, found: Found) => () => {
+  const make = (view: EditorView, found: Found) => () => {
     const dom = card(found, host().projectId, macros(view.state.doc.toString()), found.at ? () => host().open(found.at!) : null);
     // The card gets taller when its picture arrives, and may need another place then.
     new ResizeObserver(() => view.dom.isConnected && view.requestMeasure()).observe(dom);
@@ -131,10 +141,15 @@ export function lookupTools(host: () => WritingHost, path: string, macros: (doc:
   const show = (view: EditorView): boolean => {
     const thing = here(view);
     if (!thing) return false;
-    const found = find(view, thing);
-    const dom = make(view, thing, found);
-    view.dispatch({
-      effects: [showCard.of({ pos: thing.from, make: dom }), EditorView.announce.of([found.title, found.text, found.note].filter(Boolean).join('. '))],
+    const { doc } = view.state;
+    void findFresh(view, thing).then((found) => {
+      if (!view.dom.isConnected || view.state.doc !== doc) return;
+      view.dispatch({
+        effects: [
+          showCard.of({ pos: thing.from, make: make(view, found) }),
+          EditorView.announce.of([found.title, found.text, found.note].filter(Boolean).join('. ')),
+        ],
+      });
     });
     return true;
   };
@@ -152,13 +167,14 @@ export function lookupTools(host: () => WritingHost, path: string, macros: (doc:
     cardField,
     lookupActions.of({ show, go: goHere, rename }),
     hoverTooltip(
-      (view, pos) => {
+      async (view, pos) => {
         const thing = thingAt(view.state.doc.toString(), pos);
         if (!thing || thing.defines) return null;
-        const found = find(view, thing);
+        const { doc } = view.state;
+        const found = await findFresh(view, thing);
         // The underline already says that something is missing.
-        if (found.missing) return null;
-        return { pos: thing.start, end: thing.end, above: true, create: () => ({ dom: make(view, thing, found)() }) };
+        if (found.missing || view.state.doc !== doc) return null;
+        return { pos: thing.start, end: thing.end, above: true, create: () => ({ dom: make(view, found)() }) };
       },
       { hideOnChange: true, hoverTime: 350 },
     ),
