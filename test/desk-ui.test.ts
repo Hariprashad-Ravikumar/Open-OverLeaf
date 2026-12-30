@@ -155,7 +155,7 @@ test('when the server is away the page says so and tries again', async () => {
     throw new Error('No connection');
   };
   page.w.document.dispatchEvent(new page.w.Event('visibilitychange'));
-  await page.until(() => page.byText('.banner.error', /Could not refresh the list. No connection/), 'the message');
+  await page.until(() => page.byText('.banner.error', /Could not refresh the list. The server cannot be reached/), 'the message');
   assert.equal(names().length, 3, 'the list stays');
   page.w.fetch = real;
   await page.press('.banner.error button', 'Try again');
