@@ -1,8 +1,9 @@
 import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, showTooltip, ViewPlugin, type Tooltip, type ViewUpdate } from '@codemirror/view';
+import { macrosOf } from '../../../shared/latex';
 import { mathAt } from './mathat';
 
-type Draw = typeof import('./visual');
+type Draw = typeof import('./render');
 const loaded = StateEffect.define<null>();
 const left = StateEffect.define<null>();
 let draw: Draw | null = null;
@@ -15,7 +16,7 @@ export function mathPreview(): Extension {
     const doc = state.doc.toString();
     const m = mathAt(doc, s.head);
     if (!m || !draw) return null;
-    const box = draw.math(m.tex, m.display, draw.macrosOf(doc));
+    const box = draw.math(m.tex, m.display, macrosOf(doc));
     // Half-typed math has an error most of the time. The last good picture is less of a distraction than red text.
     if (box.querySelector('.katex-error')) return null;
     return {
@@ -48,7 +49,7 @@ export function mathPreview(): Extension {
       update(u: ViewUpdate) {
         if (draw || this.asked || !(u.selectionSet || u.docChanged) || !mathAt(u.state.doc.toString(), u.state.selection.main.head)) return;
         this.asked = true;
-        void import('./visual').then((d) => {
+        void import('./render').then((d) => {
           draw = d;
           if (u.view.dom.isConnected) u.view.dispatch({ effects: loaded.of(null) });
         });

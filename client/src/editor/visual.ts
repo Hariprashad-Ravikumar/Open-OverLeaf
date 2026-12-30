@@ -1,18 +1,20 @@
-import katex from 'katex';
-import 'katex/dist/katex.min.css';
-import { EditorSelection, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
-import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
-import type { Symbols } from '../api';
+import { EditorSelection, Prec, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
+import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from '@codemirror/view';
+import { resolvePicture } from '../../../shared/project';
 import { live } from '../live';
+import { closeOf } from '../../../shared/latex';
+import { el, math, STYLE, tidy } from './render';
+import { readTable } from './table';
+import { TableGrid } from './tablegrid';
+import { allMacros, gridHost, leaveTable, type TableTools } from './tablehost';
 
 /**
  * The visual editor. The document stays LaTeX and everyone still edits the same text; this only
  * changes how it looks. Whatever the cursor is in shows its source, so nothing is hidden for good.
  */
-export interface VisualContext {
+export interface VisualContext extends TableTools {
   projectId: string;
   files: () => string[];
-  symbols: () => Symbols | null;
 }
 
 interface Piece {
@@ -21,6 +23,7 @@ interface Piece {
   /** Shows as source while the cursor is between these. Defaults to from and to. */
   live?: [number, number];
   deco: Range<Decoration>[];
+  table?: boolean;
 }
 
 const toggleSetup = StateEffect.define<null>();
@@ -46,30 +49,72 @@ class Box extends WidgetType {
   }
 }
 
-const el = (tag: string, cls: string, text = '') => {
-  const n = document.createElement(tag);
-  n.className = cls;
-  n.textContent = text;
-  return n;
-};
+const grids = new WeakMap<HTMLElement, TableGrid>();
+const inUse = new WeakMap<EditorView, TableGrid>();
+/** A table that can be typed in. The same grid stays on the page while its source changes. */
+class TableBox extends WidgetType {
+  constructor(
+    readonly nth: number,
+    readonly text: string,
+    readonly macros: string,
+    readonly alone: boolean,
+    readonly tools: TableTools,
+  ) {
+    super();
+  }
+  eq(o: TableBox) {
+    return o.text === this.text && o.macros === this.macros && o.alone === this.alone;
+  }
+  toDOM(view: EditorView) {
+    // The editor may draw a table anew when lines around it move, as when its caption goes to the other side.
+    // Someone working in the grid keeps the one they have.
+    const mine = inUse.get(view);
+    if (mine?.dom.classList.contains('active') && mine.source === this.text && view.state.doc.toString().split(this.text).length === 2) return mine.dom;
+    const range = () => {
+      try {
+        const at = view.posAtDOM(grid.dom);
+        const t = readTable(view.state.doc.toString(), at);
+        return t && { at, from: t.from, to: t.to };
+      } catch {
+        return null;
+      }
+    };
+    const grid: TableGrid = new TableGrid(
+      gridHost(view, () => range()?.at ?? null, this.tools, {
+        leave(after) {
+          const r = range();
+          if (r) leaveTable(view, r.from, r.to, after);
+        },
+        code() {
+          const r = range();
+          if (!r) return;
+          view.dispatch({ selection: EditorSelection.cursor(r.from + 1), scrollIntoView: true });
+          view.focus();
+        },
+      }),
+      this.text,
+    );
+    grid.dom.addEventListener('focusin', () => inUse.set(view, grid));
+    if (!this.alone) grid.dom.classList.add('tg-inline');
+    grids.set(grid.dom, grid);
+    return grid.dom;
+  }
+  updateDOM(dom: HTMLElement, _view: EditorView, from: TableBox) {
+    return from.nth === this.nth && from.alone === this.alone && !!grids.get(dom)?.update(this.text);
+  }
+  destroy(dom: HTMLElement) {
+    queueMicrotask(() => !dom.isConnected && grids.get(dom)?.destroy());
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 const inline = (from: number, to: number, key: string, make: () => HTMLElement) => Decoration.replace({ widget: new Box(key, make) }).range(from, to);
 const block = (from: number, to: number, key: string, make: () => HTMLElement) =>
   Decoration.replace({ widget: new Box(key, make, true), block: true }).range(from, to);
 const hide = (from: number, to: number) => Decoration.replace({}).range(from, to);
 const mark = (from: number, to: number, cls: string) => Decoration.mark({ class: cls }).range(from, to);
-
-/** Index just past the bracket that closes the one at `i`, or -1. */
-function closeOf(s: string, i: number): number {
-  const open = s[i];
-  const shut = open === '{' ? '}' : ']';
-  let depth = 0;
-  for (let k = i; k < s.length && k < i + 20_000; k++) {
-    if (s[k] === '\\') k++;
-    else if (s[k] === open) depth++;
-    else if (s[k] === shut && --depth === 0) return k + 1;
-  }
-  return -1;
-}
 
 const MATH_ENV = 'equation|align|gather|multline|alignat|flalign|eqnarray|displaymath|math';
 const NAMED: Record<string, string> = {
@@ -87,55 +132,7 @@ const NAMED: Record<string, string> = {
   center: '',
   acknowledgments: 'Acknowledgments',
 };
-const STYLE: Record<string, string> = { textbf: 'v-b', textit: 'v-i', emph: 'v-i', underline: 'v-u', texttt: 'v-tt', textsc: 'v-sc', textsl: 'v-i' };
 const HEAD: Record<string, number> = { part: 1, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5 };
-
-/** The person's own simple macros, so their math renders too. */
-export function macrosOf(src: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const m of src.matchAll(/\\(?:re)?newcommand\*?\s*\{?(\\[A-Za-z]+)\}?\s*(?:\[\d\])?\s*\{/g)) {
-    const at = m.index! + m[0].length - 1;
-    const end = closeOf(src, at);
-    if (end > 0) out[m[1]] = src.slice(at + 1, end - 1);
-  }
-  for (const m of src.matchAll(/\\DeclareMathOperator(\*?)\s*\{(\\[A-Za-z]+)\}\s*\{([^}]*)\}/g)) out[m[2]] = `\\operatorname${m[1]}{${m[3]}}`;
-  return out;
-}
-
-const mathCache = new Map<string, string>();
-let mathMacros = '';
-export function math(tex: string, display: boolean, macros: Record<string, string>): HTMLElement {
-  const box = el(display ? 'div' : 'span', display ? 'v-math-block' : 'v-math');
-  const known = JSON.stringify(macros);
-  if (known !== mathMacros) {
-    mathCache.clear();
-    mathMacros = known;
-  }
-  const key = `${display}${tex}`;
-  let html = mathCache.get(key);
-  if (html === undefined) {
-    const clean = tex.replace(/\\label\s*\{[^}]*\}/g, '').replace(/\\(?:nonumber|notag)\b/g, '');
-    html = katex.renderToString(clean, { displayMode: display, throwOnError: false, macros: { ...macros }, strict: 'ignore', trust: false, maxExpand: 500 });
-    if (mathCache.size > 3000) mathCache.clear();
-    mathCache.set(key, html);
-  }
-  // KaTeX builds this from the formula with trust off, so it holds no links, scripts or outside content.
-  box.innerHTML = html;
-  return box;
-}
-
-const tidy = (s: string) =>
-  s
-    .replace(/\\(?:textbf|textit|emph|texttt|textsc|underline|thanks)\s*\{([^{}]*)\}/g, '$1')
-    .replace(/\s*\\and\b\s*/g, ', ')
-    .replace(/\\\\(?:\[[^\]]*\])?/g, ' ')
-    .replace(/\\today\b/g, new Date().toLocaleDateString(undefined, { dateStyle: 'long' }))
-    .replace(/\\([%&_#$])/g, '$1')
-    .replace(/\\[A-Za-z]+\*?/g, '')
-    .replace(/[{}]/g, '')
-    .replace(/~/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 function argOf(src: string, cmd: string): string {
   const m = new RegExp(`\\\\${cmd}\\s*(?:\\[[^\\]]*\\])?\\s*\\{`).exec(src);
@@ -178,7 +175,8 @@ function tableOf(body: string, macros: Record<string, string>): HTMLElement {
 function parse(src: string, ctx: VisualContext): { setup: { from: number; to: number; make: () => HTMLElement } | null; pieces: Piece[] } {
   const pieces: Piece[] = [];
   const add = (from: number, to: number, deco: Range<Decoration>[], live?: [number, number]) => pieces.push({ from, to, deco, live });
-  const macros = macrosOf(src);
+  const macros = allMacros(src, ctx.symbols());
+  let tables = 0;
   const begin = src.indexOf('\\begin{document}');
   let i = 0;
   let setup: ReturnType<typeof parse>['setup'] = null;
@@ -346,8 +344,7 @@ function parse(src: string, ctx: VisualContext): { setup: { from: number; to: nu
       }
       i = at;
     } else if (cmd === 'includegraphics' && end > 0) {
-      const files = ctx.files();
-      const file = files.find((f) => f === arg) ?? files.find((f) => f.replace(/\.\w+$/, '') === arg) ?? files.find((f) => f.endsWith(`/${arg}`));
+      const file = resolvePicture(ctx.files(), arg, ctx.symbols()?.graphics);
       add(i, end, [
         inline(i, end, `g${arg}${file}`, () => {
           if (file && /\.(png|jpe?g|gif|webp)$/i.test(file)) {
@@ -398,7 +395,22 @@ function parse(src: string, ctx: VisualContext): { setup: { from: number; to: nu
         i = e;
         continue;
       }
-      if (/^(tabular|tabularx|longtable)$/.test(env)) {
+      if (/^(tabular\*?|tabularx)$/.test(arg)) {
+        const t = readTable(src, i);
+        if (t?.from === i) {
+          const own = alone(i, t.to);
+          const [a, b] = own ? [lineStart(i), lineEnd(t.to)] : [i, t.to];
+          const widget = new TableBox(tables++, src.slice(i, t.to), JSON.stringify(macros), own, ctx);
+          pieces.push({ from: a, to: b, deco: [Decoration.replace({ widget, block: own }).range(a, b)], live: [a + 1, b - 1], table: true });
+          i = t.to;
+          continue;
+        }
+        // A table that can't be read for sure shows its code.
+        const stop = src.indexOf(`\\end{${arg}}`, end);
+        i = stop < 0 ? end : stop + arg.length + 6;
+        continue;
+      }
+      if (env === 'longtable') {
         let p = end;
         if (src[p] === '[') p = closeOf(src, p);
         while (p > 0 && src[p] === '{') p = closeOf(src, p);
@@ -505,5 +517,40 @@ export function visualMode(ctx: VisualContext): Extension {
       queueMicrotask(() => u.view.dispatch({ selection: EditorSelection.cursor(at) }));
     }
   });
-  return [field, guard, EditorView.editorAttributes.of({ class: 'cm-visual' })];
+  /** From the text into a table with the arrow keys, as if its rows were lines. */
+  const into = (key: 'up' | 'down' | 'left' | 'right') => (view: EditorView) => {
+    const { main } = view.state.selection;
+    if (!main.empty) return false;
+    const line = view.state.doc.lineAt(main.head);
+    const ahead = key === 'down' || key === 'right';
+    if (key === 'left' || key === 'right') {
+      if (main.head !== (ahead ? line.to : line.from)) return false;
+    } else {
+      // A long line can have more of itself above or below.
+      const next = view.moveVertically(main, ahead).head;
+      if (next !== main.head && next >= line.from && next <= line.to) return false;
+    }
+    const edge = ahead ? line.to + 1 : line.from - 1;
+    const piece = view.state.field(field).pieces.find((p) => p.table && (ahead ? p.from : p.to) === edge);
+    if (!piece) return false;
+    const dom = [...view.contentDOM.querySelectorAll<HTMLElement>('.tg')].find((d) => view.posAtDOM(d) === piece.from);
+    const grid = dom && grids.get(dom);
+    if (!grid) return false;
+    grid.enter(ahead ? 0 : -1, key === 'left' ? -1 : 0);
+    return true;
+  };
+  const arrows = Prec.high(
+    keymap.of([
+      { key: 'ArrowDown', run: into('down') },
+      { key: 'ArrowUp', run: into('up') },
+      { key: 'ArrowRight', run: into('right') },
+      { key: 'ArrowLeft', run: into('left') },
+    ]),
+  );
+  // Suggestions and comments change without the text changing.
+  const marks = EditorView.updateListener.of((u) => {
+    if (u.docChanged || !u.transactions.some((t) => t.effects.length)) return;
+    for (const dom of u.view.contentDOM.querySelectorAll<HTMLElement>('.tg')) grids.get(dom)?.showMarks();
+  });
+  return [field, guard, arrows, marks, EditorView.editorAttributes.of({ class: 'cm-visual' })];
 }

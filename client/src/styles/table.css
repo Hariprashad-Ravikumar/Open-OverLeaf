@@ -1,0 +1,231 @@
+/* ------------------------------------------------------------------ tables that can be typed in */
+.tg {
+  position: relative;
+  padding: 8px 0;
+  font-family: var(--serif);
+  cursor: default;
+}
+.tg-scroll {
+  overflow-x: auto;
+  padding: 3px;
+}
+.tg-table {
+  border-collapse: collapse;
+  margin: 0 auto;
+}
+.tg-cell {
+  position: relative;
+  min-width: 2.6em;
+  height: 1.9em;
+  padding: 3px 12px;
+  border: 1px solid transparent;
+  cursor: text;
+  vertical-align: top;
+}
+.tg:hover .tg-cell,
+.tg.active .tg-cell,
+.tg-window .tg-cell {
+  border: 1px dashed var(--line);
+}
+.tg-left {
+  text-align: left;
+}
+.tg-center {
+  text-align: center;
+}
+.tg-right {
+  text-align: right;
+}
+.tg .tg-table .tg-t {
+  border-top: 1px solid var(--ink);
+}
+.tg .tg-table .tg-t2 {
+  border-top: 2px solid var(--ink);
+}
+.tg .tg-table .tg-b {
+  border-bottom: 1px solid var(--ink);
+}
+.tg .tg-table .tg-b2 {
+  border-bottom: 2px solid var(--ink);
+}
+.tg .tg-table .tg-l {
+  border-left: 1px solid var(--ink);
+}
+.tg .tg-table .tg-r {
+  border-right: 1px solid var(--ink);
+}
+.tg-cell:focus,
+.tg-cell:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-radius: 2px;
+}
+.tg.active .tg-cell[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+.tg-suggested {
+  color: color-mix(in srgb, var(--who) 78%, var(--ink));
+  background: color-mix(in srgb, var(--who) 11%, transparent);
+}
+.tg-commented {
+  background: var(--comment-bg);
+}
+.tg-edit {
+  display: block;
+  box-sizing: content-box;
+  width: auto;
+  min-width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font: 0.82em/1.7 var(--mono);
+  text-align: inherit;
+  /* The editor hides the caret of the page and draws its own, which this field doesn't have. */
+  caret-color: var(--accent) !important;
+}
+.tg-edit:focus {
+  outline: 0;
+  box-shadow: none;
+}
+.tg-note {
+  max-width: 34em;
+  margin: 6px auto 0;
+  padding: 6px 10px;
+  border-radius: var(--r-s);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font: 12px/1.5 var(--sans);
+}
+
+.tg-bar {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% - 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font: 12px/1.4 var(--sans);
+}
+.tg.active .tg-bar {
+  display: block;
+}
+.tg.tg-low .tg-bar {
+  bottom: auto;
+  top: calc(100% - 2px);
+}
+.tg-window .tg-bar {
+  display: block;
+  position: static;
+  transform: none;
+  width: auto;
+  margin-bottom: 14px;
+  padding: 0 0 12px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+}
+.tg-window .tg-scroll {
+  max-height: 55vh;
+  overflow: auto;
+}
+.tg-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+.tg-line + .tg-line {
+  margin-top: 6px;
+}
+.tg-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.tg-label {
+  margin-right: 4px;
+  color: var(--ink-3);
+}
+.tg-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.tg-pick {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink-3);
+  font: inherit;
+}
+.tg-pick select {
+  width: auto;
+  height: 28px;
+  padding: 0 6px;
+  font: inherit;
+}
+.tg-field {
+  caret-color: var(--accent) !important;
+  width: 9em;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+}
+.tg-field.tg-wide {
+  flex: 1 1 12em;
+  width: auto;
+}
+
+.size-picker {
+  display: grid;
+  grid-template-columns: repeat(8, 26px);
+  gap: 4px;
+  justify-content: center;
+  width: max-content;
+  margin: 0 auto;
+}
+.size-picker button {
+  width: 26px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+}
+.size-picker button.in {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.size-picker button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.size-picked {
+  margin: 12px 0 0;
+  text-align: center;
+  color: var(--ink-2);
+}
+.tg-inline .tg-bar {
+  max-width: min(46em, 80vw);
+}
+.tg-inline {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}

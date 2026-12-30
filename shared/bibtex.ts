@@ -157,8 +157,26 @@ export interface Citation {
   venue: string;
   file: string;
   line: number;
+  /** The authors in full, as far as they fit on a few lines. */
+  people?: string;
+  /** Other keys for the same entry. */
+  ids?: string[];
   /** Lower-case text that a search looks through. */
   hay: string;
+}
+
+function names(field: string | undefined): string {
+  const all = (field ?? '')
+    .split(/\s+and\s+/i)
+    .filter(Boolean)
+    .map((n) => plain(n.includes(',') ? n.split(',').reverse().join(' ') : n));
+  return all.length > 8 ? `${all.slice(0, 6).join(', ')} and ${all.length - 6} others` : all.join(', ');
+}
+
+/** An entry of a bibliography written by hand, with \\bibitem. */
+export function bibItem(key: string, text: string, file: string, line: number): Citation {
+  const title = plain(text.replace(/\\newblock/g, ' ')).slice(0, 250);
+  return { key, type: 'bibitem', title, authors: '', year: '', venue: '', file, line, hay: fold(`${key} ${title}`) };
 }
 
 export function toCitation(e: BibEntry, file: string): Citation {
@@ -175,6 +193,8 @@ export function toCitation(e: BibEntry, file: string): Citation {
     venue,
     file,
     line: e.line,
+    people: names(f.author ?? f.editor),
+    ...(f.ids ? { ids: f.ids.split(',').map((x) => x.trim()) } : {}),
     hay: fold([e.key, title, plain(f.author ?? f.editor), year, venue, f.doi ?? '', plain(f.keywords)].join(' ')),
   };
 }

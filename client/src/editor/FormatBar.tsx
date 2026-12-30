@@ -11,6 +11,8 @@ interface Props {
   onWrap: (before: string, after: string) => void;
   onPalette: () => void;
   onReferences: () => void;
+  /** Asks for the size of a new table. */
+  onTable: () => void;
   onAssist: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -24,10 +26,6 @@ const HEADINGS = [
   ['Subsubsection', '\\subsubsection{'],
   ['Paragraph', '\\paragraph{'],
 ];
-const TABLE = [
-  '\n\\begin{table}[ht]\n  \\centering\n  \\begin{tabular}{lcc}\n    Name & A & B \\\\\n    \\hline\n    ',
-  'First & 1 & 2 \\\\\n    Second & 3 & 4 \\\\\n  \\end{tabular}\n  \\caption{What the table shows}\n  \\label{tab:name}\n\\end{table}\n',
-];
 const FIGURE = [
   '\n\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{',
   '}\n  \\caption{What the figure shows}\n  \\label{fig:name}\n\\end{figure}\n',
@@ -38,7 +36,6 @@ const NUMBERED = ['\n\\begin{enumerate}\n  \\item ', '\n\\end{enumerate}\n'];
 /** Icon, name, what goes before the selection and what goes after it. */
 export const INSERTS = [
   ['image', 'Figure', ...FIGURE],
-  ['table', 'Table', ...TABLE],
   ['sigma', 'Numbered equation', '\n\\begin{equation}\n  \\label{eq:name}\n  ', '\n\\end{equation}\n'],
   ['list', 'Bulleted list', ...LIST],
   ['rows', 'Numbered list', ...NUMBERED],
@@ -48,7 +45,7 @@ export const INSERTS = [
 ];
 
 /** Common LaTeX without remembering the commands, in both editors. */
-export function FormatBar({ tex, visual, palette, ai, onVisual, onWrap, onPalette, onReferences, onAssist, onUndo, onRedo, children }: Props) {
+export function FormatBar({ tex, visual, palette, ai, onVisual, onWrap, onPalette, onReferences, onTable, onAssist, onUndo, onRedo, children }: Props) {
   // The focus stays in the text, so the button acts on the selection.
   const keep = (e: React.MouseEvent) => e.preventDefault();
   const tool = (icon: ReactNode, label: string, run: () => void, extra = '', combo?: string) => (
@@ -114,13 +111,18 @@ export function FormatBar({ tex, visual, palette, ai, onVisual, onWrap, onPalett
               </button>
             )}
           >
-            {(close) =>
-              INSERTS.map(([icon, name, before, after]) => (
-                <button key={name} onClick={() => (close(), onWrap(before, after))}>
-                  <Icon name={icon} /> {name}
+            {(close) => (
+              <>
+                <button onClick={() => (close(), onTable())}>
+                  <Icon name="table" /> Table
                 </button>
-              ))
-            }
+                {INSERTS.map(([icon, name, before, after]) => (
+                  <button key={name} onClick={() => (close(), onWrap(before, after))}>
+                    <Icon name={icon} /> {name}
+                  </button>
+                ))}
+              </>
+            )}
           </Menu>
           {tool(<Icon name="book" />, 'Cite', onReferences, 'hide-xs')}
           {tool(<Icon name="sigma" />, 'Symbols', onPalette, palette ? 'on hide-xs' : 'hide-xs')}

@@ -1,4 +1,4 @@
-import { countWords } from './project.js';
+import { countWords } from './words.js';
 import { codeOnly, type Finding } from './submit.js';
 
 /** Page and word limits, and what the finished pages show: fonts, pictures and lines that are too wide. */

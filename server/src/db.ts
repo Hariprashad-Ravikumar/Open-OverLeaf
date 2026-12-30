@@ -35,6 +35,9 @@ export interface ProjectRow {
   track_all: number;
   /** Folder under the server's sync folder, when folder sync is on. */
   sync_folder: string | null;
+  /** How many words the paper should have, or may have at most. */
+  word_goal: number | null;
+  word_goal_kind: string | null;
 }
 
 const SCHEMA = `
@@ -232,6 +235,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['share_links', 'guests', 'INTEGER NOT NULL DEFAULT 0'],
   // The link a guest came through. Their access ends with it.
   ['members', 'link', 'TEXT'],
+  ['projects', 'word_goal', 'INTEGER'],
+  ['projects', 'word_goal_kind', 'TEXT'],
 ];
 
 function migrate(db: DB) {

@@ -6,6 +6,7 @@ import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import { Backend, FileAnswer, type Compiler, type Others, type TemplateSource } from '../client/src/local/backend';
 import { memoryStore, type Store } from '../client/src/local/store';
 import type { Built } from '../client/src/local/tex/latexmk';
+import { usesOf } from '../shared/names';
 import { unifiedDiff } from '../shared/textdiff';
 import { MoveRun } from '../client/src/move/run';
 import { splitLetter } from '../shared/reply';
@@ -155,11 +156,28 @@ test('search, autocomplete, word count and the submission package work without a
   const s = await start();
   const p = await make(s);
   assert.equal((await s.call('POST', `${p}/search`, { query: 'TWO' })).hits[0].file, 'ch/one.tex');
-  assert.deepEqual((await s.call('GET', `${p}/symbols`)).labels, [{ name: 'a', file: 'main.tex', line: 1 }]);
+  assert.deepEqual((await s.call('GET', `${p}/symbols`)).labels, [{ name: 'a', file: 'main.tex', line: 1, kind: 'section', text: '' }]);
   assert.equal((await s.call('GET', `${p}/wordcount`)).words, 3);
   assert.ok((await s.call('GET', `${p}/submission`)).used.includes('main.tex'));
   const zip = unzipSync((await s.call<FileAnswer>('GET', `${p}/submission.zip`)).data as Uint8Array);
   assert.ok(zip['main.tex']);
+});
+
+test('a word goal is kept, a label is renamed everywhere, and labels know their numbers', async () => {
+  const s = await start();
+  const p = await make(s);
+  await s.call('PATCH', p, { wordGoal: { words: 500, kind: 'limit' } });
+  await assert.rejects(s.call('PATCH', p, { wordGoal: { words: -1 } }), /number of words/);
+  assert.deepEqual((await (await start(s.store)).call('GET', p)).wordGoal, { words: 500, kind: 'limit' });
+  assert.equal((await s.call('GET', `${p}/wordcount`)).each['ch/one.tex'].words, 3);
+  s.tex.answer = { aux: new Map([['main.aux', strToU8('\\newlabel{a}{{4.2}{9}}')]]) };
+  await s.call('POST', `${p}/compile`, {});
+  const [label] = (await s.call('GET', `${p}/symbols`)).labels;
+  assert.deepEqual([label.number, label.page], ['4.2', '9']);
+  const uses = { query: usesOf('label', 'a'), regex: true, matchCase: true };
+  assert.equal((await s.call('POST', `${p}/search`, uses)).total, 1);
+  await s.call('POST', `${p}/replace`, { ...uses, replacement: 'b' });
+  assert.match(await text(s, p, 'main.tex'), /^\\label\{b\}/);
 });
 
 test('the picture of the first page is kept for the projects page', async () => {

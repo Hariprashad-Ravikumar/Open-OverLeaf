@@ -1,0 +1,227 @@
+/* ------------------------------------------------------------------ what a reference is */
+.lookup {
+  box-sizing: border-box;
+  max-width: min(460px, 86vw);
+  max-height: 46vh;
+  overflow: auto;
+  padding: 10px 14px;
+  color: var(--ink);
+  font: 13px/1.5 var(--sans);
+}
+.lookup-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.lookup-text {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.lookup-note {
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.lookup-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  overflow-x: auto;
+}
+.lookup-slot .lookup-note {
+  margin: 0;
+}
+.lookup-slot > img,
+.lookup-slot > canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  border-radius: 4px;
+  /* Paper is white in the dark theme too. */
+  background: var(--on-accent);
+}
+.lookup-slot .v-math-block {
+  padding: 4px 0;
+}
+.lookup-lines {
+  margin: 0;
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lookup-open {
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------------------------ mistakes, underlined */
+.cm-editor .cm-lintRange.cm-check {
+  text-decoration: underline wavy var(--amber-solid) 1.2px !important;
+  text-underline-offset: 4px;
+}
+.cm-editor .cm-diagnosticAction {
+  margin: 6px 6px 0 0;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: 12.5px/1.4 var(--sans);
+}
+.cm-editor .cm-diagnosticAction:hover {
+  background: var(--surface-2);
+}
+.cm-editor .cm-diagnosticAction:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* ------------------------------------------------------------------ the menu in the text */
+.text-menu {
+  display: contents;
+}
+.text-menu button > span {
+  flex: 1;
+  text-align: left;
+}
+.text-menu kbd {
+  margin-left: 18px;
+}
+
+/* ------------------------------------------------------------------ word count */
+.writing-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.writing-count.over {
+  color: var(--amber);
+}
+.count-meter {
+  display: inline-block;
+  width: 44px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+.count-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.writing-count.over .count-meter > span {
+  background: var(--amber-solid);
+}
+.count-scroll {
+  overflow-x: auto;
+}
+.count-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.count-table th,
+.count-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-weight: 400;
+}
+.count-table thead th {
+  color: var(--ink-3);
+  font-size: 12px;
+  vertical-align: bottom;
+}
+.count-table tbody th {
+  text-align: left;
+  white-space: nowrap;
+}
+.count-table .count-total {
+  font-weight: 600;
+}
+.count-goal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.count-goal label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 400;
+}
+.count-goal input {
+  width: 7em;
+  text-align: right;
+}
+.count-goal select {
+  width: auto;
+}
+.count-goal p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ shortcuts for text */
+.abbr h3 {
+  margin: 20px 0 4px;
+  font-size: 13px;
+}
+.abbr-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.abbr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.abbr-row > kbd {
+  flex-shrink: 0;
+}
+.abbr-row > code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font: 12px/1.5 var(--mono);
+}
+.abbr-row > .muted {
+  white-space: nowrap;
+}
+.abbr-form {
+  padding: 12px;
+  margin: 6px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+}
+.abbr-form input:not([type='checkbox']),
+.abbr-form textarea {
+  font-family: var(--mono);
+}
+.abbr-form .abbr-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+}
+.abbr-wrong {
+  margin: 8px 0;
+  color: var(--red);
+}
+@media (max-width: 700px) {
+  .abbr-row > .muted {
+    display: none;
+  }
+}

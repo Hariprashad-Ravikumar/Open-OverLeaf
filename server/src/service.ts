@@ -12,6 +12,7 @@ import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from
 import { detectSettings } from '../../shared/moving.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { zipGuard } from '../../shared/zip.js';
+import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
@@ -403,7 +404,11 @@ export class Workspace {
     rmrf(this.buildDir(projectId));
   }
 
-  updateSettings(projectId: string, patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean }) {
+  updateSettings(
+    projectId: string,
+    patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean; wordGoal?: unknown },
+  ) {
+    const goal = patch.wordGoal === undefined ? undefined : readGoal(patch.wordGoal);
     if (patch.name !== undefined) {
       const name = String(patch.name).trim().slice(0, 150);
       if (!name) throw new HttpError(400, 'Name cannot be empty');
@@ -416,6 +421,8 @@ export class Workspace {
     }
     if (patch.autoSync !== undefined) this.db.prepare('UPDATE projects SET auto_sync = ? WHERE id = ?').run(patch.autoSync ? 1 : 0, projectId);
     if (patch.trackAll !== undefined) this.db.prepare('UPDATE projects SET track_all = ? WHERE id = ?').run(patch.trackAll ? 1 : 0, projectId);
+    if (goal !== undefined)
+      this.db.prepare('UPDATE projects SET word_goal = ?, word_goal_kind = ? WHERE id = ?').run(goal?.words ?? null, goal?.kind ?? null, projectId);
     this.events.emit(projectId, { type: 'settings' });
   }
 
@@ -1224,11 +1231,19 @@ export class Workspace {
     return zipSync(files, { level: 6 });
   }
 
-  /** Labels, citation keys and macros across the project, for autocomplete. */
+  /** Labels, citation keys and macros across the project, for autocomplete and for looking things up. */
   symbols(projectId: string) {
+    // The numbers that labels got are in the .aux files of the last compile.
+    const build = this.buildDir(projectId);
+    const aux = fs.existsSync(build)
+      ? walk(build)
+          .filter((e) => e.type === 'file' && e.path.endsWith('.aux') && e.size < 2_000_000 && !/^(part-|served\/)/.test(e.path))
+          .map((e) => fs.readFileSync(path.join(build, e.path), 'latin1'))
+      : [];
     return symbolsOf(
       walk(this.dir(projectId)).filter((e) => e.type === 'file'),
       (rel) => this.docs.readText(projectId, rel),
+      aux,
     );
   }
 

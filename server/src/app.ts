@@ -477,6 +477,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         folderSync: { available: !guest && !!config.syncDir, folder: guest ? null : project.sync_folder },
         guestLinks: auth.guestsAllowed(),
         asked: people.request(project.id, req.user!.id),
+        wordGoal: project.word_goal ? { words: project.word_goal, kind: project.word_goal_kind === 'limit' ? 'limit' : 'goal' } : null,
         branch: project.remote_branch,
         tree: core.tree(project.id),
         members: people.members(project.id, req.user!),

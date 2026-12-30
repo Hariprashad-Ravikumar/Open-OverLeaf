@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { patch, type ProjectInfo, type TreeEntry } from '../api';
 import { keys, Modal, setTheme, toastError, useTheme, type Theme, isMac } from '../components/ui';
+import { AbbreviationSettings } from './AbbreviationSettings';
 import type { EditorPrefs } from './CodeEditor';
 
-export type SettingsTab = 'project' | 'editor' | 'keys';
+export type SettingsTab = 'project' | 'editor' | 'words' | 'keys';
 
 interface Props {
   project: ProjectInfo;
@@ -36,8 +37,21 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Mod+F', 'Find and replace in this file'],
       ['Mod+Shift+C', 'Comment on the selection'],
       ['Ctrl+Space', 'Complete a command'],
+      ['Alt+Enter', 'Show what a reference, citation or file is'],
+      ['F12', 'Go to where it is defined'],
+      [isMac ? 'Ctrl+-' : 'Alt+Left', 'Go back'],
+      ['F2', 'Rename a label or citation key everywhere'],
+      ['Shift+F10', 'Open the menu'],
       ['Alt+Up', 'Move the line up'],
       [isMac ? 'Shift+Alt+M' : 'Ctrl+M', 'Let Tab leave the text, or go back to indenting'],
+    ],
+  ],
+  [
+    'In a table',
+    [
+      ['Tab', 'Next cell, and a new row after the last one'],
+      ['Enter', 'Finish a cell, or open it'],
+      ['Escape', 'Leave a cell as it was, then leave the table'],
     ],
   ],
   ['In the PDF', [['Double-click', 'Go to that place in the source']]],
@@ -62,6 +76,7 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
           [
             ['project', 'This project'],
             ['editor', 'Editor'],
+            ['words', 'Your shortcuts'],
             ['keys', 'Keyboard'],
           ] as [SettingsTab, string][]
         ).map(([id, label]) => (
@@ -137,12 +152,19 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
             <Setting label="Show the formula I am writing">
               <Switch on={prefs.formulas !== false} label="Show the formula I am writing" onChange={(formulas) => setPrefs({ ...prefs, formulas })} />
             </Setting>
+            <Setting
+              label="Point out mistakes while I write"
+              note="Braces and environments that are not closed, and labels and references that don't exist. A line with % no-check switches it off for one file."
+            >
+              <Switch on={prefs.check !== false} label="Point out mistakes while I write" onChange={(check) => setPrefs({ ...prefs, check })} />
+            </Setting>
             <Setting label="Vim keys">
               <Switch on={prefs.vim} label="Vim keys" onChange={(vim) => setPrefs({ ...prefs, vim })} />
             </Setting>
             <p className="muted small">These settings stay in this browser.</p>
           </>
         )}
+        {tab === 'words' && <AbbreviationSettings list={prefs.abbreviations ?? []} onChange={(abbreviations) => setPrefs({ ...prefs, abbreviations })} />}
         {tab === 'keys' &&
           SHORTCUTS.map(([group, list]) => (
             <section key={group} className="shortcuts">

@@ -17,6 +17,7 @@ import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
 import { zipGuard } from '../../../shared/zip';
+import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
 import { LocalLibrary } from './library';
 import type { Store } from './store';
@@ -60,6 +61,7 @@ interface Meta {
   main: string;
   compiler: string;
   trackAll: boolean;
+  wordGoal?: WordGoal | null;
   createdAt: number;
   updatedAt: number;
   trashed: boolean;
@@ -1113,6 +1115,7 @@ export class Backend {
           trackAll: p.meta.trackAll,
           guestLinks: false,
           asked: null,
+          wordGoal: p.meta.wordGoal ?? null,
           ai: false,
           folderSync: { available: false, folder: null },
           remote: null,
@@ -1133,6 +1136,7 @@ export class Backend {
         if (json.mainFile !== undefined) patch.main = cleanRelPath(json.mainFile);
         if (json.compiler !== undefined) patch.compiler = String(json.compiler);
         if (json.trackAll !== undefined) patch.trackAll = !!json.trackAll;
+        if (json.wordGoal !== undefined) patch.wordGoal = readGoal(json.wordGoal);
         await this.setMeta(id, patch);
         this.emit(id, { type: 'settings' });
         return { ok: true };
@@ -1328,7 +1332,11 @@ export class Backend {
         return { fixed: fixed.length, files: [...edits.keys()], suggested };
       }
       case 'GET /symbols':
-        return symbolsOf(list, read);
+        return symbolsOf(
+          list,
+          read,
+          p.build ? [...p.build.aux].filter(([f]) => f.endsWith('.aux')).map(([, data]) => new TextDecoder('latin1').decode(data)) : [],
+        );
       case 'GET /wordcount':
         return wordCountOf(p.meta.main, read);
       case 'GET /sync':

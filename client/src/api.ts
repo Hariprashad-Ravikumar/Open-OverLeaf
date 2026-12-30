@@ -1,4 +1,5 @@
-import type { Citation } from '../../shared/bibtex';
+import type { symbolsOf } from '../../shared/project';
+import type { WordGoal } from '../../shared/words';
 
 export class ApiError extends Error {
   constructor(
@@ -110,6 +111,7 @@ export interface ProjectInfo {
   guestLinks: boolean;
   /** The role this person has asked the owner for. */
   asked: 'editor' | 'reviewer' | null;
+  wordGoal: WordGoal | null;
   ai: boolean;
   folderSync: { available: boolean; folder: string | null };
   remote: string | null;
@@ -197,13 +199,7 @@ export interface Comment {
   names?: Record<string, string>;
 }
 
-export interface Symbols {
-  labels: { name: string; file: string; line: number }[];
-  cites: Citation[];
-  commands: string[];
-  environments: string[];
-  files: string[];
-}
+export type Symbols = ReturnType<typeof symbolsOf>;
 
 export function timeAgo(ms: number): string {
   const s = Math.round((Date.now() - ms) / 1000);

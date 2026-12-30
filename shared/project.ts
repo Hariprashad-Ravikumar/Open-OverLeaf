@@ -1,6 +1,8 @@
 import { HttpError } from './errors.js';
-import { parseBib, toCitation, type Citation } from './bibtex.js';
+import { bibItem, parseBib, toCitation, type Citation } from './bibtex.js';
+import { closeOf, lineCounter, macrosOf, mask } from './latex.js';
 import { cleanRelPath } from './paths.js';
+import { countWords, type WordCount } from './words.js';
 
 /** What can be read out of a project's files, wherever they are kept. `read` answers null for a file that is not there. */
 type Read = (rel: string) => string | null;
@@ -79,82 +81,230 @@ export function chapterOf(mainFile: string, file: string, read: Read): string | 
   );
 }
 
-/** Labels, citation keys and macros across the project, for autocomplete. */
-export function symbolsOf(list: { path: string; size: number }[], read: Read) {
-  const labels = new Map<string, { file: string; line: number }>();
+export interface Label {
+  name: string;
+  file: string;
+  line: number;
+  /** What it is on: section, equation, figure, table, or the name of the environment. */
+  kind: string;
+  /** The title, the caption or the formula, as LaTeX. */
+  text: string;
+  picture?: string;
+  /** The number and the page it got in the last compile. */
+  number?: string;
+  page?: string;
+}
+
+const FORMULA = /^(equation|align|gather|multline|alignat|flalign|eqnarray|displaymath|subequations)\*?$/;
+const CAPTIONED: Record<string, string> = {
+  figure: 'figure',
+  wrapfigure: 'figure',
+  SCfigure: 'figure',
+  sidewaysfigure: 'figure',
+  subfigure: 'figure',
+  table: 'table',
+  wraptable: 'table',
+  sidewaystable: 'table',
+  longtable: 'table',
+  algorithm: 'algorithm',
+  listing: 'listing',
+};
+/** Environments that hold others and say nothing about a label in them. */
+const PLAIN =
+  /^(document|center|flushleft|flushright|minipage|frame|columns|column|adjustbox|spacing|landscape|appendices|tabular|tabularx|threeparttable|split|aligned|gathered|cases|tikzpicture|scope|axis|small|footnotesize|itemize|enumerate|description|quote|quotation|abstract|multicols)\*?$/;
+
+/** The project file that \\includegraphics{name} shows. */
+export function resolvePicture(files: string[], name: string, folders: string[] = []): string | null {
+  const clean = name.trim().replace(/^"|"$/g, '').replace(/^\.\//, '');
+  if (!clean) return null;
+  const has = new Set(files);
+  for (const f of ['', ...folders.map((x) => x.replace(/^\.\//, ''))])
+    for (const ext of ['', '.pdf', '.png', '.jpg', '.jpeg', '.eps']) if (has.has(f + clean + ext) && /\.\w+$/.test(clean + ext)) return f + clean + ext;
+  return (
+    files.find((f) => /\.(png|jpe?g|pdf|gif|webp|svg|eps)$/i.test(f) && (f.endsWith(`/${clean}`) || f.replace(/\.\w+$/, '').endsWith(`/${clean}`))) ?? null
+  );
+}
+
+/** The one line of a multi-line formula that holds a label. */
+function formulaLine(body: string, at: number): string {
+  let from = 0;
+  let depth = 0;
+  let envs = 0;
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === '{') depth++;
+    else if (body[i] === '}') depth--;
+    else if (body[i] === '\\') {
+      if (body.startsWith('\\begin', i)) envs++;
+      else if (body.startsWith('\\end', i)) envs--;
+      if (body[i + 1] === '\\' && !depth && !envs) {
+        if (i >= at) return body.slice(from, i);
+        from = i + 2;
+      }
+      i++;
+    }
+  }
+  return body.slice(from);
+}
+
+const argAt = (src: string, at: number) => {
+  const end = closeOf(src, at, 2000);
+  return end > 0 ? src.slice(at + 1, end - 1) : '';
+};
+const short = (s: string, n: number) => (s.trim().length > n ? `${s.trim().slice(0, n)} …` : s.trim());
+
+/** Every \\label in a file and what it is on. */
+export function labelsOf(src: string, file: string, files: string[], folders: string[]): Label[] {
+  const out: Label[] = [];
+  const text = mask(src);
+  const open: { env: string; from: number }[] = [];
+  let heading = '';
+  let under = 'section';
+  let lineOf = lineCounter(src);
+  const token =
+    /\\(?:begin\s*\{([^}]{1,500})\}|end\s*\{([^}]{1,500})\}|label\s*(?:<[^>\n]{0,40}>|\[[^\]]{0,500}\])?\{([^}]{1,500})\}|(part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{))/g;
+  for (const m of text.matchAll(token)) {
+    const end = m.index + m[0].length;
+    if (m[1]) {
+      open.push({ env: m[1], from: end });
+      if (open.length > 100) open.shift();
+    } else if (m[2]) {
+      const i = open.findLastIndex((x) => x.env === m[2]);
+      if (i >= 0) open.length = i;
+    } else if (!m[3]) [heading, under] = [argAt(src, end), /^(part|chapter)$/.test(m[4]) ? m[4] : 'section'];
+    else {
+      const at = open.findLast((x) => !PLAIN.test(x.env));
+      const label: Label = { name: m[3], file, line: lineOf(m.index), kind: under, text: short(heading.replace(/\\label\s*\{[^}]*\}/g, ''), 300) };
+      if (at) {
+        const near = text.slice(at.from, at.from + 20_000);
+        const stop = near.indexOf(`\\end{${at.env}}`);
+        const body = stop < 0 ? near : near.slice(0, stop);
+        const bare = at.env.replace(/\*$/, '');
+        if (FORMULA.test(at.env)) {
+          const one = /^(align|gather|flalign|eqnarray|alignat)$/.test(bare) ? formulaLine(body, m.index - at.from) : body;
+          Object.assign(label, { kind: 'equation', text: short(one.replace(/\\label\s*\{[^}]*\}/g, ''), 3000) });
+        } else if (CAPTIONED[bare]) {
+          // The caption nearest before the label is its own, and in a figure of several parts there are more.
+          const caps = [...body.matchAll(/\\caption(?:of\s*\{\w+\})?\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/g)];
+          const cap = caps.findLast((c) => at.from + c.index < m.index) ?? caps[0];
+          const pic = /\\includegraphics\*?\s*(?:\[[^\]]{0,500}\])?\s*\{([^}]{0,2000})\}/.exec(body);
+          const picture = pic && resolvePicture(files, pic[1], folders);
+          Object.assign(label, {
+            kind: CAPTIONED[bare],
+            text: cap ? short(argAt(body, cap.index + cap[0].length).replace(/\\label\s*\{[^}]*\}/g, ''), 1000) : '',
+          });
+          if (picture) label.picture = picture;
+        } else Object.assign(label, { kind: bare, text: short(body.replace(/^\s*\[[^\]]*\]/, '').replace(/\\label\s*\{[^}]*\}/g, ''), 500) });
+      }
+      out.push(label);
+      // More than any paper has, and enough to keep a broken file from taking long.
+      if (out.length > 5000) break;
+    }
+  }
+  lineOf = lineCounter(src);
+  // Listings and slides take their label as an option.
+  for (const m of src.matchAll(/^[^%\n]*\\(?:begin\{(\w+)\*?\}|lstinputlisting)\s*\[([^\]]{0,500})\]/gm)) {
+    const name = /(?:^|,)\s*label\s*=\s*\{?([^,}\]]+)/.exec(m[2])?.[1].trim();
+    const caption = /(?:^|,)\s*caption\s*=\s*(?:\{([^}]*)\}|([^,\]]*))/.exec(m[2]);
+    if (name)
+      out.push({
+        name,
+        file,
+        line: lineOf(m.index),
+        kind: m[1] === 'frame' ? 'slide' : 'listing',
+        text: caption?.[1] ?? caption?.[2] ?? '',
+      });
+  }
+  return out;
+}
+
+/** The numbers that the last compile gave to labels, from its .aux files. */
+export function numbersOf(aux: string[]): Map<string, { number: string; page: string }> {
+  const out = new Map<string, { number: string; page: string }>();
+  for (const text of aux)
+    for (const m of text.matchAll(/^\\newlabel\{([^{}\n]+)\}\{\{((?:[^{}\n]|\{[^{}\n]*\})*)\}\{([^{}\n]*)\}/gm))
+      if (!m[1].endsWith('@cref')) out.set(m[1], { number: m[2].replace(/\\[A-Za-z]+\s*|[{}]/g, '').slice(0, 40), page: m[3].slice(0, 20) });
+  return out;
+}
+
+/** Labels, citation keys, packages and macros across the project, for autocomplete and for looking things up. */
+export function symbolsOf(list: { path: string; size: number }[], read: Read, aux: string[] = []) {
+  const labels = new Map<string, Label>();
   const cites: Citation[] = [];
   const commands = new Set<string>();
   const environments = new Set<string>();
+  const packages = new Set<string>();
+  const macros: Record<string, string> = {};
+  const files = list.map((e) => e.path);
+  const tex: [string, string][] = [];
+  const graphics: string[] = [];
+  /** When true, a name that is not found may still exist: in a file too long to read, another document or a macro. */
+  const unsure = { labels: false, cites: false };
   for (const e of list) {
-    if (e.size > 2_000_000) continue;
-    if (/\.(tex|sty|cls|ltx)$/i.test(e.path)) {
-      (read(e.path) ?? '').split('\n').forEach((line, i) => {
-        const text = code(line);
-        for (const m of text.matchAll(/\\label\{([^}]+)\}/g)) if (!labels.has(m[1])) labels.set(m[1], { file: e.path, line: i + 1 });
-        for (const m of text.matchAll(/\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z@]+)\}?/g)) commands.add(m[1]);
-        for (const m of text.matchAll(/\\(?:DeclareMathOperator|def)\*?\s*\{?\\([A-Za-z@]+)/g)) commands.add(m[1]);
-        for (const m of text.matchAll(/\\newenvironment\{([^}]+)\}/g)) environments.add(m[1]);
-        for (const m of text.matchAll(/\\newtheorem\{([^}]+)\}/g)) environments.add(m[1]);
-      });
-    } else if (/\.bib$/i.test(e.path)) for (const b of parseBib(read(e.path) ?? '')) cites.push(toCitation(b, e.path));
+    if (!/\.(tex|sty|cls|ltx|bib)$/i.test(e.path)) continue;
+    if (e.size > 2_000_000) {
+      unsure[/\.bib$/i.test(e.path) ? 'cites' : 'labels'] = true;
+      continue;
+    }
+    const src = read(e.path) ?? '';
+    if (/\.bib$/i.test(e.path)) {
+      const lineOf = lineCounter(src);
+      for (const b of parseBib(src)) cites.push({ ...toCitation(b, e.path), line: lineOf(b.at) });
+      continue;
+    }
+    tex.push([e.path, src]);
+    const text = src.split('\n').map(code).join('\n');
+    for (const m of text.matchAll(/\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z@]+)\}?/g)) commands.add(m[1]);
+    for (const m of text.matchAll(/\\(?:DeclareMathOperator|def)\*?\s*\{?\\([A-Za-z@]+)/g)) commands.add(m[1]);
+    for (const m of text.matchAll(/\\newenvironment\{([^}]{1,500})\}/g)) environments.add(m[1]);
+    for (const m of text.matchAll(/\\newtheorem\*?\{([^}]{1,500})\}/g)) environments.add(m[1]);
+    for (const m of text.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]{0,500}\])?\s*\{([^}]{0,2000})\}/g))
+      for (const p of m[1].split(',')) if (p.trim()) packages.add(p.trim());
+    for (const m of text.matchAll(/\\graphicspath\s{0,9}\{((?:\s{0,9}\{[^{}]{0,300}\}){1,50})/g))
+      for (const f of m[1].matchAll(/\{([^{}]*)\}/g)) graphics.push(f[1]);
+    const lineOf = lineCounter(text);
+    for (const m of text.matchAll(/\\bibitem\s*(?:\[[^\]]{0,500}\])?\s*\{([^}]{1,500})\}([^]{0,300})/g))
+      cites.push(bibItem(m[1].trim(), m[2].split(/\\bibitem|\\end\{/)[0], e.path, lineOf(m.index)));
+    if (/\\externaldocument|\\label\s*\{[^}\n]{0,200}#\d/.test(text)) unsure.labels = true;
+    for (const m of text.matchAll(/\\(?:bibliography|addbibresource)\s*(?:\[[^\]]{0,500}\])?\s*\{([^}]{0,2000})\}/g))
+      for (const b of m[1].split(',')) {
+        const bib = b.trim().replace(/^\.\//, '');
+        if (bib && !files.some((f) => f === bib || f === `${bib}.bib` || f.endsWith(`/${bib}`) || f.endsWith(`/${bib}.bib`))) unsure.cites = true;
+      }
+    if (!/\.(sty|cls)$/i.test(e.path)) Object.assign(macros, macrosOf(text));
   }
+  const numbers = numbersOf(aux);
+  for (const [file, src] of tex)
+    for (const l of labelsOf(src, file, files, graphics)) if (!labels.has(l.name)) labels.set(l.name, { ...l, ...numbers.get(l.name) });
   return {
-    labels: [...labels].map(([name, at]) => ({ name, ...at })),
+    labels: [...labels.values()],
     cites,
     commands: [...commands],
     environments: [...environments],
-    files: list.map((e) => e.path),
+    files,
+    packages: [...packages],
+    macros,
+    graphics,
+    unsure,
   };
 }
 
-/** Rough word count that follows \\input and \\include. */
-export function wordCountOf(mainFile: string, read: Read): { words: number; headers: number; math: number; files: string[] } {
-  const seen = new Set<string>();
-  const sum = { words: 0, headers: 0, math: 0 };
+/** The words of the main document and of every file it brings in. */
+export function wordCountOf(mainFile: string, read: Read): WordCount & { files: string[]; each: Record<string, WordCount> } {
+  const each: Record<string, WordCount> = {};
+  const sum: WordCount = { words: 0, headers: 0, captions: 0, math: 0 };
   const visit = (rel: string) => {
-    if (seen.has(rel) || seen.size > 200) return;
+    if (Object.hasOwn(each, rel) || Object.keys(each).length > 200) return;
     const text = read(rel);
     if (text === null) return;
-    seen.add(rel);
-    const body = rel === mainFile && text.includes('\\begin{document}') ? text.slice(text.indexOf('\\begin{document}')) : text;
-    const r = countWords(body);
-    sum.words += r.words;
-    sum.headers += r.headers;
-    sum.math += r.math;
-    for (const m of body.matchAll(/\\(?:input|include|subfile)\{([^}]+)\}/g)) {
+    each[rel] = countWords(text);
+    for (const k of ['words', 'headers', 'captions', 'math'] as const) sum[k] += each[rel][k];
+    for (const m of mask(text).matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g)) {
       const target = resolveInput(mainFile, m[1].trim(), (p) => read(p) !== null);
       if (target) visit(target);
     }
   };
   visit(mainFile);
-  return { ...sum, files: [...seen] };
-}
-
-/** Word counter for LaTeX source; it ignores commands, comments and math. */
-export function countWords(src: string): { words: number; headers: number; math: number } {
-  let text = src.replace(/(^|[^\\])%.*$/gm, '$1');
-  text = text.replace(/\\end\{document\}[\s\S]*$/, '');
-  let math = 0;
-  const mathRe =
-    /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$]*\$|\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}[\s\S]*?\\end\{\1\*?\}/g;
-  text = text.replace(mathRe, () => {
-    math++;
-    return ' ';
-  });
-  let headers = 0;
-  text = text.replace(/\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\{([^}]*)\}/g, (_m, _c, title: string) => {
-    headers += title.split(/\s+/).filter(Boolean).length;
-    return ' ';
-  });
-  text = text
-    .replace(
-      /\\(begin|end|label|ref|eqref|cite\w*|includegraphics|input|include|usepackage|documentclass|bibliography\w*|url|href)\*?(\[[^\]]*\])?\{[^}]*\}/g,
-      ' ',
-    )
-    .replace(/\\[a-zA-Z@]+\*?/g, ' ')
-    .replace(/[{}[\]~\\&]/g, ' ');
-  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
-  return { words, headers, math };
+  return { ...sum, files: Object.keys(each), each };
 }
 
 function escapeTex(s: string): string {
