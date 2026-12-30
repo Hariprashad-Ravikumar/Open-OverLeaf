@@ -67,11 +67,15 @@ export class AnonymousCopies {
         writeFileAtomic(file, Buffer.from(hidePdfAuthor(pdf) ?? pdf));
       }
       const toc = path.join(out, `${base}.toc`);
-      const report = anonymousReport(checked.report, {
-        ...r,
-        toc: fs.existsSync(toc) ? fs.readFileSync(toc, 'utf8').slice(0, 200_000) : '',
-        texts: r.pages ? (await lookInside(out, `${base}.pdf`)).texts : undefined,
-      });
+      const report = anonymousReport(
+        checked.report,
+        {
+          ...r,
+          toc: fs.existsSync(toc) ? fs.readFileSync(toc, 'utf8').slice(0, 200_000) : '',
+          texts: r.pages ? (await lookInside(out, `${base}.pdf`)).texts : undefined,
+        },
+        this.core.writers(projectId),
+      );
       const made = { of: checked, report, file: r.pdf ? file : null };
       this.made.set(projectId, made);
       return made;

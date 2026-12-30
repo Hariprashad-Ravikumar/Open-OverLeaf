@@ -121,10 +121,10 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   assert.equal(doc.numPages, 2);
   const marks = (await (await doc.getPage(1)).getAnnotations()) as { subtype: string; rect: number[]; contentsObj: { str: string } }[];
   assert.deepEqual(marks.map((a) => a.subtype).sort(), ['Highlight', 'Highlight', 'Text']);
-  // Without a reader of PDFs the spaces between words say where they are, give or take one.
+  // Without a reader of PDFs nobody knows which words of the line it is, so all of the line is marked.
   const one = marks.find((a) => a.contentsObj.str.startsWith('Which?'))!;
   const word = dragged(page, 'energy', 'energy', 2);
-  assert.ok(one.rect[0] < word.x && one.rect[2] > word.x && one.rect[2] - one.rect[0] < 160, `${one.rect} for ${word.x}`);
+  assert.ok(one.rect[0] < word.x && one.rect[2] > word.x && one.rect[2] - one.rect[0] > 300, `${one.rect} for ${word.x}`);
 
   // All of it is still there after the page was closed.
   await b.flush();

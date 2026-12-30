@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { textOf } from '../../shared/encoding.js';
-import { lacksReferences, markLoads, noReferences, numbersMoved, parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
+import { epsLeftOut, lacksReferences, markLoads, NO_EPS, noReferences, numbersMoved, parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
+import { settlePlaces } from '../../shared/logplaces.js';
 import { joinAux } from '../../shared/outline.js';
 import { chapterOf, NO_PICTURES } from '../../shared/project.js';
 import { rmrf, walk, writeFileAtomic } from './fsutil.js';
@@ -71,6 +72,7 @@ const HELPERS = {
   latexdiff: 'the PDF with marked changes between two versions',
   pandoc: 'opening and saving Word files',
   pdftotext: 'exact marks in the PDF with the comments, and the check of fonts and pictures',
+  gs: 'pictures in EPS files',
 };
 
 /** Finds the TeX tools once, so the UI can say what is missing. */
@@ -114,9 +116,15 @@ export function filesRead(projectDir: string, buildDir: string, mainFile: string
     return [];
   }
   const out = new Set<string>();
-  for (const m of fls.matchAll(/^INPUT (.*)$/gm)) {
-    const rel = path.relative(projectDir, path.resolve(projectDir, m[1]));
+  const add = (name: string) => {
+    const rel = path.relative(projectDir, path.resolve(projectDir, name));
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) out.add(rel.split(path.sep).join('/'));
+  };
+  for (const m of fls.matchAll(/^INPUT (.*)$/gm)) add(m[1]);
+  // Of an EPS picture TeX reads only what it was converted to.
+  for (const m of readLog(buildDir, outputBase(mainFile)).matchAll(/^Package epstopdf Info: Source file: <(.*)>$/gm)) {
+    const name = [path.posix.join(path.posix.dirname(mainFile), m[1]), m[1]].find((f) => fs.existsSync(path.join(projectDir, f)));
+    if (name) add(name);
   }
   return [...out];
 }
@@ -235,20 +243,78 @@ function rcFile(buildDir: string): string {
   return file;
 }
 
+/**
+ * What TeX runs to convert an EPS picture, in the place of TeX Live's program of the same name. That one writes next to
+ * the picture, and a compile may not write there. It takes one picture of the project, and Ghostscript gets no other words
+ * of a document than its name.
+ */
+const REPSTOPDF = String.raw`#!/usr/bin/env perl
+use strict;
+use File::Basename;
+use File::Path 'make_path';
+my ($out, $in) = join(' ', @ARGV) =~ m{^--outfile=(.+?\.pdf) (.+\.eps)$}i or die "repstopdf: this converts one EPS picture\n";
+for ($out, $in) { die "repstopdf: not in this project: $_\n" if m{(^|/)\.\.(/|$)|^[/~|%-]|[\x00-\x1f]} }
+my ($from) = grep { -f } map { "$_/$in" } $ENV{OOL_MAIN_DIR}, '.';
+die "repstopdf: there is no $in\n" unless defined $from;
+my $to = "$ENV{OOL_PICTURES}/$out";
+make_path(dirname($to));
+# Ghostscript looks for the size at the start of the file, and some programs write it at the end.
+if (open(my $f, '<:raw', $from)) {
+  local $/;
+  my $text = <$f>;
+  my @size = $text =~ /%%BoundingBox:[ \t]*((?:-?[\d.]+[ \t]+){3}-?[\d.]+)/g;
+  if ($text !~ /^\xC5/ && @size && $text =~ s/(%%BoundingBox:[ \t]*)\(atend\)/$1$size[-1]/) {
+    $from = "$ENV{TMPDIR}/picture.eps";
+    open(my $g, '>:raw', $from) or die "repstopdf: $!\n";
+    print $g $text;
+    close $g;
+  }
+}
+(my $name = $to) =~ s/%/%%/g;
+my $bad = system { 'gs' } 'gs', qw(-q -dSAFER -dNOPAUSE -dBATCH -dEPSCrop -sDEVICE=pdfwrite -dCompatibilityLevel=1.5 -dAutoRotatePages=/None), "-sOutputFile=$name", $from;
+unlink $to if $bad;
+exit($bad ? 1 : 0);
+`;
+
+/** The folder of the programs that documents may start, beside the build folders, where no document can write. */
+function programs(buildDir: string): string {
+  const dir = path.join(path.dirname(buildDir), '.programs');
+  const file = path.join(dir, 'repstopdf');
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== REPSTOPDF) {
+    writeFileAtomic(file, REPSTOPDF);
+    fs.chmodSync(file, 0o755);
+  }
+  return dir;
+}
+
+/** Pictures converted from an older file are thrown away. Answers whether there is work that latexmk can't see. */
+function freshPictures(dir: string, sources: { mtime: number }[], log: string): boolean {
+  const newest = Math.max(...sources.map((e) => e.mtime));
+  const at = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  const stamp = path.join(dir, '.since');
+  if (at(stamp) <= newest) {
+    rmrf(dir);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(stamp, '');
+    return true;
+  }
+  return at(log) <= newest;
+}
+
 const AUX = /\.(aux|toc|lof|lot|loa|lol|out|bbl|ind|gls|acr|nlo|nls|thm)$/;
 
 /**
  * TeX runs in the project's top folder. When the main document sits in a subfolder, its \input, figures, classes and
  * bibliographies are looked up next to it first, as they are when someone compiles in that folder, and then from the top.
  */
-function searchPaths(projectDir: string, mainFile: string): Record<string, string> {
+function searchPaths(projectDir: string, mainFile: string, pictures: string[]): Record<string, string> {
   const dir = path.posix.dirname(mainFile);
-  if (dir === '.') return {};
   const list = (name: string, dirs: string[]) => [...dirs, process.env[name] ?? ''].join(path.delimiter);
   // Relative, because paranoid mode refuses absolute paths. BibTeX and Biber can run from the build folder, so they get both.
+  if (dir === '.') return pictures.length ? { TEXINPUTS: list('TEXINPUTS', ['.', ...pictures]) } : {};
   const tex = [dir, '.'];
   const bib = [...tex, path.join(projectDir, dir), projectDir];
-  return { TEXINPUTS: list('TEXINPUTS', tex), BIBINPUTS: list('BIBINPUTS', bib), BSTINPUTS: list('BSTINPUTS', bib) };
+  return { TEXINPUTS: list('TEXINPUTS', [...tex, ...pictures]), BIBINPUTS: list('BIBINPUTS', bib), BSTINPUTS: list('BSTINPUTS', bib) };
 }
 
 const reader = (projectDir: string) => (rel: string) => {
@@ -302,7 +368,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   fs.mkdirSync(outDir, { recursive: true });
   // \include{chapters/x} writes chapters/x.aux into the output folder; make the folders exist.
   const mainDir = path.posix.dirname(opts.mainFile);
-  for (const e of walk(opts.projectDir)) {
+  const files = walk(opts.projectDir);
+  for (const e of files) {
     if (e.type !== 'dir') continue;
     fs.mkdirSync(path.join(outDir, e.path), { recursive: true });
     if (e.path.startsWith(`${mainDir}/`)) fs.mkdirSync(path.join(outDir, e.path.slice(mainDir.length + 1)), { recursive: true });
@@ -312,8 +379,17 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
 
   // minted 3 has a program that is made for this: TeX runs it by its name alone, without a shell to add anything to it.
   const listings = !opts.shellEscape && sandboxed() && installed('latexminted') && usesMinted(opts.projectDir);
+  // XeLaTeX calls Ghostscript by itself, when the pages are done.
+  const eps = files.filter((e) => e.type === 'file' && /\.eps$/i.test(e.path));
+  const noEps = !installed('gs') ? NO_EPS.missing : opts.engine === 'xelatex' || opts.shellEscape || sandboxed() ? null : NO_EPS.apart;
+  const convert = eps.length > 0 && !noEps && opts.engine !== 'xelatex' && !opts.shellEscape;
+  const pictures = path.join(opts.buildDir, 'pictures');
+  const again = convert && freshPictures(pictures, eps, path.join(outDir, `${base}.log`));
+  const allowed = [...(listings ? ['latexminted'] : []), ...(convert ? ['repstopdf'] : [])];
+  const bin = convert ? programs(opts.buildDir) : null;
   const env = texEnv({
-    ...(listings ? { shell_escape_commands: 'latexminted' } : {}),
+    ...(allowed.length ? { shell_escape_commands: allowed.join(',') } : {}),
+    ...(bin && { PATH: `${bin}${path.delimiter}${process.env.PATH}`, OOL_PICTURES: pictures, OOL_MAIN_DIR: mainDir }),
     max_print_line: '10000',
     error_line: '254',
     half_error_line: '238',
@@ -324,11 +400,11 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     TEXMFOUTPUT: outDir,
     TMPDIR: tmp,
     ...formatEnv(opts.buildDir),
-    ...searchPaths(opts.projectDir, opts.mainFile),
+    ...searchPaths(opts.projectDir, opts.mainFile, convert ? [pictures] : []),
     ...(sandboxed() ? { TEXMFVAR: path.join(opts.buildDir, 'texmf-var'), TEXMFCACHE: path.join(opts.buildDir, 'texmf-var') } : {}),
   });
   const rc = rcFile(opts.buildDir);
-  const access: Access = { read: [opts.projectDir, rc], write: [opts.buildDir] };
+  const access: Access = { read: [opts.projectDir, rc, ...(bin ? [bin] : [])], write: [opts.buildDir] };
   let timedOut = false;
   let stopped = false;
   const deadline = started + opts.timeoutSec * 1000;
@@ -378,12 +454,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     fs.writeFileSync(kindFile, kind);
   }
   const pdfBefore = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  const texOpts = [
-    '-interaction=nonstopmode',
-    '-file-line-error',
-    '-synctex=1',
-    opts.shellEscape ? '-shell-escape' : listings ? '-shell-restricted' : '-no-shell-escape',
-  ];
+  const shell = opts.shellEscape ? '-shell-escape' : allowed.length ? '-shell-restricted' : '-no-shell-escape';
+  const texOpts = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', shell];
   if (opts.stopOnError) texOpts.push('-halt-on-error');
   let output = '';
   let usedFormat = false;
@@ -391,16 +463,17 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   let runs = only ? 1 : 0;
   let copying: Promise<unknown> = Promise.resolve();
 
-  if (only) {
-    // Take page numbers, references and citations from the last full compile.
+  // Page numbers, references and citations come from the last full compile. A draft needs them only to begin with.
+  if (only || (opts.draft && another))
     for (const e of walk(opts.buildDir)) {
-      if (e.type !== 'file' || !AUX.test(e.path) || /^(preamble|part-|served|tmp|texmf)/.test(e.path)) continue;
+      if (e.type !== 'file' || !AUX.test(e.path) || /^(preamble|part-|served|tmp|texmf|pictures)/.test(e.path)) continue;
       const to = path.join(outDir, e.path);
       // What the last run of this chapter wrote is newer than an older full compile.
       if (!another && (fs.statSync(to, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= e.mtime) continue;
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.copyFileSync(path.join(opts.buildDir, e.path), to);
     }
+  if (only) {
     const args = [
       ...texOpts,
       `-output-directory=${outDir}`,
@@ -428,7 +501,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
         `-outdir=${outDir}`,
         ...(opts.stopOnError ? [] : ['-f']),
         // latexmk would take a chapter from before for the finished draft.
-        ...(another ? ['-g'] : []),
+        ...(another || again ? ['-g'] : []),
         ...(opts.draft ? [`-usepretex=${NO_PICTURES}`] : []),
         opts.mainFile,
       ];
@@ -486,6 +559,27 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
   }
 
+  const names = files.flatMap((e) => (e.type === 'file' ? [e.path] : []));
+  const read = [...new Set([opts.mainFile, ...filesRead(opts.projectDir, outDir, opts.mainFile)])].filter((f) => names.includes(f));
+  const textAt = (file: string) => {
+    try {
+      return textOf(fs.readFileSync(file));
+    } catch {
+      return null;
+    }
+  };
+  const inProject = (f: string) => textAt(path.join(opts.projectDir, f));
+  if (eps.length) {
+    const told = epsLeftOut(entries, noEps ?? NO_EPS.failed, names, noEps && !opts.draft ? read : null, inProject);
+    // A draft has boxes in place of all pictures, so there it is no news.
+    entries = opts.draft ? entries.filter((e, i) => told[i] === e) : told;
+  }
+  // Where the server keeps its files is nobody's business.
+  const roots = [...new Set([outDir, opts.buildDir, opts.projectDir])].sort((a, b) => b.length - a.length);
+  const generated = (name: string) => (/^[^/\\]+\.(bbl|vrb)$/.test(name) ? textAt(path.join(outDir, name)) : null);
+  entries = settlePlaces(entries, { mainFile: opts.mainFile, files: names, read, text: inProject, made: generated, roots });
+  const bare = (s: string) => [...roots, path.dirname(opts.buildDir)].reduce((t, r) => t.replaceAll(`${r}/`, '').replaceAll(r, '.'), s);
+
   // When no file changed, latexmk runs nothing. The pages of the last run are then still right, if it made any.
   const pdfNow = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
   let pdf = pdfNow > 0 && (runs ? pdfNow !== pdfBefore : !stopped && !timedOut && /Output written on/.test(log));
@@ -509,7 +603,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       message: 'TeX stopped before it could read the document.',
       file: null,
       line: null,
-      context: output.trim().split('\n').slice(-25).join('\n'),
+      context: bare(output.trim().split('\n').slice(-25).join('\n')),
       hint: 'The lines below are the last thing it printed.',
     });
   }
@@ -529,7 +623,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     // In the background, so the person already has their PDF.
     fs.mkdirSync(tmp, { recursive: true });
     const quiet = async (cmd: string, args: string[]) => (await run(cmd, args)).code;
-    after = prepareFormat(opts.projectDir, opts.buildDir, opts.mainFile, base, quiet).catch((e) => console.error('[preamble]', (e as Error).message));
+    after = prepareFormat(opts.projectDir, opts.buildDir, opts.mainFile, base, quiet, shell).catch((e) => console.error('[preamble]', (e as Error).message));
   }
 
   return {
@@ -541,8 +635,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     durationMs: Date.now() - started,
     pdf: fs.existsSync(path.join(servedDir(outDir), `${base}.pdf`)),
     entries,
-    log: log.length > 2_000_000 ? log.slice(-2_000_000) : log,
-    output: output.slice(-50_000),
+    log: bare(log.length > 2_000_000 ? log.slice(-2_000_000) : log),
+    output: bare(output.slice(-50_000)),
     pages: pages ? Number(pages) : undefined,
   };
 }

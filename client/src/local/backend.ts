@@ -15,7 +15,8 @@ import {
   utf8Notice,
 } from '../../../shared/encoding';
 import { HttpError } from '../../../shared/errors';
-import { lacksReferences, markLoads, noReferences, parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
+import { epsLeftOut, lacksReferences, markLoads, NO_EPS, noReferences, parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
+import { settlePlaces } from '../../../shared/logplaces';
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
@@ -41,9 +42,9 @@ import { NO_OUTCOME } from '../../../shared/outcome';
 import { distinctNames, type DeskPaper, type LastCompile } from '../../../shared/desk';
 import { GUIDE, guideNotes } from '../../../shared/example';
 import { detectSettings } from '../../../shared/moving';
-import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
+import { fillTemplate, flatten, partsOf, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
-import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
+import { isLetter, letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
 import { documentLanguage, readSpelling } from '../../../shared/spelling';
 import { hidePdfAuthor } from '../../../shared/blind';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../../shared/reply';
@@ -991,7 +992,7 @@ export class Backend {
       const kind = JSON.stringify([p.meta.main, built.part, !!opts.draft]);
       // Pages of another chapter are no stand-in when this one fails.
       const last = !mine ? p.build : p.part?.kind === kind ? p.part : null;
-      build = { ...this.toBuild(p, built, started, last, files), kind };
+      build = { ...this.toBuild(p, built, started, last, files, !!opts.draft), kind };
       build.result.draft = !!opts.draft;
     } catch (e) {
       if (e instanceof Stopped) return this.problem(p, 'The compile was stopped.', 'Press Compile to run it again.');
@@ -1015,7 +1016,7 @@ export class Backend {
     return { status: 'error', buildId: Date.now().toString(36), durationMs: 0, pdf: false, entries, output: '' };
   }
 
-  private toBuild(p: Open, b: Built, started: number, last: Build | null, files?: Files): Build {
+  private toBuild(p: Open, b: Built, started: number, last: Build | null, files?: Files, draft = false): Build {
     let entries = markLoads(parseTexLog(b.log, '/work'), (f) => this.text(p, f));
     if (b.blg) entries.push(...parseBibLog(b.blg, 'bibtex'));
     if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')) && !b.blg && lacksReferences(b.log))
@@ -1025,6 +1026,19 @@ export class Backend {
         'The list of references needs Biber, which does not run in the browser.',
         'Load biblatex as \\usepackage[backend=bibtex]{biblatex} to use BibTeX here.',
       );
+    const read = [p.meta.main, ...b.read.filter((f) => f !== p.meta.main)];
+    const told = epsLeftOut(entries, NO_EPS.browser, [...p.files.keys()], draft ? null : read, (f) => (isTextPath(f) ? this.text(p, f) : null));
+    // A draft has boxes in place of all pictures, so there it is no news.
+    entries = draft ? entries.filter((e, i) => told[i] === e) : told;
+    const made = (name: string) => (b.aux.has(name) && /\.(bbl|vrb)$/.test(name) ? textOf(b.aux.get(name)!) : null);
+    entries = settlePlaces(entries, {
+      mainFile: p.meta.main,
+      files: [...p.files.keys()],
+      read,
+      text: (f) => (isTextPath(f) ? this.text(p, f) : null),
+      made,
+      roots: ['/work'],
+    });
     const failed = entries.some((e) => e.severity === 'error');
     if (!b.pdf && !entries.length)
       entries.push({
@@ -1075,7 +1089,8 @@ export class Backend {
       .split('/')
       .pop()!
       .replace(/\.(tex|ltx)$/i, '');
-    const bbl = built.aux.get(`${base}.bbl`);
+    const bblData = built.aux.get(`${base}.bbl`);
+    const bbl = bblData ? textOf(bblData) : null;
     const { result } = this.toBuild(p, built, Date.now(), null);
     const toc = built.aux.get(`${base}.toc`);
     const report = fullReport({
@@ -1085,7 +1100,7 @@ export class Backend {
       entries: result.entries,
       files: [...p.files].map(([path, f]) => ({ path, size: f.data.length, text: isTextPath(path) ? (this.text(p, path) ?? undefined) : undefined })),
       used: built.read,
-      bbl: bbl ? textOf(bbl) : null,
+      bbl,
       latex: latexDate(built.log),
       log: built.log,
       toc: toc ? new TextDecoder().decode(toc) : '',
@@ -1094,7 +1109,7 @@ export class Backend {
       undecided: ((await this.handle('GET', `/api/projects/${p.meta.id}/changes`)) as { count: number }[]).reduce((n, c) => n + c.count, 0),
     });
     const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
-    return { report, bbl: bbl?.length ? { name: `${dir}${base}.bbl`, data: bbl } : null };
+    return { report, bbl: bblData?.length ? { name: `${dir}${base}.bbl`, data: bblData } : null };
   }
 
   /** Changes when the text or the files do. */
@@ -1357,7 +1372,10 @@ export class Backend {
     const read = (rel: string) => this.text(p, rel);
     const tex = [...p.files.keys()].filter((f) => /\.(tex|ltx)$/i.test(f)).sort();
     const { points, stale } = refreshLinks(p.reply, tex, read);
-    const texts = [...p.files.keys()].filter((f) => /\.(tex|ltx|sty|cls)$/i.test(f)).map((f) => read(f) ?? '');
+    const texts = [...p.files.keys()]
+      .filter((f) => /\.(tex|ltx|sty|cls)$/i.test(f))
+      .map((f) => read(f) ?? '')
+      .filter((text) => !isLetter(text));
     let main = '';
     try {
       main = flatten(p.meta.main, read);
@@ -1399,7 +1417,10 @@ export class Backend {
           if (!(await this.store.get<Version>(`version/${id}/${from}`))) throw new HttpError(400, 'There is no such version');
           const changed = (await this.handle('GET', `/api/projects/${id}/history/changed?from=${encodeURIComponent(from)}`)) as { path: string }[];
           const out: Passage[] = [];
-          for (const f of changed) if (/\.(tex|ltx|bib)$/i.test(f.path)) out.push(...passagesOf(f.path, await this.diff(p, from, 'WORKTREE', f.path)));
+          const paper = new Set([...partsOf(p.meta.main, (rel) => this.text(p, rel)), ...(p.build?.read ?? [])]);
+          for (const { path: file } of changed)
+            if (/\.(tex|ltx)$/i.test(file) && paper.has(file) && !isLetter(this.text(p, file) ?? ''))
+              out.push(...passagesOf(file, await this.diff(p, from, 'WORKTREE', file)));
           return out;
         }
       }

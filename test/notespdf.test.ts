@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { markNote } from '../shared/notelist.js';
 import type { Note, NotesAnswer } from '../shared/notes.js';
 import { client, signedIn, startServer, type Client } from './helpers.js';
 import { dragged, wordsOf, type Word } from './paper.js';
@@ -370,4 +371,11 @@ test('nobody without a role gets either', async () => {
     '/since?at=1',
   ])
     assert.equal((await bob.fetchRaw(p.url(f))).status, 404, f);
+});
+
+test('where nothing can read the words of a page, a note marks its whole lines and not the words beside it', () => {
+  const note = { kind: 'comment', words: 'statistical error', boxes: [] } as unknown as Note;
+  const line = { page: 1, h: 100, v: 200, width: 300, height: 10 };
+  const { quads } = markNote(note, [], [line], [{ ...line, h: 180, width: 60 }]);
+  assert.deepEqual(quads, [{ page: 1, x0: 100, y0: 190, x1: 400, y1: 200 }]);
 });

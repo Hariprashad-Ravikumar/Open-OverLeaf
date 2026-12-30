@@ -270,6 +270,8 @@ export function markNote(note: Note, words: PageWord[], boxes: PdfBox[], guess: 
   const lines = boxes.map((b) => wholeRow(asQuad(b), words));
   // What stays is left alone, so that nobody takes it for what should go.
   const gap = note.kind === 'suggestion' && !note.inserted && note.gap !== undefined ? markGap(words, boxes, note.words, note.gap, guess) : null;
+  // Where nothing can read the words of the page, a guess would mark the ones next to them. The whole line is right.
+  if (!gap && !words.length) return { note, lines, quads: lines };
   return gap ? { note, lines, gap, quads: [] } : { note, lines, quads: markWords(words, boxes, note.words, guess) };
 }
 export interface PdfInput {

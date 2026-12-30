@@ -25,6 +25,21 @@ export function resolveInput(mainFile: string, name: string, exists: (rel: strin
   return null;
 }
 
+/** The main document and every file it brings in, as far as its text says. */
+export function partsOf(mainFile: string, read: Read): Set<string> {
+  const seen = new Set<string>();
+  const visit = (rel: string) => {
+    if (seen.has(rel) || seen.size > 500) return;
+    seen.add(rel);
+    for (const m of mask(read(rel) ?? '').matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g)) {
+      const at = resolveInput(mainFile, m[1].trim(), (p) => read(p) !== null);
+      if (at) visit(at);
+    }
+  };
+  visit(mainFile);
+  return seen;
+}
+
 /** A document with chapters that hold each other could grow without end. */
 const LONGEST = 20_000_000;
 

@@ -65,7 +65,7 @@ async function command(p: Page, name: string) {
 }
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({ localGit: true });
   code = await bundleClient();
   ada = await signedIn(srv.base, 'ada');
 });

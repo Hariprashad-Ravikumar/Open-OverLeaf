@@ -54,8 +54,9 @@ test('one drop brings every project, makes the PDFs and says what is wrong with 
   assert.equal(by('My Thesis').verdict?.text, 'PDF made, 1 page', say);
   assert.match(by('Font paper').verdict!.text, /The font Garamond Nowhere is missing/, say);
   assert.equal(by('Style').verdict?.text, 'The package nosuchthing is missing', say);
-  // minted 3 gets by without running anything that TeX does not allow.
+  // minted 3 comes with a program that the sandbox lets it run. Older ones want a shell, which nobody gets.
   assert.match(by('Code').verdict!.text, /minted runs other programs|^PDF made, 1 page$/, say);
+  const listings = by('Code').verdict!.kind === 'ok';
   assert.equal(by('Lua').verdict?.text, 'PDF made, 1 page', say);
   assert.equal(by('Bad').state, 'failed', say);
   assert.match(by('Bad').why!, /not a zip/);
@@ -65,7 +66,7 @@ test('one drop brings every project, makes the PDFs and says what is wrong with 
   const info = await ada.call('GET', `/api/projects/${by('Font paper').id}`);
   assert.equal(info.mainFile, 'paper.tex');
   assert.equal(info.compiler, 'xelatex');
-  assert.deepEqual(m.sum(), { all: 7, here: 6, made: 3, look: 3, skipped: 0, failed: 1 });
+  assert.deepEqual(m.sum(), { all: 7, here: 6, made: listings ? 4 : 3, look: listings ? 2 : 3, skipped: 0, failed: 1 });
 
   // The same file again adds nothing, and points to what is already there.
   await m.add([{ name: 'Overleaf Projects (7 items) (1).zip', data: fromBytes(outer) }]);

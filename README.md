@@ -107,6 +107,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 **Compiling**
 
 - pdfLaTeX, XeLaTeX and LuaLaTeX through latexmk, with BibTeX, Biber, indexes, glossaries and nomenclature
+- EPS pictures go through Ghostscript and minted 3 colors your code, both inside the sandbox
 - Compile with Ctrl+Enter, or as you type
 - A first compile shows its pages before the references are settled, and later compiles skip reloading the packages
 - Compile only the chapter you are in, with page numbers and references kept from the last full run
@@ -217,7 +218,7 @@ The default image has a broad TeX Live selection (the image is about 3 GB). For 
 
 ### From source
 
-You need Node.js 22.13 or newer, git, and a TeX distribution with latexmk (TeX Live on Linux and macOS, or MiKTeX on Windows).
+You need Node.js 22.13 or newer, git, and a TeX distribution with latexmk (TeX Live on Linux and macOS, or MiKTeX on Windows). Papers can also need Biber, Ghostscript for EPS pictures and Python with Pygments for minted, and the app uses latexdiff, Pandoc and Poppler. The account page tells an admin which of them are missing.
 
 ```bash
 git clone https://github.com/Hariprashad-Ravikumar/Open-OverLeaf.git

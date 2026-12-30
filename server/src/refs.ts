@@ -390,6 +390,7 @@ export class References {
   private async fromUrl(url: string): Promise<string> {
     const r = await this.get(url);
     if (r.status !== 200) throw new Error(`the address answered ${r.status}`);
+    // Old lists on the pages of a group are often from before UTF-8.
     const text = textOf(r.data);
     if (!parseBib(text).length) throw new HttpError(400, 'That address has no BibTeX entries in it');
     return text.endsWith('\n') ? text : `${text}\n`;

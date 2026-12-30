@@ -1207,7 +1207,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/history/marked.pdf',
     h(async (req, res) => {
       const { project } = read(req);
-      const pdf = await core.markedPdf(project.id, String(req.query.from ?? ''), String(req.query.to ?? 'WORKTREE'));
+      const { pdf, unmarked } = await core.markedPdf(project.id, String(req.query.from ?? ''), String(req.query.to ?? 'WORKTREE'));
+      if (unmarked.length) res.setHeader('X-Unmarked', encodeURIComponent(unmarked.join(', ')).slice(0, 2000));
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-changes.pdf`);

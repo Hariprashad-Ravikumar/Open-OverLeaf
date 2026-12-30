@@ -8,7 +8,7 @@ import type { DB, ProjectRow, Role, UserRow } from './db.js';
 import { fullReport, packFiles, type FullReport, type PackOptions } from '../../shared/report.js';
 import { latexDate } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
-import { fillTemplate, pickMainFile, symbolsOf, wordCountOf } from '../../shared/project.js';
+import { fillTemplate, partsOf, pickMainFile, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
 import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
@@ -37,7 +37,7 @@ import { zipOf, type ZipFile } from './zipout.js';
 import * as G from './git.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { exportAs, importDocument } from './convert.js';
-import { markedPdf } from './marked.js';
+import { markedPdf, type Marked } from './marked.js';
 import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
@@ -1204,11 +1204,11 @@ export class Workspace {
     return G.showFile(this.dir(projectId), sha, cleanRelPath(rel));
   }
 
-  async diff(projectId: string, from: string | null, to: string, rel: string, whole = false) {
+  async diff(projectId: string, from: string | null, to: string, rel: string, whole = false, was = rel) {
     const ok = (s: string) => /^[0-9a-f]{7,64}$/i.test(s);
     if ((from && !ok(from)) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
     await this.takeSnapshot(projectId);
-    return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel), whole);
+    return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel), whole, was);
   }
 
   async changedSince(projectId: string, from: string, to = 'WORKTREE') {
@@ -1218,6 +1218,16 @@ export class Workspace {
     return G.changedBetween(this.dir(projectId), from, to).catch(() => {
       throw new HttpError(400, 'There is no such version');
     });
+  }
+
+  renamedSince(projectId: string, from: string) {
+    return G.renamedBetween(this.dir(projectId), from, 'WORKTREE');
+  }
+
+  /** The files the paper is made of: what its text brings in, and what TeX read in the last compile. */
+  paperFiles(projectId: string): Set<string> {
+    const main = this.project(projectId).main_file;
+    return new Set([...partsOf(main, (rel) => this.docs.readText(projectId, rel)), ...filesRead(this.dir(projectId), this.buildDir(projectId), main)]);
   }
 
   /** The files of one version, packed. */
@@ -1250,7 +1260,7 @@ export class Workspace {
   }
 
   /** A PDF of the newer version with the changes since the older one marked. */
-  async markedPdf(projectId: string, from: string, to: string): Promise<Buffer> {
+  async markedPdf(projectId: string, from: string, to: string): Promise<Marked> {
     if (from === 'WORKTREE') throw new HttpError(400, 'Bad version id');
     const p = this.project(projectId);
     await this.saved(projectId);
@@ -1263,6 +1273,8 @@ export class Workspace {
       engine: p.compiler as Engine,
       timeoutSec: this.config.compileTimeout,
       allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+      read: filesRead(this.dir(projectId), this.buildDir(projectId), p.main_file),
+      renamed: await G.renamedBetween(this.dir(projectId), from, to),
     };
     const work = path.join(this.config.dataDir, 'builds', `${projectId}-marked-${newId(6)}`);
     return this.compileSlot((life) => markedPdf(work, older, newer, opts, life), projectId);
@@ -1601,7 +1613,7 @@ export class Workspace {
 
   // ---------------------------------------------------------------- export
   private checks = new Map<string, ReturnType<Workspace['check']>>();
-  private submissions = new Map<string, { stamp: string; report: FullReport; bbl: { name: string; data: Uint8Array } | null }>();
+  private submissions = new Map<string, { stamp: string; report: FullReport; bbl: { name: string; data: Buffer } | null }>();
 
   /** Builds the paper in an empty folder and looks it over. The answer holds until a file changes. */
   submission(projectId: string): ReturnType<Workspace['check']> {
@@ -1638,7 +1650,9 @@ export class Workspace {
       const r = await this.compileSlot(() => compile(opts, life), projectId);
       if (life.aborted) throw new HttpError(409, 'The check was stopped, because the project was deleted or the server is restarting.');
       const bblFile = path.join(buildDir, `${outputBase(p.main_file)}.bbl`);
-      const bbl = fs.existsSync(bblFile) ? fs.readFileSync(bblFile) : null;
+      // In the encoding of the paper, so the bytes go into the package as they are.
+      const bblData = fs.existsSync(bblFile) ? fs.readFileSync(bblFile) : null;
+      const bbl = bblData && textOf(bblData);
       const base = outputBase(p.main_file);
       const report = fullReport({
         mainFile: p.main_file,
@@ -1652,17 +1666,25 @@ export class Workspace {
         pages: r.pages,
         data: (rel) => fs.readFileSync(resolveInside(dir, rel)),
         pdf: r.pages ? await lookInside(buildDir, `${base}.pdf`, life) : undefined,
-        bbl: bbl && textOf(bbl),
+        bbl,
         undecided,
         latex: latexDate(readHead(path.join(buildDir, `${outputBase(p.main_file)}.log`))),
       });
       const mainDir = path.posix.dirname(p.main_file);
-      const answer = { stamp, report, bbl: bbl?.length ? { name: path.posix.join(mainDir, `${outputBase(p.main_file)}.bbl`), data: bbl } : null };
+      const answer = { stamp, report, bbl: bblData?.length ? { name: path.posix.join(mainDir, `${outputBase(p.main_file)}.bbl`), data: bblData } : null };
       this.submissions.set(projectId, answer);
       return answer;
     } finally {
       rmrf(buildDir);
     }
+  }
+
+  /** The names of the people who can change the text. They are often the authors. */
+  writers(projectId: string): string[] {
+    const rows = this.db
+      .prepare("SELECT u.name FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? AND m.role != 'viewer' AND u.guest = 0")
+      .all(projectId);
+    return (rows as { name: string }[]).map((r) => r.name);
   }
 
   /** Comments that nobody settled. */

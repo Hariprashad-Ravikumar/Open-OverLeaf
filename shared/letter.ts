@@ -288,7 +288,7 @@ const plainKey = (k: string) =>
 
 /** Commands every LaTeX has, or that the letter loads. All others are defined on top, so that none can stop it. */
 const KNOWN = new Set(
-  'point begin end item textbf textit emph texttt textsc underline textsuperscript textsubscript footnote par ldots dots quad qquad section frac sqrt sum int prod lim left right alpha beta gamma delta epsilon varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega times cdot pm leq geq le ge neq approx sim equiv infty partial nabla in to rightarrow leftarrow Rightarrow mathrm mathbf mathcal mathbb mathit text hat bar vec tilde dot ddot langle rangle sin cos tan log ln exp min max hline ensuremath textbackslash textasciitilde textasciicircum textless textgreater textbar textquotedbl quotedblbase itshape ttfamily'.split(
+  'newcommand renewcommand providecommand DeclareRobustCommand DeclareMathOperator def let point begin end item textbf textit emph texttt textsc underline textsuperscript textsubscript footnote par ldots dots quad qquad section frac sqrt sum int prod lim left right alpha beta gamma delta epsilon varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega times cdot pm leq geq le ge neq approx sim equiv infty partial nabla in to rightarrow leftarrow Rightarrow mathrm mathbf mathcal mathbb mathit text hat bar vec tilde dot ddot langle rangle sin cos tan log ln exp min max hline ensuremath textbackslash textasciitilde textasciicircum textless textgreater textbar textquotedbl quotedblbase itshape ttfamily'.split(
     ' ',
   ),
 );
@@ -315,6 +315,9 @@ function byReviewer(points: ReplyPoint[]): [string, ReplyPoint[]][] {
   for (const p of points) out.set(p.reviewer, [...(out.get(p.reviewer) ?? []), p]);
   return [...out];
 }
+
+/** Whether a file is such a letter. One written earlier quotes the same passages and defines commands of its own. */
+export const isLetter = (text: string) => text.includes('\\newenvironment{reviewer}');
 
 export function letterTex(points: ReplyPoint[], input: LetterInput): string {
   const body: string[] = [];
@@ -449,8 +452,7 @@ export function refreshLinks(points: ReplyPoint[], files: string[], read: (path:
     links: p.links.map((l) => {
       for (const file of [l.file, ...files.filter((f) => f !== l.file)]) {
         const text = read(file);
-        // A letter written earlier quotes the same passages.
-        const at = text === null || text.includes('\\newenvironment{reviewer}') ? null : relocate(l, text);
+        const at = text === null || isLetter(text) ? null : relocate(l, text);
         if (at?.there) return { ...l, file, line: at.line };
       }
       const name = `${p.reviewer}, ${pointName(p).toLowerCase()}`;

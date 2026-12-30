@@ -289,14 +289,21 @@ export async function changedBetween(dir: string, from: string, to: string): Pro
   return Array.from({ length: parts.length / 2 }, (_, i) => ({ status: parts[2 * i], path: parts[2 * i + 1] }));
 }
 
-/** Unified diff of one file between two versions; `to` may be 'WORKTREE'. `whole` keeps all lines around the changes. */
-export async function diffFile(dir: string, from: string | null, to: string, rel: string, whole = false): Promise<string> {
+/** Files that have another name in the newer version, each with the name it had. A file counts as the same when half of it is. */
+export async function renamedBetween(dir: string, from: string, to: string): Promise<Map<string, string>> {
+  const tree = to === 'WORKTREE' ? await writeWorktreeTree(dir) : to;
+  const r = await git(dir, ['diff', '-M', '--diff-filter=R', '--name-status', '-z', from, tree], { check: false });
+  const parts = r.stdout.split('\0').filter(Boolean);
+  return new Map(Array.from({ length: Math.floor(parts.length / 3) }, (_, i) => [parts[3 * i + 2], parts[3 * i + 1]]));
+}
+
+/** Unified diff of one file between two versions; `to` may be 'WORKTREE'. `whole` keeps all lines around the changes. `was` is its name before. */
+export async function diffFile(dir: string, from: string | null, to: string, rel: string, whole = false, was = rel): Promise<string> {
   const toTree = to === 'WORKTREE' ? await writeWorktreeTree(dir) : to;
   const fromRef = from ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // the empty tree
   // Files from Windows lose their second line end with the first edit. That is no change to show.
-  const r = await git(dir, ['diff', '--no-color', '--no-renames', '--ignore-cr-at-eol', ...(whole ? ['-U1000000'] : []), fromRef, toTree, '--', rel], {
-    check: false,
-  });
+  const how = ['--no-color', '--ignore-cr-at-eol', was === rel ? '--no-renames' : '-M', ...(whole ? ['-U1000000'] : [])];
+  const r = await git(dir, ['diff', ...how, fromRef, toTree, '--', ...new Set([rel, was])], { check: false });
   return mixedText(r.buf!);
 }
 

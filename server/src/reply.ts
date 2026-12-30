@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { textOf } from '../../shared/encoding.js';
-import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../shared/letter.js';
+import { isLetter, letterInput, letterMarkdown, letterTex, refreshLinks } from '../../shared/letter.js';
 import { flatten } from '../../shared/project.js';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../shared/reply.js';
 import { listChanges } from '../../shared/tracking.js';
@@ -100,10 +100,14 @@ export class Replies {
     const files = await this.core.changedSince(projectId, from).catch((e) => {
       throw e instanceof HttpError ? e : new HttpError(400, 'There is no such version');
     });
+    // What the paper doesn't print can't answer anyone, and the letter must not quote itself.
+    const paper = this.core.paperFiles(projectId);
+    const renamed = await this.core.renamedSince(projectId, from);
     const out: Passage[] = [];
-    for (const f of files) {
-      if (!/\.(tex|ltx|bib)$/i.test(f.path) || out.length >= MOST) continue;
-      out.push(...passagesOf(f.path, await this.core.diff(projectId, from, 'WORKTREE', f.path)));
+    for (const { path: file } of files) {
+      if (out.length >= MOST) break;
+      if (!/\.(tex|ltx)$/i.test(file) || !paper.has(file) || isLetter(this.core.docs.readText(projectId, file) ?? '')) continue;
+      out.push(...passagesOf(file, await this.core.diff(projectId, from, 'WORKTREE', file, false, renamed.get(file))));
     }
     return out.slice(0, MOST);
   }
@@ -117,7 +121,10 @@ export class Replies {
     const files = this.core.tree(projectId).filter((e) => e.text && e.size < 2_000_000 && /\.(tex|ltx|sty|cls|bib)$/i.test(e.path));
     const tex = files.filter((e) => /\.(tex|ltx)$/i.test(e.path)).map((e) => e.path);
     const { points, stale } = refreshLinks(list, tex, read);
-    const macros = files.filter((e) => !/\.bib$/i.test(e.path)).map((e) => read(e.path) ?? '');
+    const macros = files
+      .filter((e) => !/\.bib$/i.test(e.path))
+      .map((e) => read(e.path) ?? '')
+      .filter((text) => !isLetter(text));
     let main = '';
     try {
       main = flatten(project.main_file, read);
