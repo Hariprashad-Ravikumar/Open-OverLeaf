@@ -356,7 +356,7 @@ I built this with a lot of help from Claude, and AI-assisted pull requests are f
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 179 tests against real servers, TeX and git
+npm test           # 183 tests against real servers, TeX and git
 node scripts/e2e.mjs   # several people in real browsers (needs Playwright)
 npm run typecheck
 npm run format

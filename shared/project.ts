@@ -1,3 +1,4 @@
+import { HttpError } from './errors.js';
 import { parseBib, toCitation, type Citation } from './bibtex.js';
 import { cleanRelPath } from './paths.js';
 
@@ -22,17 +23,35 @@ export function resolveInput(mainFile: string, name: string, exists: (rel: strin
   return null;
 }
 
-/** The whole document in one text, with every \\input and \\include it can find put in its place. */
-export function flatten(mainFile: string, read: Read, depth = 0, file = mainFile): string {
-  return (read(file) ?? '')
-    .split('\n')
-    .map((line) =>
-      line.replace(/(^|[^\\])%.*$|\\(?:input|include|subfile)\s*\{([^}]+)\}/g, (all, _before, name) => {
-        const rel = name && depth < 10 && resolveInput(mainFile, name.trim(), (p) => read(p) !== null);
-        return rel ? flatten(mainFile, read, depth + 1, rel) : all;
-      }),
-    )
-    .join('\n');
+/** A document with chapters that hold each other could grow without end. */
+const LONGEST = 20_000_000;
+
+/** The whole document in one text, with every \input, \include and \subfile it can find put in its place. */
+export function flatten(mainFile: string, read: Read): string {
+  let size = 0;
+  const seen = new Map<string, string | null>();
+  const text = (rel: string): string | null => {
+    if (!seen.has(rel)) seen.set(rel, read(rel));
+    return seen.get(rel)!;
+  };
+  const put = (file: string, above: string[]): string => {
+    const own = text(file) ?? '';
+    size += own.length + 1000;
+    if (size > LONGEST) throw new HttpError(400, 'This document is too long to convert');
+    return own
+      .split('\n')
+      .map((line) =>
+        line.replace(/(?:^|[^\\])%.*$|\\(input|include|subfile)\s*\{([^}]+)\}/g, (all, command, name) => {
+          const rel = name && resolveInput(mainFile, name.trim(), (p) => text(p) !== null);
+          if (!rel || above.includes(rel) || above.length > 30) return all;
+          const inner = put(rel, [...above, rel]);
+          // A subfile is a document of its own.
+          return command === 'subfile' ? (/\\begin\{document\}([^]*)\\end\{document\}/.exec(inner)?.[1] ?? inner) : inner;
+        }),
+      )
+      .join('\n');
+  };
+  return put(mainFile, [mainFile]);
 }
 
 /** The \\include'd file that holds `file`, directly or through \\input. */

@@ -152,3 +152,19 @@ test('an old version is compared with every file that changed since', async () =
   ]);
   assert.match(((await ada.call('GET', `${p}/history`)) as { message: string }[])[1].message, /^Before replacing many/);
 });
+
+test('typing during a replacement does not shift it', async () => {
+  const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Busy', template: 'blank' })).id}`;
+  const files = Array.from({ length: 12 }, (_, i) => `f${i}.txt`);
+  for (const f of files) await ada.call('PUT', `${p}/upload?path=${f}`, 'one colour and another colour. '.repeat(150), true);
+  const done = ada.call('POST', `${p}/replace`, { query: 'colour', replacement: 'color' });
+  let typing = true;
+  void done.finally(() => (typing = false));
+  for (let n = 0; typing; n++)
+    await ada.call('PUT', `${p}/upload?path=${files[11 - (n % 6)]}`, `${'X'.repeat(n + 1)} ${'one colour and another colour. '.repeat(150)}`, true);
+  for (const f of files) {
+    const text = await (await ada.fetchRaw(`${p}/raw?path=${f}`)).text();
+    assert.doesNotMatch(text.replace(/^X+ /, ''), /col(?!our\b|or\b)|colorl|c?oorl/, f);
+    assert.match(text, /^(X+ )?(one colou?r and another colou?r\. )+$/, f);
+  }
+});

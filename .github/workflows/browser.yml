@@ -4,13 +4,15 @@ on:
   workflow_dispatch:
   workflow_call:
   push:
+    # A tag starts this as a part of the release instead.
+    branches: ['**']
     paths: ['browser/**', 'client/**', 'shared/**', 'templates/**', 'scripts/browser-check.mjs', '.github/workflows/browser.yml', 'package-lock.json']
 
 permissions:
   contents: write
 
 concurrency:
-  group: browser-${{ github.ref }}
+  group: browser-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

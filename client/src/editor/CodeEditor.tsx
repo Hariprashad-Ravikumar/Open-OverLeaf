@@ -495,6 +495,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         highlightActiveLine(),
         highlightSelectionMatches(),
         search({ top: true }),
+        EditorState.phrases.of({
+          next: 'Next',
+          previous: 'Previous',
+          all: 'Select all',
+          'match case': 'Match case',
+          regexp: 'Regular expression',
+          'by word': 'Whole words',
+          replace: 'Replace',
+          'replace all': 'Replace all',
+          Replace: 'Replace with',
+        }),
         latexLanguage,
         latexKeymap(
           () => propsRef.current.onCompile(),
@@ -567,7 +578,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       setLoading(false);
       propsRef.current.onText(ytext.toString(), true);
       const last = places.get(place);
-      if (last && last.head <= ytext.length)
+      if (last && Math.max(last.anchor, last.head) <= ytext.length)
         view.dispatch({ selection: { anchor: last.anchor, head: last.head }, effects: EditorView.scrollIntoView(last.top, { y: 'start', yMargin: 0 }) });
       else propsRef.current.onCursor(1, 0);
       view.focus();

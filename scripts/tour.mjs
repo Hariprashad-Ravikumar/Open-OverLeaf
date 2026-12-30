@@ -90,8 +90,11 @@ function audit() {
   // Line numbers stand beside their lines.
   const content = document.querySelector('.cm-content');
   if (content && seen(content)) {
+    const box = content.closest('.cm-scroller').getBoundingClientRect();
     const lines = [...content.querySelectorAll(':scope > .cm-line')].map((l) => l.getBoundingClientRect().top);
-    const numbers = [...document.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter(seen);
+    const numbers = [...document.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter(
+      (g) => seen(g) && g.getBoundingClientRect().top > box.top && g.getBoundingClientRect().bottom < box.bottom,
+    );
     const off = numbers.filter((g) => !lines.some((t) => Math.abs(t - g.getBoundingClientRect().top) < 6)).length;
     if (off > 1) out.push(`${off} line numbers stand beside no line`);
   }

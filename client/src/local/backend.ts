@@ -154,6 +154,8 @@ export class Backend {
   private dirty: Record<string, unknown> = {};
   private timer: ReturnType<typeof setTimeout> | null = null;
   private writing: Promise<void> | null = null;
+  /** What went out while an older write was still under way. */
+  private overtook = new Set<string>();
   private compiling = new Map<string, { again: boolean; running: Promise<CompileResult> }>();
   private person: Person = { name: 'You' };
   /** Told when a save fails, since the edit that caused it is long done. */
@@ -195,14 +197,15 @@ export class Backend {
   flush(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    this.writing ??= this.write().finally(() => (this.writing = null));
-    return this.writing;
+    if (!this.writing && !Object.keys(this.dirty).length) return Promise.resolve();
+    return (this.writing ??= this.write());
   }
 
   /** The page is about to go away, so there is no time to wait for a write that is under way. The database keeps them in order. */
   flushNow() {
     const changes = this.dirty;
     this.dirty = {};
+    for (const k of Object.keys(changes)) this.overtook.add(k);
     if (Object.keys(changes).length)
       void this.store.save(changes).then(
         () => this.told(Object.keys(changes)),
@@ -215,34 +218,40 @@ export class Backend {
   }
 
   private async write(): Promise<void> {
-    while (Object.keys(this.dirty).length) {
-      const changes = this.dirty;
-      this.dirty = {};
-      try {
-        await this.store.save(changes);
-        this.told(Object.keys(changes));
-        this.onSaved();
-      } catch (e) {
-        // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
-        const small = (k: string, v: unknown) =>
-          v === undefined || /^(project|doc|comments|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
-        const list = Object.entries(changes);
-        const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
-        const lost: Record<string, unknown> = {};
-        for (const part of parts) {
-          if (!Object.keys(part).length) continue;
-          await this.store.save(part).then(
-            () => this.told(Object.keys(part)),
-            // A PDF can be made again.
-            () => Object.assign(lost, Object.keys(part).every((k) => /^(build|thumb)\//.test(k)) ? {} : part),
-          );
+    try {
+      this.overtook.clear();
+      while (Object.keys(this.dirty).length) {
+        const changes = this.dirty;
+        this.dirty = {};
+        try {
+          await this.store.save(changes);
+          this.told(Object.keys(changes));
+          this.onSaved();
+        } catch (e) {
+          // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
+          const small = (k: string, v: unknown) =>
+            v === undefined || /^(project|doc|comments|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
+          const list = Object.entries(changes);
+          const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
+          const lost: Record<string, unknown> = {};
+          for (const part of parts) {
+            if (!Object.keys(part).length) continue;
+            await this.store.save(part).then(
+              () => this.told(Object.keys(part)),
+              // A PDF can be made again.
+              () => Object.assign(lost, Object.keys(part).every((k) => /^(build|thumb)\//.test(k)) ? {} : part),
+            );
+          }
+          if (!Object.keys(lost).length) continue;
+          // Tried again with the next change, unless something newer took its place.
+          for (const k of this.overtook) delete lost[k];
+          this.putBack(lost);
+          this.onSaveError(e as Error);
+          throw e;
         }
-        if (!Object.keys(lost).length) continue;
-        // Tried again with the next change, unless something newer took its place.
-        this.putBack(lost);
-        this.onSaveError(e as Error);
-        throw e;
       }
+    } finally {
+      this.writing = null;
     }
   }
 
@@ -442,9 +451,9 @@ export class Backend {
     p.files.set(rel, entry);
     const changes: Record<string, unknown> = typeof data === 'string' ? { [`file/${p.meta.id}/${rel}`]: entry } : {};
     const doc = p.docs.get(rel);
-    if (doc && typeof data === 'string') {
+    if (doc) {
       const text = doc.getText('content');
-      doc.transact(() => applyTextDiff(text, text.toString(), data), 'local');
+      doc.transact(() => applyTextDiff(text, text.toString(), typeof data === 'string' ? data : legacy(data)), 'local');
       changes[`doc/${p.meta.id}/${rel}`] = Y.encodeStateAsUpdate(doc);
     }
     this.touch(p);
@@ -552,7 +561,7 @@ export class Backend {
     if (!changed.length) return;
     const time = Math.max(Date.now(), (last?.time ?? 0) + 1);
     const v: Version = { sha: `${time.toString(36).padStart(9, '0')}${newId()}`, time, message, parent: last?.sha ?? null, name: null, files, changed };
-    await this.save({ ...blobs, [`version/${id}/${v.sha}`]: v });
+    await this.saveOrRefuse({ ...blobs, [`version/${id}/${v.sha}`]: v });
     this.emit(id, { type: 'history' });
   }
 
@@ -957,7 +966,8 @@ export class Backend {
         await this.rename(p, cleanRelPath(json.from), cleanRelPath(json.to));
         return { ok: true };
       case 'DELETE /files':
-        await this.snapshot(p, `Before deleting ${cleanRelPath(q.get('path'))}`);
+        // Without room for a copy, taking files away is still the way to make some.
+        await this.snapshot(p, `Before deleting ${cleanRelPath(q.get('path'))}`).catch(() => {});
         await this.drop(p, cleanRelPath(q.get('path')));
         this.emit(id, { type: 'tree' });
         return { ok: true };

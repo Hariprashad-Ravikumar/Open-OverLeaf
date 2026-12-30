@@ -512,16 +512,19 @@ export class Workspace {
     await this.takeSnapshot(projectId, 'Before replacing in all files');
     // Everything is found before anything changes, so a search that takes too long changes nothing.
     const work = this.textFiles(projectId)
-      .map(({ path: file }) => ({
-        file,
-        edits: find(this.docs.readText(projectId, file) ?? '', replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! })),
-      }))
+      .map(({ path: file }) => {
+        const text = this.docs.readText(projectId, file) ?? '';
+        return { file, text, edits: find(text, replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! })) };
+      })
       .filter((w) => w.edits.length);
     const replaced = work.reduce((n, w) => n + w.edits.length, 0);
     if (replaced > 20_000) throw new HttpError(400, `That would change ${replaced} places. Search for something longer.`);
     if (suggest && replaced > 2000) throw new HttpError(400, `That would make ${replaced} suggestions. Search for something longer.`);
-    for (const { file, edits } of work) {
-      this.docs.edit(projectId, file, edits, user, suggest);
+    for (const { file, text, edits } of work) {
+      // Someone may have typed while the files before this one were done.
+      const now = this.docs.readText(projectId, file) ?? '';
+      const fresh = now === text ? edits : find(now, replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! }));
+      this.docs.edit(projectId, file, fresh, user, suggest);
       // Others get a turn between two files.
       await new Promise((r) => setImmediate(r));
     }

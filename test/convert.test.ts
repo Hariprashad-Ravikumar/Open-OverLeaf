@@ -7,6 +7,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
+import { flatten } from '../shared/project.js';
 import { client, startServer, tempDir, type Client } from './helpers.js';
 
 const opts = { skip: spawnSync('pandoc', ['--version']).status === 0 ? false : 'pandoc is missing' };
@@ -108,4 +109,18 @@ test('a document cannot make the server fetch an address', opts, async () => {
   await ada.call('POST', '/api/projects/import-document?name=a.md', `![x](${url})\n`, true).catch(() => {});
   other.close();
   assert.equal(asked, 0);
+});
+
+test('chapters that are documents of their own, and ones that hold each other', () => {
+  const files: Record<string, string> = {
+    'main.tex': 'Top \\subfile{one} \\input{two} % \\input{three}\n',
+    'one.tex': '\\documentclass[main]{subfiles}\\begin{document}One\\end{document}',
+    'two.tex': 'Two \\input{main} \\input{two}',
+  };
+  assert.equal(
+    flatten('main.tex', (f) => files[f] ?? null),
+    'Top One Two \\input{main} \\input{two} % \\input{three}\n',
+  );
+  const wide = (f: string) => (/^\d+\.tex$/.test(f) ? `x \\input{${Number.parseInt(f) + 1}}`.repeat(9) : null);
+  assert.throws(() => flatten('1.tex', wide), /too long/);
 });

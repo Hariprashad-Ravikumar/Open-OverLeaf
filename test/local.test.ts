@@ -357,3 +357,24 @@ test('a dropped backup brings every project back, and "compared with now" lists 
     { status: 'D', path: 'main.tex' },
   ]);
 });
+
+test('an older version in an old encoding replaces what is open in the editor', async () => {
+  const s = await start();
+  const p = await make(s);
+  const id = p.split('/').pop()!;
+  await s.call('PUT', `${p}/upload?path=old.tex`, new Uint8Array([99, 97, 102, 0xe9]));
+  const [v] = await s.call('GET', `${p}/history`);
+  await typeIn(s, p, 'old.tex', 'EDIT ');
+  await s.call('POST', `${p}/history/restore`, { sha: v.sha, path: 'old.tex' });
+  assert.equal((await s.b.doc(id, 'old.tex')).getText('content').toString(), 'café');
+});
+
+test('a full browser still lets go of a file', async () => {
+  const { store, state } = tight(1e9);
+  const s = await start(store);
+  const p = await make(s);
+  await s.call('PUT', `${p}/upload?path=big.png`, new Uint8Array(6000));
+  state.limit = 5000;
+  await s.call('DELETE', `${p}/files?path=big.png`);
+  assert.ok(!(await s.call('GET', `${p}/tree`)).some((e: { path: string }) => e.path === 'big.png'));
+});
