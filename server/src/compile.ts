@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -277,7 +278,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     const args = [...texOpts, `-output-directory=${outDir}`, `-jobname=${base}`, `\\includeonly{${only}}\\input{${opts.mainFile}}`];
     for (let pass = 0; pass < 2; pass++) {
       output += (await run(opts.engine, args)).out;
-      const text = fs.existsSync(path.join(outDir, `${base}.log`)) ? fs.readFileSync(path.join(outDir, `${base}.log`), 'latin1') : '';
+      const text = readLog(outDir, base);
       if (!/Rerun to get/.test(text)) break;
     }
   } else {
@@ -382,9 +383,23 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
   };
 }
 
-function readLog(dir: string, base: string): string {
+export function readLog(dir: string, base: string): string {
   const file = path.join(dir, `${base}.log`);
-  return fs.existsSync(file) ? fs.readFileSync(file, 'latin1') : '';
+  if (!fs.existsSync(file)) return '';
+  const bytes = fs.readFileSync(file);
+  if (isUtf8(bytes)) return bytes.toString('utf8');
+
+  // A legacy byte or a line break inside a character should only affect that line.
+  const lines: string[] = [];
+  let start = 0;
+  for (let end = bytes.indexOf(10); end !== -1; end = bytes.indexOf(10, start)) {
+    const line = bytes.subarray(start, end);
+    lines.push(line.toString(isUtf8(line) ? 'utf8' : 'latin1'));
+    start = end + 1;
+  }
+  const last = bytes.subarray(start);
+  lines.push(last.toString(isUtf8(last) ? 'utf8' : 'latin1'));
+  return lines.join('\n');
 }
 
 /**
