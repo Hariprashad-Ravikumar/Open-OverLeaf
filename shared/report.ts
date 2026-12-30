@@ -11,6 +11,8 @@ export interface FullReport extends SubmissionReport {
   layout: Finding[];
   measures: Measures;
   blind: BlindReport;
+  /** Whether the numbers of the paper agree with each other. */
+  claims?: Finding[];
   /** What waits in the project, as it is now. */
   work?: Finding[];
   /** The copy without the authors, compiled. Only made when someone asks for it. */

@@ -6,7 +6,7 @@ import { gunzip } from 'node:zlib';
 import { findingQuestions, Judge } from '../../shared/claims/judge.js';
 import type { Library } from '../../shared/claims/own.js';
 import { passagesOfPdf } from '../../shared/claims/pdf.js';
-import { checkingClaims, entriesOf, type ClaimsInput, type ClaimsReport, type PaperText } from '../../shared/claims/report.js';
+import { checkingClaims, claimsWork, entriesOf, type ClaimsInput, type ClaimsReport, type PaperText } from '../../shared/claims/report.js';
 import { readingPassages, type SourceFile } from '../../shared/claims/sentences.js';
 import { textOf } from '../../shared/encoding.js';
 import { pickMainFile } from '../../shared/project.js';
@@ -133,6 +133,15 @@ export class Cited {
     return { ...report, fetching: this.progress(projectId) };
   }
 
+  /** The line about numbers in the check of the whole paper. That check goes on without it. */
+  async work(projectId: string) {
+    try {
+      return claimsWork(await inTurns(checkingClaims({ ...this.input(projectId), paper: () => null })));
+    } catch {
+      return [];
+    }
+  }
+
   // ---------------------------------------------------------------- papers from arXiv
   progress(projectId: string): FetchState {
     const { running = false, done = 0, total = 0, failed = [] } = this.jobs.get(projectId) ?? {};
@@ -151,7 +160,7 @@ export class Cited {
     if (!todo.size) throw new HttpError(400, 'None of these papers has an arXiv number in the bibliography');
     const job: Job = { running: true, stop: false, done: 0, total: todo.size, failed: [] };
     this.jobs.set(projectId, job);
-    void this.work(projectId, job, todo);
+    void this.bring(projectId, job, todo);
     return this.progress(projectId);
   }
   stopFetch(projectId: string): FetchState {
@@ -160,7 +169,7 @@ export class Cited {
     return this.progress(projectId);
   }
 
-  private async work(projectId: string, job: Job, todo: Map<string, { key: string; name: string }>) {
+  private async bring(projectId: string, job: Job, todo: Map<string, { key: string; name: string }>) {
     for (const [id, paper] of todo) {
       if (job.stop) break;
       try {

@@ -1,50 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, del, get, patch, post, timeAgo, type User } from '../api';
 import { askFirst, askText, copyText, Icon, Spinner, toast, toastError } from '../components/ui';
 import type { Session } from '../main';
 import { AppHeader } from './AppHeader';
 import { GiveAccountDialog } from './Guest';
 import { Part } from './Part';
-
-/** Something the server knows, with what to show until it is here and when it does not come. */
-function useLoaded<T>(url: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(
-    () =>
-      get<T>(url).then(
-        (d) => (setData(d), setError(null)),
-        (e: Error) => setError(e.message),
-      ),
-    [url],
-  );
-  useEffect(() => void load(), [load]);
-  const wait = error ? (
-    <p role="alert">
-      Could not load this. {error}{' '}
-      <button className="small" onClick={() => void load()}>
-        Try again
-      </button>
-    </p>
-  ) : data === null ? (
-    <p className="muted" role="status">
-      <Spinner /> Loading
-    </p>
-  ) : null;
-  return { data, setData, load, wait };
-}
-
-/** Runs one request and says how it went. */
-async function save(fn: () => Promise<unknown>, done: string): Promise<boolean> {
-  try {
-    await fn();
-    toast(done, 'success');
-    return true;
-  } catch (e) {
-    toastError(e);
-    return false;
-  }
-}
+import { save, useLoaded } from './loaded';
+import { WritingHelp } from './WritingHelp';
 
 export function AccountPage({ session }: { session: Session }) {
   const user = session.user!;
@@ -298,59 +260,6 @@ function Tokens() {
         </button>
       </div>
       <p className="muted">The addresses to use it with are in a project's menu, under "Work in your own tools".</p>
-    </Part>
-  );
-}
-
-interface Help {
-  url: string;
-  model: string;
-  hasKey: boolean;
-  enabled: boolean;
-}
-
-function WritingHelp() {
-  const { data: s, setData, wait } = useLoaded<Help>('/api/admin/ai');
-  const [key, setKey] = useState('');
-  const send = async (body: Record<string, string>, done: string) => {
-    if (await save(async () => setData(await api<Help>('PUT', '/api/admin/ai', body)), done)) setKey('');
-  };
-  return (
-    <Part
-      title="Writing help"
-      lead={<>Explains errors and rewrites passages with a model you choose. {s && (s.enabled ? 'It is on.' : 'It is off, and nothing needs it.')}</>}
-    >
-      <p>
-        The model can run on your own machine, for example with Ollama, or at a service with your own key. Text is sent only when someone presses a button, and
-        only to this address. The answers arrive as suggestions.
-      </p>
-      {wait}
-      {s && (
-        <form onSubmit={(e) => (e.preventDefault(), void send({ url: s.url, model: s.model, ...(key ? { key } : {}) }, 'Saved'))}>
-          <div className="grid2">
-            <label>
-              Address
-              <input value={s.url} onChange={(e) => setData({ ...s, url: e.target.value })} placeholder="http://localhost:11434/v1" />
-            </label>
-            <label>
-              Model
-              <input value={s.model} onChange={(e) => setData({ ...s, model: e.target.value })} placeholder="qwen3:8b" />
-            </label>
-          </div>
-          <label>
-            Key {s.hasKey && <span className="hint">One is saved. Leave this empty to keep it.</span>}
-            <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Not needed for Ollama" autoComplete="off" />
-          </label>
-          <div className="row">
-            <button>Save writing help</button>
-            {s.enabled && (
-              <button type="button" className="ghost" onClick={() => void send({ url: '', model: '', key: '' }, 'Writing help is off')}>
-                Turn off
-              </button>
-            )}
-          </div>
-        </form>
-      )}
     </Part>
   );
 }

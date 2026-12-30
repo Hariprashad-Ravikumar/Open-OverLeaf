@@ -42,7 +42,7 @@ import { NO_OUTCOME } from '../../../shared/outcome';
 import { distinctNames, type DeskPaper, type LastCompile } from '../../../shared/desk';
 import { GUIDE, guideNotes } from '../../../shared/example';
 import { detectSettings } from '../../../shared/moving';
-import { fillTemplate, flatten, partsOf, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
+import { fillTemplate, flatten, numbersOf, partsOf, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
 import { isLetter, letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
 import { documentLanguage, readSpelling } from '../../../shared/spelling';
@@ -55,6 +55,7 @@ import { applyPlain, applyTracked, evenLines, hasInsertions, listChanges, settle
 import { fromBytes, listZip, printOf, zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
+import { LocalClaims, LocalModel } from './claims';
 import { LocalLibrary } from './library';
 import type { Store } from './store';
 import { parseSync, pdfToSource, sourceToPdf, type Sync } from '../../../shared/synctex';
@@ -270,6 +271,8 @@ export class Backend {
   onSaved: () => void = () => {};
   /** Without one, marks on the pages go by where TeX says the words are. */
   readPages: PageReader | null = null;
+  private model: LocalModel;
+  private claims: LocalClaims;
 
   private constructor(
     private store: Store,
@@ -278,6 +281,8 @@ export class Backend {
     private version: string,
     private others?: Others,
   ) {
+    this.model = new LocalModel(store);
+    this.claims = new LocalClaims(store, this.model);
     this.library = new LocalLibrary(store, (changes) => this.saveOrRefuse(changes), newId);
   }
 
@@ -286,6 +291,7 @@ export class Backend {
     others?.hear((id) => void b.changedElsewhere(id));
     for (const [, m] of await store.list<Meta>('project/')) b.metas.set(m.id, m);
     for (const [k, t] of await store.list<Uint8Array>('thumb/')) b.thumbs.set(k.slice(6), t);
+    await b.model.load();
     b.person = (await store.get<Person>('person')) ?? b.person;
     return b;
   }
@@ -535,7 +541,7 @@ export class Backend {
       [`reply/${id}`]: undefined,
       [`build/${id}`]: undefined,
     };
-    for (const kind of ['file', 'doc', 'version', 'blob']) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
+    for (const kind of ['file', 'doc', 'version', 'blob', LocalClaims.kind]) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
     for (const k of Object.keys(this.dirty)) if (k.includes(`/${id}`)) delete this.dirty[k];
     await this.save(gone);
     this.metas.delete(id);
@@ -1484,6 +1490,10 @@ export class Backend {
         this.person = { name: str(json.name, 'name').trim().slice(0, 80) || 'You' };
         await this.save({ person: this.person });
         return { ok: true };
+      case 'GET /api/admin/ai':
+        return this.model.shown();
+      case 'PUT /api/admin/ai':
+        return this.model.change(json);
       case 'GET /api/templates':
         return this.templates.filter((t) => !t.example).map(({ files: _files, example: _example, ...t }) => t);
       case 'GET /api/projects':
@@ -1546,6 +1556,14 @@ export class Backend {
   private refInput(p: Open): CheckInput {
     const files = [...p.files.keys()].filter((f) => readsRefs(f)).sort();
     return { files: files.map((path) => ({ path, text: this.text(p, path) ?? '' })) };
+  }
+
+  /** The paper as the check of its numbers reads it. */
+  private paperOf(p: Open) {
+    const files = [...p.files.keys()].filter((f) => /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|txt|bib|sty|cls|def)$/i.test(f));
+    const aux = p.build ? [...p.build.aux].filter(([f]) => f.endsWith('.aux')).map(([, data]) => new TextDecoder('latin1').decode(data)) : [];
+    const labels = numbersOf(aux);
+    return { main: p.meta.main, files: files.map((path) => ({ path, text: this.text(p, path) ?? '' })), label: (l: string) => labels.get(l)?.number };
   }
 
   private me() {
@@ -1657,6 +1675,7 @@ export class Backend {
       this.emit(id, { type: 'comments' });
       return { ok: true };
     }
+    if (/^\/claims(\/|$)/.test(rest)) return this.claims.answer(`${method} ${rest}`, id, () => this.paperOf(p), q.get('key') ?? '', json);
     if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
     if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
     if (/^\/(notes|notes\.pdf|notes\.md|paragraph|finished|outcome|outline|pages)$/.test(rest)) return this.notes(p, method, rest, q, json);
@@ -1676,7 +1695,7 @@ export class Backend {
           guestLinks: false,
           asked: null,
           wordGoal: p.meta.wordGoal ?? null,
-          ai: false,
+          ai: this.model.enabled,
           folderSync: { available: false, folder: null },
           remote: null,
           branch: null,
@@ -1767,6 +1786,7 @@ export class Backend {
         return new FileAnswer(this.zip(p), 'application/zip', `${safeName(p.meta.name)}.zip`);
       case 'GET /submission':
         return {
+          claims: await this.claims.work(this.paperOf(p)),
           ...(q.get('blind') === '1' ? await this.anonymous(p) : (await this.submission(p)).report),
           work: openWork(checkReferences(this.refInput(p)), p.comments.filter((c) => c.id === c.threadId && !c.resolved).length),
         };
@@ -1877,6 +1897,8 @@ export class Backend {
         if (edits.size) this.emit(id, { type: 'tree' });
         return { fixed: fixed.length, files: [...edits.keys()], suggested };
       }
+      case 'POST /assist':
+        return this.model.ask(json.task, json);
       case 'GET /symbols':
         return symbolsOf(
           list,

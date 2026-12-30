@@ -4,12 +4,14 @@ import { Icon, Spinner, unlessBusy } from '../components/ui';
 import { Reply } from '../reply/Reply';
 import type { FullReport } from '../../../shared/report';
 import type { Finding } from '../../../shared/submit';
+import { Claims } from './claims/Claims';
 import { usePersisted } from './hooks';
 import { notANumber, ANY_JOURNAL, anonymousPdf, lengths, packText, packUrl, sortReport, verdict, type Journal, type Row } from './submission';
 
-export type SubmitPart = 'check' | 'reply';
+export type SubmitPart = 'check' | 'claims' | 'reply';
 type Open = (file: string, line?: number) => void;
-type Go = (to: NonNullable<Finding['goTo']>) => void;
+type Place = NonNullable<Finding['goTo']>;
+type Go = (to: Place) => void;
 
 interface Props {
   projectId: string;
@@ -17,7 +19,7 @@ interface Props {
   me: Pick<User, 'id' | 'name'>;
   onOpen: Open;
   /** Opens the check of the references, or the list of notes. */
-  onGo: Go;
+  onGo: (to: Exclude<Place, 'claims'>) => void;
   /** Which part shows first. */
   start?: SubmitPart;
   /** Goes up when someone changes a point of the reply. */
@@ -43,6 +45,14 @@ export function SubmitView({ projectId, readOnly, me, onOpen, onGo, start, reply
             Check the paper
           </button>
           <button
+            className={part === 'claims' ? 'active' : ''}
+            aria-pressed={part === 'claims'}
+            data-region-start={part === 'claims' || undefined}
+            onClick={() => go('claims')}
+          >
+            Claims
+          </button>
+          <button
             className={part === 'reply' ? 'active' : ''}
             aria-pressed={part === 'reply'}
             data-region-start={part === 'reply' || undefined}
@@ -53,7 +63,9 @@ export function SubmitView({ projectId, readOnly, me, onOpen, onGo, start, reply
         </div>
       </div>
       {part === 'check' ? (
-        <CheckPaper projectId={projectId} onOpen={onOpen} onGo={onGo} />
+        <CheckPaper projectId={projectId} onOpen={onOpen} onGo={(to) => (to === 'claims' ? go('claims') : onGo(to))} />
+      ) : part === 'claims' ? (
+        <Claims projectId={projectId} readOnly={readOnly} onOpen={onOpen} />
       ) : (
         <Reply projectId={projectId} version={replyVersion} readOnly={readOnly} me={me} onOpen={onOpen} />
       )}
@@ -293,6 +305,8 @@ function Findings({ title, list, onOpen, onGo }: { title: string; list: Row[]; o
   );
 }
 
+const GO: Record<Place, string> = { references: 'Open the check of the references', notes: 'Open the notes', claims: 'See both places in Claims' };
+
 function FindingRow({ f, onOpen, onGo }: { f: Row; onOpen: Open; onGo?: Go }) {
   const look = f.handled ? 'ok' : f.level;
   return (
@@ -303,7 +317,7 @@ function FindingRow({ f, onOpen, onGo }: { f: Row; onOpen: Open; onGo?: Go }) {
         {f.level !== 'ok' && f.detail && <p>{withCode(f.detail)}</p>}
         {f.goTo && onGo && (
           <button className="link small" onClick={() => onGo(f.goTo!)}>
-            {f.goTo === 'references' ? 'Open the check of the references' : 'Open the notes'}
+            {GO[f.goTo]}
           </button>
         )}
         {f.names && (

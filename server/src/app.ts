@@ -702,7 +702,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req) => {
       read(req);
       const { report: checked } = await core.submission(pid(req));
-      const report = { ...checked, work: openWork(refs.check(pid(req)), core.openComments(pid(req))) };
+      const report = { ...checked, claims: await cited.work(pid(req)), work: openWork(refs.check(pid(req)), core.openComments(pid(req))) };
       if (req.query.blind !== '1') return report;
       return { ...report, anonymous: (await anonymous.make(pid(req))).report };
     }),
@@ -841,7 +841,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   // ---------------- numbers, and the papers that are cited
   P.get(
     '/claims',
-    h((req) => (read(req), cited.check(pid(req)))),
+    h(async (req) => {
+      read(req);
+      const { url, model, enabled } = assistant.publicSettings();
+      const mine = enabled && !req.user!.guest && URL.canParse(url);
+      return { ...(await cited.check(pid(req))), model: mine ? { host: new URL(url).host, name: model } : null };
+    }),
   );
   P.get(
     '/claims/papers',

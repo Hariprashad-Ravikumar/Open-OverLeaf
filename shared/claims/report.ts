@@ -1,5 +1,6 @@
 /** What the part "Claims" shows, made the same way on a server and in the browser. */
 import { arxivIn, arxivOf, parseBib, plain, shortAuthors, yearOf } from '../bibtex.js';
+import type { Finding } from '../submit.js';
 import { macrosIn } from './onetext.js';
 import { checkingCited, checkingOwn, readLibrary, readNumbers, type Found, type Level, type Library } from './own.js';
 import { readingClaims, type Claim, type Passage, type Where } from './sentences.js';
@@ -123,6 +124,22 @@ export const sourcesOf = ({ main, files }: Pick<ClaimsInput, 'main' | 'files'>) 
 };
 export const readClaims = (input: Pick<ClaimsInput, 'main' | 'files'>) =>
   readingClaims(sourcesOf(input), { macros: macrosIn(input.files.filter((f) => /\.(tex|ltx|sty|cls|def|rnw|rtex)$/i.test(f.path)).map((f) => f.text)) });
+
+/** One line for the check of the whole paper. */
+export function claimsWork({ own }: ClaimsReport): Finding[] {
+  const n = own.rows.filter((r) => r.level === 'differs').length;
+  if (n)
+    return [
+      {
+        level: 'advice',
+        title: `${n} ${n === 1 ? 'number differs' : 'numbers differ'} between two places of the paper`,
+        detail: own.rows[0].message,
+        goTo: 'claims',
+      },
+    ];
+  // It says nothing when there was nothing to compare.
+  return own.compared ? [{ level: 'ok', title: `The numbers in the abstract and the conclusion: no differences found`, detail: '' }] : [];
+}
 
 /** A whole sentence that says something about a cited paper. */
 export const isQuestion = (c: Claim) => c.cites.length > 0 && c.where !== 'table' && c.where !== 'caption' && c.text.length >= 40;

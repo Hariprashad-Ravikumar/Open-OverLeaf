@@ -42,7 +42,7 @@ export interface CommandHost {
   togglePage(): void;
   pageHidden: boolean;
   present(): void;
-  submit(part: 'check' | 'reply'): void;
+  submit(part: 'check' | 'claims' | 'reply'): void;
   words(): void;
   share(): void;
   /** Prints the paper's PDF. */
@@ -87,6 +87,7 @@ export function commandsFor(h: CommandHost): Command[] {
   c('chat', 'chat', 'Show the chat', () => h.panel('chat'), 'message talk');
   c('refs', 'book', 'Search references and cite', () => h.panel('refs'), 'bibliography zotero doi arxiv');
   c('submit', 'shield', 'Check before you submit', () => h.submit('check'), 'arxiv journal package accessibility alt text');
+  c('claims', 'search', 'Compare the numbers', () => h.submit('claims'), 'claims auditor results abstract conclusion table cited papers arxiv error unit');
   c('reply', 'chat', 'Reply to reviewers', () => h.submit('reply'), 'referee response letter rebuttal decision points');
   c('words', 'list', 'Count words', h.words, 'length goal limit');
   c('share', 'share', 'Share the project', h.share, 'invite people members');

@@ -162,7 +162,7 @@ test('papers come from arXiv as an archive or one file, and what can not be read
     'You write 1.218(52). Gupta and Jang (2018) gives 1.218(25)(30), with another error.'.replace('Gupta and Jang', now.papers[0].name.replace(' (2018)', '')),
     'You write 1.25(3) eV. One (2020) gives 1.52(3) eV, with other digits.',
   ]);
-  assert.deepEqual([now.cited.compared, now.cited.agree], [4, 2]);
+  assert.deepEqual([now.cited.compared, now.cited.agree], [5, 3]);
   assert.match(now.cited.rows[0].source.text, /We obtain g_A = 1\.218\(25\)\(30\)/);
   assert.equal(now.papers.find((x: any) => x.key === 'old').from, 'arXiv');
   await assert.rejects(ada.call('POST', `${p}/claims/papers`, { keys: ['gupta', 'journal'] }), /None of these/);
