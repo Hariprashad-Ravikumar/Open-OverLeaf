@@ -61,13 +61,12 @@ export function PagesMenu({ projectId, build, withNotes, undecided = 0, follows 
   const base = `/api/projects/${projectId}`;
   return (
     <>
-      {undecided > 0 && <p className="menu-says">Includes {undecided === 1 ? '1 undecided suggestion' : `${undecided} undecided suggestions`}</p>}
       <a href={`${base}/output.pdf?download=1`} onClick={close}>
-        <Icon name="download" /> Download the PDF
+        <Icon name="download" /> Download the PDF{undecided > 0 && ', suggestions included'}
       </a>
       {undecided > 0 && (
         <a href={`${base}/output.pdf?clean=1&download=1`} onClick={close}>
-          <Icon name="download" /> Without the undecided suggestions
+          <Icon name="download" /> Download the PDF without suggestions
         </a>
       )}
       {withNotes && (

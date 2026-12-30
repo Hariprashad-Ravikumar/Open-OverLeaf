@@ -15,6 +15,10 @@ interface Props {
   marks: Mark[];
   onMark: (m: Mark) => void;
   onFix: (m: Mark) => void;
+  /** Open notes in the whole project. */
+  notes: number;
+  /** Opens the list of all notes. A phone has it in its bar. */
+  onNotes?: () => void;
   /** The list of problems is open. */
   listing: boolean;
   onList: (open: boolean) => void;
@@ -61,6 +65,11 @@ export function StatusLine(p: Props) {
           ) : (
             <span>No problems</span>
           ))}
+        {p.onNotes && (
+          <button className="foot-btn" onClick={p.onNotes} data-rail="review" title="All notes of the project in one list">
+            {p.notes ? `${p.notes} ${p.notes === 1 ? 'note' : 'notes'}` : 'Notes'}
+          </button>
+        )}
         <nav className="trail" aria-label="Where you are">
           {p.trail.map((o) => (
             <button key={`${o.file}:${o.line}`} onClick={() => p.onTrail(o)}>

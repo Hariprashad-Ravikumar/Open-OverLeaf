@@ -396,7 +396,8 @@ test('what became of the notes stands above the pages, and resolved ones can be 
 test('printing opens the PDF of the paper, and the menu says what is in it', async () => {
   const p = pages[0];
   p.click(p.$('[aria-label="More for the PDF"]'));
-  assert.equal(p.text(await p.until(() => p.$('.menu-says'), 'what it includes')), 'Includes 1 undecided suggestion');
+  assert.equal(p.text(await p.until(() => p.$('.menu a'), 'the first line')), 'Download the PDF, suggestions included');
+  assert.ok(p.byText('.menu a', 'Download the PDF without suggestions'));
   await p.press('.menu button', 'Print with the notes');
   assert.match(p.$('iframe.print-frame').getAttribute('src'), /\/notes\.pdf\?inline=1$/);
   await p.key(p.w.document.body, 'p', { ctrlKey: true });

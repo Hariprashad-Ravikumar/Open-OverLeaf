@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, timeAgo, type User } from '../api';
-import { Icon, Spinner } from '../components/ui';
+import { Icon, Spinner, unlessBusy } from '../components/ui';
 import { Reply } from '../reply/Reply';
 import type { FullReport } from '../../../shared/report';
 import type { Finding } from '../../../shared/submit';
@@ -34,10 +34,20 @@ export function SubmitView({ projectId, readOnly, me, onOpen, onGo, start, reply
     <div className="submit-view">
       <div className="submit-parts">
         <div className="seg" role="group" aria-label="Before and after the review">
-          <button className={part === 'check' ? 'active' : ''} aria-pressed={part === 'check'} onClick={() => go('check')}>
+          <button
+            className={part === 'check' ? 'active' : ''}
+            aria-pressed={part === 'check'}
+            data-region-start={part === 'check' || undefined}
+            onClick={() => go('check')}
+          >
             Check the paper
           </button>
-          <button className={part === 'reply' ? 'active' : ''} aria-pressed={part === 'reply'} onClick={() => go('reply')}>
+          <button
+            className={part === 'reply' ? 'active' : ''}
+            aria-pressed={part === 'reply'}
+            data-region-start={part === 'reply' || undefined}
+            onClick={() => go('reply')}
+          >
             Reply to reviewers
           </button>
         </div>
@@ -104,8 +114,9 @@ function CheckPaper({ projectId, onOpen, onGo }: { projectId: string; onOpen: Op
           <div className="submit-again">
             <span className="muted small" role="status">
               {error ? `The check did not finish: ${error}` : busy ? 'Checking again' : `Checked ${timeAgo(found.at)}`}
+              {!error && !busy && <span className="visually-hidden">: {verdict(sortReport(found.report, journal)).title}</span>}
             </span>
-            <button className="small" onClick={again} disabled={busy}>
+            <button className="small" {...unlessBusy(busy, again)}>
               {busy && <Spinner size={12} />} Check again
             </button>
           </div>
@@ -158,7 +169,7 @@ function Report({ projectId, report, busy, journal, setJournal, onOpen, onGo, ch
           <input inputMode="numeric" value={journal.pages} placeholder="Any" {...bad(journal.pages)} onChange={(e) => set({ pages: e.target.value })} />
         </label>
         <label className="check">
-          <input type="checkbox" checked={journal.countRefs} onChange={(e) => set({ countRefs: e.target.checked })} /> References count
+          <input type="checkbox" checked={journal.countRefs} onChange={(e) => set({ countRefs: e.target.checked })} /> Count the references as pages
         </label>
         <label>
           Words in the abstract

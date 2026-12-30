@@ -1,6 +1,10 @@
 /** What the editor screen decides without a page around it. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EditorState } from '@codemirror/state';
+import { plain } from '../client/src/api.js';
+import { headingNumbers, numbersIn, setNumbers } from '../client/src/editor/headingnumbers.js';
+import { afterHit, beforeHit } from '../client/src/editor/SearchPanel.js';
 import { modeKey, modeOf, modesFor, startMode, withMode } from '../client/src/editor/modes.js';
 import { groups, stack } from '../client/src/editor/notes/stack.js';
 import { changeName, clip, filterNotes, fromChanges, fromThreads, noteLabel, noteSays, start, step, type Note } from '../client/src/editor/notes/model.js';
@@ -62,6 +66,14 @@ test('notes stand beside their words without overlap, and the active one stands 
   assert.equal(c.get('a'), 220);
   clear(stack(notes, 'c'));
   assert.equal(stack([], 'x').size, 0);
+  // With room between them, opening one leaves the others where they were.
+  const roomy = [
+    { id: 'a', want: 10, height: 28 },
+    { id: 'b', want: 12, height: 28 },
+    { id: 'c', want: 200, height: 90 },
+  ];
+  const [still, one] = [stack(roomy, null), stack(roomy, 'c')];
+  assert.deepEqual([...one], [...still]);
   assert.deepEqual(
     groups(notes).map((g) => g.length),
     [2, 1, 1],
@@ -226,4 +238,46 @@ test('pages, places on them, links and slides', () => {
   assert.equal(presentStep('End', 1, 7), 7);
   assert.equal(presentStep('Escape', 1, 7), null);
   assert.equal(presentStep('q', 1, 7), undefined);
+});
+
+test('a hit of the search is cut between words, and says that the line goes on', () => {
+  const long = 'and then the pendulum swings and compares itself with the clocks that Huygens made in sixteen hundred';
+  assert.equal(beforeHit('short '), 'short ');
+  assert.equal(beforeHit('wide swings take longer than '), '…than ');
+  assert.equal(afterHit(' and that is all.'), ' and that is all.');
+  assert.equal(afterHit(long, 34), 'and then the pendulum swings and…');
+  assert.equal(afterHit('x'.repeat(100), 10), `${'x'.repeat(10)}…`);
+});
+
+test('what TeX says is quoted the way people quote', () => {
+  const says = (message: string) => plain({ severity: 'error', message, file: null, line: null, context: '' });
+  assert.equal(says("LaTeX Error: File `notapackage.sty' not found."), 'File “notapackage.sty” not found.');
+  assert.equal(says("Missing } inserted, and it can't be helped"), "Missing } inserted, and it can't be helped");
+});
+
+test('the headings carry the numbers of the contents, and keep them while someone types above', () => {
+  const section = (line: number, number: string | null, file = 'main.tex') => ({
+    kind: 'section' as const,
+    level: 2,
+    number,
+    title: 'x',
+    file,
+    line,
+    page: null,
+  });
+  const list = numbersIn([section(2, '1'), section(3, null), section(1, '2', 'two.tex'), section(4, '3')], 'main.tex');
+  assert.deepEqual(list, [
+    { line: 2, number: '1' },
+    { line: 4, number: '3' },
+  ]);
+  let state = EditorState.create({ doc: 'Text\n\\section{One}\n\\section*{None}\nMoved', extensions: headingNumbers });
+  state = state.update({ effects: setNumbers.of(list) }).state;
+  const marks = () => {
+    const out: [number, string][] = [];
+    state.field(headingNumbers).between(0, state.doc.length, (from, _to, d) => void out.push([from, d.spec.attributes['data-number']]));
+    return out;
+  };
+  assert.deepEqual(marks(), [[5, '1']], 'a line that is no heading gets none');
+  state = state.update({ changes: { from: 0, insert: 'New\n' } }).state;
+  assert.deepEqual(marks(), [[9, '1']]);
 });

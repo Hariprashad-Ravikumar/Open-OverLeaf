@@ -1,7 +1,10 @@
 /** The keyboard and the focus: where they are after each step, for people who do not use a mouse. */
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { signedIn, startServer, waitFor, type Client } from './helpers.js';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { behind } from '../client/src/editor/measure.js';
+import { signedIn, startServer, tempDir, waitFor, type Client } from './helpers.js';
 import { bundleClient } from './ui-bundle.js';
 import { openPage, withPages, type Page } from './ui-page.js';
 
@@ -436,7 +439,7 @@ test('reading: the search, the page number, the panels and the notes keep the fo
       await p.key(focus(p), 'Escape');
     }
     await p.until(() => p.$$('.page-notes .note-card').length === left, `${left} left`);
-    await p.until(() => focus(p) === (left ? p.$('.page-notes .note-card') : scroller), 'the next note, or the pages');
+    await p.until(() => focus(p) === (left ? p.$('.page-notes .note-card') : p.$('.show-resolved')), 'the next note, or what stands where the last one was');
   }
   assert.match(p.text(p.$('.read-none')), /^No open comments\./);
 
@@ -459,4 +462,161 @@ test('a narrow History shows a version or the list, and the focus goes along', a
   await p.press('.history-back', 'All versions');
   assert.ok(focus(p).matches('.history-item[aria-selected="true"]'));
   assert.deepEqual(p.errors, []);
+});
+
+test('nothing that goes away by itself leaves the focus at the top of the page', async () => {
+  const id = await project('Kept');
+  const p = open(`/project/${id}?mode=write`);
+  await opened(p, 'Hello');
+  const body = p.w.document.body;
+  const press = (key: string, extra: object) => p.key(focus(p), key, extra);
+
+  // The same keys that open the command box close it, and nothing behind it hears the others.
+  view(p).focus();
+  await press('k', { ctrlKey: true });
+  await p.until(() => p.$('.palette'), 'the command box');
+  await press('F9', {});
+  await press('2', { altKey: true, code: 'Digit2' });
+  assert.ok(focus(p).closest('.palette') && p.$('.mode-write'), 'the keys stay with the window');
+  await press('k', { ctrlKey: true });
+  await p.until(() => !p.$('.palette'), 'the command box to close');
+  at(p, view(p).contentDOM);
+
+  // The stages without a text say where someone is.
+  await press('3', { altKey: true, code: 'Digit3' });
+  await p.until(() => focus(p) === p.$('.history-side'), 'the versions');
+  await command(p, 'Check before you submit');
+  await p.until(() => focus(p).matches('.submit-parts button.active'), 'the parts of Submit');
+
+  // A form in a window that closes, and what it made.
+  p.click(p.byText('.topbar button', 'Share'));
+  const make = await p.until(() => p.$('[aria-label="Make a link to read"]'), 'the button');
+  make.focus();
+  p.click(make);
+  const no = await p.until(() => p.byText('.link-who button', 'Cancel'), 'the question');
+  no.focus();
+  p.click(no);
+  await p.until(() => focus(p) === p.$('[aria-label="Make a link to read"]'), 'the button that asked');
+  p.click(focus(p));
+  const yes = await p.until(() => p.byText('.link-who button', 'Make the link'), 'the question');
+  yes.focus();
+  p.click(yes);
+  await p.until(() => p.$('[aria-label="Turn off the link to read"]'), 'the link');
+  assert.ok(focus(p).closest('.invite-link') && focus(p) !== body, say(focus(p)));
+  assert.deepEqual(p.errors, []);
+});
+
+test('a wrong name in Share is said beside the field, and errors leave by themselves', async () => {
+  const id = await project('Wrong');
+  const p = open(`/project/${id}?mode=write`);
+  await opened(p, 'Hello');
+  p.click(p.byText('.topbar button', 'Share'));
+  const field = await p.until(() => p.$('.share-add input'), 'the field');
+  await p.type(field, 'nobody');
+  p.click(p.byText('.share-add button', 'Add'));
+  await p.until(() => field.getAttribute('aria-invalid') === 'true', 'the mark on the field');
+  assert.match(p.text(p.w.document.getElementById(field.getAttribute('aria-describedby'))), /No account has that username/);
+  assert.ok(!p.$('.toast'));
+  await p.type(field, 'nobod');
+  assert.equal(field.getAttribute('aria-invalid'), 'false');
+  await p.key(field, 'Escape');
+
+  // A message is a stop for F6 while it is there, and only what is new in it is read.
+  const box = p.$('.toasts');
+  assert.equal(box.getAttribute('aria-atomic'), 'false');
+  assert.ok(!box.dataset.region);
+  p.$('.tree-row[data-path="two.tex"]').focus();
+  await p.key(focus(p), 'F2');
+  await p.type(focus(p), 'main.tex');
+  await p.key(focus(p), 'Enter');
+  await p.until(() => p.byText('.toast', /already exists/), 'the message');
+  at(p, p.$('.tree-row[data-path="two.tex"]'), 'a name that is taken leaves the focus on the file');
+  for (let i = 0; i < 6 && !focus(p).closest('.toasts'); i++) await p.key(focus(p), 'F6');
+  assert.equal(focus(p).getAttribute('aria-label'), 'Close this message');
+  p.click(focus(p));
+  await p.until(() => !p.$('.toast'), 'it to go');
+  assert.ok(focus(p) !== p.w.document.body);
+  assert.deepEqual(p.errors, []);
+});
+
+test('focus gives the focus to the text, and the bar of a phone shows more than a color', async () => {
+  const id = await project('Low two', { 'main.tex': MAIN.replace('\\input{two}\n', '') });
+  const p = open(`/project/${id}?mode=write`, { width: 320, height: 180 });
+  await opened(p, 'Hello');
+  const button = p.$('.phone-bar [data-rail=focus]');
+  button.focus();
+  p.click(button);
+  await p.until(() => focus(p) === view(p).contentDOM, 'the text');
+  p.$('.leave-focus').focus();
+  p.click(p.$('.leave-focus'));
+  await p.until(() => focus(p).closest('.phone-bar'), 'the bar again');
+  // The line someone types on stays above the bar that lies over the text.
+  assert.equal(behind({ bottom: 230 }, { top: 142, height: 38 }), 38);
+  assert.equal(behind({ bottom: 142 }, { top: 142, height: 38 }), 0);
+  assert.equal(behind({ bottom: 800 }, undefined), 0);
+  p.click(p.$('[data-rail=more]'));
+  await p.until(() => p.byText('.palette-item', /Edit as a table/), 'the last of the commands');
+  assert.deepEqual(p.errors, []);
+});
+
+test('a conflict with GitHub says so, and one decision leads to the next', async () => {
+  const remote = path.join(await tempDir('ool-remote-'), 'paper.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+  const names = ['one.tex', 'two.tex'];
+  const put = (id: string, says: string) =>
+    Promise.all(names.map((f) => ada.call('PUT', `/api/projects/${id}/upload?path=${f}`, Buffer.from(`Line from ${says}.\n`), true)));
+  const [mine, theirs] = [await project('Mine'), await project('Theirs')];
+  await put(mine, 'the start');
+  await ada.call('POST', `/api/projects/${mine}/sync/link`, { remote, branch: 'main' });
+  await ada.call('POST', `/api/projects/${mine}/sync`, { message: 'Start' });
+  await put(theirs, 'the start');
+  await ada.call('POST', `/api/projects/${theirs}/sync/link`, { remote, branch: 'main' });
+  await ada.call('POST', `/api/projects/${theirs}/sync`, { message: 'Same' });
+  await put(theirs, 'them');
+  await ada.call('POST', `/api/projects/${theirs}/sync`, { message: 'Theirs' });
+  await put(mine, 'me');
+
+  const p = open(`/project/${mine}?mode=write`);
+  await opened(p, 'Hello');
+  p.click(p.$('[data-rail=github]'));
+  const sync = await p.until(() => p.byText('.sync-view button', 'Commit, pull and push'), 'the button');
+  sync.focus();
+  p.click(sync);
+  await p.sleep(30);
+  assert.ok(sync.getAttribute('aria-disabled') && !sync.disabled, 'busy, and still there');
+  at(p, sync);
+  assert.equal(p.text(p.$('.modal [role=status]')), 'Syncing with GitHub');
+  await p.until(() => p.text(focus(p)) === '2 files need a decision', 'the heading of the conflict', 30_000);
+  const keep = p.$('[aria-label="Keep mine, one.tex"]');
+  keep.focus();
+  p.click(keep);
+  await p.until(() => p.$$('.conflict-row').length === 1 && focus(p).closest('.conflict-row'), 'the other file');
+  p.click(focus(p));
+  await p.until(() => p.text(focus(p)) === 'Finish the merge and push', 'the end of it');
+  assert.equal(p.text(p.$('.conflict-view h3')), 'All files are decided');
+  assert.deepEqual(p.errors, []);
+});
+
+test('the visual editor shows the numbers of the headings, and a phone has every tool of the bar', async () => {
+  const id = await project('Numbers', { 'main.tex': MAIN.replace('\\input{two}', '\\section{Next}\nMore.') });
+  const p = open(`/project/${id}?mode=write`);
+  await opened(p, 'Hello');
+  await p.press('.format-bar button', 'Visual');
+  await p.until(() => p.$$('.v-h').length === 2, 'the headings');
+  await p.until(() => p.$$('.v-h').every((h) => h.dataset.number), 'their numbers');
+  assert.deepEqual(
+    p.$$('.v-h').map((h) => `${h.dataset.number} ${p.text(h)}`),
+    ['1 One', '2 Next'],
+  );
+  assert.deepEqual(p.errors, []);
+
+  const q = open(`/project/${id}?mode=write`, { width: 390 });
+  await opened(q, 'Hello');
+  assert.deepEqual(
+    q.$$('.format-bar button, .format-bar select').map((b) => b.getAttribute('aria-label') ?? q.text(b)),
+    ['Source', 'Visual', 'Undo', 'Redo', 'Comment', 'Insert', 'Cite', 'Symbols', 'Editing mode'],
+  );
+  q.click(q.$('.format-bar [aria-label=Insert]'));
+  await q.until(() => q.byText('.menu button', 'Figure'), 'what can be inserted');
+  assert.deepEqual(q.errors, []);
 });

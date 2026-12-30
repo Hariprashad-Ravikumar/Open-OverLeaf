@@ -53,7 +53,7 @@ export function openWork(refs: RefReport, comments: number): Finding[] {
     out.push({
       level: 'advice',
       title: `${count(comments, 'comment is', 'comments are')} still open`,
-      detail: 'They are not printed, but someone may have asked for a change that is not made yet.',
+      detail: 'Comments are not printed, but someone may have asked for a change that is not made yet.',
       goTo: 'notes',
     });
   return out;

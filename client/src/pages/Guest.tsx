@@ -119,6 +119,11 @@ function AccountForm({
 }) {
   const [form, setForm] = useState({ username: '', password: '' });
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (change: Partial<typeof form>) => (setForm({ ...form, ...change }), setError(''));
+  // The server says one thing at a time, and names the password when that is it.
+  const wrong = error && (/password/i.test(error) ? 'password' : 'username');
+  const bad = (field: string) => ({ 'aria-invalid': wrong === field, 'aria-describedby': wrong === field ? 'account-error' : undefined });
   return (
     <form
       onSubmit={async (e) => {
@@ -128,7 +133,7 @@ function AccountForm({
           await send(form);
           await onDone();
         } catch (err) {
-          toastError(err);
+          setError((err as Error).message);
           setBusy(false);
         }
       }}
@@ -136,7 +141,7 @@ function AccountForm({
       <div className="grid2">
         <label>
           Username
-          <input autoComplete="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
+          <input autoComplete="username" value={form.username} onChange={(e) => set({ username: e.target.value })} required {...bad('username')} />
         </label>
         <label>
           Password, at least 8 characters
@@ -144,12 +149,16 @@ function AccountForm({
             type="password"
             autoComplete="new-password"
             value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            onChange={(e) => set({ password: e.target.value })}
             minLength={8}
             required
+            {...bad('password')}
           />
         </label>
       </div>
+      <p id="account-error" className={error ? 'field-error' : 'visually-hidden'} role="alert">
+        {error}
+      </p>
       <div className="row">
         <button className="primary" disabled={busy}>
           {busy && <Spinner />} {action}

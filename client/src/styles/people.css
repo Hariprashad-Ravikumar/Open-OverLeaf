@@ -66,14 +66,18 @@
 .waiting li.seen .waiting-what > span:first-child {
   color: var(--ink-2);
 }
-/* New ones have a mark of ink before the name. */
+/* New ones have a mark of ink before the name, and all their lines start beside it. */
+.waiting li:not(.seen) .waiting-what {
+  position: relative;
+  padding-left: 14px;
+}
 .waiting li:not(.seen) .waiting-what > span:first-child::before {
   content: '';
-  display: inline-block;
+  position: absolute;
+  left: 0;
+  top: 7px;
   width: 7px;
   height: 7px;
-  margin-right: 7px;
-  vertical-align: 1px;
   border-radius: 50%;
   background: var(--brand);
 }
@@ -152,7 +156,7 @@
   padding: 4px 8px;
   border-radius: var(--r-s);
   cursor: pointer;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 .mention-list li > span:not(.avatar) {
   /* A cut name could lose the part that says it is a guest. */

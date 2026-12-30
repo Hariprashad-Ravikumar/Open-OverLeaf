@@ -49,7 +49,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       [`${isMac ? 'Ctrl' : 'Alt'}+1 to 4`, 'Write, Read, History, Submit'],
       ['Ctrl+\\', 'Show or hide the contents and files'],
       ['Mod+Shift+Enter', 'Focus on the text, Escape to leave'],
-      ['F6', 'Move between the parts of the screen, in place of the address bar'],
+      ['F6', 'Next part of the screen'],
       ['F8', 'Next problem, with Shift the one before'],
       ['F9', 'Next note, with Shift the one before'],
     ],
@@ -157,7 +157,7 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
                 onChange={(e) => save({ spelling: e.target.value || null })}
                 aria-label="Language of the spelling check"
               >
-                <option value="">{project.language ? `As in the document: ${languageName(project.language)}` : 'As your browser is set'}</option>
+                <option value="">{project.language ? `Document\'s: ${languageName(project.language)}` : "Browser\'s language"}</option>
                 <option value="off">Off</option>
                 {SPELLING.map(([code, name]) => (
                   <option key={code} value={code}>

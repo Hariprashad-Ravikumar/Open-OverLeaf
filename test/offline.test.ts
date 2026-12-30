@@ -55,9 +55,11 @@ test('text typed without a connection survives a closed tab and a server that re
   await waitFor(async () => (await keys(store)).some((k) => k.includes('/s/')));
   await down();
   await p.until(() => p.$('.banner.info'), 'the note about the connection');
-  assert.match(p.$('.banner.info').textContent, /kept on this device/);
+  assert.match(p.$('.banner.info').textContent, /safe on this device.*Keep this page open/);
+  assert.ok(!asks(p), 'nothing was typed yet');
   type(view, '% typed on a train\n');
-  await waitFor(() => !asks(p));
+  await waitFor(async () => (await keys(store)).some((k) => k.includes('/u/')));
+  assert.ok(asks(p), 'the text is safe, and the page would not load again');
   await p.sleep(2500);
   assert.equal(p.$('.toast.error'), null, 'compiling as you type rests and shows no error');
   p.close();

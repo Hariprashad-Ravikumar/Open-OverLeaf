@@ -120,6 +120,10 @@ export class OpenText {
   get atRisk() {
     return this.unsent && (!this.owner.lasts || this.kept < this.made);
   }
+  /** The text is safe here, and the page that shows it can't load again without a connection. */
+  get cutOff() {
+    return this.unsent && !this.connected;
+  }
 
   /** `fresh` leaves out what is on this device, because the server refused it. */
   async start(server: TextServer, fresh: boolean) {
@@ -492,6 +496,8 @@ export class Texts {
 
   /** Whether something typed would be lost if the page closed now. */
   atRisk = () => [...this.open_.values()].some((t) => t.atRisk);
+  /** Someone who closes the tab now should be asked first. */
+  askToStay = () => [...this.open_.values()].some((t) => t.atRisk || t.cutOff);
 
   /** Deletes what this device holds of one project, or of all of them. */
   async forget(projectId?: string) {

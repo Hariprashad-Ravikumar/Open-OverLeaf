@@ -96,7 +96,7 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
 
   return (
     <div className={`history ${reading ? 'reading' : ''}`} ref={box}>
-      <aside className="history-side" aria-label="Versions">
+      <aside className="history-side" aria-label="Versions" tabIndex={-1} data-region-start>
         <div className="history-find">
           {onClose && (
             <button className="ghost small history-close" onClick={onClose}>

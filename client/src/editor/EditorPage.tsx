@@ -5,7 +5,7 @@ import { textsOf } from '../keep';
 import { useHere } from '../live';
 import { TitlePage } from '../pages/TitlePage';
 import { navigate, useLocation } from '../router';
-import { useKeptFocus } from '../components/focus';
+import { useLastResort } from '../components/focus';
 import { heardWaiting } from '../components/WaitingList';
 import { DeviceDialog } from '../pages/Device';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
@@ -302,8 +302,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     editor.current?.focus();
   };
   // Whatever goes away with the focus in it: the text or the pages take it.
-  useKeptFocus(screen, () => {
-    if (phone) return find('.phone-bar .on') ?? find('[data-region-start]');
+  useLastResort(() => {
+    if (phone && !focus) return find('.phone-bar .on') ?? find('[data-region-start]');
     if (!writes) return find('[data-region-start]');
     editor.current?.focus();
   });
@@ -337,6 +337,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     };
     look();
   };
+  // Focus is about the text, so whoever presses it goes on there.
+  useEffect(() => void (focus && inText((ed) => ed.focus())), [!!focus]);
   const goTo = (path: string, line?: number) => inText((ed) => (line ? ed.gotoLine(line) : ed.focus()), path);
   const openHit = (h: SearchHit) => inText((ed) => ed.selectSpan(h.line, h.column, h.length), h.file);
   const showPage = () => {
@@ -585,7 +587,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       e.preventDefault();
       return setCommands((was) => (was ? null : 'all'));
     }
-    if (document.querySelector('.modal, .present')) return;
+    if (document.querySelector('.modal, .palette, .present')) return;
     const m = modeKey(e, isMac);
     if (m && (modes.header.includes(m) || modes.menu.includes(m))) return (done(), chooseMode(m));
     if (mod && e.shiftKey && !e.altKey && key === 'f') return (e.preventDefault(), openPanel('search'));
@@ -894,7 +896,6 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         focus={active?.focus ?? 0}
         onActive={setActive}
         onLeave={() => editor.current?.focus()}
-        onAll={() => openPanel('notes')}
         draft={draft?.file === file ? draft : null}
         drafting={drafting}
         onDraft={(body) => void sendDraft(body)}
@@ -932,6 +933,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onShowPage={pageHidden && !phone ? () => setPageHidden(false) : undefined}
           prefs={prefs}
           symbols={() => symbols.current}
+          outline={outline}
           entries={c.result?.entries ?? []}
           comments={comments}
           draft={draft?.file === file ? draft.anchor : null}
@@ -972,6 +974,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
                 const view = editor.current?.view();
                 if (view) m.fix?.run(view);
               }}
+              notes={notes.open}
+              onNotes={phone ? undefined : () => openPanel('notes')}
               listing={listing}
               onList={setListing}
               onJump={goTo}
@@ -1076,13 +1080,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         />
       )}
       {focus && (
-        <button className="small ghost leave-focus" onClick={() => setFocus(null)} title="Escape">
+        <button className="small leave-focus" onClick={() => setFocus(null)} title="Escape">
           Leave focus
         </button>
       )}
 
       {sync?.merging && (
-        <div className="banner warn">
+        <div className="banner warn" role="status">
           <Icon name="alert" /> A GitHub merge is waiting for you. {sync.conflicts.length === 1 ? '1 file needs' : `${sync.conflicts.length} files need`} a
           decision.
           <button className="small" onClick={() => setDialog('sync')}>
@@ -1102,7 +1106,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <div className="banner info" role="status">
           <Spinner /> No connection to the server.{' '}
           {keeps
-            ? 'What you type is kept on this device, and sent when the connection is back.'
+            ? "What you type is safe on this device, and is sent when the connection is back. Keep this page open: it can't load again until then."
             : 'Keep this tab open: this browser lets nothing be stored, so what you type is only in this tab until the connection is back.'}
         </div>
       )}
@@ -1260,7 +1264,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onStatus={paper.setSync}
         />
       )}
-      {dialog === 'share' && <ShareDialog project={project} members={members} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
+      {dialog === 'share' && (
+        <ShareDialog project={project} members={members} present={presence} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />
+      )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
       {dialog === 'device' && <DeviceDialog onClose={() => setDialog(null)} />}
       {links.dialog}
