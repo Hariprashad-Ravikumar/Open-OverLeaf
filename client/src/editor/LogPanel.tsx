@@ -7,11 +7,12 @@ interface Props {
   result: CompileResult | null;
   onJump: (file: string, line: number) => void;
   onClearCache: () => void;
+  onClose: () => void;
   /** Asks the model about an error; missing when no model is set up. */
   onExplain?: (e: LogEntry) => void;
 }
 
-export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }: Props) {
+export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onExplain }: Props) {
   const [tab, setTab] = useState<'issues' | 'raw' | 'console'>('issues');
   const [raw, setRaw] = useState<string | null>(null);
   const [showBoxes, setShowBoxes] = useState(false);
@@ -26,28 +27,39 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }:
         .then(setRaw);
   }, [tab, raw, projectId]);
 
-  if (!result) return <div className="log-panel empty-log">No compile yet.</div>;
+  if (!result)
+    return (
+      <div className="log-panel">
+        <div className="empty">
+          <Icon name="log" size={30} />
+          <b>Nothing compiled yet</b>
+        </div>
+      </div>
+    );
   const errors = result.entries.filter((e) => e.severity === 'error');
   const warnings = result.entries.filter((e) => e.severity === 'warning');
   const boxes = result.entries.filter((e) => e.severity === 'typesetting');
 
   return (
     <div className="log-panel">
-      <div className="log-tabs">
-        <button className={tab === 'issues' ? 'active' : ''} onClick={() => setTab('issues')}>
+      <div className="log-tabs" role="tablist" aria-label="Log">
+        <button role="tab" aria-selected={tab === 'issues'} className={tab === 'issues' ? 'active' : ''} onClick={() => setTab('issues')}>
           Issues
           {errors.length > 0 && <span className="count error">{errors.length}</span>}
           {warnings.length > 0 && <span className="count warning">{warnings.length}</span>}
         </button>
-        <button className={tab === 'raw' ? 'active' : ''} onClick={() => setTab('raw')}>
+        <button role="tab" aria-selected={tab === 'raw'} className={tab === 'raw' ? 'active' : ''} onClick={() => setTab('raw')}>
           Raw log
         </button>
-        <button className={tab === 'console' ? 'active' : ''} onClick={() => setTab('console')}>
+        <button role="tab" aria-selected={tab === 'console'} className={tab === 'console' ? 'active' : ''} onClick={() => setTab('console')}>
           latexmk output
         </button>
         <div className="spacer" />
         <button className="ghost small" onClick={onClearCache} title="Delete build files and compile from scratch">
-          <Icon name="restore" size={14} /> Recompile from scratch
+          <Icon name="restore" size={14} /> <span className="wide-only">Recompile from scratch</span>
+        </button>
+        <button className="icon-btn" onClick={onClose} title="Back to the PDF" aria-label="Close the log">
+          <Icon name="close" />
         </button>
       </div>
       {tab === 'issues' && (

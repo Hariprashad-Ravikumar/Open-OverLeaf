@@ -3,7 +3,7 @@ import { useEffect, useState, lazy, Suspense } from 'react';
 import './styles.css';
 import { get, type Status, type User } from './api';
 import { navigate, useLocation } from './router';
-import { Toasts, Spinner } from './components/ui';
+import { Questions, Spinner, Toasts } from './components/ui';
 import { AuthPage } from './pages/Auth';
 import { Dashboard } from './pages/Dashboard';
 import { AccountPage } from './pages/Account';
@@ -73,6 +73,7 @@ function App() {
   return (
     <>
       {page}
+      <Questions />
       <Toasts />
     </>
   );

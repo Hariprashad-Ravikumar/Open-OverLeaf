@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { del, post, timeAgo, type Comment } from '../api';
-import { Icon, toastError } from '../components/ui';
+import { askFirst, Icon, toastError } from '../components/ui';
 
 interface Props {
   projectId: string;
@@ -16,6 +16,8 @@ interface Props {
   /** The suggestions tab, and how many wait. */
   suggestions: ReactNode;
   suggestionCount: number;
+  /** Open threads in the whole project. */
+  commentCount: number;
   tab: 'changes' | 'comments';
   onTab: (t: 'changes' | 'comments') => void;
 }
@@ -33,6 +35,7 @@ export function CommentsPanel({
   onClose,
   suggestions,
   suggestionCount,
+  commentCount,
   tab,
   onTab,
 }: Props) {
@@ -62,22 +65,22 @@ export function CommentsPanel({
   };
 
   return (
-    <div className="comments-panel">
+    <>
       <div className="panel-head">
         <div className="review-tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'changes'} className={tab === 'changes' ? 'active' : ''} onClick={() => onTab('changes')}>
             Suggestions{suggestionCount > 0 && <span className="count">{suggestionCount}</span>}
           </button>
           <button role="tab" aria-selected={tab === 'comments'} className={tab === 'comments' ? 'active' : ''} onClick={() => onTab('comments')}>
-            Comments
+            Comments{commentCount > 0 && <span className="count quiet">{commentCount}</span>}
           </button>
         </div>
-        <button className="icon-btn" onClick={onClose} aria-label="Close review panel">
+        <button className="icon-btn" onClick={onClose} aria-label="Close review" title="Close">
           <Icon name="close" />
         </button>
       </div>
       {tab === 'changes' ? suggestions : commentsView()}
-    </div>
+    </>
   );
 
   function commentsView() {
@@ -130,7 +133,10 @@ export function CommentsPanel({
         )}
         <div className="comment-list">
           {threads.length === 0 && !draft && (
-            <p className="muted small pad">No comments here. Select text and press the comment button (or Ctrl+Shift+C) to start one.</p>
+            <div className="empty small-empty">
+              <Icon name="comment" size={26} />
+              <p>No comments {allFiles ? 'in this project' : 'in this file'}. Select some text and press Comment to start one.</p>
+            </div>
           )}
           {threads.map((t) => (
             <Thread
@@ -188,7 +194,7 @@ function Thread({
                 title="Delete"
                 aria-label="Delete comment"
                 onClick={async () => {
-                  if (c.id === root.id && !confirm('Delete the whole thread?')) return;
+                  if (c.id === root.id && !(await askFirst({ title: 'Delete the whole thread?', action: 'Delete', danger: true }))) return;
                   await del(`/api/projects/${projectId}/comments/${c.id}`).catch(toastError);
                 }}
               >

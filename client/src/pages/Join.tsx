@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { post } from '../api';
 import { navigate } from '../router';
-import { Spinner } from '../components/ui';
+import { Icon, Spinner } from '../components/ui';
 
 export function JoinPage({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
@@ -13,10 +13,11 @@ export function JoinPage({ token }: { token: string }) {
   return (
     <div className="center-page">
       {error ? (
-        <div className="card">
-          <h2>Could not join</h2>
+        <div className="empty">
+          <Icon name="link" size={34} />
+          <b>This invite link did not work</b>
           <p>{error}</p>
-          <a href="/">Back to projects</a>
+          <button onClick={() => navigate('/')}>Go to your projects</button>
         </div>
       ) : (
         <Spinner size={22} />

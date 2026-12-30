@@ -1,0 +1,114 @@
+/* Colors, sizes and shadows. Every other stylesheet uses these names, so light and dark stay in step. */
+:root {
+  --sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Source Serif 4', Georgia, serif;
+
+  --r-s: 6px;
+  --r-m: 8px;
+  --r-l: 12px;
+  --gap: 8px;
+
+  /* The frame behind the panes, the panes, and quiet areas inside a pane. */
+  --canvas: #eef0f4;
+  --surface: #ffffff;
+  --surface-2: #f6f7f9;
+  --hover: rgba(24, 32, 56, 0.055);
+  --pressed: rgba(24, 32, 56, 0.09);
+  --line: #e3e6ec;
+  --line-strong: #cdd2dc;
+
+  --ink: #191c24;
+  --ink-2: #4d5464;
+  --ink-3: #686f80;
+
+  --accent: #4150d0;
+  --accent-hover: #3542b6;
+  --accent-ink: #3642b0;
+  --accent-soft: #eceefb;
+  --accent-line: #c3c9f3;
+  --on-accent: #ffffff;
+
+  --red: #c02f3b;
+  --red-solid: #c02f3b;
+  --red-soft: #fcedee;
+  --amber: #8d5a00;
+  --amber-solid: #a86b00;
+  --amber-soft: #fdf3df;
+  --green: #18743f;
+  --green-solid: #18743f;
+  --green-soft: #e6f5ec;
+
+  --shadow-pane: 0 0 0 1px var(--line), 0 1px 2px rgba(20, 26, 46, 0.04);
+  --shadow-pop: 0 0 0 1px rgba(20, 26, 46, 0.07), 0 4px 10px rgba(20, 26, 46, 0.06), 0 14px 34px rgba(20, 26, 46, 0.13);
+
+  --editor-active: rgba(65, 80, 208, 0.045);
+  --editor-selection: rgba(65, 80, 208, 0.17);
+  --editor-match: rgba(65, 80, 208, 0.13);
+  --search-match: rgba(255, 190, 0, 0.36);
+  --comment-bg: rgba(255, 197, 0, 0.22);
+  --comment-line: #dda200;
+  --cm-command: #2446c8;
+  --cm-keyword: #8527c9;
+  --cm-atom: #a04a06;
+  --cm-number: #0b6b64;
+  --cm-comment: #6a7180;
+  --cm-bracket: #6a7180;
+  --cm-env: #08704f;
+  --cm-string: #b3173a;
+  --cm-error: #c62828;
+  --pdf-bg: #e3e6eb;
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --canvas: #0d0f14;
+  --surface: #16191f;
+  --surface-2: #1c2028;
+  --hover: rgba(214, 222, 255, 0.065);
+  --pressed: rgba(214, 222, 255, 0.11);
+  --line: #272c37;
+  --line-strong: #3b4250;
+
+  --ink: #e7e9ef;
+  --ink-2: #aeb4c2;
+  --ink-3: #8c93a3;
+
+  --accent: #5a69e8;
+  --accent-hover: #6a78f0;
+  --accent-ink: #a5b0ff;
+  --accent-soft: #232845;
+  --accent-line: #424c86;
+  --on-accent: #ffffff;
+
+  --red: #ff8790;
+  --red-solid: #cf3f4c;
+  --red-soft: #3a1d22;
+  --amber: #f0b957;
+  --amber-solid: #a56a05;
+  --amber-soft: #372b15;
+  --green: #62cf92;
+  --green-solid: #1f7f4a;
+  --green-soft: #15301f;
+
+  --shadow-pane: 0 0 0 1px var(--line);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 16px 40px rgba(0, 0, 0, 0.55);
+
+  --editor-active: rgba(140, 154, 255, 0.06);
+  --editor-selection: rgba(120, 136, 255, 0.3);
+  --editor-match: rgba(140, 154, 255, 0.22);
+  --search-match: rgba(255, 190, 0, 0.32);
+  --comment-bg: rgba(255, 197, 0, 0.17);
+  --comment-line: #c99a10;
+  --cm-command: #8eb0ff;
+  --cm-keyword: #cf9bf2;
+  --cm-atom: #f3a27a;
+  --cm-number: #7fd6cf;
+  --cm-comment: #8a92a3;
+  --cm-bracket: #98a0b1;
+  --cm-env: #9fd68a;
+  --cm-string: #f58a92;
+  --cm-error: #ff6b78;
+  --pdf-bg: #0a0c10;
+  color-scheme: dark;
+}

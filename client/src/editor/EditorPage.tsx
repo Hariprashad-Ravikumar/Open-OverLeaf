@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  api,
   del,
   get,
   patch,
@@ -13,72 +14,36 @@ import {
   type SyncStatus,
   type TreeEntry,
 } from '../api';
-import { Link, navigate } from '../router';
-import { Avatar, Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
-import { CodeEditor, type CodeEditorHandle, type EditorPrefs } from './CodeEditor';
-import { FileTree } from './FileTree';
-import { PdfViewer, type PdfBox } from './PdfViewer';
-import { LogPanel } from './LogPanel';
-import { HistoryView } from './HistoryView';
-import { SyncDialog } from './SyncDialog';
-import { ShareDialog } from './ShareDialog';
-import { CommentsPanel } from './CommentsPanel';
-import { ChangesList } from './ChangesList';
-import { FormatBar } from './FormatBar';
-import { SymbolPalette } from './SymbolPalette';
-import { ReferencesDialog } from './ReferencesDialog';
+import { navigate } from '../router';
+import { Icon, Modal, Spinner, askText, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
 import { AssistDialog } from './AssistDialog';
-import { ExplainDialog } from './ExplainDialog';
-import type { Change } from '../../../shared/tracking';
+import { ChangesList } from './ChangesList';
 import { ChatPanel } from './ChatPanel';
+import { CodeEditor, type CodeEditorHandle, type EditorPrefs } from './CodeEditor';
+import { CommentsPanel } from './CommentsPanel';
+import { ExplainDialog } from './ExplainDialog';
+import { FileTree } from './FileTree';
+import { FormatBar, INSERTS } from './FormatBar';
+import { HistoryView } from './HistoryView';
+import { Palette, type Command } from './Palette';
+import { PdfPane } from './PdfPane';
+import type { PdfBox } from './PdfViewer';
+import { PhoneBar, Rail, type Panel, type RailItem } from './Rail';
+import { ReferencesDialog } from './ReferencesDialog';
+import { SearchPanel, type SearchHit } from './SearchPanel';
+import { SettingsDialog, type SettingsTab } from './SettingsDialog';
+import { ShareDialog } from './ShareDialog';
+import { SymbolPalette } from './SymbolPalette';
+import { SyncDialog } from './SyncDialog';
+import { Tabs } from './Tabs';
+import { TopBar, type Presence, type View } from './TopBar';
+import { dragger, usePersisted, usePhone } from './hooks';
 import { parseOutline } from './latex';
+import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
 
-interface Presence {
-  id: string;
-  name: string;
-  color: string;
-  file?: string;
-}
-
-type View = 'split' | 'editor' | 'pdf';
-
-function usePersisted<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) => void] {
-  const [v, setV] = useState<T>(() => {
-    try {
-      const s = localStorage.getItem(key);
-      return s === null ? initial : (JSON.parse(s) as T);
-    } catch {
-      return initial;
-    }
-  });
-  const set = useCallback(
-    (next: T | ((p: T) => T)) =>
-      setV((prev) => {
-        const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
-        localStorage.setItem(key, JSON.stringify(val));
-        return val;
-      }),
-    [key],
-  );
-  return [v, set];
-}
-
-function usePhone(): boolean {
-  const query = '(max-width: 720px)';
-  const [phone, setPhone] = useState(() => window.matchMedia?.(query).matches ?? false);
-  useEffect(() => {
-    const m = window.matchMedia?.(query);
-    if (!m) return;
-    const on = () => setPhone(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return phone;
-}
-
-export default function EditorPage({ projectId, session }: { projectId: string; session: Session }) {
+export default function EditorPage({ projectId }: { projectId: string; session: Session }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tree, setTree] = useState<TreeEntry[]>([]);
@@ -88,37 +53,39 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [compileState, setCompileState] = useState<'idle' | 'running'>('idle');
   const [result, setResult] = useState<CompileResult | null>(null);
   const [pdfBuild, setPdfBuild] = useState<string | null>(null);
-  const [rightTab, setRightTab] = useState<'pdf' | 'logs'>('pdf');
+  const [logs, setLogs] = useState(false);
   const phone = usePhone();
   const [wideView, setView] = usePersisted<View>('ool.view', 'split');
   /** A phone shows one thing at a time. */
   const view: View = phone && wideView === 'split' ? 'editor' : wideView;
-  const [sideWidth, setSideWidth] = usePersisted('ool.sideWidth', 230);
+  const [sideWidth, setSideWidth] = usePersisted('ool.sideWidth', 260);
   const [split, setSplit] = usePersisted('ool.split', 0.5);
-  const [wideSide, setWideSide] = usePersisted('ool.showSide', true);
-  const [phoneSide, setPhoneSide] = useState(false);
-  const showSide = phone ? phoneSide : wideSide;
-  const setShowSide = phone ? setPhoneSide : setWideSide;
+  /** One panel at a time beside the text. A phone starts with none, since the panel covers the text there. */
+  const [widePanel, setWidePanel] = usePersisted<Panel | null>('ool.panel', 'files');
+  const [phonePanel, setPhonePanel] = useState<Panel | null>(null);
+  const panel = phone ? phonePanel : widePanel;
+  const setPanel = phone ? setPhonePanel : setWidePanel;
+  const [tabs, setTabs] = usePersisted<string[]>(`ool.tabs.${projectId}`, []);
   const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 14, vim: false, wrap: true });
   const [autoCompile, setAutoCompile] = usePersisted('ool.autoCompile', true);
   const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
-  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'settings' | 'words' | 'refs' | 'access'>(null);
+  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'refs' | 'access'>(null);
+  const [settings, setSettings] = useState<SettingsTab | null>(null);
+  const [commands, setCommands] = useState<null | 'all' | 'only'>(null);
   const [visual, setVisual] = usePersisted('ool.visual', false);
-  const [palette, setPalette] = usePersisted('ool.palette', false);
+  const [symbolBar, setSymbolBar] = usePersisted('ool.palette', false);
   const [onlyChapter, setOnlyChapter] = usePersisted(`ool.only.${projectId}`, false);
   const [pdfPart, setPdfPart] = useState(false);
   const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  const [showComments, setShowComments] = useState(false);
   const [reviewTab, setReviewTab] = useState<'changes' | 'comments'>('changes');
   const [changes, setChanges] = useState<Change[]>([]);
   const [suggesting, setSuggesting] = usePersisted(`ool.suggesting.${projectId}`, false);
-  const [showChat, setShowChat] = useState(false);
   const [chatVersion, setChatVersion] = useState(0);
   const [unread, setUnread] = useState(0);
-  const showChatRef = useRef(false);
-  showChatRef.current = showChat;
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
   const [comments, setComments] = useState<Comment[]>([]);
   const [draft, setDraft] = useState<{ file: string; anchor: string; quote: string } | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 0 });
@@ -127,7 +94,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [highlight, setHighlight] = useState<{ boxes: PdfBox[]; nonce: number } | null>(null);
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
-  const [editingName, setEditingName] = useState(false);
+  const [treeVersion, setTreeVersion] = useState(0);
   const [theme, toggleTheme] = useTheme();
   const editor = useRef<CodeEditorHandle>(null);
   const symbolsRef = useRef<Symbols | null>(null);
@@ -231,11 +198,15 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             break;
           case 'tree':
             loadTree();
+            setTreeVersion((n) => n + 1);
             loadSymbols();
             break;
-          case 'renamed':
-            setFile((f) => (f === ev.from ? ev.to : f && f.startsWith(ev.from + '/') ? ev.to + f.slice(ev.from.length) : f));
+          case 'renamed': {
+            const moved = (p: string) => (p === ev.from ? ev.to : p.startsWith(ev.from + '/') ? ev.to + p.slice(ev.from.length) : p);
+            setFile((f) => f && moved(f));
+            setTabs((t) => t.map(moved));
             break;
+          }
           case 'settings':
             loadProject();
             break;
@@ -249,7 +220,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             break;
           case 'chat':
             setChatVersion((v) => v + 1);
-            if (!showChatRef.current && ev.from !== meRef.current) setUnread((n) => n + 1);
+            if (panelRef.current !== 'chat' && ev.from !== meRef.current) setUnread((n) => n + 1);
             break;
           case 'notice':
             toast(ev.text, 'info', 9000);
@@ -319,8 +290,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       setPdfPart(!!r.part);
       if (r.pdf) setPdfBuild(r.buildId);
       const errors = r.entries.filter((e) => e.severity === 'error').length;
-      if (r.status === 'error' || r.status === 'timeout') setRightTab('logs');
-      else if (errors === 0 && rightTab === 'logs' && r.status === 'success') setRightTab('pdf');
+      // With no PDF to show, the log is the useful thing to look at.
+      if (r.status === 'error' || r.status === 'timeout') setLogs(true);
+      else if (r.status === 'success' && errors === 0) setLogs(false);
     } catch (e) {
       toastError(e);
     } finally {
@@ -328,7 +300,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       setCompileState('idle');
       if (textChangedSinceCompile.current && autoCompileRef.current) scheduleAuto();
     }
-  }, [projectId, stopOnError, rightTab]);
+  }, [projectId, stopOnError]);
 
   const onlyRef = useRef(onlyChapter);
   onlyRef.current = onlyChapter;
@@ -363,16 +335,43 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key === 's')) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (!e.shiftKey && (key === 'enter' || key === 's')) {
         e.preventDefault();
         compileRef.current();
+      } else if (!e.shiftKey && key === 'k') {
+        e.preventDefault();
+        setCommands((c) => (c ? null : 'all'));
+      } else if (e.shiftKey && key === 'f') {
+        e.preventDefault();
+        openPanelRef.current('search');
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   // ------------------------------------------------------------ navigation helpers
+  const openPanel = (p: Panel) => {
+    setShowHistory(false);
+    setPanel(p);
+    if (p === 'chat') setUnread(0);
+  };
+  const openPanelRef = useRef(openPanel);
+  openPanelRef.current = openPanel;
+  /** Shows the text when only the PDF is on screen. */
+  const showText = () => {
+    setShowHistory(false);
+    if (phone) setPhonePanel(null);
+    if (view === 'pdf') setView(phone ? 'editor' : 'split');
+  };
+  const chooseView = (v: View) => {
+    setShowHistory(false);
+    if (phone) setPhonePanel(null);
+    setView(v);
+  };
+
   const openFile = useCallback(
     (path: string, line?: number) => {
       if (path === file) {
@@ -384,6 +383,35 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     },
     [file],
   );
+  const goTo = (path: string, line?: number) => {
+    showText();
+    openFile(path, line);
+  };
+  const openHit = (h: SearchHit) => {
+    showText();
+    openFile(h.file);
+    // A file that was closed needs a moment to open.
+    let tries = 40;
+    const select = () => {
+      if (fileRef.current === h.file && editor.current?.selectSpan(h.line, h.column, h.length)) return;
+      if (tries--) setTimeout(select, 60);
+    };
+    select();
+  };
+
+  // The open file always has a tab; files that are gone lose theirs.
+  useEffect(() => {
+    if (file) setTabs((t) => (t.includes(file) ? t : [...t, file]));
+  }, [file]);
+  useEffect(() => {
+    if (project) setTabs((t) => (t.every((p) => tree.some((e) => e.path === p)) ? t : t.filter((p) => tree.some((e) => e.path === p))));
+  }, [tree, project]);
+  const closeTab = (p: string) => {
+    const i = tabs.indexOf(p);
+    const rest = tabs.filter((x) => x !== p);
+    setTabs(rest);
+    if (p === file) setFile(rest[Math.min(i, rest.length - 1)] ?? null);
+  };
 
   useEffect(() => {
     // After a new file opens, jump to the requested line once the text has loaded.
@@ -401,7 +429,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         `/api/projects/${projectId}/synctex/forward?file=${encodeURIComponent(file)}&line=${cursor.line}&column=${cursor.column}${pdfPart ? '&part=1' : ''}`,
       );
       if (!boxes.length) return toast('That line is not in the PDF. Compile first, or move to a line with text.');
-      setRightTab('pdf');
+      setLogs(false);
       if (view === 'editor') setView(phone ? 'pdf' : 'split');
       setHighlight({ boxes, nonce: Date.now() });
     } catch (e) {
@@ -415,8 +443,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         `/api/projects/${projectId}/synctex/backward?page=${page}&x=${x}&y=${y}${pdfPart ? '&part=1' : ''}`,
       );
       if (r) {
-        if (view === 'pdf') setView(phone ? 'editor' : 'split');
-        openFile(r.file, r.line);
+        goTo(r.file, r.line);
       }
     } catch (e) {
       toastError(e);
@@ -428,7 +455,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     if (!a || !file) return toast('Select some text first, then add a comment.');
     setDraft({ file, ...a });
     setReviewTab('comments');
-    setShowComments(true);
+    setPanel('review');
   };
 
   const startAssist = () => {
@@ -437,8 +464,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   };
 
   const explainError = (entry: LogEntry) => {
-    if (view === 'pdf') setView(phone ? 'editor' : 'split');
-    openFile(entry.file!, entry.line!);
+    goTo(entry.file!, entry.line!);
     setTimeout(
       () => {
         const r = editor.current?.lineRange(entry.line! - 8, entry.line! + 8);
@@ -455,49 +481,95 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     setTimeout(() => editor.current?.insert(`${style}{${key}}`), 0);
   };
 
-  // ------------------------------------------------------------ resizing
-  const dragSide = (e: React.MouseEvent) => {
-    const startX = e.clientX;
-    const start = sideWidth;
-    const move = (ev: MouseEvent) => setSideWidth(Math.max(160, Math.min(480, start + ev.clientX - startX)));
-    const up = () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-      document.body.classList.remove('resizing');
-    };
-    document.body.classList.add('resizing');
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+  const reviewSuggestion = () => {
+    setReviewTab('changes');
+    setPanel('review');
   };
+
+  const rename = async () => {
+    const name = (await askText({ title: 'Rename the project', label: 'Name', value: project?.name, action: 'Rename' }))?.trim();
+    if (!name || name === project?.name) return;
+    await patch(`/api/projects/${projectId}`, { name }).catch(toastError);
+    loadProject();
+  };
+  const copyProject = async () => {
+    try {
+      const { id } = await post<{ id: string }>(`/api/projects/${projectId}/copy`, { name: `${project?.name} (copy)` });
+      toast('Copy made', 'success', 7000, { label: 'Open it', run: () => navigate(`/project/${id}`) });
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  const compileClean = async () => {
+    await del(`/api/projects/${projectId}/cache`).catch(toastError);
+    compile();
+  };
+  const download = (url: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.click();
+  };
+
+  // The projects page shows the top of the first page. A minute between pictures is plenty.
+  const pictureAt = useRef(0);
+  const savePicture = (page: HTMLCanvasElement) => {
+    if (locked || pdfPart || Date.now() - pictureAt.current < 60_000) return;
+    pictureAt.current = Date.now();
+    const c = document.createElement('canvas');
+    c.width = 480;
+    c.height = 420;
+    const ctx = c.getContext('2d');
+    if (!ctx || !page.width) return;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(page, 0, 0, c.width, (page.height / page.width) * c.width);
+    c.toBlob((b) => b && void api('PUT', `/api/projects/${projectId}/thumb`, b, { raw: true }).catch(() => {}), 'image/webp', 0.82);
+  };
+
+  // ------------------------------------------------------------ resizing
+  const bodyRef = useRef<HTMLDivElement>(null);
   const workRef = useRef<HTMLDivElement>(null);
-  const dragSplit = (e: React.MouseEvent) => {
-    e.preventDefault();
+  const dragSide = (e: React.PointerEvent) => {
+    const left = e.clientX - sideWidth;
+    dragger((x) => setSideWidth(Math.round(Math.max(200, Math.min(520, x - left)))))(e);
+  };
+  const dragSplit = (e: React.PointerEvent) => {
     const rect = workRef.current!.getBoundingClientRect();
-    const move = (ev: MouseEvent) => setSplit(Math.max(0.2, Math.min(0.8, (ev.clientX - rect.left) / rect.width)));
-    const up = () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-      document.body.classList.remove('resizing');
-    };
-    document.body.classList.add('resizing');
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    dragger((x) => setSplit(Math.max(0.22, Math.min(0.78, (x - rect.left) / rect.width))))(e);
   };
 
   const openThreads = comments.filter((c) => c.id === c.threadId && !c.resolved).length;
   const outline = useMemo(() => (file && /\.(tex|ltx)$/.test(file) ? parseOutline(text) : []), [text, file]);
   const errorCount = result?.entries.filter((e) => e.severity === 'error').length ?? 0;
-  const warnCount = result?.entries.filter((e) => e.severity === 'warning').length ?? 0;
   const dirty = useMemo(() => new Set(sync?.changes.map((c) => c.path) ?? []), [sync]);
   const others = presence.filter((p) => p.id !== project?.me.id);
+
+  const isTex = !!file && /\.(tex|ltx)$/i.test(file);
+  const errorFiles = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of result?.entries ?? []) if (e.severity === 'error' && e.file) m.set(e.file, (m.get(e.file) ?? 0) + 1);
+    return m;
+  }, [result]);
+  /** The headings the cursor is under. */
+  const trail = useMemo(() => {
+    const out: typeof outline = [];
+    for (const o of outline) {
+      if (o.line > cursor.line) break;
+      while (out.length && out[out.length - 1].level >= o.level) out.pop();
+      out.push(o);
+    }
+    return out;
+  }, [outline, cursor.line]);
 
   if (loadError)
     return (
       <div className="center-page">
-        <div className="card">
-          <h2>Could not open the project</h2>
+        <div className="empty">
+          <Icon name="alert" size={34} />
+          <b>This project could not be opened</b>
           <p>{loadError}</p>
-          <Link to="/">Back to projects</Link>
+          <button onClick={() => navigate('/')}>Back to projects</button>
         </div>
       </div>
     );
@@ -508,181 +580,374 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       </div>
     );
 
-  const pdfUrl = pdfBuild ? `/api/projects/${projectId}/output.pdf?build=${pdfBuild}${pdfPart ? '&part=1' : ''}` : null;
   const showEditor = view !== 'pdf';
   const showPdf = view !== 'editor';
+  const waiting = openThreads + changes.length;
+  const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
+  const zipUrl = `/api/projects/${projectId}/download.zip`;
+  const pdfUrl = `/api/projects/${projectId}/output.pdf?download=1`;
+
+  const togglePanel = (p: Panel) => (panel === p && !showHistory ? setPanel(null) : openPanel(p));
+  const railTop: RailItem[] = [
+    { id: 'files', icon: 'files', label: 'Files', on: panel === 'files', onClick: () => togglePanel('files') },
+    { id: 'search', icon: 'search', label: 'Search', on: panel === 'search', shortcut: 'Mod+Shift+F', onClick: () => togglePanel('search') },
+    { id: 'review', icon: 'comment', label: 'Suggestions and comments', on: panel === 'review', count: waiting, onClick: () => togglePanel('review') },
+    { id: 'chat', icon: 'chat', label: 'Chat', on: panel === 'chat', count: unread, onClick: () => togglePanel('chat') },
+    { id: 'refs', icon: 'book', label: 'References', onClick: () => setDialog('refs') },
+    { id: 'github', icon: syncBusy ? 'sync' : 'github', label: 'GitHub sync', count: toSync, busy: syncBusy, onClick: () => setDialog('sync') },
+  ];
+  const railBottom: RailItem[] = [
+    { id: 'keys', icon: 'keyboard', label: 'Keyboard shortcuts', onClick: () => setSettings('keys') },
+    { id: 'settings', icon: 'settings', label: 'Settings', onClick: () => setSettings('project') },
+  ];
+
+  const commandList: Command[] = [
+    { id: 'compile', group: 'Commands', icon: 'play', label: 'Compile', shortcut: 'Mod+Enter', words: 'build run pdf', run: () => compile() },
+    { id: 'clean', group: 'Commands', icon: 'restore', label: 'Compile from scratch', words: 'clear cache delete aux clean', run: compileClean },
+    {
+      id: 'log',
+      group: 'Commands',
+      icon: 'log',
+      label: 'Show the log',
+      words: 'errors warnings problems',
+      run: () => (view === 'editor' && chooseView('split'), setLogs(true)),
+    },
+    { id: 'jump', group: 'Commands', icon: 'arrowRight', label: 'Show this line in the PDF', words: 'synctex jump', run: forwardSearch },
+    {
+      id: 'find',
+      group: 'Commands',
+      icon: 'search',
+      label: 'Search the whole project',
+      shortcut: 'Mod+Shift+F',
+      words: 'find replace',
+      run: () => openPanel('search'),
+    },
+    { id: 'files', group: 'Commands', icon: 'files', label: 'Show files and outline', run: () => openPanel('files') },
+    { id: 'review', group: 'Commands', icon: 'comment', label: 'Show suggestions and comments', words: 'track changes review', run: () => openPanel('review') },
+    { id: 'chat', group: 'Commands', icon: 'chat', label: 'Show the chat', run: () => openPanel('chat') },
+    { id: 'history', group: 'Commands', icon: 'history', label: 'Show the history', words: 'versions restore diff', run: () => setShowHistory(true) },
+    { id: 'refs', group: 'Commands', icon: 'book', label: 'Search references and cite', words: 'bibliography zotero doi arxiv', run: () => setDialog('refs') },
+    { id: 'words', group: 'Commands', icon: 'list', label: 'Count words', run: () => setDialog('words') },
+    { id: 'share', group: 'Commands', icon: 'share', label: 'Share the project', words: 'invite people members', run: () => setDialog('share') },
+    { id: 'sync', group: 'Commands', icon: 'github', label: 'Sync with GitHub', words: 'git push pull commit', run: () => setDialog('sync') },
+    { id: 'clone', group: 'Commands', icon: 'terminal', label: 'Work in your own tools', words: 'git clone folder sync token', run: () => setDialog('access') },
+    { id: 'zip', group: 'Commands', icon: 'download', label: 'Download the source (.zip)', run: () => download(zipUrl) },
+    ...(pdfBuild ? [{ id: 'pdf', group: 'Commands', icon: 'download', label: 'Download the PDF', run: () => download(pdfUrl) }] : []),
+    { id: 'v-editor', group: 'View', icon: 'edit', label: 'Editor only', run: () => chooseView('editor') },
+    ...(phone ? [] : [{ id: 'v-split', group: 'View', icon: 'split', label: 'Editor and PDF', run: () => chooseView('split') }]),
+    { id: 'v-pdf', group: 'View', icon: 'pdf', label: 'PDF only', run: () => chooseView('pdf') },
+    { id: 'theme', group: 'View', icon: theme === 'dark' ? 'sun' : 'moon', label: theme === 'dark' ? 'Light theme' : 'Dark theme', run: toggleTheme },
+    ...(isTex && !readOnly
+      ? [
+          {
+            id: 'visual',
+            group: 'View',
+            icon: 'monitor',
+            label: visual ? 'Show the LaTeX source' : 'Show formatted text',
+            words: 'visual rich text',
+            run: () => setVisual(!visual),
+          },
+          ...INSERTS.map(([icon, name, a, b]) => ({ id: `i-${name}`, group: 'Insert', icon, label: name, run: () => editor.current?.wrap(a, b) })),
+          { id: 'i-symbol', group: 'Insert', icon: 'sigma', label: 'Symbol', words: 'greek math', run: () => setSymbolBar(true) },
+        ]
+      : []),
+    {
+      id: 'settings',
+      group: 'Settings',
+      icon: 'settings',
+      label: 'Project settings',
+      words: 'compiler main document xelatex lualatex',
+      run: () => setSettings('project'),
+    },
+    { id: 'prefs', group: 'Settings', icon: 'sliders', label: 'Editor settings', words: 'font size vim theme wrap', run: () => setSettings('editor') },
+    { id: 'keys', group: 'Settings', icon: 'keyboard', label: 'Keyboard shortcuts', run: () => setSettings('keys') },
+    { id: 'home', group: 'Settings', icon: 'arrowLeft', label: 'All projects', run: () => navigate('/') },
+  ];
+
+  const sidePanel = panel && (
+    <aside
+      className="pane side-pane"
+      style={phone ? undefined : { width: sideWidth }}
+      aria-label={{ files: 'Files', search: 'Search', review: 'Review', chat: 'Chat' }[panel]}
+    >
+      {panel === 'files' && (
+        <>
+          <FileTree
+            projectId={projectId}
+            tree={tree}
+            current={file}
+            mainFile={project.mainFile}
+            readOnly={locked}
+            dirtyPaths={dirty}
+            onOpen={(p) => goTo(p)}
+            onSetMain={async (p) => {
+              await patch(`/api/projects/${projectId}`, { mainFile: p }).catch(toastError);
+              loadProject();
+            }}
+          />
+          {outline.length > 0 && (
+            <div className="outline">
+              <div className="panel-head">
+                <h2>Outline</h2>
+              </div>
+              <div className="outline-body">
+                {outline.map((o, i) => (
+                  <button
+                    key={i}
+                    className={`outline-item lvl${o.level} ${trail[trail.length - 1] === o ? 'here' : ''}`}
+                    aria-current={trail[trail.length - 1] === o ? 'location' : undefined}
+                    onClick={() => (showText(), editor.current?.gotoLine(o.line, false))}
+                  >
+                    {o.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {panel === 'search' && (
+        <SearchPanel projectId={projectId} readOnly={readOnly} suggesting={tracking} version={treeVersion} onOpen={openHit} onClose={() => setPanel(null)} />
+      )}
+      {panel === 'review' && (
+        <CommentsPanel
+          projectId={projectId}
+          comments={comments}
+          currentFile={file}
+          draft={draft}
+          meId={project.me.id}
+          canResolve={!readOnly}
+          isOwner={project.role === 'owner'}
+          tab={reviewTab}
+          onTab={setReviewTab}
+          suggestionCount={changes.length}
+          commentCount={openThreads}
+          suggestions={
+            <ChangesList
+              projectId={projectId}
+              file={file}
+              changes={changes}
+              members={members}
+              meId={project.me.id}
+              canDecide={!locked}
+              readOnly={readOnly}
+              version={comments.length}
+              onSettle={(ids, accept) => editor.current?.settle(ids, accept)}
+              onFocus={(c) => (showText(), editor.current?.selectRange(c.from, c.to))}
+              onOpenFile={(p) => openFile(p)}
+            />
+          }
+          onCancelDraft={() => setDraft(null)}
+          onClose={() => setPanel(null)}
+          onFocusThread={(c) => {
+            showText();
+            const go = () => {
+              const r = editor.current?.resolveAnchor(c.anchor);
+              if (r) editor.current?.selectRange(r.from, r.to);
+            };
+            if (c.file !== file) {
+              setFile(c.file);
+              setTimeout(go, 600);
+            } else go();
+          }}
+        />
+      )}
+      {panel === 'chat' && <ChatPanel projectId={projectId} version={chatVersion} meId={project.me.id} onClose={() => setPanel(null)} />}
+    </aside>
+  );
+
+  const editorPane = (
+    <section className="pane editor-pane" style={{ flexBasis: showPdf ? `${split * 100}%` : '100%' }} aria-label="Editor">
+      {tabs.length > 0 && (
+        <Tabs
+          tabs={tabs}
+          current={file}
+          errors={errorFiles}
+          onOpen={(p) => openFile(p)}
+          onClose={closeTab}
+          onMove={(from, to) =>
+            setTabs((t) => {
+              const rest = t.filter((x) => x !== from);
+              rest.splice(t.indexOf(to), 0, from);
+              return rest;
+            })
+          }
+        />
+      )}
+      {fileEntry?.text && !readOnly && (
+        <FormatBar
+          tex={isTex}
+          visual={visual}
+          palette={symbolBar}
+          ai={project.ai}
+          onVisual={setVisual}
+          onWrap={(a, b) => editor.current?.wrap(a, b)}
+          onPalette={() => setSymbolBar(!symbolBar)}
+          onReferences={() => setDialog('refs')}
+          onAssist={startAssist}
+          onUndo={() => editor.current?.undo()}
+          onRedo={() => editor.current?.redo()}
+        >
+          <button className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={startComment} title="Comment on the selection" aria-label="Comment">
+            <Icon name="comment" />
+          </button>
+          <select
+            className={`mode-select ${tracking ? 'suggesting' : ''}`}
+            value={tracking ? 'suggest' : 'edit'}
+            disabled={mustSuggest}
+            title={
+              isReviewer
+                ? 'You can suggest changes in this project'
+                : project.trackAll
+                  ? 'Track changes is on for everyone in this project'
+                  : 'Edit directly, or suggest changes for others to accept'
+            }
+            aria-label="Editing mode"
+            onChange={(e) => setSuggesting(e.target.value === 'suggest')}
+          >
+            <option value="edit">Editing</option>
+            <option value="suggest">Suggesting</option>
+          </select>
+        </FormatBar>
+      )}
+      <div className="editor-main">
+        {file && fileEntry?.text ? (
+          <CodeEditor
+            key={file}
+            ref={editor}
+            projectId={projectId}
+            path={file}
+            readOnly={readOnly}
+            user={{ id: project.me.id, name: project.me.name, color: project.me.color }}
+            tracking={tracking}
+            colorOf={(id) => members.find((m) => m.id === id)?.color ?? '#64748b'}
+            onChanges={setChanges}
+            prefs={prefs}
+            visual={visual && isTex}
+            files={() => tree.map((e) => e.path)}
+            symbols={{ get: () => symbolsRef.current }}
+            entries={result?.entries ?? []}
+            comments={comments}
+            onCompile={() => compileRef.current()}
+            onComment={startComment}
+            onAssist={project.ai ? startAssist : undefined}
+            onCursor={(line, column) => setCursor({ line, column })}
+            onText={onText}
+            onStatus={setConnected}
+            onGone={(reason) => {
+              toast(reason);
+              setFile(project.mainFile);
+            }}
+          />
+        ) : file && fileEntry ? (
+          <FilePreview projectId={projectId} path={file} />
+        ) : (
+          <div className="empty">
+            <Icon name="file" size={34} />
+            <b>No file is open</b>
+            <p>Pick one from the files on the left, or search for it.</p>
+            <button onClick={() => setCommands('all')}>
+              Open a file <kbd>{keys('Mod+K')}</kbd>
+            </button>
+          </div>
+        )}
+      </div>
+      {symbolBar && fileEntry?.text && !readOnly && <SymbolPalette onInsert={(t) => editor.current?.insertMath(t)} onClose={() => setSymbolBar(false)} />}
+      {file && fileEntry?.text && (
+        <footer className="editor-foot">
+          <nav className="trail" aria-label="Where you are">
+            {trail.map((o) => (
+              <button key={o.line} onClick={() => editor.current?.gotoLine(o.line, false)}>
+                {o.title}
+              </button>
+            ))}
+          </nav>
+          <span className="spacer" />
+          {sync?.linked && (
+            <button className="foot-btn hide-xs" onClick={() => setDialog('sync')} title="GitHub sync">
+              <Icon name="github" size={12} /> {sync.branch}
+              {sync.changes.length > 0 && `, ${sync.changes.length} to commit`}
+            </button>
+          )}
+          <span className="hide-xs">
+            Line {cursor.line}, column {cursor.column + 1}
+          </span>
+          {showPdf && isTex && (
+            <button className="foot-btn" onClick={forwardSearch} title="Show this line in the PDF">
+              Show in PDF <Icon name="arrowRight" size={12} />
+            </button>
+          )}
+        </footer>
+      )}
+    </section>
+  );
 
   return (
-    <div className="editor-page">
-      <header className="editor-header">
-        <Link to="/" className="brand" title="All projects">
-          <Logo size={24} />
-        </Link>
-        {editingName && !readOnly ? (
-          <input
-            className="name-input"
-            autoFocus
-            defaultValue={project.name}
-            onBlur={async (e) => {
-              setEditingName(false);
-              const name = e.target.value.trim();
-              if (name && name !== project.name) {
-                await patch(`/api/projects/${projectId}`, { name }).catch(toastError);
-                loadProject();
-              }
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          />
-        ) : (
-          <button className="project-title" onClick={() => !locked && setEditingName(true)} title={locked ? project.name : 'Rename project'}>
-            {project.name}
-          </button>
-        )}
-        {readOnly && <span className="tag">read only</span>}
-        <div className="compile-group">
-          <button className="primary compile-btn" onClick={() => compile()} disabled={compileState === 'running'} title="Compile (Ctrl+Enter)">
-            {compileState === 'running' ? <Spinner /> : <Icon name="play" size={14} />}
-            {compileState === 'running' ? 'Compiling' : 'Compile'}
-          </button>
-          <Menu
-            trigger={(open) => (
-              <button className="primary compile-more" onClick={open} aria-label="Compile options">
-                <Icon name="chevronDown" size={14} />
+    <div className={`ed ${phone ? 'phone' : ''}`}>
+      <TopBar
+        name={project.name}
+        readOnly={readOnly}
+        connected={connected}
+        others={others}
+        view={view}
+        phone={phone}
+        history={showHistory}
+        onView={chooseView}
+        onPalette={() => setCommands('all')}
+        onHistory={() => setShowHistory(!showHistory)}
+        onShare={() => setDialog('share')}
+        onFollow={(p) => p.file && goTo(p.file)}
+        menu={(close) => (
+          <>
+            {!locked && (
+              <button onClick={() => (close(), rename())}>
+                <Icon name="edit" /> Rename
               </button>
             )}
-          >
-            {() => (
+            <button onClick={() => (close(), copyProject())}>
+              <Icon name="copy" /> Make a copy
+            </button>
+            {phone && (
               <>
-                <label className="menu-check">
-                  <input type="checkbox" checked={autoCompile} onChange={(e) => setAutoCompile(e.target.checked)} /> Compile as I type
-                </label>
-                <label className="menu-check">
-                  <input type="checkbox" checked={stopOnError} onChange={(e) => setStopOnError(e.target.checked)} /> Stop at the first error
-                </label>
-                <label className="menu-check" title="For documents split with \\include. Keeps page numbers, references and citations.">
-                  <input
-                    type="checkbox"
-                    checked={onlyChapter}
-                    onChange={(e) => {
-                      setOnlyChapter(e.target.checked);
-                      onlyRef.current = e.target.checked;
-                      void compileRef.current();
-                    }}
-                  />{' '}
-                  Only the chapter I have open
-                </label>
-                <button onClick={() => post(`/api/projects/${projectId}/compile/stop`)}>Stop compiling</button>
-                <button
-                  onClick={async () => {
-                    await del(`/api/projects/${projectId}/cache`).catch(toastError);
-                    compile();
-                  }}
-                >
-                  Recompile from scratch
+                <button onClick={() => (close(), setDialog('share'))}>
+                  <Icon name="share" /> Share
+                </button>
+                <button onClick={() => (close(), setShowHistory(true))}>
+                  <Icon name="history" /> History
+                </button>
+                <button onClick={() => (close(), openPanel('chat'))}>
+                  <Icon name="chat" /> Chat
+                </button>
+                <button onClick={() => (close(), setDialog('refs'))}>
+                  <Icon name="book" /> References
+                </button>
+                <button onClick={() => (close(), setDialog('sync'))}>
+                  <Icon name="github" /> GitHub sync
                 </button>
               </>
             )}
-          </Menu>
-        </div>
-        <div className="spacer" />
-        <div className="presence">
-          {others.slice(0, 5).map((p) => (
-            <Avatar key={p.id} name={p.name} color={p.color} title={`${p.name}${p.file ? ` is in ${p.file}` : ''}`} />
-          ))}
-          {others.length > 5 && <span className="muted small">+{others.length - 5}</span>}
-        </div>
-        <div className="view-toggle seg small" role="group" aria-label="Layout">
-          <button className={view === 'editor' ? 'active' : ''} onClick={() => setView('editor')} title="Editor only">
-            <Icon name="edit" size={14} />
-          </button>
-          <button className={`phone-hide ${view === 'split' ? 'active' : ''}`} onClick={() => setView('split')} title="Editor and PDF">
-            <Icon name="split" size={14} />
-          </button>
-          <button className={view === 'pdf' ? 'active' : ''} onClick={() => setView('pdf')} title="PDF only">
-            <Icon name="pdf" size={14} />
-          </button>
-        </div>
-        <button className={`ghost ${showComments ? 'on' : ''}`} onClick={() => setShowComments(!showComments)} title="Suggestions and comments">
-          <Icon name="comment" /> <span className="label">Review</span>
-          {openThreads + changes.length > 0 && <span className="count">{openThreads + changes.length}</span>}
-        </button>
-        <button
-          className={`phone-hide ghost ${showChat ? 'on' : ''}`}
-          onClick={() => {
-            setShowChat(!showChat);
-            setUnread(0);
-          }}
-          title="Chat"
-        >
-          <Icon name="chat" /> <span className="label">Chat</span>
-          {unread > 0 && <span className="count">{unread}</span>}
-        </button>
-        <button className={`phone-hide ghost ${showHistory ? 'on' : ''}`} onClick={() => setShowHistory(!showHistory)} title="History">
-          <Icon name="history" /> <span className="label">History</span>
-        </button>
-        <button className="ghost phone-hide" onClick={() => setDialog('sync')} title="GitHub sync">
-          {syncBusy ? <Spinner /> : <Icon name="github" />} <span className="label">GitHub</span>
-          {sync?.linked && sync.changes.length + sync.behind > 0 && <span className="count">{sync.changes.length + sync.behind}</span>}
-        </button>
-        <button className="ghost phone-hide" onClick={() => setDialog('share')} title="Share">
-          <Icon name="share" /> <span className="label">Share</span>
-        </button>
-        <Menu
-          align="right"
-          trigger={(open) => (
-            <button className="icon-btn" onClick={open} aria-label="Menu">
-              <Icon name="menu" />
-            </button>
-          )}
-        >
-          {(close) => (
-            <>
-              {phone && (
-                <>
-                  <button onClick={() => (close(), setShowChat(!showChat), setUnread(0))}>
-                    <Icon name="chat" /> Chat
-                  </button>
-                  <button onClick={() => (close(), setShowHistory(!showHistory))}>
-                    <Icon name="history" /> History
-                  </button>
-                  <button onClick={() => (close(), setDialog('sync'))}>
-                    <Icon name="github" /> GitHub
-                  </button>
-                  <button onClick={() => (close(), setDialog('share'))}>
-                    <Icon name="share" /> Share
-                  </button>
-                </>
-              )}
-              <button onClick={() => (close(), setDialog('settings'))}>
-                <Icon name="settings" /> Settings
-              </button>
-              <button onClick={() => (close(), setDialog('refs'))}>
-                <Icon name="book" /> References
-              </button>
-              <button onClick={() => (close(), setDialog('access'))}>
-                <Icon name="terminal" /> Git clone and folder sync
-              </button>
-              <button onClick={() => (close(), setDialog('words'))}>
-                <Icon name="list" /> Word count
-              </button>
-              <a href={`/api/projects/${projectId}/download.zip`} onClick={close}>
-                <Icon name="download" /> Download source (.zip)
+            <hr />
+            <a href={zipUrl} onClick={close}>
+              <Icon name="download" /> Download source (.zip)
+            </a>
+            {pdfBuild && (
+              <a href={pdfUrl} onClick={close}>
+                <Icon name="pdf" /> Download PDF
               </a>
-              {pdfBuild && (
-                <a href={`/api/projects/${projectId}/output.pdf?download=1`} onClick={close}>
-                  <Icon name="download" /> Download PDF
-                </a>
-              )}
-              <button onClick={() => (close(), toggleTheme())}>
-                <Icon name={theme === 'dark' ? 'sun' : 'moon'} /> {theme === 'dark' ? 'Light theme' : 'Dark theme'}
-              </button>
-              <button onClick={() => (close(), navigate('/'))}>
-                <Icon name="arrowLeft" /> All projects
-              </button>
-            </>
-          )}
-        </Menu>
-      </header>
+            )}
+            <button onClick={() => (close(), setDialog('access'))}>
+              <Icon name="terminal" /> Git clone and folder sync
+            </button>
+            <hr />
+            <button onClick={() => (close(), setDialog('words'))}>
+              <Icon name="list" /> Word count
+            </button>
+            <button onClick={() => (close(), setSettings('project'))}>
+              <Icon name="settings" /> Settings
+            </button>
+          </>
+        )}
+      />
 
       {sync?.merging && (
         <div className="banner warn">
@@ -694,292 +959,131 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         </div>
       )}
       {!connected && (
-        <div className="banner info">
+        <div className="banner info" role="status">
           <Spinner /> Reconnecting. Your typing is kept and will sync when the connection is back.
         </div>
       )}
 
-      <div className="editor-body">
-        {showSide && (
-          <aside className="sidebar" style={{ width: sideWidth }}>
-            <FileTree
-              projectId={projectId}
-              tree={tree}
-              current={file}
-              mainFile={project.mainFile}
-              readOnly={locked}
-              dirtyPaths={dirty}
-              onOpen={(p) => (setPhoneSide(false), openFile(p))}
-              onSetMain={async (p) => {
-                await patch(`/api/projects/${projectId}`, { mainFile: p }).catch(toastError);
-                loadProject();
-              }}
-            />
-            {outline.length > 0 && (
-              <div className="outline">
-                <div className="panel-head">
-                  <span>Outline</span>
-                </div>
-                <div className="outline-body">
-                  {outline.map((o, i) => (
-                    <button
-                      key={i}
-                      className={`outline-item lvl${o.level} ${cursor.line >= o.line && (outline[i + 1]?.line ?? Infinity) > cursor.line ? 'here' : ''}`}
-                      onClick={() => editor.current?.gotoLine(o.line, false)}
-                    >
-                      {o.title}
-                    </button>
-                  ))}
-                </div>
-              </div>
+      <div className="ed-body" ref={bodyRef}>
+        {!phone && <Rail top={railTop} bottom={railBottom} />}
+        {showHistory ? (
+          <HistoryView projectId={projectId} readOnly={locked} onClose={() => setShowHistory(false)} />
+        ) : (
+          <>
+            {sidePanel}
+            {sidePanel && !phone && (
+              <Divider label="Panel width" onDrag={dragSide} onStep={(n) => setSideWidth((w) => Math.max(200, Math.min(520, w + n * 16)))} />
             )}
-          </aside>
-        )}
-        {showSide && <div className="resizer" onMouseDown={dragSide} />}
-
-        <div className="workspace" ref={workRef}>
-          {showHistory ? (
-            <HistoryView projectId={projectId} readOnly={locked} onClose={() => setShowHistory(false)} />
-          ) : (
-            <>
-              {showEditor && (
-                <div className="editor-pane" style={{ flexBasis: showPdf ? `${split * 100}%` : '100%' }}>
-                  <div className="editor-tabbar">
-                    <button
-                      className="icon-btn"
-                      onClick={() => setShowSide(!showSide)}
-                      title={showSide ? 'Hide files' : 'Show files'}
-                      aria-label="Toggle file panel"
-                    >
-                      <Icon name={showSide ? 'chevronLeft' : 'chevronRight'} size={14} />
-                    </button>
-                    <span className="crumbs">{file ?? 'No file open'}</span>
-                    <div className="spacer" />
-                    {fileEntry?.text && (
-                      <>
-                        {!readOnly && (
-                          <select
-                            className={`mode-select ${tracking ? 'suggesting' : ''}`}
-                            value={tracking ? 'suggest' : 'edit'}
-                            disabled={mustSuggest}
-                            title={
-                              isReviewer
-                                ? 'You can suggest changes in this project'
-                                : project.trackAll
-                                  ? 'Track changes is on for everyone in this project'
-                                  : 'Edit directly, or suggest changes for others to accept'
-                            }
-                            aria-label="Editing mode"
-                            onChange={(e) => setSuggesting(e.target.value === 'suggest')}
-                          >
-                            <option value="edit">Editing</option>
-                            <option value="suggest">Suggesting</option>
-                          </select>
-                        )}
-                        <button className="ghost small" onClick={startComment} title="Comment on the selection (Ctrl+Shift+C)">
-                          <Icon name="comment" size={14} /> Comment
-                        </button>
-                        <button className="ghost small" onClick={forwardSearch} title="Show this line in the PDF">
-                          <Icon name="arrowRight" size={14} /> PDF
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  {fileEntry?.text && !readOnly && /\.(tex|ltx)$/i.test(file ?? '') && (
-                    <FormatBar
-                      visual={visual}
-                      palette={palette}
-                      ai={project.ai}
-                      onVisual={setVisual}
-                      onWrap={(a, b) => editor.current?.wrap(a, b)}
-                      onPalette={() => setPalette(!palette)}
-                      onReferences={() => setDialog('refs')}
-                      onAssist={startAssist}
-                    />
-                  )}
-                  <div className="editor-main">
-                    {file && fileEntry?.text ? (
-                      <CodeEditor
-                        key={file}
-                        ref={editor}
-                        projectId={projectId}
-                        path={file}
-                        readOnly={readOnly}
-                        user={{ id: project.me.id, name: project.me.name, color: project.me.color }}
-                        tracking={tracking}
-                        colorOf={(id) => members.find((m) => m.id === id)?.color ?? '#64748b'}
-                        onChanges={setChanges}
-                        prefs={prefs}
-                        visual={visual && /\.(tex|ltx)$/i.test(file)}
-                        files={() => tree.map((e) => e.path)}
-                        symbols={{ get: () => symbolsRef.current }}
-                        entries={result?.entries ?? []}
-                        comments={comments}
-                        onCompile={() => compileRef.current()}
-                        onComment={startComment}
-                        onCursor={(line, column) => setCursor({ line, column })}
-                        onText={onText}
-                        onStatus={setConnected}
-                        onGone={(reason) => {
-                          toast(reason);
-                          setFile(project.mainFile);
-                        }}
-                      />
-                    ) : file && fileEntry ? (
-                      <FilePreview projectId={projectId} path={file} />
-                    ) : (
-                      <div className="pdf-empty">Pick a file on the left.</div>
-                    )}
-                    {showComments && (
-                      <CommentsPanel
-                        projectId={projectId}
-                        comments={comments}
-                        currentFile={file}
-                        draft={draft}
-                        meId={project.me.id}
-                        canResolve={!readOnly}
-                        isOwner={project.role === 'owner'}
-                        tab={reviewTab}
-                        onTab={setReviewTab}
-                        suggestionCount={changes.length}
-                        suggestions={
-                          <ChangesList
-                            projectId={projectId}
-                            file={file}
-                            changes={changes}
-                            members={members}
-                            meId={project.me.id}
-                            canDecide={!locked}
-                            readOnly={readOnly}
-                            version={comments.length}
-                            onSettle={(ids, accept) => editor.current?.settle(ids, accept)}
-                            onFocus={(c) => editor.current?.selectRange(c.from, c.to)}
-                            onOpenFile={(p) => openFile(p)}
-                          />
-                        }
-                        onCancelDraft={() => setDraft(null)}
-                        onClose={() => setShowComments(false)}
-                        onFocusThread={(c) => {
-                          const go = () => {
-                            const r = editor.current?.resolveAnchor(c.anchor);
-                            if (r) editor.current?.selectRange(r.from, r.to);
-                          };
-                          if (c.file !== file) {
-                            setFile(c.file);
-                            setTimeout(go, 600);
-                          } else go();
-                        }}
-                      />
-                    )}
-                    {showChat && <ChatPanel projectId={projectId} version={chatVersion} meId={project.me.id} onClose={() => setShowChat(false)} />}
-                  </div>
-                  {palette && fileEntry?.text && !readOnly && (
-                    <SymbolPalette onInsert={(t) => editor.current?.insertMath(t)} onClose={() => setPalette(false)} />
-                  )}
-                </div>
+            <main className="work" ref={workRef}>
+              {showEditor && editorPane}
+              {showEditor && showPdf && (
+                <Divider
+                  label="Editor width"
+                  onDrag={dragSplit}
+                  onStep={(n) => setSplit((x) => Math.max(0.22, Math.min(0.78, x + n * 0.02)))}
+                  onReset={() => setSplit(0.5)}
+                />
               )}
-              {showEditor && showPdf && <div className="resizer vertical" onMouseDown={dragSplit} />}
               {showPdf && (
-                <div className="preview-pane">
-                  <div className="preview-tabs">
-                    <button className={rightTab === 'pdf' ? 'active' : ''} onClick={() => setRightTab('pdf')}>
-                      <Icon name="pdf" size={14} /> PDF
-                    </button>
-                    <button className={rightTab === 'logs' ? 'active' : ''} onClick={() => setRightTab('logs')}>
-                      <Icon name="log" size={14} /> Logs
-                      {errorCount > 0 && <span className="count error">{errorCount}</span>}
-                      {errorCount === 0 && warnCount > 0 && <span className="count warning">{warnCount}</span>}
-                    </button>
-                    <div className="spacer" />
-                    {result && compileState === 'idle' && (
-                      <span className={`compile-status ${result.status}`}>
-                        {result.status === 'success'
-                          ? result.part
-                            ? 'This chapter only'
-                            : 'Up to date'
-                          : result.status === 'failure'
-                            ? 'Compiled with errors'
-                            : result.status === 'timeout'
-                              ? 'Timed out'
-                              : 'Failed'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="preview-body">
-                    <div style={{ display: rightTab === 'pdf' ? 'contents' : 'none' }}>
-                      <PdfViewer
-                        url={pdfUrl}
-                        downloadUrl={`/api/projects/${projectId}/output.pdf?download=1`}
-                        highlight={highlight}
-                        onBackward={backwardSearch}
-                        dark={theme === 'dark'}
-                      />
-                    </div>
-                    {rightTab === 'logs' && (
-                      <LogPanel
-                        projectId={projectId}
-                        result={result}
-                        onExplain={project.ai && !readOnly ? explainError : undefined}
-                        onJump={(f, l) => {
-                          if (view === 'pdf') setView(phone ? 'editor' : 'split');
-                          openFile(f, l);
-                        }}
-                        onClearCache={async () => {
-                          await del(`/api/projects/${projectId}/cache`).catch(toastError);
-                          compile();
-                        }}
-                      />
-                    )}
-                  </div>
-                </div>
+                <PdfPane
+                  projectId={projectId}
+                  result={result}
+                  running={compileState === 'running'}
+                  build={pdfBuild}
+                  part={pdfPart}
+                  logs={logs}
+                  onLogs={setLogs}
+                  onCompile={() => compile()}
+                  onStop={() => post(`/api/projects/${projectId}/compile/stop`).catch(toastError)}
+                  onClean={compileClean}
+                  onJump={goTo}
+                  onExplain={project.ai && !readOnly ? explainError : undefined}
+                  onBackward={backwardSearch}
+                  highlight={highlight}
+                  dark={theme === 'dark'}
+                  onFirstPage={savePicture}
+                  options={(close) => (
+                    <>
+                      <label className="menu-check">
+                        <input type="checkbox" checked={autoCompile} onChange={(e) => setAutoCompile(e.target.checked)} /> Compile as I type
+                      </label>
+                      <label className="menu-check">
+                        <input type="checkbox" checked={stopOnError} onChange={(e) => setStopOnError(e.target.checked)} /> Stop at the first error
+                      </label>
+                      <label className="menu-check" title="For documents split with \include. Keeps page numbers, references and citations.">
+                        <input
+                          type="checkbox"
+                          checked={onlyChapter}
+                          onChange={(e) => {
+                            setOnlyChapter(e.target.checked);
+                            onlyRef.current = e.target.checked;
+                            void compileRef.current();
+                          }}
+                        />{' '}
+                        Only the chapter I have open
+                      </label>
+                      <hr />
+                      <button onClick={() => (close(), compileClean())}>
+                        <Icon name="restore" /> Compile from scratch
+                      </button>
+                    </>
+                  )}
+                />
               )}
-            </>
-          )}
-        </div>
+            </main>
+          </>
+        )}
       </div>
 
-      <footer className="status-bar">
-        <span className={`conn ${connected ? 'ok' : 'down'}`}>{connected ? 'Connected' : 'Offline'}</span>
-        {file && fileEntry?.text && (
-          <span>
-            Line {cursor.line}, column {cursor.column + 1}
-          </span>
-        )}
-        <div className="spacer" />
-        {sync?.linked && (
-          <button className="link small" onClick={() => setDialog('sync')}>
-            <Icon name="github" size={12} /> {sync.branch}
-            {sync.changes.length > 0 && ` · ${sync.changes.length} uncommitted`}
-            {sync.behind > 0 && ` · ${sync.behind} to pull`}
-          </button>
-        )}
-        <span>{project.compiler}</span>
-      </footer>
+      {phone && (
+        <PhoneBar
+          items={[
+            { ...railTop[0] },
+            { id: 'text', icon: 'edit', label: 'Edit', on: !panel && !showHistory && view === 'editor', onClick: () => chooseView('editor') },
+            { id: 'pdf', icon: 'pdf', label: 'PDF', on: !panel && !showHistory && view === 'pdf', count: errorCount, onClick: () => chooseView('pdf') },
+            { ...railTop[2], label: 'Review' },
+            { id: 'more', icon: 'more', label: 'More', onClick: () => setCommands('only') },
+          ]}
+        />
+      )}
 
+      {commands && (
+        <Palette
+          commands={commandList}
+          files={tree.filter((e) => e.type === 'file' && !/(^|\/)\.gitkeep$/.test(e.path)).map((e) => e.path)}
+          outline={outline}
+          only={commands === 'only'}
+          onFile={(p) => goTo(p)}
+          onLine={(l) => (showText(), editor.current?.gotoLine(l, false))}
+          onClose={() => setCommands(null)}
+        />
+      )}
+      {settings && (
+        <SettingsDialog
+          project={project}
+          tree={tree}
+          prefs={prefs}
+          setPrefs={setPrefs}
+          autoCompile={autoCompile}
+          onAutoCompile={setAutoCompile}
+          readOnly={locked}
+          start={settings}
+          onClose={() => setSettings(null)}
+          onSaved={loadProject}
+        />
+      )}
       {dialog === 'sync' && (
         <SyncDialog
           projectId={projectId}
           projectName={project.name}
           readOnly={locked}
           onClose={() => (setDialog(null), loadSync())}
-          onOpenFile={(p) => (setDialog(null), openFile(p))}
+          onOpenFile={(p) => (setDialog(null), goTo(p))}
           onStatus={setSync}
         />
       )}
       {dialog === 'share' && (
         <ShareDialog projectId={projectId} isOwner={project.role === 'owner'} members={members} meId={project.me.id} onClose={() => setDialog(null)} />
-      )}
-      {dialog === 'settings' && (
-        <SettingsDialog
-          project={project}
-          tree={tree}
-          prefs={prefs}
-          setPrefs={setPrefs}
-          readOnly={locked}
-          onClose={() => setDialog(null)}
-          onSaved={loadProject}
-          session={session}
-        />
       )}
       {dialog === 'refs' && (
         <ReferencesDialog
@@ -992,6 +1096,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         />
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
+      {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}
       {assist && (
         <AssistDialog
           projectId={projectId}
@@ -999,8 +1104,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           onApply={(t) => {
             editor.current?.suggest(assist.from, assist.to, t);
             setAssist(null);
-            setReviewTab('changes');
-            setShowComments(true);
+            reviewSuggestion();
           }}
           onClose={() => setAssist(null)}
         />
@@ -1013,14 +1117,41 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           onApply={(t) => {
             editor.current?.suggest(explain.from, explain.to, t);
             setExplain(null);
-            setReviewTab('changes');
-            setShowComments(true);
+            reviewSuggestion();
           }}
           onClose={() => setExplain(null)}
         />
       )}
-      {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}
     </div>
+  );
+}
+
+/** The gap between two panes. Drag it, or focus it and use the arrow keys. */
+function Divider({
+  label,
+  onDrag,
+  onStep,
+  onReset,
+}: {
+  label: string;
+  onDrag: (e: React.PointerEvent) => void;
+  onStep: (n: number) => void;
+  onReset?: () => void;
+}) {
+  return (
+    <div
+      className="divider"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      tabIndex={0}
+      onPointerDown={onDrag}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') onStep(-1);
+        else if (e.key === 'ArrowRight') onStep(1);
+      }}
+    />
   );
 }
 
@@ -1040,113 +1171,13 @@ function FilePreview({ projectId, path }: { projectId: string; path: string }) {
     );
   return (
     <div className="file-preview">
-      <p>
-        {path} is not a text file, so it does not open in the editor.{' '}
-        <a href={`${url}&download=1`}>
-          <Icon name="download" size={13} /> Download it
-        </a>
-      </p>
+      <div className="empty">
+        <Icon name="file" size={34} />
+        <b>{path.split('/').pop()}</b>
+        <p>This is not a text file, so it does not open here.</p>
+        <a href={`${url}&download=1`}>Download it</a>
+      </div>
     </div>
-  );
-}
-
-function SettingsDialog({
-  project,
-  tree,
-  prefs,
-  setPrefs,
-  readOnly,
-  onClose,
-  onSaved,
-}: {
-  project: ProjectInfo;
-  tree: TreeEntry[];
-  prefs: EditorPrefs;
-  setPrefs: (p: EditorPrefs) => void;
-  readOnly: boolean;
-  onClose: () => void;
-  onSaved: () => void;
-  session: Session;
-}) {
-  const texFiles = tree.filter((e) => e.type === 'file' && /\.(tex|ltx)$/i.test(e.path)).map((e) => e.path);
-  const save = async (body: Record<string, unknown>) => {
-    try {
-      await patch(`/api/projects/${project.id}`, body);
-      onSaved();
-    } catch (e) {
-      toastError(e);
-    }
-  };
-  return (
-    <Modal title="Settings" onClose={onClose}>
-      <h3>Project</h3>
-      <div className="grid2">
-        <label>
-          Compiler
-          <select value={project.compiler} disabled={readOnly} onChange={(e) => save({ compiler: e.target.value })}>
-            <option value="pdflatex">pdfLaTeX</option>
-            <option value="xelatex">XeLaTeX</option>
-            <option value="lualatex">LuaLaTeX</option>
-          </select>
-        </label>
-        <label>
-          Main document
-          <select value={project.mainFile} disabled={readOnly} onChange={(e) => save({ mainFile: e.target.value })}>
-            {!texFiles.includes(project.mainFile) && <option value={project.mainFile}>{project.mainFile} (missing)</option>}
-            {texFiles.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label className="check">
-        <input type="checkbox" checked={project.trackAll} disabled={readOnly} onChange={(e) => save({ trackAll: e.target.checked })} /> Track changes for
-        everyone: every edit becomes a suggestion
-      </label>
-      <p className="muted small">BibTeX and Biber run on their own when the document needs them, through latexmk.</p>
-      <h3>Editor (this browser)</h3>
-      <div className="grid2">
-        <label>
-          Font size
-          <select value={prefs.fontSize} onChange={(e) => setPrefs({ ...prefs, fontSize: Number(e.target.value) })}>
-            {[12, 13, 14, 15, 16, 18, 20].map((n) => (
-              <option key={n} value={n}>
-                {n}px
-              </option>
-            ))}
-          </select>
-        </label>
-        <div>
-          <label className="check">
-            <input type="checkbox" checked={prefs.wrap} onChange={(e) => setPrefs({ ...prefs, wrap: e.target.checked })} /> Wrap long lines
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={prefs.vim} onChange={(e) => setPrefs({ ...prefs, vim: e.target.checked })} /> Vim keys
-          </label>
-        </div>
-      </div>
-      <h3>Shortcuts</h3>
-      <table className="simple-table shortcuts">
-        <tbody>
-          {[
-            ['Ctrl/Cmd + Enter, Ctrl/Cmd + S', 'Compile'],
-            ['Ctrl/Cmd + B, Ctrl/Cmd + I', 'Bold, italic'],
-            ['Ctrl/Cmd + /', 'Comment out lines'],
-            ['Ctrl/Cmd + F', 'Find and replace'],
-            ['Ctrl/Cmd + Shift + C', 'Add a review comment'],
-            ['Ctrl + Space', 'Suggestions'],
-            ['Double-click the PDF', 'Jump to the source'],
-          ].map(([k, v]) => (
-            <tr key={k}>
-              <td>
-                <kbd>{k}</kbd>
-              </td>
-              <td>{v}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Modal>
   );
 }
 
@@ -1161,16 +1192,16 @@ function WordCountDialog({ projectId, onClose }: { projectId: string; onClose: (
         <Spinner />
       ) : (
         <>
-          <div className="sync-cards">
-            <div className="sync-card">
+          <div className="figures">
+            <div className="figure">
               <div className="big-num">{wc.words.toLocaleString()}</div>
               <div>words in the text</div>
             </div>
-            <div className="sync-card">
+            <div className="figure">
               <div className="big-num">{wc.headers}</div>
               <div>words in headings</div>
             </div>
-            <div className="sync-card">
+            <div className="figure">
               <div className="big-num">{wc.math}</div>
               <div>math blocks</div>
             </div>

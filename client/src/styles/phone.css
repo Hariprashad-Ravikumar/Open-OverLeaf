@@ -1,0 +1,203 @@
+/* Small screens. A phone shows one pane at a time, with the views at the bottom. */
+.phone-bar {
+  display: flex;
+  background: var(--surface);
+  box-shadow: 0 -1px 0 var(--line);
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  flex-shrink: 0;
+}
+.phone-bar button {
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 46px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.phone-bar button.on {
+  color: var(--accent-ink);
+}
+.phone-icon {
+  position: relative;
+}
+.phone-icon .count {
+  position: absolute;
+  top: -5px;
+  left: 14px;
+}
+.ed.phone .ed-body {
+  padding: 0;
+  position: relative;
+}
+.ed.phone .pane {
+  border-radius: 0;
+  box-shadow: none;
+}
+.ed.phone .side-pane {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+}
+.ed.phone .editor-pane {
+  flex: 1;
+}
+.ed.phone .topbar {
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--line);
+  z-index: 1;
+}
+.ed.phone .project-title span {
+  max-width: 46vw;
+}
+.ed.phone .palette-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-content: center;
+  justify-self: end;
+  border-color: transparent;
+}
+.ed.phone .palette-btn span,
+.ed.phone .palette-btn kbd {
+  display: none;
+}
+.ed.phone .history-view {
+  flex-direction: column;
+  gap: 0;
+}
+.ed.phone .history-list {
+  width: 100%;
+  max-height: 42%;
+  border-bottom: 1px solid var(--line);
+}
+.ed.phone .cm-content {
+  font-size: 15px;
+}
+
+@media (max-width: 1080px) and (min-width: 721px) {
+  .topbar .wide-only {
+    display: none;
+  }
+  .palette-btn kbd {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .dashboard {
+    gap: 22px;
+    padding-inline: 18px;
+  }
+  .dash-top {
+    flex-wrap: wrap;
+  }
+  .dash-top h1 {
+    flex-basis: 100%;
+  }
+  .dash-top .search {
+    flex: 1;
+    width: auto;
+  }
+}
+@media (max-width: 720px) {
+  .phone-hide {
+    display: none !important;
+  }
+  .app-header {
+    padding: 0 14px;
+  }
+  .dashboard {
+    flex-direction: column;
+    padding: 6px 14px 40px;
+    gap: 14px;
+  }
+  .dash-side {
+    width: 100%;
+    position: static;
+  }
+  .dash-filters {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 12px -14px 0;
+    padding: 2px 14px;
+  }
+  .dash-filters button {
+    flex-shrink: 0;
+  }
+  .dash-label {
+    display: none;
+  }
+  .dash-tags {
+    margin-top: 4px;
+  }
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+    gap: 12px;
+  }
+  .project-thumb {
+    padding: 12px 16px 0;
+  }
+  .grid2,
+  .grid3,
+  .figures {
+    grid-template-columns: 1fr;
+  }
+  .modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+  .modal,
+  .modal.wide,
+  .modal.confirm {
+    max-width: none;
+    max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+  }
+  .palette-backdrop {
+    align-items: flex-start;
+  }
+  .palette {
+    border-radius: 0 0 16px 16px;
+    max-height: 82dvh;
+  }
+  .settings .modal-body {
+    flex-direction: column;
+    gap: 14px;
+  }
+  .settings-tabs {
+    flex-direction: row;
+    width: auto;
+    margin: 0;
+  }
+  .welcome {
+    padding: 22px 18px;
+  }
+  /* iOS zooms in on fields with smaller text. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .modal .row:has(> input) {
+    flex-wrap: wrap;
+  }
+}
+/* Fingers need bigger targets than a mouse. */
+@media (pointer: coarse) {
+  .icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .tree-row,
+  .outline-item {
+    height: 38px;
+  }
+  .row-menu,
+  .tab-close,
+  .comment-head .icon-btn {
+    opacity: 1;
+  }
+}

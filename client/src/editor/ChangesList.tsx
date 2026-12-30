@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, timeAgo, type Member } from '../api';
-import { Avatar, Icon } from '../components/ui';
+import { askFirst, Avatar, Icon } from '../components/ui';
 import type { Change } from '../../../shared/tracking';
 
 interface Props {
@@ -44,15 +44,29 @@ export function ChangesList({ projectId, file, changes, members, meId, canDecide
           <button className="small" onClick={() => onSettle(null, true)}>
             <Icon name="check" size={13} /> Accept all
           </button>
-          <button className="small" onClick={() => confirm(`Reject all ${changes.length} suggestions in this file?`) && onSettle(null, false)}>
+          <button
+            className="small"
+            onClick={async () => {
+              if (
+                await askFirst({
+                  title: `Reject all ${changes.length} suggestions?`,
+                  body: 'This applies to the file that is open.',
+                  action: 'Reject all',
+                  danger: true,
+                })
+              )
+                onSettle(null, false);
+            }}
+          >
             <Icon name="close" size={13} /> Reject all
           </button>
         </div>
       )}
       {changes.length === 0 && (
-        <p className="muted small pad">
-          No suggestions in this file. {readOnly ? '' : 'Switch from Editing to Suggesting above the text, and your edits wait here for a decision.'}
-        </p>
+        <div className="empty small-empty">
+          <Icon name="edit" size={26} />
+          <p>No suggestions in this file.{readOnly ? '' : ' Switch from Editing to Suggesting above the text, and your edits wait here for a decision.'}</p>
+        </div>
       )}
       {changes.map((c) => {
         const who = members.find((m) => m.id === c.user);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, get, post, timeAgo, type HistoryEntry } from '../api';
-import { Icon, Spinner, toast, toastError } from '../components/ui';
+import { askFirst, askText, Icon, Spinner, toast, toastError } from '../components/ui';
 
 interface Props {
   projectId: string;
@@ -69,7 +69,12 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
   const restore = async (whole: boolean) => {
     if (!sel) return;
     const what = whole ? 'the whole project' : file;
-    if (!confirm(`Restore ${what} to how it was ${timeAgo(sel.time)}? The current state is saved in history first, so you can undo this.`)) return;
+    const ok = await askFirst({
+      title: `Restore ${what}?`,
+      body: `It goes back to how it was ${timeAgo(sel.time)}. The current state is saved in the history first, so you can undo this.`,
+      action: 'Restore',
+    });
+    if (!ok) return;
     try {
       await post(`/api/projects/${projectId}/history/restore`, { sha: sel.sha, path: whole ? undefined : file });
       toast('Restored', 'success');
@@ -81,76 +86,93 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
 
   return (
     <div className="history-view">
-      <div className="history-list">
+      <aside className="pane history-list" aria-label="Versions">
         <div className="panel-head">
-          <span>History</span>
-          <button className="icon-btn" onClick={onClose} aria-label="Close history">
+          <h2>History</h2>
+          <button className="icon-btn" onClick={onClose} title="Back to the editor" aria-label="Close history">
             <Icon name="close" />
           </button>
         </div>
-        <p className="muted small pad">
-          Open-OverLeaf saves a version every few minutes while people edit. Commits come from GitHub syncs and git pushes. Everything is kept.
-        </p>
-        {!entries && <Spinner />}
-        {groups.map(([label, list]) => (
-          <div key={label}>
-            <div className="history-day">{label}</div>
-            {list.map((e) => (
-              <button
-                key={e.sha}
-                className={`history-item ${sel?.sha === e.sha ? 'active' : ''}`}
-                onClick={() => {
-                  setSel(e);
-                  setFile(e.files.find((f) => f.path === file)?.path ?? e.files[0]?.path ?? null);
-                }}
-              >
-                <div className="history-item-top">
-                  <span className={`kind ${e.kind}`}>{e.kind === 'commit' ? 'commit' : 'saved'}</span>
-                  <span className="time">{new Date(e.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-                </div>
-                {e.name && <div className="version-name">{e.name}</div>}
-                <div className="history-msg">{e.message}</div>
-                <div className="muted small">
-                  {e.author} · {e.files.length} file{e.files.length === 1 ? '' : 's'}
-                </div>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="history-detail">
+        <div className="history-scroll">
+          {!entries && (
+            <div className="center-pad">
+              <Spinner />
+            </div>
+          )}
+          {entries?.length === 0 && (
+            <div className="empty small-empty">
+              <Icon name="history" size={26} />
+              <p>No versions yet. One is saved every few minutes while people edit, and all of them are kept.</p>
+            </div>
+          )}
+          {groups.map(([label, list]) => (
+            <div key={label}>
+              <div className="history-day">{label}</div>
+              {list.map((e) => (
+                <button
+                  key={e.sha}
+                  className={`history-item ${sel?.sha === e.sha ? 'active' : ''}`}
+                  onClick={() => {
+                    setSel(e);
+                    setFile(e.files.find((f) => f.path === file)?.path ?? e.files[0]?.path ?? null);
+                  }}
+                >
+                  <div className="history-item-top">
+                    <span className="time">{new Date(e.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+                    {e.kind === 'commit' && <span className="tag kind">commit</span>}
+                  </div>
+                  {e.name && <div className="version-name">{e.name}</div>}
+                  {e.kind === 'commit' && <div className="history-msg">{e.message}</div>}
+                  <div className="muted small">
+                    {e.author}, {e.files.length === 1 ? e.files[0].path.split('/').pop() : `${e.files.length} files`}
+                  </div>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </aside>
+      <section className="pane history-detail" aria-label="What changed">
         {sel ? (
           <>
             <div className="history-toolbar">
-              <div className="seg">
+              <div className="seg small">
                 <button className={mode === 'change' ? 'active' : ''} onClick={() => setMode('change')}>
-                  What changed here
+                  Changes in this version
                 </button>
                 <button className={mode === 'now' ? 'active' : ''} onClick={() => setMode('now')}>
-                  This version vs now
+                  Compared with now
                 </button>
               </div>
               <div className="spacer" />
               {!readOnly && (
                 <>
                   <button
+                    className="small"
                     onClick={async () => {
-                      const name = prompt('Name this version, for example "Sent to the journal". Leave empty to remove the name.', sel.name ?? '');
+                      const name = await askText({
+                        title: 'Name this version',
+                        body: 'A named version is easy to find later. Leave the name empty to remove it.',
+                        label: 'Name',
+                        value: sel.name ?? '',
+                        placeholder: 'Sent to the journal',
+                        action: 'Save',
+                      });
                       if (name === null) return;
                       await api('PUT', `/api/projects/${projectId}/history/name`, { sha: sel.sha, name }).catch(toastError);
                       setSel({ ...sel, name: name.trim() || null });
                       load();
                     }}
                   >
-                    <Icon name="edit" /> {sel.name ? 'Rename' : 'Name it'}
+                    <Icon name="edit" size={14} /> {sel.name ? 'Rename' : 'Name it'}
                   </button>
                   {file && (
-                    <button onClick={() => restore(false)}>
-                      <Icon name="restore" /> Restore this file
+                    <button className="small" onClick={() => restore(false)}>
+                      <Icon name="restore" size={14} /> Restore this file
                     </button>
                   )}
-                  <button onClick={() => restore(true)}>
-                    <Icon name="history" /> Restore whole project
+                  <button className="small" onClick={() => restore(true)}>
+                    <Icon name="history" size={14} /> Restore whole project
                   </button>
                 </>
               )}
@@ -167,9 +189,12 @@ export function HistoryView({ projectId, readOnly, onClose }: Props) {
             {file && <DiffView text={diff} />}
           </>
         ) : (
-          <div className="pdf-empty">Pick a version on the left.</div>
+          <div className="empty">
+            <Icon name="diff" size={34} />
+            <b>Pick a version to see what changed</b>
+          </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, del, get, patch, post, timeAgo, type User } from '../api';
-import { copyText, Icon, Spinner, toast, toastError } from '../components/ui';
+import { askFirst, copyText, Icon, Spinner, toast, toastError } from '../components/ui';
 import { AppHeader } from './Dashboard';
 import type { Session } from '../main';
 
@@ -332,7 +332,13 @@ function AdminSection({ session }: { session: Session }) {
                     className="icon-btn danger"
                     title="Delete account"
                     onClick={async () => {
-                      if (!confirm(`Delete ${u.username} and every project they own?`)) return;
+                      const ok = await askFirst({
+                        title: `Delete ${u.name}'s account?`,
+                        body: 'Every project they own is deleted too.',
+                        action: 'Delete account',
+                        danger: true,
+                      });
+                      if (!ok) return;
                       await del(`/api/admin/users/${u.id}`).catch(toastError);
                       load();
                     }}

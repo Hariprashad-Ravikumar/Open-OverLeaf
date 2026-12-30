@@ -36,16 +36,19 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
   };
 
   return (
-    <div className="comments-panel chat-panel">
+    <>
       <div className="panel-head">
-        <span>Chat</span>
+        <h2>Chat</h2>
         <button className="icon-btn" onClick={onClose} aria-label="Close chat">
           <Icon name="close" />
         </button>
       </div>
       <div className="comment-list" ref={list}>
         {messages.length === 0 && (
-          <p className="muted small pad">Messages here are seen by everyone in the project. They stay on this server and are not pushed to GitHub.</p>
+          <div className="empty small-empty">
+            <Icon name="chat" size={26} />
+            <p>Everyone in the project sees what you write here. It stays on this server and is not pushed to GitHub.</p>
+          </div>
         )}
         {messages.map((m, i) => {
           const grouped = i > 0 && messages[i - 1].userId === m.userId && m.createdAt - messages[i - 1].createdAt < 5 * 60_000;
@@ -66,7 +69,8 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
           rows={2}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Message everyone in the project"
+          placeholder="Write a message"
+          aria-label="Message to everyone in the project"
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
@@ -74,7 +78,10 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
             }
           }}
         />
+        <button className="icon-btn" onClick={send} disabled={!text.trim()} title="Send" aria-label="Send">
+          <Icon name="send" />
+        </button>
       </div>
-    </div>
+    </>
   );
 }

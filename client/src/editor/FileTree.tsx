@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, del, post, type TreeEntry } from '../api';
-import { Icon, Menu, toast, toastError } from '../components/ui';
+import { askFirst, Icon, Menu, toast, toastError } from '../components/ui';
 
 interface Node {
   name: string;
@@ -36,12 +36,13 @@ function build(entries: TreeEntry[]): Node[] {
   return root.children;
 }
 
-function iconFor(n: Node, open: boolean) {
-  if (n.type === 'dir') return open ? 'folderOpen' : 'folder';
-  if (/\.(png|jpe?g|gif|svg|eps|webp)$/i.test(n.name)) return 'image';
-  if (/\.pdf$/i.test(n.name)) return 'pdf';
+export function fileIcon(name: string) {
+  if (/\.(png|jpe?g|gif|svg|eps|webp)$/i.test(name)) return 'image';
+  if (/\.pdf$/i.test(name)) return 'pdf';
+  if (/\.bib$/i.test(name)) return 'book';
   return 'file';
 }
+const iconFor = (n: Node, open: boolean) => (n.type === 'dir' ? (open ? 'folderOpen' : 'folder') : fileIcon(n.name));
 
 interface Props {
   projectId: string;
@@ -114,6 +115,51 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
   const uploadInput = useRef<HTMLInputElement>(null);
   const uploadFolder = useRef('');
 
+  /** The row that Tab reaches; the arrow keys move it. */
+  const [focused, setFocused] = useState<string | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const rows = () => [...(body.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
+  const onArrow = (e: React.KeyboardEvent, n: Node) => {
+    if (e.target !== e.currentTarget) return;
+    const list = rows();
+    const i = list.indexOf(e.currentTarget as HTMLElement);
+    const focus = (el?: HTMLElement) => el && (e.preventDefault(), el.focus());
+    const isDir = n.type === 'dir';
+    if (e.key === 'ArrowDown') focus(list[i + 1]);
+    else if (e.key === 'ArrowUp') focus(list[i - 1]);
+    else if (e.key === 'Home') focus(list[0]);
+    else if (e.key === 'End') focus(list[list.length - 1]);
+    else if (e.key === 'ArrowRight' && isDir) {
+      e.preventDefault();
+      if (!open.has(n.path)) toggle(n.path);
+      else if (list[i + 1]?.dataset.path?.startsWith(n.path + '/')) list[i + 1].focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (isDir && open.has(n.path)) toggle(n.path);
+      else list.find((r) => r.dataset.path === n.path.slice(0, n.path.lastIndexOf('/')))?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      isDir ? toggle(n.path) : onOpen(n.path);
+    } else if (e.key === 'F2' && !readOnly) setRenaming(n.path);
+    else if (e.key === 'Delete' && !readOnly) void remove(n.path, isDir);
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Typing a letter goes to the next name that starts with it.
+      const after = [...list.slice(i + 1), ...list.slice(0, i)];
+      focus(after.find((r) => r.dataset.path!.split('/').pop()!.toLowerCase().startsWith(e.key.toLowerCase())));
+    }
+  };
+  // One row is always in the tab order: the last one used, else the open file, else the first.
+  const inTabOrder = (p: string) => {
+    const here = (x: string | null) =>
+      !!x &&
+      tree.some((e) => e.path === x || e.path.startsWith(x + '/')) &&
+      x
+        .split('/')
+        .slice(0, -1)
+        .every((_, i, a) => open.has(a.slice(0, i + 1).join('/')));
+    return p === (here(focused) ? focused : here(current) ? current : nodes[0]?.path);
+  };
+
   const toggle = (p: string) => setOpen((s) => (s.has(p) ? (s.delete(p), new Set(s)) : new Set(s).add(p)));
 
   const create = async (name: string) => {
@@ -153,7 +199,13 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
   };
 
   const remove = async (p: string, isDir: boolean) => {
-    if (!confirm(`Delete ${p}${isDir ? ' and everything in it' : ''}? You can bring it back from History.`)) return;
+    const ok = await askFirst({
+      title: `Delete ${p.split('/').pop()}?`,
+      body: `${isDir ? 'Everything in the folder goes too. ' : ''}You can bring it back from History.`,
+      action: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await del(`/api/projects/${projectId}/files?path=${encodeURIComponent(p)}`);
     } catch (e) {
@@ -200,12 +252,11 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
             role="treeitem"
             aria-expanded={n.type === 'dir' ? isOpen : undefined}
             aria-selected={isCurrent}
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') n.type === 'dir' ? toggle(n.path) : onOpen(n.path);
-              if (e.key === 'F2' && !readOnly) setRenaming(n.path);
-              if (e.key === 'Delete' && !readOnly) remove(n.path, n.type === 'dir');
-            }}
+            aria-level={depth + 1}
+            data-path={n.path}
+            tabIndex={inTabOrder(n.path) ? 0 : -1}
+            onFocus={(e) => e.target === e.currentTarget && setFocused(n.path)}
+            onKeyDown={(e) => onArrow(e, n)}
           >
             {n.type === 'dir' ? <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={12} className="chev" /> : <span className="chev" />}
             <Icon name={iconFor(n, isOpen)} size={15} className={n.type === 'dir' ? 'folder-icon' : ''} />
@@ -282,7 +333,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
   return (
     <div className="file-tree">
       <div className="panel-head">
-        <span>Files</span>
+        <h2>Files</h2>
         {!readOnly && (
           <div className="panel-actions">
             <button className="icon-btn" title="New file" aria-label="New file" onClick={() => setCreating({ parent: '', type: 'file' })}>
@@ -308,6 +359,8 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
       <div
         className={`tree-body ${dropTarget === '' ? 'drop' : ''}`}
         role="tree"
+        aria-label="Files"
+        ref={body}
         onDragOver={(e) => {
           if (readOnly) return;
           e.preventDefault();
@@ -324,7 +377,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
             <NameInput initial={creating.type === 'file' ? 'untitled.tex' : 'folder'} onDone={create} />
           </div>
         )}
-        {!readOnly && <div className="tree-hint">Drop files here to upload</div>}
+        {!readOnly && nodes.length < 6 && <div className="tree-hint">Drop files here to add them</div>}
       </div>
       <input
         ref={uploadInput}

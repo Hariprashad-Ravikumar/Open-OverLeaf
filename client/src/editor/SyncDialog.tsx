@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { del, get, post, timeAgo, type SyncStatus, type SyncSummary } from '../api';
-import { Icon, Modal, Spinner, toast, toastError } from '../components/ui';
+import { askFirst, Icon, Modal, Spinner, toast, toastError } from '../components/ui';
 
 interface Props {
   projectId: string;
@@ -102,16 +102,16 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
             </div>
           )}
 
-          <div className="sync-cards">
-            <div className="sync-card">
+          <div className="figures">
+            <div className="figure">
               <div className="big-num">{st.changes.length}</div>
               <div>file{st.changes.length === 1 ? '' : 's'} changed here since the last commit</div>
             </div>
-            <div className="sync-card">
+            <div className="figure">
               <div className="big-num">{st.behind}</div>
               <div>commit{st.behind === 1 ? '' : 's'} from co-authors to bring in</div>
             </div>
-            <div className="sync-card">
+            <div className="figure">
               <div className="big-num">{st.ahead}</div>
               <div>commit{st.ahead === 1 ? '' : 's'} here not on GitHub yet</div>
             </div>
@@ -161,12 +161,10 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
                   <span className="muted">Remote: {st.remote}</span>
                   <button
                     className="danger-outline small"
-                    onClick={() =>
-                      confirm('Unlink this project from the repository? Nothing is deleted on GitHub or here.') &&
-                      run('unlink', async () => {
-                        await del(`/api/projects/${projectId}/sync/link`);
-                      })
-                    }
+                    onClick={async () => {
+                      const ok = await askFirst({ title: 'Unlink the repository?', body: 'Nothing is deleted on GitHub or here.', action: 'Unlink' });
+                      if (ok) void run('unlink', () => del(`/api/projects/${projectId}/sync/link`));
+                    }}
                   >
                     Unlink
                   </button>
@@ -383,10 +381,14 @@ function ConflictView({
       <div className="row end">
         <button
           className="ghost"
-          onClick={() =>
-            confirm('Cancel the merge? Your files go back to how they were before the sync. Your commit stays, so you can sync again later.') &&
-            run('abort', () => post(`/api/projects/${projectId}/sync/abort`))
-          }
+          onClick={async () => {
+            const ok = await askFirst({
+              title: 'Cancel the merge?',
+              body: 'Your files go back to how they were before the sync. Your commit stays, so you can sync again later.',
+              action: 'Cancel the merge',
+            });
+            if (ok) void run('abort', () => post(`/api/projects/${projectId}/sync/abort`));
+          }}
           disabled={!!busy}
         >
           Cancel merge

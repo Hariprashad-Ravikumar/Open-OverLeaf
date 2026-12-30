@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { Icon } from '../components/ui';
+import { Icon, Menu, keys } from '../components/ui';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -19,6 +19,15 @@ interface Props {
   highlight: { boxes: PdfBox[]; nonce: number } | null;
   onBackward: (page: number, x: number, y: number) => void;
   dark: boolean;
+  /** Goes first in the toolbar. */
+  lead?: ReactNode;
+  /** Goes over the pages: a message, or the whole log when `covered`. */
+  cover?: ReactNode;
+  covered?: boolean;
+  /** A new PDF is being made. */
+  busy?: boolean;
+  /** Gets the first page once per PDF, for the picture on the projects page. */
+  onFirstPage?: (canvas: HTMLCanvasElement) => void;
 }
 
 interface PageSize {
@@ -28,7 +37,16 @@ interface PageSize {
 
 type Zoom = 'width' | 'page' | number;
 
-export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Props) {
+/** Every place `needle` turns up in the text of a page, as positions in `text`. */
+export function findAll(text: string, needle: string): number[] {
+  const hay = text.toLowerCase();
+  const n = needle.toLowerCase();
+  const out: number[] = [];
+  for (let i = n ? hay.indexOf(n) : -1; i >= 0; i = hay.indexOf(n, i + n.length)) out.push(i);
+  return out;
+}
+
+export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark, lead, cover, covered, busy, onFirstPage }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<pdfjs.PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<PageSize[]>([]);
@@ -44,6 +62,11 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Pro
   const keepScroll = useRef<{ ratio: number; left: number } | null>(null);
   const flash = useRef<{ boxes: PdfBox[]; until: number } | null>(null);
   const taskRef = useRef<pdfjs.PDFDocumentLoadingTask | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [needle, setNeedle] = useState('');
+  const [texts, setTexts] = useState<string[]>([]);
+  const [at, setAt] = useState(0);
+  const findInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     localStorage.setItem('ool.pdfZoom', String(zoom));
@@ -140,6 +163,39 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Pro
     }
   }, []);
 
+  // Text of every page, read when someone searches.
+  useEffect(() => {
+    if (!finding || !doc) return;
+    let off = false;
+    void (async () => {
+      const out: string[] = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const page = await doc.getPage(i);
+        const c = await page.getTextContent();
+        out.push(c.items.map((x) => ('str' in x ? x.str : '')).join(''));
+        if (off) return;
+      }
+      setTexts(out);
+    })().catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [finding, doc]);
+  const q = needle.trim().length > 1 ? needle : '';
+  const hits = useMemo(() => (q ? texts.flatMap((t, page) => findAll(t, q).map((_, nth) => ({ page: page + 1, nth }))) : []), [texts, q]);
+  useEffect(() => setAt(0), [q]);
+  const hit = finding ? hits[Math.min(at, hits.length - 1)] : undefined;
+  useEffect(() => {
+    if (!hit || !scroller.current) return;
+    const el = scroller.current.querySelector<HTMLElement>(`[data-page="${hit.page}"]`);
+    if (el) scroller.current.scrollTo({ top: el.offsetTop - 60 });
+  }, [hit?.page, hit?.nth, q]);
+  const step = (n: number) => hits.length && setAt((i) => (Math.min(i, hits.length - 1) + n + hits.length) % hits.length);
+  const openFind = () => {
+    setFinding(true);
+    setTimeout(() => findInput.current?.select(), 0);
+  };
+
   const zoomBy = (f: number) => setZoom(Math.min(5, Math.max(0.25, Math.round(scale * f * 100) / 100)));
 
   const goPage = (n: number) => {
@@ -148,69 +204,239 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark }: Pro
   };
 
   return (
-    <div className={`pdf-viewer ${dark && invert ? 'inverted' : ''}`}>
+    <div
+      className={`pdf-viewer ${dark && invert ? 'inverted' : ''}`}
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f' && doc) {
+          e.preventDefault();
+          openFind();
+        }
+      }}
+    >
       <div className="pdf-toolbar">
-        <div className="pdf-pages">
-          <input
-            aria-label="Page"
-            value={current}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (n >= 1 && n <= sizes.length) goPage(n);
-            }}
-          />
-          <span className="muted">/ {sizes.length || 0}</span>
-        </div>
+        {lead}
         <div className="spacer" />
-        <button className="icon-btn" onClick={() => zoomBy(1 / 1.15)} title="Zoom out" aria-label="Zoom out">
-          <Icon name="zoomOut" />
-        </button>
-        <span className="zoom-label">{Math.round(scale * 100)}%</span>
-        <button className="icon-btn" onClick={() => zoomBy(1.15)} title="Zoom in" aria-label="Zoom in">
-          <Icon name="zoomIn" />
-        </button>
-        <button
-          className={`icon-btn ${zoom === 'width' ? 'on' : ''}`}
-          onClick={() => setZoom(zoom === 'width' ? 'page' : 'width')}
-          title={zoom === 'width' ? 'Fit page' : 'Fit width'}
-          aria-label="Fit"
-        >
-          <Icon name="fit" />
-        </button>
-        {dark && (
-          <button
-            className={`icon-btn ${invert ? 'on' : ''}`}
-            onClick={() => {
-              localStorage.setItem('ool.pdfInvert', invert ? '0' : '1');
-              setInvert(!invert);
-            }}
-            title="Dark PDF"
-            aria-label="Dark PDF"
-          >
-            <Icon name="moon" />
-          </button>
+        {doc && !covered && (
+          <>
+            <div className="pdf-pages">
+              <PageBox current={current} count={sizes.length} onGo={goPage} />
+              <span className="muted">of {sizes.length}</span>
+            </div>
+            <div className="pdf-zoom">
+              <button className="icon-btn" onClick={() => zoomBy(1 / 1.15)} title="Zoom out" aria-label="Zoom out">
+                <Icon name="zoomOut" />
+              </button>
+              <Menu
+                align="right"
+                trigger={(open, isOpen) => (
+                  <button className="ghost small zoom-label" onClick={open} title="Zoom" aria-haspopup="menu" aria-expanded={isOpen}>
+                    {Math.round(scale * 100)}%
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <>
+                    {(
+                      [
+                        ['width', 'Fit width'],
+                        ['page', 'Fit page'],
+                        [0.75, '75%'],
+                        [1, '100%'],
+                        [1.5, '150%'],
+                        [2, '200%'],
+                      ] as [Zoom, string][]
+                    ).map(([z, label]) => (
+                      <button key={label} onClick={() => (close(), setZoom(z))} role="menuitemradio" aria-checked={zoom === z}>
+                        {label}
+                        {zoom === z && (
+                          <span className="menu-note">
+                            <Icon name="check" size={14} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </Menu>
+              <button className="icon-btn" onClick={() => zoomBy(1.15)} title="Zoom in" aria-label="Zoom in">
+                <Icon name="zoomIn" />
+              </button>
+            </div>
+            <button
+              className={`icon-btn pdf-find-btn ${finding ? 'on' : ''}`}
+              onClick={() => (finding ? setFinding(false) : openFind())}
+              title="Find in the PDF"
+              aria-label="Find in the PDF"
+              aria-pressed={finding}
+            >
+              <Icon name="search" />
+            </button>
+            <Menu
+              align="right"
+              trigger={(open) => (
+                <button className="icon-btn" onClick={open} title="More" aria-label="More for the PDF">
+                  <Icon name="more" />
+                </button>
+              )}
+            >
+              {(close) => (
+                <>
+                  <a href={downloadUrl} onClick={close}>
+                    <Icon name="download" /> Download PDF
+                  </a>
+                  <a href={url!} target="_blank" rel="noreferrer" onClick={close}>
+                    <Icon name="external" /> Open in a new tab
+                  </a>
+                  <button onClick={() => (close(), openFind())}>
+                    <Icon name="search" /> Find in the PDF
+                  </button>
+                  {dark && (
+                    <button
+                      onClick={() => {
+                        close();
+                        localStorage.setItem('ool.pdfInvert', invert ? '0' : '1');
+                        setInvert(!invert);
+                      }}
+                    >
+                      <Icon name={invert ? 'sun' : 'moon'} /> {invert ? 'White pages' : 'Dark pages'}
+                    </button>
+                  )}
+                </>
+              )}
+            </Menu>
+          </>
         )}
-        <a className="icon-btn" href={downloadUrl} title="Download PDF" aria-label="Download PDF">
-          <Icon name="download" />
-        </a>
       </div>
-      <div className="pdf-scroll" ref={scroller} onScroll={onScroll}>
-        {error && <div className="pdf-empty">Could not show the PDF: {error}</div>}
-        {!url && !error && (
-          <div className="pdf-empty">
-            <Icon name="pdf" size={40} />
-            <p>Compile to see your document here.</p>
-            <p className="muted small">Ctrl+Enter or Cmd+Enter compiles. Double-click the PDF to jump to the source.</p>
+      {busy && <div className="pdf-progress" aria-hidden />}
+      <div className="pdf-stage">
+        {cover}
+        {finding && !covered && (
+          <div className="pdf-find" role="search">
+            <Icon name="search" size={14} />
+            <input
+              ref={findInput}
+              value={needle}
+              onChange={(e) => setNeedle(e.target.value)}
+              placeholder="Find in the PDF"
+              aria-label="Find in the PDF"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') step(e.shiftKey ? -1 : 1);
+                if (e.key === 'Escape') setFinding(false);
+              }}
+            />
+            <span className="muted small" role="status">
+              {q ? (hits.length ? `${Math.min(at, hits.length - 1) + 1} of ${hits.length}` : 'None') : ''}
+            </span>
+            <button className="icon-btn" onClick={() => step(-1)} disabled={!hits.length} aria-label="Previous match">
+              <Icon name="arrowUp" size={14} />
+            </button>
+            <button className="icon-btn" onClick={() => step(1)} disabled={!hits.length} aria-label="Next match">
+              <Icon name="arrowDown" size={14} />
+            </button>
+            <button className="icon-btn" onClick={() => setFinding(false)} aria-label="Close search">
+              <Icon name="close" size={14} />
+            </button>
           </div>
         )}
-        {doc &&
-          sizes.map((s, i) => (
-            <PdfPage key={i} doc={doc} num={i + 1} size={s} scale={scale} root={scroller} flash={flash} onDoubleClick={(x, y) => onBackward(i + 1, x, y)} />
-          ))}
+        <div className="pdf-scroll" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label="PDF pages">
+          {error && (
+            <div className="empty">
+              <Icon name="alert" size={30} />
+              <b>The PDF could not be shown</b>
+              <p>{error}</p>
+            </div>
+          )}
+          {!url && !error && (
+            <div className="empty">
+              <Icon name="pdf" size={34} />
+              <b>{busy ? 'Making the PDF' : 'No PDF yet'}</b>
+              <p>
+                {busy ? 'The first compile takes the longest.' : `Press Compile, or ${keys('Mod+Enter')}. Double-click a page later to jump to its source.`}
+              </p>
+            </div>
+          )}
+          {url && !doc && !error && <div className="pdf-page skeleton" style={{ width: Math.min(width - 32, 620), aspectRatio: '1 / 1.414' }} />}
+          {doc &&
+            sizes.map((s, i) => (
+              <PdfPage
+                key={i}
+                doc={doc}
+                num={i + 1}
+                size={s}
+                scale={scale}
+                root={scroller}
+                flash={flash}
+                find={finding ? q : ''}
+                active={hit?.page === i + 1 ? hit.nth : -1}
+                onDrawn={i === 0 ? onFirstPage : undefined}
+                onDoubleClick={(x, y) => onBackward(i + 1, x, y)}
+              />
+            ))}
+        </div>
       </div>
     </div>
   );
 }
+
+/** The page number, which can be typed over. */
+function PageBox({ current, count, onGo }: { current: number; count: number; onGo: (n: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const go = () => {
+    const n = Number(typed);
+    if (typed && n >= 1 && n <= count) onGo(Math.round(n));
+    setTyped(null);
+  };
+  return (
+    <input
+      aria-label="Page"
+      inputMode="numeric"
+      value={typed ?? current}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setTyped(e.target.value)}
+      onBlur={go}
+      onKeyDown={(e) => e.key === 'Enter' && (go(), (e.target as HTMLInputElement).blur())}
+    />
+  );
+}
+
+/** Marks the matches in a page's text layer. Browsers without CSS highlights still scroll to the page. */
+function markMatches(layer: HTMLElement, page: number, needle: string, active: number) {
+  const reg = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
+  const Highlight = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+  if (!reg || !Highlight) return null;
+  if (!needle) {
+    marksByPage.delete(page);
+  } else {
+    const nodes: { node: Text; start: number }[] = [];
+    let text = '';
+    const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      nodes.push({ node: n as Text, start: text.length });
+      text += (n as Text).data;
+    }
+    const place = (pos: number, end: boolean) => {
+      let i = nodes.length - 1;
+      while (i > 0 && (end ? nodes[i].start >= pos : nodes[i].start > pos)) i--;
+      return { node: nodes[i].node, offset: Math.min(pos - nodes[i].start, nodes[i].node.length) };
+    };
+    const ranges = findAll(text, needle).map((s) => {
+      const a = place(s, false);
+      const b = place(s + needle.length, true);
+      const r = document.createRange();
+      r.setStart(a.node, a.offset);
+      r.setEnd(b.node, b.offset);
+      return r;
+    });
+    marksByPage.set(page, { ranges, active });
+  }
+  const rest: Range[] = [];
+  const now: Range[] = [];
+  for (const m of marksByPage.values()) m.ranges.forEach((r, i) => (i === m.active ? now : rest).push(r));
+  reg.set('pdf-find', new Highlight(...rest));
+  reg.set('pdf-find-now', new Highlight(...now));
+  return now[0] ?? null;
+}
+const marksByPage = new Map<number, { ranges: Range[]; active: number }>();
 
 function PdfPage({
   doc,
@@ -219,6 +445,9 @@ function PdfPage({
   scale,
   root,
   flash,
+  find,
+  active,
+  onDrawn,
   onDoubleClick,
 }: {
   doc: pdfjs.PDFDocumentProxy;
@@ -227,6 +456,10 @@ function PdfPage({
   scale: number;
   root: React.RefObject<HTMLDivElement | null>;
   flash: React.RefObject<{ boxes: PdfBox[]; until: number } | null>;
+  find: string;
+  /** Which match on this page is the current one. */
+  active: number;
+  onDrawn?: (canvas: HTMLCanvasElement) => void;
   onDoubleClick: (x: number, y: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -234,6 +467,9 @@ function PdfPage({
   const textRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [marks, setMarks] = useState<PdfBox[]>([]);
+  const [textReady, setTextReady] = useState(0);
+  const drawn = useRef(onDrawn);
+  drawn.current = onDrawn;
 
   useEffect(() => {
     const el = ref.current;
@@ -280,10 +516,12 @@ function PdfPage({
       c.width = off.width;
       c.height = off.height;
       c.getContext('2d')!.drawImage(off, 0, 0);
+      drawn.current?.(c);
       if (textRef.current) {
         textRef.current.replaceChildren();
         textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textRef.current, viewport });
         await textLayer.render().catch(() => {});
+        if (!cancelled) setTextReady((n) => n + 1);
       }
     })();
     return () => {
@@ -292,6 +530,19 @@ function PdfPage({
       textLayer?.cancel();
     };
   }, [visible, scale, doc, num]);
+
+  useEffect(() => {
+    if (!textRef.current || !visible) return;
+    const r = markMatches(textRef.current, num, find, active);
+    const el = root.current;
+    if (r && active >= 0 && el) {
+      const box = r.getBoundingClientRect();
+      const frame = el.getBoundingClientRect();
+      if (box.height && (box.top < frame.top + 60 || box.bottom > frame.bottom - 40))
+        el.scrollTo({ top: el.scrollTop + box.top - frame.top - frame.height / 3 });
+    }
+    return () => void marksByPage.delete(num);
+  }, [find, active, textReady, visible, num]);
 
   return (
     <div

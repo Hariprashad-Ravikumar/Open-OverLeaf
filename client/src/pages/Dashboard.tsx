@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, get, post, del, timeAgo } from '../api';
 import { Link, navigate } from '../router';
-import { Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
+import { askFirst, askText, Avatar, Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
+import { usePersisted } from '../editor/hooks';
 import type { Session } from '../main';
 
 interface ProjectRow {
   id: string;
   name: string;
-  role: 'owner' | 'editor' | 'viewer';
+  role: 'owner' | 'editor' | 'reviewer' | 'viewer';
   owner: string;
   updatedAt: number;
+  createdAt: number;
   trashed: boolean;
   remote: string | null;
   online: number;
+  /** When the picture of the first page was made, or null without one. */
+  thumb: number | null;
+  tags: string[];
 }
 
 interface Template {
@@ -22,6 +27,22 @@ interface Template {
 }
 
 type Filter = 'all' | 'mine' | 'shared' | 'trash';
+type Sort = 'edited' | 'name' | 'created';
+
+const FILTERS: [Filter, string, string][] = [
+  ['all', 'All projects', 'files'],
+  ['mine', 'Your projects', 'user'],
+  ['shared', 'Shared with you', 'share'],
+  ['trash', 'Trash', 'trash'],
+];
+
+/** The same tag has the same color everywhere. */
+const tagHue = (tag: string) => [...tag].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const TagChip = ({ tag }: { tag: string }) => (
+  <span className="tag-chip" style={{ '--h': tagHue(tag) } as React.CSSProperties}>
+    {tag}
+  </span>
+);
 
 export function AppHeader({ session }: { session: Session }) {
   const [theme, toggleTheme] = useTheme();
@@ -33,25 +54,21 @@ export function AppHeader({ session }: { session: Session }) {
         <span>Open-OverLeaf</span>
       </Link>
       <div className="spacer" />
-      <button className="icon-btn" onClick={toggleTheme} title={theme === 'dark' ? 'Light theme' : 'Dark theme'} aria-label="Toggle theme">
-        <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+      <button className="icon-btn" onClick={toggleTheme} title={theme === 'dark' ? 'Light theme' : 'Dark theme'} aria-label="Switch theme">
+        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
       </button>
       <Menu
         align="right"
-        trigger={(open) => (
-          <button className="ghost" onClick={open}>
-            <Icon name="user" /> {user.name}
+        trigger={(open, isOpen) => (
+          <button className={`ghost user-btn ${isOpen ? 'on' : ''}`} onClick={open} aria-haspopup="menu" aria-expanded={isOpen}>
+            <Avatar name={user.name} color="var(--accent)" size={24} /> <span className="phone-hide">{user.name}</span>
+            <Icon name="chevronDown" size={13} />
           </button>
         )}
       >
         {(close) => (
           <>
-            <button
-              onClick={() => {
-                close();
-                navigate('/account');
-              }}
-            >
+            <button onClick={() => (close(), navigate('/account'))}>
               <Icon name="settings" /> Account and GitHub
             </button>
             {!session.status.singleUser && (
@@ -71,47 +88,119 @@ export function AppHeader({ session }: { session: Session }) {
   );
 }
 
+export function sortProjects<T extends { name: string; updatedAt: number; createdAt: number }>(list: T[], by: Sort): T[] {
+  return [...list].sort((a, b) =>
+    by === 'name'
+      ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+      : by === 'created'
+        ? b.createdAt - a.createdAt
+        : b.updatedAt - a.updatedAt,
+  );
+}
+
 export function Dashboard({ session }: { session: Session }) {
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  const [tag, setTag] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [dialog, setDialog] = useState<null | 'new' | 'template' | 'zip' | 'git'>(null);
+  const [sort, setSort] = usePersisted<Sort>('ool.sort', 'edited');
+  const [layout, setLayout] = usePersisted<'grid' | 'list'>('ool.layout', 'grid');
+  const [dialog, setDialog] = useState<null | 'new' | 'template' | 'git'>(null);
+  const [dropping, setDropping] = useState(false);
+  const [uploading, setUploading] = useState<string | null>(null);
   const zipInput = useRef<HTMLInputElement>(null);
 
   const load = () => get<ProjectRow[]>('/api/projects').then(setProjects).catch(toastError);
   useEffect(() => {
-    load();
+    void load();
     document.title = 'Projects · Open-OverLeaf';
   }, []);
 
+  const live = useMemo(() => (projects ?? []).filter((p) => !p.trashed), [projects]);
+  const inFilter = (p: ProjectRow, f: Filter) => (f === 'trash' ? p.trashed : !p.trashed && (f === 'all' || (f === 'mine') === (p.role === 'owner')));
+  const tags = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const p of live) for (const t of p.tags ?? []) n.set(t, (n.get(t) ?? 0) + 1);
+    return [...n].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [live]);
   const shown = useMemo(() => {
-    if (!projects) return [];
     const q = query.trim().toLowerCase();
-    return projects.filter((p) => {
-      if (filter === 'trash' ? !p.trashed : p.trashed) return false;
-      if (filter === 'mine' && p.role !== 'owner') return false;
-      if (filter === 'shared' && p.role === 'owner') return false;
-      return !q || p.name.toLowerCase().includes(q) || p.owner.toLowerCase().includes(q);
-    });
-  }, [projects, filter, query]);
+    return sortProjects(
+      (projects ?? []).filter(
+        (p) =>
+          inFilter(p, filter) &&
+          (!tag || p.tags?.includes(tag)) &&
+          (!q || p.name.toLowerCase().includes(q) || p.owner.toLowerCase().includes(q) || p.tags?.some((t) => t.toLowerCase().includes(q))),
+      ),
+      sort,
+    );
+  }, [projects, filter, tag, query, sort]);
 
   const uploadZip = async (file: File) => {
+    if (!/\.zip$/i.test(file.name)) return toast('That is not a .zip file. Zip the folder with your .tex files and drop it here.', 'error', 7000);
+    setUploading(file.name);
     try {
-      toast(`Uploading ${file.name}...`);
       const name = file.name.replace(/\.zip$/i, '');
       const { id } = await api<{ id: string }>('POST', `/api/projects/import-zip?name=${encodeURIComponent(name)}`, file, { raw: true });
       navigate(`/project/${id}`);
     } catch (e) {
       toastError(e);
+      setUploading(null);
     }
   };
+  // Files dropped anywhere on the page start an import. Enter and leave fire for every element passed, so they are counted.
+  const depth = useRef(0);
+  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
-  const tex = session.status.tex;
+  const starts: { icon: string; name: string; note: string; run: () => void }[] = [
+    { icon: 'file', name: 'Blank project', note: 'One empty document', run: () => setDialog('new') },
+    { icon: 'grid', name: 'From a template', note: 'Article, thesis, slides, letter and more', run: () => setDialog('template') },
+    { icon: 'upload', name: 'Upload a .zip', note: 'For example, a project downloaded from Overleaf', run: () => zipInput.current?.click() },
+    { icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') },
+  ];
+
+  const editTags = async (p: ProjectRow) => {
+    const text = await askText({
+      title: `Tags for ${p.name}`,
+      body: 'Separate tags with commas. Only you see them.',
+      label: 'Tags',
+      value: (p.tags ?? []).join(', '),
+      placeholder: 'thesis, 2027, with Ana',
+      action: 'Save',
+    });
+    if (text === null) return;
+    await api('PUT', `/api/projects/${p.id}/tags`, { tags: text.split(',') }).catch(toastError);
+    void load();
+  };
+
+  const open = (p: ProjectRow) => <ProjectMenu p={p} reload={load} onTags={() => editTags(p)} />;
+  const meta = (p: ProjectRow) => (
+    <>
+      {p.remote && (
+        <span className="synced" title={`Synced with ${p.remote}`}>
+          <Icon name="github" size={13} title="Synced with GitHub" />
+        </span>
+      )}
+      {p.online > 0 && <span className="tag live">{p.online} online</span>}
+    </>
+  );
 
   return (
-    <div className="page">
+    <div
+      className="page"
+      onDragEnter={(e) => hasFiles(e) && ++depth.current === 1 && setDropping(true)}
+      onDragLeave={(e) => hasFiles(e) && --depth.current <= 0 && ((depth.current = 0), setDropping(false))}
+      onDragOver={(e) => hasFiles(e) && e.preventDefault()}
+      onDrop={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        depth.current = 0;
+        setDropping(false);
+        if (e.dataTransfer.files[0]) void uploadZip(e.dataTransfer.files[0]);
+      }}
+    >
       <AppHeader session={session} />
-      {!tex.latexmk && (
+      {!session.status.tex.latexmk && (
         <div className="banner warn">
           <Icon name="alert" /> TeX was not found on this server, so documents will not compile. Install TeX Live with latexmk, or run Open-OverLeaf with the
           Docker image.
@@ -120,24 +209,19 @@ export function Dashboard({ session }: { session: Session }) {
       <main className="dashboard">
         <aside className="dash-side">
           <Menu
-            trigger={(open) => (
-              <button className="primary big wide" onClick={open}>
+            trigger={(openMenu, isOpen) => (
+              <button className="primary big wide" onClick={openMenu} aria-haspopup="menu" aria-expanded={isOpen}>
                 <Icon name="plus" /> New project
               </button>
             )}
           >
-            {(close) => (
-              <>
-                <button onClick={() => (close(), setDialog('new'))}>Blank project</button>
-                <button onClick={() => (close(), setDialog('template'))}>From a template</button>
-                <button onClick={() => (close(), zipInput.current?.click())}>
-                  <Icon name="upload" /> Upload a .zip
+            {(close) =>
+              starts.map((s) => (
+                <button key={s.name} onClick={() => (close(), s.run())}>
+                  <Icon name={s.icon} /> {s.name}
                 </button>
-                <button onClick={() => (close(), setDialog('git'))}>
-                  <Icon name="github" /> Import from GitHub
-                </button>
-              </>
-            )}
+              ))
+            }
           </Menu>
           <input
             ref={zipInput}
@@ -146,51 +230,141 @@ export function Dashboard({ session }: { session: Session }) {
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) uploadZip(f);
+              if (f) void uploadZip(f);
               e.target.value = '';
             }}
           />
-          <nav className="dash-filters">
-            {(
-              [
-                ['all', 'All projects'],
-                ['mine', 'Your projects'],
-                ['shared', 'Shared with you'],
-                ['trash', 'Trash'],
-              ] as [Filter, string][]
-            ).map(([k, label]) => (
-              <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>
-                {label}
+          <nav className="dash-filters" aria-label="Projects">
+            {FILTERS.map(([k, label, icon]) => (
+              <button
+                key={k}
+                className={filter === k && !tag ? 'active' : ''}
+                aria-current={filter === k && !tag ? 'page' : undefined}
+                onClick={() => (setFilter(k), setTag(null))}
+              >
+                <Icon name={icon} /> <span>{label}</span>
+                {projects && <span className="n">{projects.filter((p) => inFilter(p, k)).length || ''}</span>}
               </button>
             ))}
           </nav>
-          <div className="dash-hint">
-            <Icon name="github" size={14} /> Link any project to a GitHub repository from its <b>GitHub</b> button to write with co-authors who use their own
-            Open-OverLeaf, or plain git.
-          </div>
+          {tags.length > 0 && (
+            <nav className="dash-filters dash-tags" aria-label="Tags">
+              <div className="dash-label">Tags</div>
+              {tags.map(([t, n]) => (
+                <button
+                  key={t}
+                  className={tag === t ? 'active' : ''}
+                  aria-current={tag === t ? 'page' : undefined}
+                  onClick={() => (setFilter('all'), setTag(tag === t ? null : t))}
+                >
+                  <i className="tag-dot" style={{ '--h': tagHue(t) } as React.CSSProperties} /> <span>{t}</span>
+                  <span className="n">{n}</span>
+                </button>
+              ))}
+            </nav>
+          )}
         </aside>
         <section className="dash-main">
           <div className="dash-top">
-            <h1>{{ all: 'All projects', mine: 'Your projects', shared: 'Shared with you', trash: 'Trash' }[filter]}</h1>
-            <div className="search">
-              <Icon name="search" />
-              <input placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search projects" />
-            </div>
+            <h1>{tag ?? FILTERS.find((f) => f[0] === filter)![1]}</h1>
+            {(projects?.length ?? 0) > 0 && (
+              <>
+                <div className="search">
+                  <Icon name="search" />
+                  <input placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search projects" />
+                </div>
+                <select className="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
+                  <option value="edited">Last edited</option>
+                  <option value="name">Name</option>
+                  <option value="created">Date created</option>
+                </select>
+                <div className="seg small" role="group" aria-label="Layout">
+                  <button
+                    className={layout === 'grid' ? 'active' : ''}
+                    aria-pressed={layout === 'grid'}
+                    onClick={() => setLayout('grid')}
+                    title="Cards"
+                    aria-label="Cards"
+                  >
+                    <Icon name="grid" size={15} />
+                  </button>
+                  <button
+                    className={layout === 'list' ? 'active' : ''}
+                    aria-pressed={layout === 'list'}
+                    onClick={() => setLayout('list')}
+                    title="List"
+                    aria-label="List"
+                  >
+                    <Icon name="rows" size={15} />
+                  </button>
+                </div>
+              </>
+            )}
           </div>
           {!projects ? (
-            <div className="empty">
-              <Spinner />
+            <div className="project-grid" aria-label="Loading projects">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="project-card">
+                  <div className="project-thumb skeleton" />
+                  <div className="project-info">
+                    <span className="skeleton" style={{ height: 14, width: '70%' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : projects.length === 0 ? (
+            <div className="welcome">
+              <h2>Start your first project</h2>
+              <p className="muted">Or drop a .zip of LaTeX files anywhere on this page.</p>
+              <div className="starts">
+                {starts.map((s) => (
+                  <button key={s.name} onClick={s.run}>
+                    <Icon name={s.icon} size={22} />
+                    <b>{s.name}</b>
+                    <span className="muted small">{s.note}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : shown.length === 0 ? (
             <div className="empty">
-              {filter === 'trash' ? 'Nothing in the trash.' : projects.length === 0 ? 'No projects yet. Create one to start writing.' : 'No projects match.'}
+              <Icon name={filter === 'trash' ? 'trash' : query ? 'search' : 'files'} size={34} />
+              <b>{filter === 'trash' && !query ? 'The trash is empty' : query ? `Nothing matches “${query}”` : 'No projects here yet'}</b>
+              {filter === 'shared' && !query && <p>When someone shares a project with you on this server, it shows up here.</p>}
+              {query && <button onClick={() => setQuery('')}>Clear the search</button>}
+            </div>
+          ) : layout === 'grid' ? (
+            <div className="project-grid">
+              {shown.map((p) => (
+                <article key={p.id} className="project-card">
+                  <Thumb p={p} />
+                  <div className="project-info">
+                    <Link to={`/project/${p.id}`} className="project-name" title={p.name}>
+                      {p.name}
+                    </Link>
+                    {open(p)}
+                    <div className="project-meta">
+                      {p.role === 'owner' ? '' : `${p.owner}, `}
+                      {timeAgo(p.updatedAt)}
+                      {meta(p)}
+                    </div>
+                    {p.tags?.length > 0 && (
+                      <div className="project-tags">
+                        {p.tags.map((t) => (
+                          <TagChip key={t} tag={t} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              ))}
             </div>
           ) : (
             <table className="project-table">
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>Owner</th>
+                  <th className="phone-hide">Owner</th>
                   <th>Last edited</th>
                   <th aria-label="Actions" />
                 </tr>
@@ -199,21 +373,19 @@ export function Dashboard({ session }: { session: Session }) {
                 {shown.map((p) => (
                   <tr key={p.id}>
                     <td>
-                      <Link to={`/project/${p.id}`} className="project-name">
-                        {p.name}
-                      </Link>
-                      {p.remote && (
-                        <span className="tag" title={p.remote}>
-                          <Icon name="github" size={12} /> synced
-                        </span>
-                      )}
-                      {p.online > 0 && <span className="tag live">{p.online} online</span>}
+                      <div className="name-cell">
+                        <Link to={`/project/${p.id}`} className="project-name">
+                          {p.name}
+                        </Link>
+                        {meta(p)}
+                        {p.tags?.map((t) => (
+                          <TagChip key={t} tag={t} />
+                        ))}
+                      </div>
                     </td>
-                    <td className="muted">{p.role === 'owner' ? 'You' : p.owner}</td>
+                    <td className="muted phone-hide">{p.role === 'owner' ? 'You' : p.owner}</td>
                     <td className="muted">{timeAgo(p.updatedAt)}</td>
-                    <td className="row-actions">
-                      <ProjectActions p={p} reload={load} />
-                    </td>
+                    <td className="row-actions">{open(p)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -221,6 +393,14 @@ export function Dashboard({ session }: { session: Session }) {
           )}
         </section>
       </main>
+      {(dropping || uploading) && (
+        <div className="drop-cover" role="status">
+          <div>
+            {uploading ? <Spinner size={26} /> : <Icon name="upload" size={34} />}
+            <b>{uploading ? `Importing ${uploading}` : 'Drop the .zip to import it'}</b>
+          </div>
+        </div>
+      )}
       {dialog === 'new' && <NewProjectDialog template="blank" onClose={() => setDialog(null)} />}
       {dialog === 'template' && <TemplateDialog onClose={() => setDialog(null)} />}
       {dialog === 'git' && <ImportGitDialog session={session} onClose={() => setDialog(null)} />}
@@ -228,55 +408,116 @@ export function Dashboard({ session }: { session: Session }) {
   );
 }
 
-function ProjectActions({ p, reload }: { p: ProjectRow; reload: () => void }) {
-  const act = async (fn: () => Promise<unknown>, msg?: string) => {
+/** The top of the first page, or a plain sheet until the project has been opened with this version. */
+function Thumb({ p }: { p: ProjectRow }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <Link to={`/project/${p.id}`} className="project-thumb">
+      <span className="visually-hidden">Open {p.name}</span>
+      {p.thumb && !broken ? (
+        <img src={`/api/projects/${p.id}/thumb?t=${p.thumb}`} alt="" loading="lazy" onError={() => setBroken(true)} />
+      ) : (
+        <span className="sheet" aria-hidden>
+          <i style={{ width: '56%' }} />
+          <i style={{ width: '34%' }} />
+          <i />
+          <i />
+          <i style={{ width: '88%' }} />
+          <i />
+          <i style={{ width: '62%' }} />
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function ProjectMenu({ p, reload, onTags }: { p: ProjectRow; reload: () => void; onTags: () => void }) {
+  const act = async (fn: () => Promise<unknown>, msg?: string, undo?: () => Promise<unknown>) => {
     try {
       await fn();
-      if (msg) toast(msg, 'success');
+      if (msg) toast(msg, 'success', undo ? 7000 : 3500, undo && { label: 'Undo', run: () => void act(undo) });
       reload();
     } catch (e) {
       toastError(e);
     }
   };
-  if (p.trashed)
-    return (
-      <>
-        <button className="icon-btn" title="Restore" onClick={() => act(() => post(`/api/projects/${p.id}/trash`, { trashed: false }), 'Restored')}>
-          <Icon name="restore" />
-        </button>
-        {p.role === 'owner' && (
-          <button
-            className="icon-btn danger"
-            title="Delete forever"
-            onClick={() =>
-              confirm(`Delete "${p.name}" forever? This removes its files and history from this server. A linked GitHub repository is not touched.`) &&
-              act(() => del(`/api/projects/${p.id}`), 'Deleted')
-            }
-          >
-            <Icon name="trash" />
-          </button>
-        )}
-      </>
-    );
+  const trash = (trashed: boolean) => () => post(`/api/projects/${p.id}/trash`, { trashed });
   return (
-    <>
-      <button className="icon-btn" title="Make a copy" onClick={() => act(() => post(`/api/projects/${p.id}/copy`, { name: `${p.name} (copy)` }), 'Copied')}>
-        <Icon name="copy" />
-      </button>
-      <a className="icon-btn" title="Download source as .zip" href={`/api/projects/${p.id}/download.zip`}>
-        <Icon name="download" />
-      </a>
-      <button
-        className="icon-btn"
-        title={p.role === 'owner' ? 'Move to trash' : 'Leave project'}
-        onClick={() =>
-          (p.role === 'owner' || confirm(`Leave "${p.name}"? The owner can invite you again.`)) &&
-          act(() => post(`/api/projects/${p.id}/trash`, { trashed: true }))
-        }
-      >
-        <Icon name="trash" />
-      </button>
-    </>
+    <Menu
+      align="right"
+      trigger={(open, isOpen) => (
+        <button className={`icon-btn ${isOpen ? 'on' : ''}`} onClick={open} aria-label={`Actions for ${p.name}`} aria-haspopup="menu" aria-expanded={isOpen}>
+          <Icon name="more" />
+        </button>
+      )}
+    >
+      {(close) =>
+        p.trashed ? (
+          <>
+            <button onClick={() => (close(), act(trash(false), 'Restored'))}>
+              <Icon name="restore" /> Restore
+            </button>
+            {p.role === 'owner' && (
+              <button
+                className="danger"
+                onClick={async () => {
+                  close();
+                  const ok = await askFirst({
+                    title: `Delete ${p.name} forever?`,
+                    body: 'Its files and history are removed from this server and cannot be brought back. A linked GitHub repository is not touched.',
+                    action: 'Delete forever',
+                    danger: true,
+                  });
+                  if (ok) void act(() => del(`/api/projects/${p.id}`), 'Deleted');
+                }}
+              >
+                <Icon name="trash" /> Delete forever
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <button onClick={() => (close(), onTags())}>
+              <Icon name="tag" /> Tags
+            </button>
+            {p.role !== 'viewer' && p.role !== 'reviewer' && (
+              <button
+                onClick={async () => {
+                  close();
+                  const name = (await askText({ title: 'Rename the project', label: 'Name', value: p.name, action: 'Rename' }))?.trim();
+                  if (name && name !== p.name) void act(() => api('PATCH', `/api/projects/${p.id}`, { name }));
+                }}
+              >
+                <Icon name="edit" /> Rename
+              </button>
+            )}
+            <button onClick={() => (close(), act(() => post(`/api/projects/${p.id}/copy`, { name: `${p.name} (copy)` }), 'Copy made'))}>
+              <Icon name="copy" /> Make a copy
+            </button>
+            <a href={`/api/projects/${p.id}/download.zip`} onClick={close}>
+              <Icon name="download" /> Download source (.zip)
+            </a>
+            <hr />
+            {p.role === 'owner' ? (
+              <button className="danger" onClick={() => (close(), act(trash(true), 'Moved to the trash', trash(false)))}>
+                <Icon name="trash" /> Move to trash
+              </button>
+            ) : (
+              <button
+                className="danger"
+                onClick={async () => {
+                  close();
+                  if (await askFirst({ title: `Leave ${p.name}?`, body: 'The owner can invite you again.', action: 'Leave', danger: true }))
+                    void act(trash(true));
+                }}
+              >
+                <Icon name="logout" /> Leave
+              </button>
+            )}
+          </>
+        )
+      }
+    </Menu>
   );
 }
 
@@ -323,11 +564,16 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
   if (chosen) return <NewProjectDialog template={chosen.id} title={`New project: ${chosen.name}`} onClose={onClose} />;
   return (
     <Modal title="Start from a template" onClose={onClose} wide>
+      {!templates.length && (
+        <div className="center-pad">
+          <Spinner />
+        </div>
+      )}
       <div className="template-grid">
         {templates.map((t) => (
           <button key={t.id} className="template-card" onClick={() => setChosen(t)}>
-            <span className="template-thumb" data-template={t.id}>
-              <Icon name="file" size={28} />
+            <span className="template-thumb">
+              <img src={`/templates/${t.id}.webp`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
             </span>
             <strong>{t.name}</strong>
             <span className="muted">{t.description}</span>

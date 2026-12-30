@@ -16,7 +16,10 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  showTooltip,
+  WidgetType,
   type DecorationSet,
+  type Tooltip,
   type ViewUpdate,
 } from '@codemirror/view';
 import { defaultKeymap, indentWithTab, toggleComment } from '@codemirror/commands';
@@ -41,6 +44,8 @@ export interface EditorPrefs {
 export interface CodeEditorHandle {
   gotoLine(line: number, select?: boolean): void;
   selectRange(from: number, to: number): void;
+  /** Selects part of a line. False while the file is still opening. */
+  selectSpan(line: number, column: number, length: number): boolean;
   /** Returns an anchor for a comment on the current selection, or null when nothing is selected. */
   commentAnchor(): { anchor: string; quote: string } | null;
   resolveAnchor(anchor: string): { from: number; to: number } | null;
@@ -58,6 +63,8 @@ export interface CodeEditorHandle {
   lineRange(first: number, last: number): { from: number; to: number; text: string } | null;
   /** Accepts or rejects suggestions; null means all of them. */
   settle(ids: string[] | null, accept: boolean): void;
+  undo(): void;
+  redo(): void;
 }
 
 interface Props {
@@ -78,6 +85,8 @@ interface Props {
   comments: Comment[];
   onCompile: () => void;
   onComment: () => void;
+  /** Missing when no model is set up. */
+  onAssist?: () => void;
   onCursor: (line: number, column: number) => void;
   onText: (text: string, initial: boolean) => void;
   onGone: (reason: string) => void;
@@ -98,27 +107,27 @@ const highlight = HighlightStyle.define([
 ]);
 
 const baseTheme = EditorView.theme({
-  '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--editor-bg)' },
+  '&': { height: '100%', color: 'var(--ink)', backgroundColor: 'var(--surface)' },
   '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },
   '.cm-content': { caretColor: 'var(--accent)', padding: '12px 0 40vh' },
-  '.cm-gutters': { backgroundColor: 'var(--editor-gutter)', color: 'var(--text-faint)', border: 'none', borderRight: '1px solid var(--border)' },
+  '.cm-gutters': { backgroundColor: 'var(--surface)', color: 'var(--ink-3)', border: 'none' },
   '.cm-activeLine': { backgroundColor: 'var(--editor-active)' },
-  '.cm-activeLineGutter': { backgroundColor: 'var(--editor-active)', color: 'var(--text)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--editor-active)', color: 'var(--ink)' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--editor-selection) !important' },
   '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
-  '.cm-matchingBracket': { backgroundColor: 'var(--editor-match)', outline: '1px solid var(--accent-soft-strong)' },
-  '.cm-tooltip': { backgroundColor: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '8px', boxShadow: 'var(--shadow)' },
-  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--accent)', color: '#fff' },
-  '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--text)', borderColor: 'var(--border)' },
+  '.cm-matchingBracket': { backgroundColor: 'var(--editor-match)', outline: '1px solid var(--accent-line)' },
+  '.cm-tooltip': { backgroundColor: 'var(--surface)', border: 'none', borderRadius: '8px', boxShadow: 'var(--shadow-pop)' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' },
+  '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--line)' },
   '.cm-searchMatch': { backgroundColor: 'var(--search-match)' },
   '.cm-ySelectionInfo': { fontFamily: 'var(--sans)', fontSize: '11px', padding: '1px 4px', opacity: '1', borderRadius: '3px 3px 3px 0' },
   '.cm-suggested': {
-    color: 'color-mix(in srgb, var(--who) 78%, var(--text))',
+    color: 'color-mix(in srgb, var(--who) 78%, var(--ink))',
     backgroundColor: 'color-mix(in srgb, var(--who) 11%, transparent)',
     borderBottom: '2px solid var(--who)',
   },
   '.cm-suggested span': { color: 'inherit' },
-  '.cm-struck': { color: 'color-mix(in srgb, var(--who) 65%, var(--text-muted))', textDecorationColor: 'var(--who)', textDecorationThickness: '1.5px' },
+  '.cm-struck': { color: 'color-mix(in srgb, var(--who) 65%, var(--ink-2))', textDecorationColor: 'var(--who)', textDecorationThickness: '1.5px' },
   '.cm-comment-mark': { backgroundColor: 'var(--comment-bg)', borderBottom: '2px solid var(--comment-line)' },
 });
 
@@ -134,6 +143,79 @@ function inMath(before: string): boolean {
 function firstText(doc: string, from: number): number {
   const m = /\n[ \t]*(?=[^\s\\%])/.exec(doc.slice(from));
   return m ? from + m.index + m[0].length : Math.min(doc.length, from + 1);
+}
+
+/** Says what is wrong at the end of the line that TeX complained about, as well as in the gutter. */
+class ErrorNote extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(o: ErrorNote) {
+    return o.text === this.text;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'cm-inline-error';
+    el.textContent = this.text;
+    el.title = this.text;
+    return el;
+  }
+}
+const setErrors = StateEffect.define<{ line: number; text: string }[]>();
+const errorField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    // An edit on a line may well be the fix, so its note goes; the next compile says if it was not.
+    if (tr.docChanged) {
+      const touched = new Set<number>();
+      tr.changes.iterChangedRanges((_a, _b, from, to) => {
+        for (let l = tr.newDoc.lineAt(from).number; l <= tr.newDoc.lineAt(to).number; l++) touched.add(l);
+      });
+      deco = deco.map(tr.changes).update({ filter: (from) => !touched.has(tr.newDoc.lineAt(from).number) });
+    }
+    for (const e of tr.effects) {
+      if (!e.is(setErrors)) continue;
+      const b = new RangeSetBuilder<Decoration>();
+      for (const { line, text } of [...e.value].sort((x, y) => x.line - y.line)) {
+        const l = tr.state.doc.line(line);
+        b.add(l.from, l.from, Decoration.line({ class: 'cm-line-error' }));
+        b.add(l.to, l.to, Decoration.widget({ widget: new ErrorNote(text), side: 1 }));
+      }
+      deco = b.finish();
+    }
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/** What to do with selected text, right where it was selected. */
+function selectionTools(actions: () => { label: string; run: () => void }[]) {
+  return StateField.define<Tooltip | null>({
+    create: () => null,
+    update(tip, tr) {
+      if (!tr.docChanged && !tr.selection) return tip;
+      const s = tr.state.selection.main;
+      // Only a deliberate selection by a person, not one that a jump or an undo made.
+      if (s.empty || tr.docChanged || !tr.isUserEvent('select') || tr.state.sliceDoc(s.from, s.to).trim().length < 2) return null;
+      return {
+        pos: s.from,
+        above: true,
+        create: () => {
+          const dom = document.createElement('div');
+          dom.className = 'selection-tools';
+          for (const a of actions()) {
+            const b = document.createElement('button');
+            b.textContent = a.label;
+            b.onmousedown = (e) => e.preventDefault();
+            b.onclick = a.run;
+            dom.append(b);
+          }
+          return { dom };
+        },
+      };
+    },
+    provide: (f) => showTooltip.from(f),
+  });
 }
 
 const setComments = StateEffect.define<{ from: number; to: number }[]>();
@@ -200,6 +282,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       view.dispatch({ selection: EditorSelection.range(from, to), effects: EditorView.scrollIntoView(from, { y: 'center' }) });
       view.focus();
     },
+    selectSpan(line, column, length) {
+      const view = viewRef.current;
+      if (!view || line > view.state.doc.lines) return false;
+      const l = view.state.doc.line(line);
+      const from = Math.min(l.from + column, l.to);
+      view.dispatch({ selection: EditorSelection.range(from, Math.min(from + length, l.to)), effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+      view.focus();
+      return true;
+    },
     commentAnchor() {
       const view = viewRef.current;
       const y = yref.current;
@@ -245,6 +336,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         userEvent: 'input',
       });
       view.focus();
+    },
+    undo() {
+      yref.current?.undo?.undo();
+      viewRef.current?.focus();
+    },
+    redo() {
+      yref.current?.undo?.redo();
+      viewRef.current?.focus();
     },
     selection() {
       const s = viewRef.current?.state;
@@ -387,6 +486,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
         baseTheme,
         commentField,
+        errorField,
+        p.readOnly
+          ? []
+          : selectionTools(() => [
+              { label: 'Comment', run: () => propsRef.current.onComment() },
+              ...(propsRef.current.onAssist ? [{ label: 'Rewrite', run: () => propsRef.current.onAssist!() }] : []),
+            ]),
         ViewPlugin.fromClass(
           class {
             update(u: ViewUpdate) {
@@ -477,6 +583,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       });
     }
     view.dispatch(setDiagnostics(view.state, diags));
+    // One note per line: the first error on it is the one that matters.
+    const notes = new Map<number, string>();
+    for (const e of props.entries)
+      if (e.severity === 'error' && e.file === props.path && e.line && e.line <= view.state.doc.lines && !notes.has(e.line)) notes.set(e.line, e.message);
+    view.dispatch({ effects: setErrors.of([...notes].map(([line, text]) => ({ line, text }))) });
   }, [props.entries, props.path, loading]);
 
   // Comment highlights.

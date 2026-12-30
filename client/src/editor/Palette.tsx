@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon, keys } from '../components/ui';
+import { fileIcon } from './FileTree';
+
+export interface Command {
+  id: string;
+  label: string;
+  icon: string;
+  group: string;
+  shortcut?: string;
+  /** Other words people might type for it. */
+  words?: string;
+  run: () => void;
+}
+
+interface Props {
+  commands: Command[];
+  files: string[];
+  /** Headings of the open file. */
+  outline: { title: string; line: number }[];
+  /** Start with commands only. */
+  only?: boolean;
+  onFile: (path: string) => void;
+  onLine: (line: number) => void;
+  onClose: () => void;
+}
+
+interface Hit {
+  key: string;
+  icon: string;
+  label: string;
+  note?: string;
+  shortcut?: string;
+  group: string;
+  score: number;
+  run: () => void;
+}
+
+/** How well `query` fits `text`: whole words first, then letters in order. 0 means no fit. */
+export function fit(query: string, text: string): number {
+  const q = query.toLowerCase().trim();
+  const t = text.toLowerCase();
+  if (!q) return 1;
+  const at = t.indexOf(q);
+  if (at === 0) return 100;
+  if (at > 0) return /[\s/._-]/.test(t[at - 1]) ? 80 : 60;
+  if (q.split(/\s+/).every((w) => t.includes(w))) return 50;
+  let i = 0;
+  let gaps = 0;
+  let last = -1;
+  for (const ch of q.replace(/\s/g, '')) {
+    i = t.indexOf(ch, i);
+    if (i < 0) return 0;
+    if (last >= 0) gaps += i - last - 1;
+    last = i++;
+  }
+  return Math.max(1, 30 - gaps);
+}
+
+export function Palette({ commands, files, outline, only, onFile, onLine, onClose }: Props) {
+  const [query, setQuery] = useState(only ? '>' : '');
+  const [at, setAt] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const before = useRef(document.activeElement as HTMLElement | null);
+
+  const hits = useMemo(() => {
+    const commandsOnly = query.startsWith('>');
+    const line = /^:(\d+)$/.exec(query);
+    if (line)
+      return [{ key: 'line', icon: 'arrowRight', label: `Go to line ${line[1]}`, group: 'Go to', score: 1, run: () => onLine(Number(line[1])) }] as Hit[];
+    const q = commandsOnly ? query.slice(1) : query;
+    const out: Hit[] = commands.map((c) => ({
+      key: c.id,
+      icon: c.icon,
+      label: c.label,
+      shortcut: c.shortcut,
+      group: c.group,
+      score: Math.max(fit(q, c.label), c.words ? fit(q, c.words) * 0.7 : 0),
+      run: c.run,
+    }));
+    if (!commandsOnly) {
+      for (const f of files)
+        out.push({
+          key: `f:${f}`,
+          icon: fileIcon(f),
+          label: f.split('/').pop()!,
+          note: f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : undefined,
+          group: 'Files',
+          score: Math.max(fit(q, f.split('/').pop()!), fit(q, f) * 0.8) * 1.05,
+          run: () => onFile(f),
+        });
+      if (q.trim())
+        for (const o of outline)
+          out.push({
+            key: `h:${o.line}`,
+            icon: 'outline',
+            label: o.title,
+            note: `line ${o.line}`,
+            group: 'Headings',
+            score: fit(q, o.title) * 0.9,
+            run: () => onLine(o.line),
+          });
+    }
+    const good = out.filter((h) => h.score >= (q.trim() ? 8 : 1));
+    if (!q.trim()) return good.sort((a, b) => Number(b.group === 'Files') - Number(a.group === 'Files')).slice(0, 60);
+    // Groups stay together, the one with the best match first.
+    const best = new Map<string, number>();
+    for (const h of good) best.set(h.group, Math.max(best.get(h.group) ?? 0, h.score));
+    return good.sort((a, b) => best.get(b.group)! - best.get(a.group)! || a.group.localeCompare(b.group) || b.score - a.score).slice(0, 60);
+  }, [query, commands, files, outline]);
+
+  useEffect(() => setAt(0), [query]);
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [at]);
+
+  const pick = (h?: Hit) => {
+    if (!h) return;
+    onClose();
+    before.current?.focus?.();
+    h.run();
+  };
+
+  return createPortal(
+    <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Files and commands">
+        <div className="palette-input">
+          <Icon name="search" size={18} />
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Open a file, find a heading or run a command"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-activedescendant={hits[at] ? `p-${at}` : undefined}
+            aria-label="Files and commands"
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') (e.preventDefault(), setAt((i) => Math.min(i + 1, hits.length - 1)));
+              else if (e.key === 'ArrowUp') (e.preventDefault(), setAt((i) => Math.max(i - 1, 0)));
+              else if (e.key === 'Enter') (e.preventDefault(), pick(hits[at]));
+              else if (e.key === 'Tab') e.preventDefault();
+              else if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+                before.current?.focus?.();
+              }
+            }}
+          />
+          <kbd>esc</kbd>
+        </div>
+        <div className="palette-list" id="palette-list" role="listbox" ref={list}>
+          {hits.map((h, i) => (
+            <div key={h.key} role="presentation">
+              {(i === 0 || hits[i - 1].group !== h.group) && <div className="palette-group">{h.group}</div>}
+              <div
+                id={`p-${i}`}
+                role="option"
+                aria-selected={i === at}
+                className="palette-item"
+                onMouseMove={() => i !== at && setAt(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(h)}
+              >
+                <Icon name={h.icon} size={16} />
+                <span className="palette-label">{h.label}</span>
+                {h.note && <span className="palette-note">{h.note}</span>}
+                {h.shortcut && <kbd>{keys(h.shortcut)}</kbd>}
+              </div>
+            </div>
+          ))}
+          {hits.length === 0 && <div className="palette-none">Nothing matches. Type &gt; for commands only, or :120 to go to line 120.</div>}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

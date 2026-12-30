@@ -1,0 +1,168 @@
+import { useState } from 'react';
+import { patch, type ProjectInfo, type TreeEntry } from '../api';
+import { keys, Modal, setTheme, toastError, useTheme, type Theme } from '../components/ui';
+import type { EditorPrefs } from './CodeEditor';
+
+export type SettingsTab = 'project' | 'editor' | 'keys';
+
+interface Props {
+  project: ProjectInfo;
+  tree: TreeEntry[];
+  prefs: EditorPrefs;
+  setPrefs: (p: EditorPrefs) => void;
+  autoCompile: boolean;
+  onAutoCompile: (on: boolean) => void;
+  readOnly: boolean;
+  start?: SettingsTab;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+const SHORTCUTS: [string, [string, string][]][] = [
+  [
+    'Everywhere',
+    [
+      ['Mod+K', 'Open a file or run a command'],
+      ['Mod+Shift+F', 'Search the whole project'],
+      ['Mod+Enter', 'Compile'],
+    ],
+  ],
+  [
+    'In the text',
+    [
+      ['Mod+B', 'Bold'],
+      ['Mod+I', 'Italic'],
+      ['Mod+/', 'Turn lines into LaTeX comments'],
+      ['Mod+F', 'Find and replace in this file'],
+      ['Mod+Shift+C', 'Comment on the selection'],
+      ['Ctrl+Space', 'Show suggestions'],
+      ['Alt+Up', 'Move the line up'],
+    ],
+  ],
+  ['In the PDF', [['Double-click', 'Go to that place in the source']]],
+];
+
+export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, onAutoCompile, readOnly, start = 'project', onClose, onSaved }: Props) {
+  const [tab, setTab] = useState<SettingsTab>(start);
+  const [, , theme] = useTheme();
+  const texFiles = tree.filter((e) => e.type === 'file' && /\.(tex|ltx)$/i.test(e.path)).map((e) => e.path);
+  const save = async (body: Record<string, unknown>) => {
+    try {
+      await patch(`/api/projects/${project.id}`, body);
+      onSaved();
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  return (
+    <Modal title="Settings" onClose={onClose} wide className="settings">
+      <div className="settings-tabs" role="tablist" aria-label="Settings">
+        {(
+          [
+            ['project', 'This project'],
+            ['editor', 'Editor'],
+            ['keys', 'Keyboard'],
+          ] as [SettingsTab, string][]
+        ).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="settings-body">
+        {tab === 'project' && (
+          <>
+            <Setting label="Main document" note="The file that TeX starts from.">
+              <select value={project.mainFile} disabled={readOnly} onChange={(e) => save({ mainFile: e.target.value })} aria-label="Main document">
+                {!texFiles.includes(project.mainFile) && <option value={project.mainFile}>{project.mainFile} (missing)</option>}
+                {texFiles.map((f) => (
+                  <option key={f}>{f}</option>
+                ))}
+              </select>
+            </Setting>
+            <Setting label="Compiler" note="BibTeX and Biber run on their own when the document needs them.">
+              <select value={project.compiler} disabled={readOnly} onChange={(e) => save({ compiler: e.target.value })} aria-label="Compiler">
+                <option value="pdflatex">pdfLaTeX</option>
+                <option value="xelatex">XeLaTeX</option>
+                <option value="lualatex">LuaLaTeX</option>
+              </select>
+            </Setting>
+            <Setting label="Track changes for everyone" note="Every edit becomes a suggestion that an editor accepts or rejects.">
+              <Switch on={project.trackAll} disabled={readOnly} label="Track changes for everyone" onChange={(on) => save({ trackAll: on })} />
+            </Setting>
+          </>
+        )}
+        {tab === 'editor' && (
+          <>
+            <Setting label="Theme">
+              <div className="seg small" role="group" aria-label="Theme">
+                {(
+                  [
+                    ['light', 'Light'],
+                    ['dark', 'Dark'],
+                    ['system', 'Same as system'],
+                  ] as [Theme, string][]
+                ).map(([id, label]) => (
+                  <button key={id} className={theme === id ? 'active' : ''} aria-pressed={theme === id} onClick={() => setTheme(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </Setting>
+            <Setting label="Text size">
+              <select value={prefs.fontSize} onChange={(e) => setPrefs({ ...prefs, fontSize: Number(e.target.value) })} aria-label="Text size">
+                {[12, 13, 14, 15, 16, 18, 20].map((n) => (
+                  <option key={n} value={n}>
+                    {n} px
+                  </option>
+                ))}
+              </select>
+            </Setting>
+            <Setting label="Compile as I type">
+              <Switch on={autoCompile} label="Compile as I type" onChange={onAutoCompile} />
+            </Setting>
+            <Setting label="Wrap long lines">
+              <Switch on={prefs.wrap} label="Wrap long lines" onChange={(wrap) => setPrefs({ ...prefs, wrap })} />
+            </Setting>
+            <Setting label="Vim keys">
+              <Switch on={prefs.vim} label="Vim keys" onChange={(vim) => setPrefs({ ...prefs, vim })} />
+            </Setting>
+            <p className="muted small">These settings stay in this browser.</p>
+          </>
+        )}
+        {tab === 'keys' &&
+          SHORTCUTS.map(([group, list]) => (
+            <section key={group} className="shortcuts">
+              <h3>{group}</h3>
+              {list.map(([combo, what]) => (
+                <div key={combo} className="shortcut">
+                  <span>{what}</span>
+                  <kbd>{keys(combo)}</kbd>
+                </div>
+              ))}
+            </section>
+          ))}
+      </div>
+    </Modal>
+  );
+}
+
+function Setting({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
+  return (
+    <div className="setting">
+      <div>
+        <div className="setting-label">{label}</div>
+        {note && <div className="muted small">{note}</div>}
+      </div>
+      <div className="setting-control">{children}</div>
+    </div>
+  );
+}
+
+export function Switch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button className={`switch ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
+      <span />
+    </button>
+  );
+}

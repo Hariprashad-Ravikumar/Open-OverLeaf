@@ -43,6 +43,7 @@ async function press(sel: string, text: string | RegExp, what = String(text)) {
   click(await until(() => byText(sel, text), what));
   await sleep(20);
 }
+const rail = async (id: string) => click(await until(() => $(`[data-rail="${id}"]`), id));
 const labelInput = (label: RegExp) => {
   const l = $$('label').find((x) => label.test(x.textContent));
   return l?.querySelector('input, textarea, select');
@@ -115,12 +116,11 @@ test('first visit asks to create the admin account, then shows projects', async 
   type(labelInput(/^Password/), 'a good password');
   form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
   await until(() => byText('h1', 'All projects'), 'dashboard');
-  await until(() => /No projects yet/.test($('.empty')?.textContent ?? ''), 'empty project list');
+  await until(() => /Start your first project/.test($('.welcome')?.textContent ?? ''), 'empty project list');
 });
 
 test('a project from a template opens in the editor and compiles by itself', async () => {
-  await press('button', /New project/);
-  await press('.menu button', 'From a template');
+  await press('.starts button', /From a template/);
   const card = await until(() => byText('.template-card', /Research article/), 'template list');
   click(card);
   type(await until(() => labelInput(/Project name/), 'name field'), 'UI test paper');
@@ -147,8 +147,9 @@ test('typing reaches the server and errors show in the logs with a jump link', a
   for (let i = 0; i < 100 && !(await disk()); i++) await sleep(50);
   assert.ok(await disk(), 'edit was written to disk');
   click($('.compile-btn'));
-  await until(() => $('.preview-tabs .count.error'), 'error badge', 30000);
-  await press('.preview-tabs button', /Logs/);
+  await until(() => $('.compile-status.error'), 'error badge', 30000);
+  assert.match((await until(() => $('.error-strip'), 'error strip')).textContent, /Undefined control sequence.*main\.tex, line \d+/s);
+  click($('.compile-status'));
   const entry = await until(() => byText('.log-entry.error', /Undefined control sequence/), 'error entry');
   const jump = entry.querySelector('.log-entry-head button.link');
   assert.match(jump.textContent, /^main\.tex:\d+$/);
@@ -156,6 +157,8 @@ test('typing reaches the server and errors show in the logs with a jump link', a
   await sleep(100);
   const line = view.state.doc.lineAt(view.state.selection.main.head);
   assert.match(line.text, /undefinedmacro/);
+  const note = await until(() => $('.cm-inline-error'), 'the error beside its line');
+  assert.match(note.textContent, /Undefined control sequence/);
   // Fix it again so later steps compile cleanly.
   view.dispatch({ changes: { from: line.from, to: line.to + 1, insert: '' } });
 });
@@ -173,7 +176,7 @@ test('GitHub panel links a repository and pushes', async () => {
   await sleep(1500);
   const remote = path.join(await tempDir('ool-ui-remote-'), 'r.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
-  await press('.editor-header button', /GitHub/);
+  await rail('github');
   await press('.modal button', 'Use an existing repository');
   type(await until(() => labelInput(/^Repository/), 'repo field'), remote);
   await sleep(30);
@@ -190,12 +193,12 @@ test('GitHub panel links a repository and pushes', async () => {
 });
 
 test('history lists saved versions and commits', async () => {
-  await press('.editor-header button', /History/);
+  await press('.topbar button', /History/);
   await until(() => $$('.history-item').length >= 2, 'history items');
   assert.ok(byText('.kind', 'commit'));
   await until(() => $('.diff-line') || $('.diff.muted'), 'diff view');
   w.__oolView = undefined;
-  click(byText('.editor-header button', /History/));
+  click(byText('.topbar button', /History/));
 });
 
 test('comments attach to selected text', async () => {
@@ -203,7 +206,7 @@ test('comments attach to selected text', async () => {
   await until(() => view.state.doc.length > 0, 'doc loaded');
   const from = view.state.doc.toString().indexOf('Gaussian integral');
   view.dispatch({ selection: { anchor: from, head: from + 'Gaussian integral'.length } });
-  await press('.editor-tabbar button', /Comment/);
+  await press('.format-bar button[aria-label="Comment"]', /^$/, 'comment button');
   const box = await until(() => $('.comment-thread.draft textarea'), 'comment box');
   type(box, 'Cite a source for this?');
   await sleep(30);
@@ -212,12 +215,44 @@ test('comments attach to selected text', async () => {
   assert.match($('.comment-thread blockquote').textContent, /Gaussian integral/);
 });
 
+test('the command box opens files, headings and commands from the keyboard', async () => {
+  const key = (el: any, k: string, extra = {}) => el.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }));
+  key(w.document.body, 'k', { ctrlKey: true });
+  const box = await until(() => $('.palette input'), 'command box');
+  type(box, 'refer');
+  await until(() => byText('.palette-item[aria-selected="true"]', /references\.bib/), 'the file as first match');
+  key(box, 'Enter');
+  await until(() => byText('.tab.active', /references\.bib/), 'the file in a tab');
+  assert.equal($$('.tab').length, 2, 'the first file keeps its tab');
+  await until(() => w.__oolView?.state.doc.toString().includes('@'), 'bibliography text');
+  key(w.document.body, 'k', { ctrlKey: true });
+  type(await until(() => $('.palette input'), 'command box again'), '>count');
+  await until(() => byText('.palette-item[aria-selected="true"]', /Count words/), 'command');
+  key($('.palette input'), 'Enter');
+  await until(() => $('.modal .big-num'), 'word count from the command box');
+  click($('.modal header .icon-btn'));
+  click(byText('.tab', /references\.bib/).querySelector('.tab-close'));
+  await until(() => byText('.tab.active', /main\.tex/), 'back to the first tab');
+});
+
+test('searching the project jumps to the match', async () => {
+  await rail('search');
+  type(await until(() => $('.find-form input'), 'search box'), 'knuth1984');
+  const hit = await until(() => $$('.find-hit').find((h: any) => h.closest('section').textContent.startsWith('main.tex')), 'a hit in main.tex');
+  assert.match($('.find-sum').textContent, /results? in 2 files/);
+  click(hit);
+  await until(() => {
+    const s = w.__oolView?.state;
+    return s && s.sliceDoc(s.selection.main.from, s.selection.main.to) === 'knuth1984';
+  }, 'the match selected');
+});
+
 test('share links and word count work', async () => {
-  await press('.editor-header button', /Share/);
+  await press('.topbar button', /Share/);
   await press('.modal button', /Make link/);
   await until(() => $$('.modal input').some((i: any) => /\/join\//.test(i.value)), 'invite link');
   click($('.modal header .icon-btn'));
-  click($('.editor-header .icon-btn[aria-label="Menu"]'));
+  click($('.project-title'));
   await press('.menu button', /Word count/);
   const n = await until(() => $('.modal .big-num'), 'word count');
   assert.ok(Number(n.textContent.replace(/,/g, '')) > 50);
@@ -225,7 +260,7 @@ test('share links and word count work', async () => {
 });
 
 test('chat messages appear for everyone in the project', async () => {
-  await press('.editor-header button', /Chat/);
+  await rail('chat');
   const box = await until(() => $('.chat-input textarea'), 'chat box');
   type(box, 'Compiles fine for me');
   await sleep(20);
@@ -234,8 +269,16 @@ test('chat messages appear for everyone in the project', async () => {
 });
 
 test('the project list shows the project as synced', async () => {
-  click($('.editor-header .brand'));
-  const row = await until(() => byText('.project-table tr', /UI test paper/), 'project row');
-  assert.match(row.textContent, /synced/);
+  click($('.topbar .brand'));
+  const row = await until(() => byText('.project-card', /UI test paper/), 'project row');
+  assert.match(row.textContent, /Synced with GitHub/);
+  click(row.querySelector('.menu-wrap button'));
+  await press('.menu button', 'Tags');
+  type(await until(() => labelInput(/^Tags/), 'tags field'), 'thesis, physics');
+  await sleep(20);
+  await press('.modal button', 'Save');
+  await until(() => $$('.tag-chip').length === 2, 'two tags on the card');
+  await press('.dash-tags button', /physics/);
+  assert.equal($('.dash-top h1').textContent, 'physics');
   assert.deepEqual(errors, []);
 });

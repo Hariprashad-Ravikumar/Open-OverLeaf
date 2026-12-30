@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { post } from '../api';
-import { Logo, toastError } from '../components/ui';
+import { Logo, Spinner, toastError } from '../components/ui';
 import { Link } from '../router';
 import type { Session } from '../main';
 
@@ -27,13 +27,11 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
     <div className="auth-page">
       <form className="auth-card" onSubmit={submit}>
         <div className="auth-brand">
-          <Logo size={40} />
-          <div>
-            <h1>Open-OverLeaf</h1>
-            <p>LaTeX, on your own machine</p>
-          </div>
+          <Logo size={34} />
+          <span>Open-OverLeaf</span>
         </div>
-        {mode === 'setup' && <p className="muted">Welcome. Create the first account. It becomes the admin of this Open-OverLeaf server.</p>}
+        <h1>{mode === 'login' ? 'Sign in' : mode === 'setup' ? 'Set up your server' : 'Create an account'}</h1>
+        {mode === 'setup' && <p className="muted">This first account is the admin. You can add other people later.</p>}
         <label>
           Username
           <input autoComplete="username" value={form.username} onChange={set('username')} required autoFocus />
@@ -41,7 +39,7 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
         {isNew && (
           <>
             <label>
-              Your name <span className="muted">(shown to co-authors and used for git commits)</span>
+              Your name <span className="muted">(co-authors see it, and it goes on git commits)</span>
               <input autoComplete="name" value={form.name} onChange={set('name')} />
             </label>
             <label>
@@ -61,7 +59,8 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
             minLength={isNew ? 8 : undefined}
           />
         </label>
-        <button className="primary big" disabled={busy}>
+        <button className="primary big wide" disabled={busy}>
+          {busy && <Spinner />}
           {mode === 'login' ? 'Sign in' : mode === 'setup' ? 'Create admin account' : 'Create account'}
         </button>
         {mode === 'login' && session.status.allowSignup && (
@@ -69,13 +68,13 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
             New here? <Link to="/signup">Create an account</Link>
           </p>
         )}
-        <p className="muted small center">Open-source LaTeX editor. Not affiliated with or endorsed by Overleaf.</p>
         {mode === 'signup' && (
           <p className="muted center">
             Have an account? <Link to="/login">Sign in</Link>
           </p>
         )}
       </form>
+      <p className="muted small center">An open-source LaTeX editor. Not affiliated with or endorsed by Overleaf.</p>
     </div>
   );
 }
