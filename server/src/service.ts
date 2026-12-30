@@ -16,10 +16,10 @@ import { COPY_NOTE } from '../../shared/linked.js';
 import { tooLarge } from '../../shared/uploads.js';
 import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
-import { finder } from './search.js';
+import { finder, SearchLine } from './search.js';
 import { DocManager } from './collab.js';
 import { GUIDE, guideNotes } from '../../shared/example.js';
-import { listChanges } from '../../shared/tracking.js';
+import { listChanges, type Edit } from '../../shared/tracking.js';
 import { colorFor, EventHub } from './events.js';
 import { Waiting } from './waiting.js';
 import { Facts } from './facts.js';
@@ -664,52 +664,71 @@ export class Workspace {
     return this.tree(projectId).filter((e) => e.text && e.size <= 5_000_000);
   }
 
-  search(projectId: string, body: SearchQuery) {
-    const find = finder(body);
-    const hits: SearchHit[] = [];
-    let total = 0;
-    let files = 0;
-    if (find)
-      for (const { path: file } of this.textFiles(projectId)) {
-        const text = this.docs.readText(projectId, file) ?? '';
-        const found = find(text);
-        if (!found.length) continue;
-        files++;
-        total += found.length;
-        if (hits.length < MAX_HITS) hits.push(...placeHits(file, text, found.slice(0, MAX_HITS - hits.length)));
+  private searches = new SearchLine();
+
+  search(projectId: string, user: UserRow, body: SearchQuery) {
+    return this.searches.run(user.id, async () => {
+      const finds = finder(body);
+      const hits: SearchHit[] = [];
+      let total = 0;
+      let files = 0;
+      try {
+        if (finds)
+          for (const { path: file } of this.textFiles(projectId)) {
+            const text = this.docs.readText(projectId, file) ?? '';
+            const found = await finds.find(text);
+            // Others get a turn between two files.
+            await new Promise((r) => setImmediate(r));
+            if (!found.length) continue;
+            files++;
+            total += found.length;
+            if (hits.length < MAX_HITS) hits.push(...placeHits(file, text, found.slice(0, MAX_HITS - hits.length)));
+          }
+      } finally {
+        finds?.close();
       }
-    return { hits, total, files, cut: total > hits.length };
+      return { hits, total, files, cut: total > hits.length };
+    });
   }
 
   /** Replaces every match. With `suggest`, or for people who may only suggest, each change waits for a decision. */
   async replaceAll(projectId: string, user: UserRow, role: Role, body: SearchQuery & { replacement?: unknown; suggest?: unknown }) {
     if (role === 'viewer') throw new HttpError(403, 'You can only view this project');
+    if (!(await this.search(projectId, user, body)).total) return { replaced: 0, files: 0 };
+    return this.searches.run(user.id, () => this.replaceNow(projectId, user, role, body));
+  }
+
+  private async replaceNow(projectId: string, user: UserRow, role: Role, body: SearchQuery & { replacement?: unknown; suggest?: unknown }) {
     const suggest = role === 'reviewer' || !!this.project(projectId).track_all || !!body.suggest;
     const replacement = String(body.replacement ?? '').slice(0, 10_000);
-    const find = finder(body);
-    if (!find || !this.search(projectId, body).total) return { replaced: 0, files: 0 };
-    await this.takeSnapshot(projectId, 'Before replacing in all files');
-    // Everything is found before anything changes, so a search that takes too long changes nothing.
-    const work = this.textFiles(projectId)
-      .filter((e) => !this.copies(projectId).has(e.path))
-      .map(({ path: file }) => {
-        const text = this.docs.readText(projectId, file) ?? '';
-        return { file, text, edits: find(text, replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! })) };
-      })
-      .filter((w) => w.edits.length);
-    const replaced = work.reduce((n, w) => n + w.edits.length, 0);
-    if (replaced > 20_000) throw new HttpError(400, `That would change ${replaced} places. Search for something longer.`);
-    if (suggest && replaced > 2000) throw new HttpError(400, `That would make ${replaced} suggestions. Search for something longer.`);
-    for (const { file, text, edits } of work) {
-      // Someone may have typed while the files before this one were done.
-      const now = this.docs.readText(projectId, file) ?? '';
-      const fresh = now === text ? edits : find(now, replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! }));
-      this.docs.edit(projectId, file, fresh, user, suggest);
-      // Others get a turn between two files.
-      await new Promise((r) => setImmediate(r));
+    const finds = finder(body)!;
+    const read = (file: string) => this.docs.readText(projectId, file) ?? '';
+    const edits = async (text: string) => (await finds.find(text, replacement)).map((m) => ({ from: m.from, to: m.to, insert: m.insert! }));
+    try {
+      await this.takeSnapshot(projectId, 'Before replacing in all files');
+      // Everything is found before anything changes, so a search that takes too long changes nothing.
+      const work: { file: string; text: string; edits: Edit[] }[] = [];
+      for (const { path: file } of this.textFiles(projectId)) {
+        if (this.copies(projectId).has(file)) continue;
+        const text = read(file);
+        const found = await edits(text);
+        if (found.length) work.push({ file, text, edits: found });
+      }
+      const replaced = work.reduce((n, w) => n + w.edits.length, 0);
+      if (replaced > 20_000) throw new HttpError(400, `That would change ${replaced} places. Search for something longer.`);
+      if (suggest && replaced > 2000) throw new HttpError(400, `That would make ${replaced} suggestions. Search for something longer.`);
+      for (const w of work) {
+        // Someone may have typed while the files before this one were done, or while this one is looked at again.
+        for (let now = read(w.file); now !== w.text; now = read(w.file)) Object.assign(w, { text: now, edits: await edits(now) });
+        if (w.edits.length) this.docs.edit(projectId, w.file, w.edits, user, suggest);
+        // Others get a turn between two files.
+        await new Promise((r) => setImmediate(r));
+      }
+      if (replaced) this.changed(projectId, user.id);
+      return { replaced, files: work.length };
+    } finally {
+      finds.close();
     }
-    if (replaced) this.changed(projectId, user.id);
-    return { replaced, files: work.length };
   }
 
   /** Changes a few places in some files, as this person may: a reviewer's changes wait for a decision. Says whether they do. */

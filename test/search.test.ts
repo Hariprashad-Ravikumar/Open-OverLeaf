@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { placeHits } from '../shared/search.js';
-import { startServer, signedIn, client, waitFor, type Client } from './helpers.js';
+import { startServer, signedIn, client, sleep, waitFor, type Client } from './helpers.js';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
@@ -72,6 +72,26 @@ test('a regular expression that never ends is stopped, and the server lives on',
   const t = Date.now();
   await assert.rejects(search(ada, '(a+)+$', { regex: true }), /400.*too long/i);
   assert.ok(Date.now() - t < 5000);
+  await ada.call('DELETE', `/api/projects/${id}/files?path=slow.txt`);
+});
+
+test('many slow searches of one person hold up nobody else', async () => {
+  await ada.call('PUT', `/api/projects/${id}/upload?path=slow.txt`, Buffer.from('a'.repeat(40) + '!'), true);
+  const slow = Array.from({ length: 4 }, () => search(ada, '(a+)+$', { regex: true }).catch((e) => e.message));
+  const more = Array.from({ length: 12 }, () => search(ada, 'sky').catch((e) => e.message));
+  await sleep(300);
+  for (let i = 0; i < 5; i++) {
+    const t = performance.now();
+    assert.ok((await search(viewer, 'sky')).total > 0);
+    assert.ok((await search(viewer, 's.y', { regex: true })).total > 0);
+    assert.ok(performance.now() - t < 700, `${performance.now() - t} ms`);
+  }
+  for (const m of await Promise.all(slow)) assert.match(m, /400.*too long/i);
+  // What waits behind them is answered in turn, or refused when it is too much.
+  const rest = await Promise.all(more);
+  assert.ok(rest.some((r) => r.total > 0));
+  assert.ok(rest.some((r) => /429.*Wait for your other searches/.test(r)));
+  assert.ok((await search(ada, 'sky')).total > 0);
   await ada.call('DELETE', `/api/projects/${id}/files?path=slow.txt`);
 });
 

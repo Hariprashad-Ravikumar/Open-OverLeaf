@@ -717,7 +717,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.post(
     '/search',
     json,
-    h((req) => (read(req), core.search(pid(req), req.body ?? {}))),
+    h((req) => (read(req), core.search(pid(req), req.user!, req.body ?? {}))),
   );
   P.post(
     '/replace',

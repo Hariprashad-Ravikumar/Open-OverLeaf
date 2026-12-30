@@ -115,9 +115,9 @@ const TOOLS: Record<string, Tool> = {
       regex: { type: 'boolean', description: 'The query is a regular expression', optional: true },
     },
     readOnly: true,
-    run: (core, who, args) => {
+    run: async (core, who, args) => {
       const { project: p } = reading(core, who, args);
-      const r = core.search(p.id, { query: text(args, 'query'), regex: args.regex === true });
+      const r = await core.search(p.id, who.user, { query: text(args, 'query'), regex: args.regex === true });
       return r.hits.length ? `${r.total} in ${r.files} files\n${r.hits.map((h) => `${h.file}:${h.line}: ${h.text.trim()}`).join('\n')}` : 'Nothing found.';
     },
   },
