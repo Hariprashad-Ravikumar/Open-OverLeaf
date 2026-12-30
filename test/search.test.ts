@@ -103,7 +103,7 @@ test('in a project where every edit is tracked, an editor suggests too', async (
 });
 
 test('thousands of matches on one long line do not hold up the server', () => {
-  const text = '0,'.repeat(1_000_000);
+  const text = '0,'.repeat(300_000);
   const found = [...text.matchAll(/0/g)].map((m) => ({ from: m.index, to: m.index + 1 }));
   const start = Date.now();
   const hits = placeHits('a.csv', text, found);

@@ -26,10 +26,12 @@ Then open <http://localhost:3210> and create the first account.
 Or, if you already have Node.js 22.13 or newer and TeX on your computer, start it with one command and no account:
 
 ```bash
-npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.2.1/open-overleaf-0.2.1.tgz --single-user --open
+npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.3.0/open-overleaf-0.3.0.tgz --single-user --open
 ```
 
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** on the projects page.
+
+To try the editor with no server and no LaTeX installed, download `open-overleaf-browser-0.3.0.zip` (about 400 MB) from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest), unzip it, and run `node serve.mjs` or `python3 -m http.server 8080` in that folder. Then open <http://localhost:8080>. See [Without a server](#without-a-server) for what it can and cannot do.
 
 If it breaks on your paper, [open an issue](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/issues/new/choose). If it works for you, a star helps other people find it.
 
@@ -76,8 +78,14 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - Code editor with LaTeX highlighting, folding, search and replace, a document outline, and Vim keys if you want them
 - A visual editor that shows headings, equations, figures and citations while the file stays plain LaTeX. Two people can work on the same file, one in each view.
 - A symbol palette you can search by name
+- Search every file in the project and replace in all of them, with regular expressions if you want. A reviewer's replacements arrive as suggestions.
+- One box for files, headings and commands (Ctrl+K, or ⌘K on a Mac)
+- Several files open in tabs
+- The formula at the cursor is drawn while you type it
+- Paste cells from a spreadsheet and get a LaTeX table. Paste or drop a picture and it is saved in the project with a figure around it.
 - Autocomplete for commands, environments, your `\label`s in `\ref` and file names in `\includegraphics` and `\input`
 - Eight templates: blank, article, RevTeX (APS journals), IEEE, thesis, slides, letter and CV
+- Start from a Word, OpenDocument or Markdown file, and download a paper as Word, Markdown or a web page (needs [Pandoc](https://pandoc.org), which the Docker image has)
 - Browser spell check, word count across `\input` and `\include` files, light and dark themes, and a layout for phones
 
 ![The visual editor shows a paper with its equations, beside the PDF](docs/screenshots/visual.png)
@@ -97,13 +105,18 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - A first compile shows its pages before the references are settled, and later compiles skip reloading the packages
 - Compile only the chapter you are in, with page numbers and references kept from the last full run
 - SyncTeX both ways: double-click the PDF to jump to the source, or send the cursor line to the PDF
-- Errors and warnings with file, line and a plain hint (for example, which package to install)
+- Errors in plain words, on the line itself, above the PDF and in the log. The lines TeX adds when it gives up are left out.
+- Find text in the PDF
+- Before you submit: a check that compiles the paper from scratch, names what arXiv is known to refuse and what a screen reader would miss, and packs the source without comments and unused files
 
-![Compile errors listed with file, line and a plain hint](docs/screenshots/errors.png)
+![The check before you submit, with what is fine and what is worth a look](docs/screenshots/check.png)
+
+![A misspelled command is named on its line and above the PDF](docs/screenshots/errors.png)
 
 **Keeping your work**
 
 - Open-OverLeaf saves a version every few minutes while people edit. Name the ones that matter, compare any version with now, and restore one file or the whole project.
+- Compare two versions as a PDF, with removed text struck and new text underlined (made with latexdiff)
 - If the connection drops, keep typing. Your edits merge when it comes back, as long as the tab stays open.
 - Download the source as a .zip or the PDF, and upload a .zip to start a project
 
@@ -112,11 +125,25 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - Sync with a new or existing GitHub repository, or any git host over HTTPS or SSH. One button commits, merges and pushes.
 - `git clone` a project from Open-OverLeaf and push back to it. People who have the file open see your push merge into their editor.
 - Keep projects in step with a folder that Dropbox, Nextcloud, Syncthing or iCloud syncs
+- Let an AI assistant that speaks MCP read a project, compile it, comment and suggest edits. See [AI assistants](#ai-assistants).
 
 **Optional AI help**
 
 - Point Open-OverLeaf at a model on your own machine (Ollama, for example) or at any service with an OpenAI-style API. It can rewrite a selection, draft a passage, and explain a compile error and fix it.
 - Whatever it writes arrives as a suggestion that you accept or reject. With no model set, these buttons don't appear and nothing is sent anywhere.
+
+## Without a server
+
+The browser edition is a folder of plain files. LaTeX itself runs in the page: pdfTeX, BibTeX and makeindex compiled to WebAssembly, with about 55,000 files of TeX Live 2023 that the page fetches as a paper needs them. Put the folder on any web host, or open it from your own computer as in [Try it](#try-it).
+
+- Projects stay in that browser, on that device. Nothing you write is sent anywhere. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
+- After the first compile it works without a connection.
+- It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all eight templates.
+- It has no co-authors, GitHub sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
+
+I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.
+
+The programs in it have their own licenses, listed in [browser/NOTICE.txt](browser/NOTICE.txt). [browser/engine](browser/engine) has the script that builds them from TeX Live's source.
 
 ## How fast it is
 
@@ -219,9 +246,19 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 
 ## Git access
 
-Open the menu in the top right of a project and choose **Git clone and folder sync**. It shows a `git clone` address. Git asks for a password: use your username and an access token, which you make in the same window or under **Account and GitHub**.
+Open the menu on the project's name and choose **Work in your own tools**. It shows a `git clone` address. Git asks for a password: use your username and an access token, which you make in the same window or under **Account and GitHub**.
 
 A push merges into the live documents, so people who are typing keep their text. Viewers can clone and can't push. Reviewers can't push either, because a push can't arrive as suggestions.
+
+## AI assistants
+
+Open-OverLeaf speaks MCP, the protocol that assistants such as Claude Code and Cursor use to reach other tools. **Work in your own tools** in a project's menu shows the address and makes the access token. For Claude Code, for example:
+
+```bash
+claude mcp add --transport http open-overleaf http://localhost:3210/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+The assistant can list and read files, search, compile and read the errors, run the check before you submit, comment, and suggest edits. It works with your own access to each project, and its edits arrive as suggestions that a person accepts or rejects. The same token also opens your projects over git, so give it only to an assistant you trust. What the assistant reads goes to whoever runs it.
 
 ## Folder sync, and Dropbox
 
@@ -319,10 +356,11 @@ I built this with a lot of help from Claude, and AI-assisted pull requests are f
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 83 tests against real servers, TeX and git
+npm test           # 179 tests against real servers, TeX and git
 node scripts/e2e.mjs   # several people in real browsers (needs Playwright)
 npm run typecheck
 npm run format
+npm run build:browser  # the edition without a server
 ```
 
 `scripts/screenshots.mjs` and `scripts/demo.mjs` make the pictures in this README from a running server.
@@ -332,6 +370,7 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 ## Limitations
 
 - You run it yourself. There is no hosted version.
+- Word files lose page layout and most packages on the way in and out. Pandoc does the conversion, so check the result.
 - Single sign-on, audit logs and managed accounts are not built in.
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.
 - A main document in a subfolder can use files beside it and files named from the top folder, but not `../` paths. Version 0.2.0 and older only find files named from the top folder.
