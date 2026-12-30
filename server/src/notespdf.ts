@@ -103,7 +103,7 @@ const missing = (c: string) => /^\[U\+/.test(plainTex(c));
 
 const fcList = (args: string[]) =>
   new Promise<string>((resolve) => {
-    const child = spawn('fc-list', args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 });
+    const child = spawn('fc-list', args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000, windowsHide: true });
     let out = '';
     child.stdout.on('data', (d: Buffer) => out.length < 2e6 && (out += d.toString('utf8')));
     child.on('error', () => resolve(''));

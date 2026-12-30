@@ -125,8 +125,17 @@ export interface Access {
   write: string[];
 }
 
+/** Whether a program gets a group of its own, so that everything it starts can be ended with it. On Windows that would open a console window. */
+export const GROUPS = process.platform !== 'win32';
+
 /** Ends a program and all that it started. */
 export function endTree(child: ChildProcess, how: NodeJS.Signals = 'SIGKILL') {
+  if (process.platform === 'win32') {
+    // Windows has no groups of processes to signal. This ends the program and everything below it, and does nothing when it is gone.
+    if (child.pid && child.exitCode === null)
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill());
+    return;
+  }
   try {
     if (child.pid) process.kill(-child.pid, how);
   } catch {
@@ -149,7 +158,7 @@ export function spawnTex(cmd: string, args: string[], access: Access, opts: { cw
     ];
   // A runaway document can't fill the disk or the memory.
   if (process.platform !== 'win32') full = ['/bin/sh', '-c', 'ulimit -f 2097152 2>/dev/null; ulimit -v 8388608 2>/dev/null; exec "$@"', 'sh', ...full];
-  const child = spawn(full[0], full.slice(1), { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(full[0], full.slice(1), { cwd: opts.cwd, env: opts.env, detached: GROUPS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const end = () => endTree(child);
   opts.signal?.addEventListener('abort', end, { once: true });
   child.on('close', () => opts.signal?.removeEventListener('abort', end));

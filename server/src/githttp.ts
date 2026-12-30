@@ -102,7 +102,7 @@ export function gitRouter(config: Config, db: DB, core: Workspace, auth: Auth) {
       dir,
     ];
     const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C', OOL_BRANCH: branch, ...(version ? { GIT_PROTOCOL: version } : {}) };
-    const child = spawn('git', args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn('git', args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     child.stderr.resume();
     const end = () => child.kill('SIGTERM');
     // A push that is all here comes to its end by itself.

@@ -85,7 +85,7 @@ export async function detectTex(): Promise<{
 }> {
   const has = (cmd: string, args: string[] = ['--version']) =>
     new Promise<string | null>((resolve) => {
-      const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
       let out = '';
       child.stdout.on('data', (d) => (out += d));
       child.on('error', () => resolve(null));

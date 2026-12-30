@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mixedText } from '../../shared/encoding.js';
 import { KeyedMutex } from './mutex.js';
-import { endTree } from './sandbox.js';
+import { endTree, GROUPS } from './sandbox.js';
 
 export interface GitResult {
   code: number;
@@ -79,7 +79,7 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
   const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...args];
   return new Promise((resolve, reject) => {
     // Git starts helpers for a transfer. In a group of their own, all of them can be ended.
-    const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: !!opts.signal });
+    const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: GROUPS && !!opts.signal, windowsHide: true });
     // Not by force, so that git takes away its lock files.
     const end = () => endTree(child, 'SIGTERM');
     opts.signal?.addEventListener('abort', end, { once: true });

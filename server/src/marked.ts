@@ -8,7 +8,7 @@ import { rmrf, writeFileAtomic } from './fsutil.js';
 import { endTree, spawnTex, texEnv } from './sandbox.js';
 
 let installed: boolean | undefined;
-export const hasLatexdiff = () => (installed ??= spawnSync('latexdiff', ['--version'], { stdio: 'ignore' }).status === 0);
+export const hasLatexdiff = () => (installed ??= spawnSync('latexdiff', ['--version'], { stdio: 'ignore', windowsHide: true }).status === 0);
 
 /** From the most detailed marks to the plainest. A change inside a formula can break a document, so later tries leave more unmarked. */
 const TRIES = [
