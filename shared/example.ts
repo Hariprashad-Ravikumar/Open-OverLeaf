@@ -1,14 +1,14 @@
 import * as Y from 'yjs';
 import { applyTracked } from './tracking.js';
 
-/** Who suggests and remarks in the example paper. It is nobody's account. */
+/** Who suggests and comments in the example paper. It is nobody's account. */
 export const GUIDE = { id: 'open-overleaf', name: 'Open-OverLeaf' };
 
 const SUGGESTION = { from: 'gets cold rather quickly at first', to: 'loses half of its extra warmth in the first 23 minutes' };
 const REMARKS = [
   {
     quote: 'most people like to drink it between 60 and 45',
-    body: 'This is a remark. Whoever reads your paper selects some words and writes what they think, and it stays beside those words. Write an answer, or mark it as done when you have dealt with it.',
+    body: 'This is a comment. Whoever reads your paper selects some words and writes what they think, and it stays beside those words. Write an answer, or press Resolve when you have dealt with it.',
   },
   {
     quote: 'Isaac Newton',
@@ -22,7 +22,7 @@ export interface GuideNote {
   anchor: string;
 }
 
-/** Puts a suggestion into the example paper, and gives the remarks that go beside it. */
+/** Puts a suggestion into the example paper, and gives the comments that go beside it. */
 export function guideNotes(doc: Y.Doc): GuideNote[] {
   const text = doc.getText('content');
   const place = (words: string) => {

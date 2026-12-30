@@ -417,7 +417,8 @@ test('reading: the search, the page number, the panels and the notes keep the fo
 
   // Both notes stand beside the page. A new one takes the focus, and a resolved one passes it on.
   for (const body of ['Reads well.', 'Too short.']) {
-    p.click(p.$$('.pdf-toolbar button').find((b) => /whole paper/.test(b.textContent)));
+    await p.press('.pdf-toolbar button', /^Comment/);
+    await p.press('.menu button', 'Comment on the whole paper');
     await p.type(await p.until(() => p.$('.note-card.new textarea'), 'the field'), body);
     await p.key(focus(p), 'Enter', { ctrlKey: true });
     await p.until(() => focus(p).matches('.note-card') && p.text(focus(p)).includes(body), `"${body}" with the focus`);
@@ -425,13 +426,19 @@ test('reading: the search, the page number, the panels and the notes keep the fo
   assert.equal(p.w.document.getElementById(focus(p).getAttribute('aria-describedby')).textContent, 'on the whole paper');
   for (const left of [1, 0]) {
     const card = focus(p).closest('.note-card');
-    const button = [...card.querySelectorAll('button')].find((b: any) => p.text(b) === 'Resolve') as any;
-    button.focus();
-    p.click(button);
+    const button = (says: string) => [...card.querySelectorAll('button')].find((b: any) => p.text(b) === says) as any;
+    button('Resolve').focus();
+    p.click(button('Resolve'));
+    // An open one stays until it is closed, in case that was a slip.
+    await p.until(() => !card.isConnected || button('Reopen'), 'the way back');
+    if (card.isConnected) {
+      assert.ok(card.contains(focus(p)), 'the focus stays with it');
+      await p.key(focus(p), 'Escape');
+    }
     await p.until(() => p.$$('.page-notes .note-card').length === left, `${left} left`);
-    at(p, left ? p.$('.page-notes .note-card') : scroller);
+    await p.until(() => focus(p) === (left ? p.$('.page-notes .note-card') : scroller), 'the next note, or the pages');
   }
-  assert.match(p.text(p.$('.read-none')), /^No comments yet\./);
+  assert.match(p.text(p.$('.read-none')), /^No open comments\./);
 
   // The way out of the log stands where the page number was, and never closes the page.
   p.click(p.$('[data-mode=write]'));

@@ -148,7 +148,7 @@ const TOOLS: Record<string, Tool> = {
   },
   add_comment: {
     title: 'Comment on a passage',
-    description: 'Attaches a comment to a passage, for people to read and answer in the editor. Good for questions and for remarks that are not an edit.',
+    description: 'Attaches a comment to a passage, for people to read and answer in the editor. Good for questions and for notes that are not an edit.',
     input: {
       project,
       path: file,

@@ -102,12 +102,14 @@ const entry = (e: Partial<HistoryEntry>): HistoryEntry => ({
 });
 
 test('a version says who did what in one line', () => {
-  assert.deepEqual(about(entry({ message: 'Edits by Ada Lovelace, Emmy Noether' })), { who: 'Ada Lovelace, Emmy Noether', what: 'main.tex' });
+  const parts = (e: Parameters<typeof about>[0]) => (({ who, what }) => ({ who, what }))(about(e));
+  assert.deepEqual(parts(entry({ message: 'Edits by Ada Lovelace, Emmy Noether' })), { who: 'Ada Lovelace and Emmy Noether', what: 'main.tex' });
+  assert.equal(about(entry({ message: 'Edits by Ada Lovelace, Emmy Noether' })).says, 'Ada Lovelace and Emmy Noether changed main.tex');
   const files = ['main.tex', 'ch/one.tex', 'refs.bib'].map((path) => ({ status: 'M', path }));
   assert.equal(about(entry({ files: files.slice(0, 2) })).what, 'main.tex and one.tex');
   assert.equal(about(entry({ files })).what, 'main.tex and 2 more files');
-  assert.deepEqual(about(entry({ kind: 'commit', message: 'Shorten the title', files })), { who: 'Ada Lovelace', what: 'Shorten the title' });
-  assert.deepEqual(about(entry({ kind: 'commit', message: 'Edits in Open-OverLeaf by Emmy' })), { who: 'Emmy', what: 'main.tex' });
+  assert.deepEqual(parts(entry({ kind: 'commit', message: 'Shorten the title', files })), { who: 'Ada Lovelace', what: 'Shorten the title' });
+  assert.deepEqual(parts(entry({ kind: 'commit', message: 'Edits in Open-OverLeaf by Emmy' })), { who: 'Emmy', what: 'main.tex' });
 });
 
 test('versions are looked for by name, person and file, and by day', () => {

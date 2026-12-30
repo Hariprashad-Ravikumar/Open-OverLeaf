@@ -140,6 +140,7 @@ test('the server says when a change is on its disk, finds a renamed file by its 
   await ada.call('POST', `/api/projects/${id}/rename`, { from: 'moved.tex', to: 'paper.tex' });
   await assert.rejects(ada.call('GET', `/api/projects/${id}/doc?path=none.tex&doc=../../x`), (e: any) => e.status === 404);
   link.destroy();
+  link.awareness.destroy();
 
   const me = (await bob.call('GET', '/api/me')).user.id;
   await ada.call('PATCH', `/api/projects/${id}/members/${me}`, { role: 'viewer' });

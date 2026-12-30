@@ -15,7 +15,7 @@ export function FirstDesk({ starts, onDrop }: { starts: Start[]; onDrop: (d: Dro
   return (
     <div className="first-desk">
       <div className="first-head">
-        <h1>Put your first paper on the desk</h1>
+        <h1>Start your first project</h1>
         {__BROWSER_EDITION__ && <p>Your projects are kept in this browser, on this device, and nowhere else.</p>}
       </div>
       <section className="first-move" aria-labelledby="first-move">

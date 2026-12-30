@@ -125,7 +125,7 @@ test('first visit asks to create the admin account, then shows projects', async 
   type(labelInput(/Your name/), 'Hari R');
   type(labelInput(/^Password/), 'a good password');
   form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
-  await until(() => byText('h1', 'Put your first paper on the desk'), 'the empty desk');
+  await until(() => byText('h1', 'Start your first project'), 'the empty desk');
   assert.ok($('.first-desk .move-drop input[type=file]'), 'the place to drop projects from Overleaf');
 });
 

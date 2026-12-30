@@ -188,10 +188,11 @@ export function ReadView(p: Props) {
     try {
       const at = making.at;
       const place = at ? { page: at.page, x: at.x, y: at.y, quote: at.quote, before: at.before, after: at.after } : {};
-      const r = await post<{ note?: Note; id?: string; exact?: boolean }>(`${base}/notes`, { ...place, body });
+      const r = await post<{ note?: Note; id?: string; exact?: boolean; part?: boolean }>(`${base}/notes`, { ...place, body });
       keep(kept.comment, null);
       setMaking(null);
-      if (at?.quote && r.exact === false) toast('The comment stands at the paragraph, not at the exact words.');
+      if (at?.quote && r.exact === false)
+        toast(r.part ? 'The comment stands at the first of the two passages.' : 'The comment stands at the paragraph, not at the exact words.');
       p.reload();
       // The new note takes the focus as soon as it is there.
       onActive(r.note?.id ?? r.id ?? null, true);
@@ -251,12 +252,17 @@ export function ReadView(p: Props) {
     }));
     if (making) items.push({ id: 'making', want: down(making.at ?? (making.what === 'comment' ? making.from : making.at)), note: null });
     items.sort((a, b) => a.want - b.want);
-    if (!items.length) return <p className="read-none">No comments yet. {mayComment && 'Select words on the page to leave one.'}</p>;
     return (
       <>
-        <Stack items={items} active={making ? 'making' : active} gap={20} label="Notes on the paper">
-          {({ note }) => (note ? card(note) : makingCard)}
-        </Stack>
+        {items.length ? (
+          <Stack items={items} active={making ? 'making' : active} gap={20} label="Notes on the paper">
+            {({ note }) => (note ? card(note) : makingCard)}
+          </Stack>
+        ) : (
+          <p className="read-none">
+            {done ? 'No open comments.' : 'No comments yet.'} {mayComment && 'Select words on the page to leave one.'}
+          </p>
+        )}
         {done > 0 && (
           <button className="link small show-resolved" aria-expanded={resolved} onClick={() => setResolved(!resolved)}>
             {resolved ? 'Hide resolved' : `Show resolved (${done})`}

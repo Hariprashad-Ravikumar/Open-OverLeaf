@@ -53,7 +53,7 @@ const inPdf = (text) => page.waitForFunction((t) => document.querySelector('.pdf
 
 await step('the page opens with nothing set up', async () => {
   await page.goto(`http://localhost:${port}/editor/`);
-  await page.getByText('Put your first paper on the desk').waitFor();
+  await page.getByText('Start your first project').waitFor();
   await picture('welcome');
 });
 await step('a template becomes a PDF in the browser', async () => {
