@@ -226,6 +226,11 @@ CREATE TABLE IF NOT EXISTS decided (
   PRIMARY KEY (project_id, id)
 );
 CREATE INDEX IF NOT EXISTS decided_user ON decided(project_id, user_id, at);
+CREATE TABLE IF NOT EXISTS device_links (
+  hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  until INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS archived (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

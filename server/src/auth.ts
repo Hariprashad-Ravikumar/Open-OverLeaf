@@ -6,7 +6,10 @@ import { bareName, guestName } from '../../shared/people.js';
 import { hashPassword, newId, verifyPassword } from './security.js';
 
 export const COOKIE = 'ool_session';
+/** Counted from the last visit. A guest has no way to sign in again, so their browser remembers them for longer. */
 const SESSION_DAYS = 30;
+const GUEST_DAYS = 180;
+const lasts = (user: { guest: number }) => (user.guest ? GUEST_DAYS : SESSION_DAYS) * 86400_000;
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -113,6 +116,7 @@ export class Auth {
       .run(username, bareName(guest.name) || username, hashPassword(String(input.password)), guest.id);
     // From here on they are a member like any other, whatever happens to the link.
     this.db.prepare('UPDATE members SET link = NULL WHERE user_id = ?').run(guest.id);
+    this.db.prepare('DELETE FROM device_links WHERE user_id = ?').run(guest.id);
     return this.user(guest.id);
   }
 
@@ -146,8 +150,23 @@ export class Auth {
     if (before) this.db.prepare('DELETE FROM sessions WHERE id = ?').run(before);
     const id = newId(32);
     const now = Date.now();
-    this.db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(id, user.id, now, now + SESSION_DAYS * 86400_000);
-    res.cookie(COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: this.config.secureCookies, maxAge: SESSION_DAYS * 86400_000, path: '/' });
+    this.db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(id, user.id, now, now + lasts(user));
+    this.sendCookie(res, id, user);
+  }
+
+  private sendCookie(res: Response, id: string, user: UserRow) {
+    res.cookie(COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: this.config.secureCookies, maxAge: lasts(user), path: '/' });
+  }
+
+  /** Someone who comes back stays signed in. It is written once in a while, not with every request. */
+  private renew(req: Request, res: Response, user: UserRow) {
+    const id = parseCookies(req.headers.cookie)[COOKIE];
+    if (!id || this.config.singleUser) return;
+    const now = Date.now();
+    const { changes } = this.db
+      .prepare('UPDATE sessions SET expires_at = ? WHERE id = ? AND expires_at BETWEEN ? AND ?')
+      .run(now + lasts(user), id, now, now + lasts(user) - 7 * 86400_000);
+    if (changes) this.sendCookie(res, id, user);
   }
 
   endSession(req: Request, res: Response) {
@@ -174,8 +193,9 @@ export class Auth {
     return u;
   }
 
-  middleware = (req: Request, _res: Response, next: NextFunction) => {
+  middleware = (req: Request, res: Response, next: NextFunction) => {
     req.user = this.userFromCookie(req.headers.cookie);
+    if (req.user && req.path === '/api/me') this.renew(req, res, req.user);
     next();
   };
 }
