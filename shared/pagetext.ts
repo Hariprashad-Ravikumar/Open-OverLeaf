@@ -679,6 +679,8 @@ export interface Wanted {
   near?: number | null;
   /** How far away in the source a few letters may still be the ones. */
   reach?: number;
+  /** Only the very same letters. */
+  same?: boolean;
 }
 export interface Match {
   from: number;
@@ -735,7 +737,7 @@ export function locate(ix: Index, want: Wanted): Match | null {
     if (quote.length >= 12 || near === null || Math.abs(offset(best) - near) <= reach || (seen === 1 && quote.length >= 4))
       return range(best, best + quote.length, 1);
   }
-  if (quote.length < 4) return null;
+  if (quote.length < 4 || want.same) return null;
 
   // Nearly the same: TeX put numbers in, or a letter in the PDF is not what it looks like.
   let [lo, hi] = [0, key.length];

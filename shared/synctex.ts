@@ -109,7 +109,7 @@ export function* reading(text: string, root = '/work'): Generator<void, Sync> {
 /** Finds the headers and footers: at the same height on every page, away from the text, and in a header later lines than below it. */
 function markMargins(pages: Sync['pages']) {
   const ends = [...pages.values()].map((boxes) => {
-    const own = boxes.filter((b) => b.marks.length);
+    const own = boxes.filter((b) => b.marks.length && b.width > 1);
     let [top, bottom] = [Infinity, -Infinity];
     for (const b of own) [top, bottom] = [Math.min(top, b.v), Math.max(bottom, b.v)];
     return { own, top, bottom };
@@ -171,6 +171,9 @@ function nearLine(sync: Sync, file: string, line: number): Box[] {
 
 /** Where a line of a file ended up. */
 export const sourceToPdf = (sync: Sync, file: string, line: number): PdfBox[] => nearLine(sync, file, line).slice(0, 20).map(toPdfBox);
+
+/** The page that a line of a file is on. */
+export const pageOfLine = (sync: Sync, file: string, line: number): number | null => nearLine(sync, file, line)[0]?.page ?? null;
 
 /** The line of text that a box is part of, for a fraction or a letter in a formula. */
 function wholeLine(b: Box): Box {
