@@ -338,6 +338,26 @@ export const US_UK: (readonly [us: string, uk: string, only?: 'uk'])[] = [
   ...forms('pretense', 'pretence', ''),
 ];
 
+/** Both are right on either side of the ocean, and a paper takes one of them. */
+export const EITHER: [string, string][] = [
+  ['toward', 'towards'],
+  ['among', 'amongst'],
+  ['while', 'whilst'],
+  ['acknowledgment', 'acknowledgement'],
+  ['acknowledgments', 'acknowledgements'],
+  ['judgment', 'judgement'],
+  ['focused', 'focussed'],
+  ['focusing', 'focussing'],
+  ['aging', 'ageing'],
+  ['sizable', 'sizeable'],
+  ['usable', 'useable'],
+  ['advisor', 'adviser'],
+  ['learned', 'learnt'],
+  ['formulas', 'formulae'],
+  ['indices', 'indexes'],
+  ['appendices', 'appendixes'],
+];
+
 /** Words in -ise that are written with an s everywhere. */
 export const ALWAYS_ISE =
   /^(adv|exerc|rev|comprom|surpr|prom|prec|otherw|ra|no|po|compr|dev|superv|enterpr|expert|conc|disgu|improv|telev|merchand|franch|likew|parad|prem|treat|r|w|ar|ev|telesc|circumc|exc|inc|dem|desp|repr|appr|chast|clockw|counterclockw|anticlockw|stepw|pairw|piecew|elementw|pointw|componentw|layerw|bra|pra|cru|bru|mort|adverb|v|d|gu|pro|po|poi|noi|voi|choi|mal|val|tortoi|turquoi|\w*w)$/;

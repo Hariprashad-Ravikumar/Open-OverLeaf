@@ -7,6 +7,7 @@ import {
   BASE_ANY,
   CLAIMS,
   COMMON_ADJECTIVES,
+  EITHER,
   EMPTY,
   KNOWN_SHORT,
   OPEN_PAIRS,
@@ -652,6 +653,7 @@ export const inWay = (word: string, way: 'us' | 'uk') => {
 /** Words that Harper calls misspelled only because they are from the other side of the ocean. */
 export const isVariant = (word: string) => FROM_US.has(word.toLowerCase()) || FROM_UK.has(word.toLowerCase());
 
+const PAIR_OF = new Map(EITHER.flatMap((p) => p.map((w) => [w, p] as const)));
 const PAIRS = new Map(OPEN_PAIRS.map((p) => [p.replace('-', ''), p]));
 const REFS: [RegExp, string, Record<string, string>][] = [
   [/\b(Figures?|Figs?\.|figures?|figs?\.)(?=\s(?:Zed|\d))/gu, 'figure', { full: 'Figure', short: 'Fig.', small: 'figure', tiny: 'fig.' }],
@@ -710,6 +712,17 @@ export function scan(src: string, p: Prose): Scan {
     const end = m.index + word.length;
     if (w.length < 4) continue;
     if (!w.includes('-')) {
+      const pair = PAIR_OF.get(w);
+      if (pair) add(`pair ${pair[0]}`, w, m.index, end, { [w === pair[0] ? pair[1] : pair[0]]: likeIt(word, w === pair[0] ? pair[1] : pair[0]) });
+      // "Bayesian" and "bayesian" inside of sentences. Only words made from names: "Green" and "green" are two words.
+      if (
+        /...(?:ian|ean|satz|sätze)$/u.test(w) &&
+        !/\p{Lu}[\p{L}-]*\s$/u.test(text.slice(Math.max(0, m.index - 30), m.index)) &&
+        /[\p{Ll},]\s$/u.test(text.slice(Math.max(0, m.index - 2), m.index)) &&
+        !/^\s(?:\p{Lu}|\d|\()/u.test(text.slice(end, end + 2)) &&
+        (word === w || word === capital(w))
+      )
+        add(`case ${w}`, word === w ? 'small' : 'capital', m.index, end, { small: w, capital: capital(w) });
       const [us, uk] = [FROM_US.get(w), FROM_UK.get(w)];
       if (us && !us.only) add('ocean', 'us', m.index, end, { uk: likeIt(word, us.uk) });
       else if (uk) add('ocean', 'uk', m.index, end, { us: likeIt(word, uk.us) }, !!uk.only);
@@ -735,6 +748,24 @@ export function scan(src: string, p: Prose): Scan {
       const many = /s\.?$/.test(m[0]);
       add(`ref ${key}`, wayOfRef(m[0]), m.index, m.index + m[0].length, Object.fromEntries(Object.entries(ways).map(([k, v]) => [k, many ? several(v) : v])));
     }
+  // "The data is" is as good as "the data are", but not in one paper with it.
+  for (const m of text.matchAll(/(?<![\p{L}-])data\s(is|was|has|shows|suggests|indicates|are|were|have|show|suggest|indicate)(?![\p{L}-])/giu)) {
+    // "Data set and data have been", and "one of the data is", say nothing about it.
+    const verb = m[1].toLowerCase();
+    const one = /^(?:is|was|has|\p{Ll}+s)$/u.test(verb);
+    const from = m.index + m[0].length - m[1].length;
+    add('data', one ? 'one' : 'many', from, m.index + m[0].length, one ? { many: plural(verb) } : { one: single(verb) });
+  }
+  for (const m of text.matchAll(/(?<![\p{L}\p{N}.,-])(\d{1,3}(?:,\d{3})+|\d{5,7})(?![\p{L}\p{N},]|\.\d)/gu)) {
+    const comma = m[1].includes(',');
+    add(
+      'thousands',
+      comma ? 'comma' : 'plain',
+      m.index,
+      m.index + m[1].length,
+      comma ? { plain: m[1].replaceAll(',', '') } : { comma: m[1].replace(/\B(?=(\d{3})+$)/g, ',') },
+    );
+  }
   for (const m of text.matchAll(/(?<=\d ?)(%|\s(?:percent|per cent)(?!\p{L}))/gu))
     add('percent', m[0] === '%' ? 'sign' : 'word', m.index + (m[0] === '%' ? 0 : 1), m.index + m[0].length, { sign: '%', word: ' percent' });
   const told = [
@@ -831,6 +862,7 @@ export function wholePaper(files: [path: string, scan: Scan][], language: Langua
             : `This is ${WAYS[v.way]} spelling, and most of the paper is in ${WAYS[most]} English.`;
         if (key === 'ize') return `Most of the paper writes such words with -${most}, and this one has -${v.way}.`;
         if (key === 'percent') return most === 'sign' ? 'Elsewhere the paper writes % and not the word.' : 'Elsewhere the paper writes out percent.';
+        if (key === 'data') return `Elsewhere the paper writes “data ${now}”. Both are right, and one paper keeps to one of them.`;
         return `Elsewhere the paper writes “${now}”.`;
       };
       mark(file, {

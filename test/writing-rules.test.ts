@@ -219,6 +219,15 @@ test('-ise and -ize side by side, where a word has both', () => {
   assert.deepEqual(paper('We normalize the colour, which is Oxford spelling.'), []);
   assert.deepEqual(paper('We normalize the noise, revise it, and otherwise raise a precise size.'), []);
 });
+test('two right ways to write a thing, in one paper', () => {
+  assert.deepEqual(paper('We move towards it, towards it and toward it.'), ['Hyphen toward > towards']);
+  assert.deepEqual(paper('The data are new, the data are small and the data is here.'), ['Hyphen is > are']);
+  assert.deepEqual(paper('The data is new. The data is small. The data were good.'), ['Hyphen were > was']);
+  assert.deepEqual(paper('We take 10,000 steps, 20,000 steps and 30000 steps.'), ['Hyphen 30000 > 30,000']);
+  assert.deepEqual(paper('We take a bayesian model, a Bayesian fit and one more Bayesian fit.'), ['Hyphen bayesian > Bayesian']);
+  assert.deepEqual(paper('A green line, a green line and the Green function.'), [], 'a name and a colour');
+  assert.deepEqual(paper('In the Standard Model, a model is a model.'), []);
+});
 test('one word written in two ways', () => {
   assert.deepEqual(paper('A nonlinear and a nonlinear and a non-linear one.'), ['Hyphen non-linear > nonlinear']);
   assert.deepEqual(paper('Two non-linear and non-linear and a nonlinear one.'), ['Hyphen nonlinear > non-linear']);
