@@ -107,6 +107,38 @@ export function openPage(base: string, code: string, path = '/', cookie = '', se
 }
 export type Page = ReturnType<typeof openPage>;
 
+/** What pdf.js takes from a browser and jsdom doesn't have. Everything is on screen, and drawing goes nowhere. For a client bundled with `pages`. */
+export function withPages(w: any, width: number) {
+  Object.assign(w, {
+    Uint8Array,
+    ArrayBuffer,
+    structuredClone,
+    Response,
+    Request,
+    Headers,
+    ReadableStream,
+    Path2D: class {},
+    DOMMatrix: class {},
+    ImageData: class {},
+    IntersectionObserver: class {
+      constructor(private fn: any) {}
+      observe(el: any) {
+        this.fn([{ isIntersecting: true, target: el }]);
+      }
+      disconnect() {}
+    },
+  });
+  const answers: Record<string, any> = { measureText: () => ({ width: 10 }), getImageData: () => ({ data: [] }) };
+  const nothing: any = new Proxy(function () {}, {
+    get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : (answers[k as string] ?? nothing)),
+    set: () => true,
+    apply: () => nothing,
+  });
+  w.HTMLCanvasElement.prototype.getContext = () => nothing;
+  w.HTMLCanvasElement.prototype.toBlob = (done: any) => done(null);
+  Object.defineProperty(w.HTMLElement.prototype, 'clientWidth', { get: () => width });
+}
+
 let code: Promise<string> | undefined;
 /** The same for someone who is signed in already. */
 export async function openApp(base: string, cookie: string, at = '/') {

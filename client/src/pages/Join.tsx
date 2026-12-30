@@ -98,7 +98,7 @@ function GuestForm({ token, invitation, session, signIn }: { token: string; invi
           aria-invalid={!!error}
         />
       </label>
-      <button className="primary big wide" disabled={busy || !name.trim()}>
+      <button className="primary big wide" disabled={busy}>
         {busy && <Spinner />} Open the paper
       </button>
       <p className="auth-other">

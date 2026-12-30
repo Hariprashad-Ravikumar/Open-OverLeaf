@@ -97,6 +97,8 @@ export interface User {
   guest?: boolean;
   githubLogin: string | null;
   hasGithubToken: boolean;
+  /** The color others see this person in. */
+  color?: string;
 }
 
 export interface Status {

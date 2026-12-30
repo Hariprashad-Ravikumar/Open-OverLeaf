@@ -33,6 +33,11 @@ export interface CommandHost {
   nextProblem(by: 1 | -1): void;
   nextNote(by: 1 | -1): void;
   focus(what: 'text' | 'both' | null): void;
+  /** Closes the open file. Missing while it is the only one. */
+  closeFile?(): void;
+  moveTab(by: 1 | -1): void;
+  /** Gives the text more room beside the page, or the page. */
+  widen(by: 1 | -1): void;
   toggleColumn(): void;
   togglePage(): void;
   pageHidden: boolean;
@@ -76,7 +81,7 @@ export function commandsFor(h: CommandHost): Command[] {
   c('next-problem', 'alert', 'Go to the next problem', () => h.nextProblem(1), 'error warning', 'F8');
   c('jump', 'arrowRight', 'Show this line on the page', h.forward, 'synctex jump pdf');
   c('find', 'search', 'Search the whole project', () => h.panel('search'), 'find replace', 'Mod+Shift+F');
-  c('review', 'comment', 'All notes', () => h.panel('notes'), 'track changes review suggestions comments remarks');
+  c('review', 'comment', 'All notes', () => h.panel('notes'), 'track changes review suggestions comments remarks notes');
   c('next-note', 'comment', 'Go to the next note', () => h.nextNote(1), 'suggestion comment remark', 'F9');
   c('last-note', 'comment', 'Go to the note before', () => h.nextNote(-1), 'previous suggestion comment remark', 'Shift+F9');
   c('chat', 'chat', 'Show the chat', () => h.panel('chat'), 'message talk');
@@ -105,6 +110,15 @@ export function commandsFor(h: CommandHost): Command[] {
   if (h.mode !== 'read') v('m-read', 'pdf', 'Read', () => h.go('read'), 'pdf only pages', modeShortcut('read', isMac));
   if (h.mode !== 'history') v('m-history', 'history', 'Show the history', () => h.go('history'), 'versions restore diff', modeShortcut('history', isMac));
   if (h.mode !== 'submit' && has('submit')) v('m-submit', 'send', 'Submit', () => h.go('submit'), 'journal arxiv', modeShortcut('submit', isMac));
+  if (h.mode === 'write' && h.closeFile) {
+    v('close-file', 'close', 'Close this file', h.closeFile, 'tab');
+    v('tab-left', 'arrowLeft', 'Move the tab to the left', () => h.moveTab(-1), 'order files');
+    v('tab-right', 'arrowRight', 'Move the tab to the right', () => h.moveTab(1), 'order files');
+  }
+  if (!h.phone && h.mode === 'write' && !h.pageHidden) {
+    v('wider-text', 'split', 'Wider text', () => h.widen(1), 'divider narrower page width');
+    v('wider-page', 'split', 'Wider page', () => h.widen(-1), 'divider narrower text width');
+  }
   if (!h.phone) {
     v('page', 'split', h.pageHidden ? 'Show the page beside the text' : 'Text only', h.togglePage, 'editor pdf split hide layout');
     v('column', 'column', 'Show or hide the contents and files', h.toggleColumn, 'outline sidebar tree', 'Ctrl+\\');

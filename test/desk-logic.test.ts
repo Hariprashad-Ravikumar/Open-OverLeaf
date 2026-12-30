@@ -55,8 +55,8 @@ test('the last compile is said in words', () => {
 test('what waits and who is in it', () => {
   assert.equal(waits(paper()), '');
   assert.equal(waits(paper({ suggestions: 1 })), '1 suggestion waits');
-  assert.equal(waits(paper({ remarks: 2 })), '2 remarks are open');
-  assert.equal(waits(paper({ suggestions: 2, remarks: 1 })), '2 suggestions and 1 remark wait');
+  assert.equal(waits(paper({ remarks: 2 })), '2 comments are open');
+  assert.equal(waits(paper({ suggestions: 2, remarks: 1 })), '2 suggestions and 1 comment wait');
   assert.equal(nameList(['Emmy'], 1), 'Emmy');
   assert.equal(nameList(['Emmy', 'David'], 2), 'Emmy and David');
   assert.equal(nameList(['Emmy', 'David', 'Max'], 3), 'Emmy, David and Max');

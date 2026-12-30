@@ -17,6 +17,8 @@ export function useCompile(projectId: string, file: string | null, online = true
   const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
   const [only, setOnly] = usePersisted(`ool.only.${projectId}`, false);
   const [draft, setDraft] = usePersisted(`ool.draft.${projectId}`, false);
+  /** Goes up when a person asks for a compile, who wants to hear how it went. */
+  const [asked, setAsked] = useState(0);
   const now = useRef({ file, auto, only, draft, stopOnError, online });
   now.current = { file, auto, only, draft, stopOnError, online };
   const busy = useRef(false);
@@ -106,12 +108,16 @@ export function useCompile(projectId: string, file: string | null, online = true
       if (!busy.current && !now.current.only && !now.current.draft) latest().catch(() => {});
     }
   };
+  const byHand = () => {
+    setAsked((n) => n + 1);
+    return compile();
+  };
   const again =
     <T>(ref: 'only' | 'draft' | 'stopOnError', set: (v: T) => void) =>
     (v: T) => {
       set(v);
       now.current = { ...now.current, [ref]: v };
-      void compile();
+      void byHand();
     };
 
   return {
@@ -129,11 +135,12 @@ export function useCompile(projectId: string, file: string | null, online = true
     setOnly: again<boolean>('only', setOnly),
     draft,
     setDraft: again<boolean>('draft', setDraft),
-    compile,
+    asked,
+    compile: byHand,
     stop: () => void post(`/api/projects/${projectId}/compile/stop`).catch(toastError),
     clean: async () => {
       await del(`/api/projects/${projectId}/cache`).catch(toastError);
-      void compile();
+      void byHand();
     },
     edited,
     start,

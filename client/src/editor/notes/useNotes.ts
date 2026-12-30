@@ -26,7 +26,7 @@ interface Answer {
 }
 
 /**
- * Every remark and suggestion of the paper. The server knows where each one stands in the PDF; where it doesn't
+ * Every comment and suggestion of the paper. The server knows where each one stands in the PDF; where it doesn't
  * answer, the threads and the open file's suggestions still show.
  */
 export function useNotes({ projectId, file, comments, changes, members, settleHere, loadComments, version, ready }: Page) {
@@ -67,7 +67,7 @@ export function useNotes({ projectId, file, comments, changes, members, settleHe
     const order = new Map(paper.notes.map((n, i) => [n.id, i]));
     const placed = threads.map((t) => ({ ...known.get(t.id), ...t }));
     const mine = new Set(threads.map((t) => t.id));
-    // A remark that was just written can be in one answer before it is in the other.
+    // A comment that was just written can be in one answer before it is in the other.
     const rest = paper.notes.filter((n) => (n.kind === 'comment' ? !mine.has(n.id) : !settleHere || n.file !== file));
     const own = settleHere && file ? fromChanges(changes, file, members).map((n) => ({ ...known.get(n.id), ...n })) : [];
     return [...placed, ...rest, ...own].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
@@ -80,11 +80,12 @@ export function useNotes({ projectId, file, comments, changes, members, settleHe
     if (settleHere && n.file === file) return settleHere(n.ids!, accept);
     setPaper((p) => p && { ...p, notes: p.notes.filter((x) => x.id !== n.id) });
     settleAway(projectId, n.file!, n.ids!, accept).then(
-      (undo) => {
+      ({ undo, done }) => {
         void reload();
         toast(`${accept ? 'Accepted' : 'Rejected'} ${changeName(n)}`, 'success', 7000, {
           label: 'Undo',
           run: () => (undo(), setTimeout(() => void reload(), 600)),
+          gone: done,
         });
       },
       (e) => (toastError(e), void reload()),

@@ -9,7 +9,7 @@ import { LinkedBar, type Links } from './LinkedFiles';
 import type { NoteMargin } from './notes/margin';
 import { FilePreview } from './shell/FilePreview';
 import { SymbolPalette } from './SymbolPalette';
-import { Tabs } from './Tabs';
+import { TAB_PANEL, Tabs } from './Tabs';
 
 interface Props {
   editorRef: Ref<CodeEditorHandle>;
@@ -48,6 +48,7 @@ interface Props {
   notes: (margin: NoteMargin) => ReactNode;
   activeNote: string | null;
   onPickNote: (id: string | null) => void;
+  noteSays: (id: string) => string | null;
   writing: WritingHost;
   onTable: () => void;
   onReferences: () => void;
@@ -119,7 +120,7 @@ export function WritePane(p: Props) {
           )}
         </FormatBar>
       )}
-      <div className="editor-main">
+      <div className="editor-main" {...(p.tabs.length > 1 && !p.bare && file ? { id: TAB_PANEL, role: 'tabpanel', 'aria-label': file.split('/').pop() } : {})}>
         {file && text ? (
           <CodeEditor
             // Someone whose rights changed starts again from the server's copy.
@@ -142,6 +143,7 @@ export function WritePane(p: Props) {
             notes={p.notes}
             activeNote={p.activeNote}
             onPickNote={p.onPickNote}
+            noteSays={p.noteSays}
             onCompile={p.onCompile}
             onComment={p.onComment}
             onAssist={p.onAssist}

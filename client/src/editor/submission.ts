@@ -77,8 +77,8 @@ export function verdict({ fix, look }: Sorted): { title: string; text: string } 
   if (fix.length) return { title: `${count(fix.length, 'thing')} to fix`, text: ['Fix this before you send the paper.', also].filter(Boolean).join(' ') };
   if (look.length)
     return {
-      title: 'Ready to send, after a look',
-      text: `Nothing here should stop the paper. ${count(look.length, 'thing is', 'things are')} worth a look.`,
+      title: 'Nothing stops this paper',
+      text: `${count(look.length, 'thing is', 'things are')} worth a look.`,
     };
   return { title: 'Ready to send', text: 'Nothing was found that should stop the paper.' };
 }

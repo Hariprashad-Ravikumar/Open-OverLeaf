@@ -192,7 +192,7 @@ test('the paper stands with its contents on one side and its notes on the other'
   await p.until(() => p.$$('.pdf-page').length === 2, 'two pages');
   await p.until(() => p.$$('.page-notes .note-card').length === 2, 'two notes');
   assert.deepEqual(
-    p.$$('.page-notes .note-card').map((n) => n.getAttribute('aria-label').replace('Remark', 'Comment')),
+    p.$$('.page-notes .note-card').map((n) => n.getAttribute('aria-label')),
     ['Suggestion by Emmy Noether', 'Comment by Emmy Noether'],
   );
   assert.ok(p.$('[aria-label="Accept Emmy\'s replacement"]'), 'the owner decides');

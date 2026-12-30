@@ -89,6 +89,13 @@ p > .spinner {
   font-weight: 600;
   opacity: 1;
 }
+.toast .icon-btn {
+  margin: -3px -6px -3px 0;
+  color: inherit;
+}
+.toast .icon-btn .icon {
+  margin: 0;
+}
 .toast button:hover:not(:disabled) {
   background: none;
   text-decoration: underline;
@@ -172,7 +179,7 @@ p > .spinner {
   border-radius: 11px;
   border: none;
   justify-content: flex-start;
-  background: var(--line-strong);
+  background: var(--field-line);
 }
 .switch:hover:not(:disabled) {
   background: var(--ink-3);
@@ -276,6 +283,7 @@ span.member-name {
   flex: 1;
   background: var(--surface-2);
   font-size: 13px;
+  text-overflow: ellipsis;
 }
 .copy-field button {
   min-height: 34px;

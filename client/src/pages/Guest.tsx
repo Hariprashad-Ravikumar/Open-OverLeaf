@@ -139,7 +139,7 @@ function AccountForm({
           <input autoComplete="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
         </label>
         <label>
-          Password <span className="muted">(at least 8 characters)</span>
+          Password, at least 8 characters
           <input
             type="password"
             autoComplete="new-password"
@@ -150,7 +150,7 @@ function AccountForm({
           />
         </label>
       </div>
-      <div className="row end">
+      <div className="row">
         <button className="primary" disabled={busy}>
           {busy && <Spinner />} {action}
         </button>

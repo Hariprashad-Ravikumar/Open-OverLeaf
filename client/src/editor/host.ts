@@ -17,4 +17,6 @@ export interface WritingHost {
   menu(view: EditorView, at: Spot): void;
   /** Hears of every change in the open file. */
   changed(u: ViewUpdate): void;
+  /** The mistakes that are marked in the open file are other ones now. */
+  marked(): void;
 }

@@ -251,6 +251,7 @@ export function ReadView(p: Props) {
     }));
     if (making) items.push({ id: 'making', want: down(making.at ?? (making.what === 'comment' ? making.from : making.at)), note: null });
     items.sort((a, b) => a.want - b.want);
+    if (!items.length) return <p className="read-none">No comments yet. {mayComment && 'Select words on the page to leave one.'}</p>;
     return (
       <>
         <Stack items={items} active={making ? 'making' : active} gap={20} label="Notes on the paper">
@@ -374,7 +375,8 @@ export function ReadView(p: Props) {
         onLaid={(n, l) => (l ? laid.current.set(n, l) : laid.current.delete(n))}
         onPoint={onPoint}
         covered={log}
-        cover={log && <LogPanel projectId={projectId} result={c.result} onJump={p.onOpen} onClearCache={c.clean} onClose={() => c.setLogs(false)} />}
+        onUncover={() => c.setLogs(false)}
+        cover={log && <LogPanel projectId={projectId} result={c.result} onJump={p.onOpen} onClearCache={c.clean} />}
         beside={narrow ? null : { room: column, draw }}
         found={
           mayComment && !making
@@ -398,8 +400,9 @@ export function ReadView(p: Props) {
             <p className="print-hint">To print every page of the paper, use Print in the menu above the pages.</p>
             {/* Whoever writes here sees it happen, unless they come to look. */}
             {outcome && (outcome.since || !mayEdit || resolved) && <OutcomeLine projectId={projectId} outcome={outcome} open={resolved} onOpen={showSettled} />}
-            {hint && mayComment && (
-              <p className="read-hint">
+            {hint && mayComment && open.length > 0 && (
+              // In the middle of the pages, which have the notes beside them.
+              <p className="read-hint" style={{ marginRight: narrow ? 0 : column }}>
                 Select words, or click a figure, to leave a comment.
                 <button className="icon-btn tiny" onClick={() => setHint(false)} aria-label="Hide this hint">
                   <Icon name="close" size={13} />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get, post } from '../api';
 import { Icon, Modal, Spinner, toastError } from '../components/ui';
 import type { Session } from '../main';
@@ -11,7 +11,7 @@ interface Template {
   group: string;
 }
 
-export function NewPaper({ template, onClose, title = 'New paper', onBack }: { template: string; onClose: () => void; title?: string; onBack?: () => void }) {
+export function NewPaper({ template, onClose, title = 'New project', onBack }: { template: string; onClose: () => void; title?: string; onBack?: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const create = async () => {
@@ -44,7 +44,7 @@ export function NewPaper({ template, onClose, title = 'New paper', onBack }: { t
       }
     >
       <label>
-        Name of the paper
+        Name of the project
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="My paper" onKeyDown={(e) => e.key === 'Enter' && create()} />
       </label>
     </Modal>
@@ -58,7 +58,7 @@ export function Templates({ onClose }: { onClose: () => void }) {
   const [chosen, setChosen] = useState<Template | null>(null);
   const load = () => (setError(null), get<Template[]>('/api/templates').then(setTemplates, (e: Error) => setError(e.message)));
   useEffect(() => void load(), []);
-  if (chosen) return <NewPaper template={chosen.id} title={`New paper: ${chosen.name}`} onClose={onClose} onBack={() => setChosen(null)} />;
+  if (chosen) return <NewPaper template={chosen.id} title={`New project: ${chosen.name}`} onClose={onClose} onBack={() => setChosen(null)} />;
   const groups = [...new Set(templates?.map((t) => t.group))];
   return (
     <Modal title="Start from a template" onClose={onClose} wide className="templates">
@@ -107,6 +107,8 @@ export function ImportGit({ session, onClose }: { session: Session; onClose: () 
   const [branch, setBranch] = useState('');
   const [repos, setRepos] = useState<{ fullName: string; private: boolean; updatedAt: string }[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (session.user?.hasGithubToken)
       get('/api/github/repos')
@@ -116,12 +118,14 @@ export function ImportGit({ session, onClose }: { session: Session; onClose: () 
   const go = async () => {
     if (busy || !url.trim()) return;
     setBusy(true);
+    setError('');
     try {
       const { id } = await post<{ id: string }>('/api/projects/import-git', { url, branch: branch || undefined });
       navigate(`/project/${id}`);
     } catch (e) {
-      toastError(e);
+      setError((e as Error).message);
       setBusy(false);
+      field.current?.focus();
     }
   };
   const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && void go();
@@ -138,11 +142,22 @@ export function ImportGit({ session, onClose }: { session: Session; onClose: () 
         </>
       }
     >
-      <p className="muted">The new paper stays linked to the repository, so you can pull your co-authors' changes and push yours.</p>
+      <p className="muted">The new project stays linked to the repository, so you can pull your co-authors' changes and push yours.</p>
       <label>
         Repository
-        <input value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={onEnter} placeholder="owner/repo, or any git URL" />
+        <input
+          ref={field}
+          value={url}
+          onChange={(e) => (setUrl(e.target.value), setError(''))}
+          onKeyDown={onEnter}
+          placeholder="owner/repo, or any git URL"
+          aria-invalid={!!error}
+          aria-describedby="import-error"
+        />
       </label>
+      <p id="import-error" className={error ? 'field-error' : 'visually-hidden'} role="alert">
+        {error}
+      </p>
       <label>
         Branch <span className="muted">(leave empty for the default branch)</span>
         <input value={branch} onChange={(e) => setBranch(e.target.value)} onKeyDown={onEnter} placeholder="main" />

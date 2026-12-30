@@ -46,10 +46,10 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Mod+K', 'Open a file or run a command'],
       ['Mod+Shift+F', 'Search the whole project'],
       ['Mod+Enter', 'Compile'],
-      [isMac ? 'Ctrl+1' : 'Alt+1', 'Write, and 2 to 4 for Read, History and Submit'],
+      [`${isMac ? 'Ctrl' : 'Alt'}+1 to 4`, 'Write, Read, History, Submit'],
       ['Ctrl+\\', 'Show or hide the contents and files'],
       ['Mod+Shift+Enter', 'Focus on the text, Escape to leave'],
-      ['F6', 'Move between the parts of the screen'],
+      ['F6', 'Move between the parts of the screen, in place of the address bar'],
       ['F8', 'Next problem, with Shift the one before'],
       ['F9', 'Next note, with Shift the one before'],
     ],
@@ -67,9 +67,18 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['F12', 'Go to where it is defined'],
       [isMac ? 'Ctrl+-' : 'Alt+Left', 'Go back'],
       ['F2', 'Rename a label or citation key everywhere'],
-      ['Shift+F10', 'Open the menu'],
+      ['Shift+F10', "Open the menu, and once more for the browser's own, which has the spelling"],
       ['Alt+Up', 'Move the line up'],
-      [isMac ? 'Shift+Alt+M' : 'Ctrl+M', 'Let Tab leave the text, or go back to indenting'],
+      ['Escape', 'Then Tab leaves the text'],
+      [isMac ? 'Shift+Alt+M' : 'Ctrl+M', 'Let Tab leave the text for good, or go back to indenting'],
+    ],
+  ],
+  [
+    'In the open files and the file list',
+    [
+      ['Enter', 'Open the file the arrow keys are on'],
+      ['Delete', 'Close the tab, or delete the file in the list'],
+      ['F2', 'Rename a file in the list'],
     ],
   ],
   [
@@ -220,6 +229,9 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
               note="Braces and environments that are not closed, and labels and references that don't exist. A line with % no-check switches it off for one file."
             >
               <Switch on={prefs.check !== false} label="Point out mistakes while I write" onChange={(check) => setPrefs({ ...prefs, check })} />
+            </Setting>
+            <Setting label="Say the notes I come to" note="For screen readers: a comment is read out once when the cursor enters its words.">
+              <Switch on={prefs.sayNotes !== false} label="Say the notes I come to" onChange={(sayNotes) => setPrefs({ ...prefs, sayNotes })} />
             </Setting>
             <Setting label="Vim keys">
               <Switch on={prefs.vim} label="Vim keys" onChange={(vim) => setPrefs({ ...prefs, vim })} />

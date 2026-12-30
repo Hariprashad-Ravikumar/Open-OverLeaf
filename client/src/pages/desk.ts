@@ -31,11 +31,11 @@ export function compileSays(p: DeskPaper): { text: string; bad: boolean } {
   return { text: c.errors ? `The last compile had ${n(c.errors, 'error')}` : 'The last compile made no PDF', bad: true };
 }
 
-/** Suggestions without a decision, and remarks nobody has marked as done. */
+/** Suggestions without a decision, and comments nobody has marked as done. */
 export function waits({ suggestions: s, remarks: r }: Pick<DeskPaper, 'suggestions' | 'remarks'>): string {
-  if (s && r) return `${n(s, 'suggestion')} and ${n(r, 'remark')} wait`;
+  if (s && r) return `${n(s, 'suggestion')} and ${n(r, 'comment')} wait`;
   if (s) return `${n(s, 'suggestion')} ${s === 1 ? 'waits' : 'wait'}`;
-  return r ? `${n(r, 'remark')} ${r === 1 ? 'is' : 'are'} open` : '';
+  return r ? `${n(r, 'comment')} ${r === 1 ? 'is' : 'are'} open` : '';
 }
 
 /** Some names of a list of `all` people. */

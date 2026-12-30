@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DeskPaper } from '../../../shared/desk';
 import { api, get, post } from '../api';
-import { Icon, isMac, Menu, Spinner, toast, toastError } from '../components/ui';
+import { Icon, isMac, keys, Menu, Spinner, toast, toastError } from '../components/ui';
 import { WaitingList } from '../components/WaitingList';
+import { useKeptFocus } from '../components/focus';
 import { usePersisted } from '../editor/hooks';
 import type { Session } from '../main';
 import { chosen, filesOf, isMany, type Dropped } from '../move/drop';
@@ -26,7 +27,7 @@ const FILTERS: [Filter, string][] = [
   ['trash', 'Trash'],
 ];
 const ELSEWHERE: [Filter, string][] = [
-  ['all', 'all papers'],
+  ['all', 'all projects'],
   ['archived', 'the archive'],
   ['trash', 'the trash'],
 ];
@@ -81,10 +82,13 @@ export function Dashboard({ session }: { session: Session }) {
   const zipInput = useRef<HTMLInputElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLElement>(null);
+  const titles = () => [...(list.current?.querySelectorAll<HTMLElement>('.project-name') ?? [])];
+  const heading = useRef<HTMLHeadingElement>(null);
   const pandoc = !!session.status.tex.pandoc;
+  useKeptFocus(list, () => titles()[0] ?? heading.current, '.project-card, .project-row', '.project-name');
 
   useEffect(() => {
-    document.title = 'Papers · Open-OverLeaf';
+    document.title = 'Projects · Open-OverLeaf';
   }, []);
   useArrivals(load);
   useEffect(() => {
@@ -120,7 +124,7 @@ export function Dashboard({ session }: { session: Session }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const titles = () => [...(list.current?.querySelectorAll<HTMLElement>('.project-name') ?? [])];
+
   const show = (f: Filter, t: string | null = null) => (setFilter(f), setTag(t), setSelection(NONE));
 
   const uploadZip = async (file: File) => {
@@ -137,7 +141,7 @@ export function Dashboard({ session }: { session: Session }) {
       const { id, count } = await api<{ id: string | null; count?: number }>('POST', `/api/projects/${url}`, file, { raw: true });
       if (id) return navigate(`/project/${id}`);
       setUploading(null);
-      toast(`Brought back ${count} paper${count === 1 ? '' : 's'}`, 'success');
+      toast(`Brought back ${count} project${count === 1 ? '' : 's'}`, 'success');
       void load();
     } catch (e) {
       toastError(e);
@@ -161,24 +165,19 @@ export function Dashboard({ session }: { session: Session }) {
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
   const starts: Start[] = [
-    { icon: 'book', name: 'Start with an example', note: 'Two pages that show how suggestions and remarks work', run: () => void example() },
+    { icon: 'file', name: 'Empty project', note: 'One file with nothing in it yet', run: () => setDialog('new') },
     { icon: 'grid', name: 'Start from a template', note: 'Articles, theses, slides, a poster, homework and more', run: () => setDialog('template') },
     {
       icon: 'upload',
       name: pandoc ? 'Upload a .zip or Word file' : 'Upload a .zip',
-      note: 'One paper with its files',
+      note: 'One project with its files',
       run: () => zipInput.current?.click(),
     },
     ...(__BROWSER_EDITION__ ? [] : [{ icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') }]),
-    { icon: 'file', name: 'Empty paper', note: 'One file with nothing in it yet', run: () => setDialog('new') },
+    { icon: 'book', name: 'Start with an example', note: 'Two pages that show how suggestions and comments work', run: () => void example() },
   ];
-  // Someone who comes back wants an empty paper more often than the example.
-  const menu: Start[] = [
-    starts.at(-1)!,
-    ...starts.slice(1, -1),
-    { icon: 'files', name: 'Move from Overleaf', note: '', run: () => setMoveIn({ start: null }) },
-    starts[0],
-  ];
+  // The same order as on the first page, which has a place of its own for moving.
+  const menu: Start[] = [starts[0], { icon: 'files', name: 'Move from Overleaf', note: '', run: () => setMoveIn({ start: null }) }, ...starts.slice(1)];
 
   const word = (key: string, label: string, count: number | undefined, on: boolean, run: () => void) => (
     <button key={key} className={on ? 'active' : ''} aria-current={on ? 'page' : undefined} onClick={run}>
@@ -213,8 +212,8 @@ export function Dashboard({ session }: { session: Session }) {
               <input
                 ref={searchBox}
                 type="search"
-                placeholder="Search papers, people and tags"
-                aria-label="Search papers"
+                placeholder="Search projects, people and tags"
+                aria-label="Search projects"
                 aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
                 value={query}
                 onChange={(e) => (setQuery(e.target.value), setSelection(NONE))}
@@ -224,14 +223,15 @@ export function Dashboard({ session }: { session: Session }) {
                   else if (e.key === 'Enter' && query.trim() && shown.length) navigate(`/project/${shown[0].id}`);
                 }}
               />
-              {!query && <kbd aria-hidden>{isMac ? '⌘K' : 'Ctrl K'}</kbd>}
+              {!query && <kbd aria-hidden>{keys('Mod+K')}</kbd>}
             </div>
           )}
         </div>
         <Menu
           align="right"
           trigger={(openMenu, isOpen) => (
-            <button className={`new-btn ${papers?.length === 0 ? '' : 'primary'}`} onClick={openMenu} aria-haspopup="menu" aria-expanded={isOpen}>
+            // One thing in ink: going on with the last project, when there is one.
+            <button className={`new-btn ${papers?.length === 0 || last ? '' : 'primary'}`} onClick={openMenu} aria-haspopup="menu" aria-expanded={isOpen}>
               <Icon name="plus" /> New
             </button>
           )}
@@ -270,7 +270,7 @@ export function Dashboard({ session }: { session: Session }) {
           <div className="banner error inline" role="alert">
             <Icon name="alert" />
             <span>
-              {papers ? 'Could not refresh the list.' : 'Could not load your papers.'} {error}
+              {papers ? 'Could not refresh the list.' : 'Could not load your projects.'} {error}
             </span>
             <button className="small" onClick={() => void load()}>
               Try again
@@ -286,7 +286,9 @@ export function Dashboard({ session }: { session: Session }) {
           </>
         ) : (
           <>
-            <h1 className="visually-hidden">Papers</h1>
+            <h1 className="visually-hidden" tabIndex={-1} ref={heading}>
+              Projects
+            </h1>
             {!query && (last || !__BROWSER_EDITION__) && (
               <div className="band">
                 {last && <LastPaper p={last} />}
@@ -296,7 +298,7 @@ export function Dashboard({ session }: { session: Session }) {
             <section
               className="papers"
               ref={list}
-              aria-label={tagNow ? `Papers with the tag ${tagNow}` : 'All papers'}
+              aria-label={tagNow ? `Projects with the tag ${tagNow}` : 'All projects'}
               onKeyDown={(e) => {
                 const at = titles().indexOf(document.activeElement as HTMLElement);
                 if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && at >= 0) {
@@ -321,7 +323,7 @@ export function Dashboard({ session }: { session: Session }) {
                 />
               ) : (
                 <div className="desk-bar">
-                  <nav className="dash-filters" aria-label="Papers">
+                  <nav className="dash-filters" aria-label="Projects">
                     {FILTERS.filter(([k]) => !__BROWSER_EDITION__ || (k !== 'mine' && k !== 'shared')).map(([k, label]) =>
                       word(k, label, papers.filter((p) => inFilter(p, k)).length, filter === k && !tagNow, () => show(k)),
                     )}
@@ -331,13 +333,16 @@ export function Dashboard({ session }: { session: Session }) {
                       </span>
                     )}
                   </nav>
-                  <select className="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
-                    {SORTS.map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
+                  {/* The list sorts from its headings. */}
+                  {layout === 'grid' && (
+                    <select className="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
+                      {SORTS.map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <div className="seg small" role="group" aria-label="Layout">
                     {(
                       [
@@ -416,11 +421,11 @@ export function Dashboard({ session }: { session: Session }) {
 
 function Nothing({ filter }: { filter: Filter }) {
   const [title, text] = {
-    all: ['No papers in your main list', 'They are all in the archive or the trash. New starts another one.'],
-    mine: ['None of these papers is yours', 'New starts one of your own.'],
-    shared: ['Nobody has shared a paper with you yet', 'When someone on this server does, it shows up here.'],
-    archived: ['The archive is empty', 'Archive a paper from its menu to take it out of your main list. Nobody else notices.'],
-    trash: ['The trash is empty', 'Papers you move to the trash stay here until you delete them.'],
+    all: ['No projects in your main list', 'They are all in the archive or the trash. New starts another one.'],
+    mine: ['None of these projects is yours', 'New starts one of your own.'],
+    shared: ['Nobody has shared a project with you yet', 'When someone on this server does, it shows up here.'],
+    archived: ['The archive is empty', 'Archive a project from its menu to take it out of your main list. Nobody else notices.'],
+    trash: ['The trash is empty', 'Projects you move to the trash stay here until you delete them.'],
   }[filter];
   return (
     <div className="empty">
@@ -432,7 +437,7 @@ function Nothing({ filter }: { filter: Filter }) {
 
 function Loading() {
   return (
-    <div role="status" aria-label="Loading your papers">
+    <div role="status" aria-label="Loading your projects">
       <div className="band">
         <div className="last-paper">
           <span className="first-page skeleton" />

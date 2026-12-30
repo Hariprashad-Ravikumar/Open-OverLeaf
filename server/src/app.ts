@@ -186,7 +186,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.get(
     '/api/me',
     requireUser,
-    h((req) => ({ user: publicUser(req.user!) })),
+    h((req) => ({ user: { ...publicUser(req.user!), color: colorFor(req.user!.id) } })),
   );
 
   app.patch(

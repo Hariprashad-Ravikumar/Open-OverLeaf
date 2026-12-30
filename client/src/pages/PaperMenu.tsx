@@ -76,7 +76,7 @@ export function PaperMenu({ p, reload }: { p: DeskPaper; reload: () => void }) {
               onClick={() => (
                 close(),
                 p.archived
-                  ? go(() => archive(p, false), 'Back in your papers')
+                  ? go(() => archive(p, false), 'Back in your projects')
                   : go(
                       () => archive(p, true),
                       'Archived for you',
@@ -90,7 +90,7 @@ export function PaperMenu({ p, reload }: { p: DeskPaper; reload: () => void }) {
               <button
                 onClick={async () => {
                   close();
-                  const name = (await askText({ title: 'Rename the paper', label: 'Name', value: p.name, action: 'Rename' }))?.trim();
+                  const name = (await askText({ title: 'Rename the project', label: 'Name', value: p.name, action: 'Rename' }))?.trim();
                   if (name && name !== p.name) go(() => api('PATCH', `/api/projects/${p.id}`, { name }));
                 }}
               >

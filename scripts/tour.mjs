@@ -221,7 +221,7 @@ try {
     await saved;
   }
 
-  // Someone suggests two edits and leaves a remark.
+  // Someone suggests two edits and leaves a comment.
   await emmy.open(id);
   await emmy.select('only when it swings a little');
   await emmy.keyboard.type('only for small swings');
@@ -231,7 +231,7 @@ try {
   await emmy.click('.format-bar button[aria-label="Comment"]');
   await emmy.fill('.note-card.new textarea', 'Which clock makers? A reference would help here.');
   await emmy.shot('10-new-remark');
-  await emmy.click('.note-card.new button:has-text("Add remark")');
+  await emmy.click('.note-card.new button:has-text("Add comment")');
   await emmy.api('POST', `/api/projects/${id}/chat`, { body: 'I suggested two small edits in the introduction.' });
   await emmy.shot('10-reviewer');
 
@@ -419,7 +419,7 @@ try {
   await p.waitForSelector('.log-entry.error', { timeout: 60_000 });
   await p.shot('42-no-pdf');
   await p.go('/project/nothere');
-  await p.waitForSelector('.empty');
+  await p.waitForSelector('.auth-card h1');
   await p.shot('43-missing-project');
 
   await p.go('/');
@@ -434,9 +434,9 @@ try {
   await p.check('input[aria-label="Select Pendulum paper"]');
   await p.shot('52-projects-selected');
   await p.click('.pick-bar button:has-text("Clear")');
-  await p.fill('input[aria-label="Search papers"]', 'zzz');
+  await p.fill('input[aria-label="Search projects"]', 'zzz');
   await p.shot('53-projects-none');
-  await p.fill('input[aria-label="Search papers"]', '');
+  await p.fill('input[aria-label="Search projects"]', '');
   await p.click('button[aria-label="Pages"]');
   await p.click('.dash-filters button:has-text("Archived")');
   await p.shot('53-projects-archive-empty');
@@ -552,6 +552,17 @@ try {
   await p.shot('87-phone-menu');
   await p.click('.menu button:has-text("Share")');
   await p.shot('88-phone-share');
+
+  // A window of 1280 by 720 at a zoom of 400%: the text gets what there is.
+  p = await person('ada', { width: 320, height: 180 });
+  await p.open(id);
+  await p.shot('89-low-text');
+  await p.click('.phone-bar [data-rail=focus]');
+  await p.shot('89-low-focus');
+  await p.click('.leave-focus');
+  await p.click('.phone-bar [data-rail=read]');
+  await p.waitForSelector('.pdf-page canvas');
+  await p.shot('89-low-read');
 
   const out = await person('nobody');
   await out.go('/login');

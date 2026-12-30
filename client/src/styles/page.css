@@ -155,7 +155,8 @@ span.read-by {
 }
 .page-mark.delete,
 .page-mark.delete:hover:not(:disabled) {
-  background: rgba(176, 42, 32, 0.08);
+  /* The words beside it stay, so only the bar is red. */
+  background: none;
   box-shadow: inset -2px 0 0 #b02a20;
 }
 .page-mark.beside {

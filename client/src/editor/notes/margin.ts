@@ -88,6 +88,7 @@ export class NoteMargin {
   constructor(readonly view: EditorView) {
     this.dom.className = 'cm-notes';
     this.dom.dataset.region = 'notes';
+    this.dom.setAttribute('aria-label', 'Notes');
     this.dom.hidden = true;
     view.scrollDOM.append(this.dom);
   }
@@ -107,8 +108,11 @@ export class NoteMargin {
     const box = view.scrollDOM.getBoundingClientRect();
     const gutters = view.scrollDOM.querySelector<HTMLElement>('.cm-gutters')?.offsetWidth ?? 0;
     const inner = view.scrollDOM.clientWidth;
+    // The visual editor has room around the text.
+    const css = getComputedStyle(view.contentDOM);
+    const pad = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0);
     // Nothing has a width before the first layout.
-    const room = inner ? inner - gutters - KEEP * view.defaultCharacterWidth - 16 : WIDE[1];
+    const room = inner ? inner - gutters - pad - KEEP * view.defaultCharacterWidth - 16 : WIDE[1];
     const zero = box.top - view.scrollDOM.scrollTop;
     const wants = anchors.map(({ id, from }) => {
       const seen = from >= view.viewport.from && from <= view.viewport.to ? view.coordsAtPos(from, 1) : null;
@@ -131,8 +135,6 @@ export class NoteMargin {
     this.dom.className = `cm-notes ${next.layout}`;
     this.dom.style.width = `${next.width}px`;
     this.watchers.forEach((fn) => fn());
-    // Another width breaks the lines anew, and the numbers beside them have to follow.
-    if (was.layout !== next.layout || was.width !== next.width) requestAnimationFrame(() => this.view.dom.isConnected && this.view.requestMeasure());
   }
 }
 
@@ -140,14 +142,18 @@ interface Options {
   onReady: (m: NoteMargin | null) => void;
   /** Someone put the cursor into the words of a note, or out of them. */
   onPick: (id: string | null) => void;
+  /** What a screen reader says when the cursor comes into the words of a note. Null for nothing. */
+  says: (id: string) => string | null;
 }
 
-export function noteMargin({ onReady, onPick }: Options): Extension {
+export function noteMargin({ onReady, onPick, says }: Options): Extension {
   return [
     noteField,
     ViewPlugin.fromClass(
       class {
         margin: NoteMargin;
+        /** The note that the cursor is in, which is said once. */
+        inside: string | null = null;
         constructor(view: EditorView) {
           this.margin = new NoteMargin(view);
           onReady(this.margin);
@@ -155,7 +161,14 @@ export function noteMargin({ onReady, onPick }: Options): Extension {
         update(u: ViewUpdate) {
           if (u.docChanged || u.geometryChanged || u.viewportChanged || u.startState.field(noteField) !== u.state.field(noteField)) this.margin.measure();
           const { main } = u.state.selection;
-          if (main.empty && u.transactions.some((t) => t.isUserEvent('select.pointer'))) onPick(noteAt(u.state.field(noteField).anchors, main.head));
+          if (!u.selectionSet) return;
+          const at = noteAt(u.state.field(noteField).anchors, main.head);
+          if (main.empty && u.transactions.some((t) => t.isUserEvent('select.pointer'))) onPick(at);
+          else if (at && at !== this.inside && u.transactions.some((t) => t.isUserEvent('select'))) {
+            const text = says(at);
+            if (text) queueMicrotask(() => u.view.dispatch({ effects: EditorView.announce.of(text) }));
+          }
+          this.inside = at;
         }
         destroy() {
           onReady(null);

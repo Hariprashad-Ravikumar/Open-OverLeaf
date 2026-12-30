@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { timeAgo, type Member } from '../../api';
 import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../../components/Mentions';
 import { askFirst, Icon } from '../../components/ui';
 import { EditMessage } from './EditMessage';
 import { useKept } from './kept';
-import { changeName, clip, noteLabel, type Note } from './model';
+import { changeName, clip, noteAbout, noteLabel, start, type Note } from './model';
 
 /** What this person may do with notes, and how it is done. */
 export interface NoteTools {
@@ -34,7 +34,7 @@ export function ChangeText({ note, short }: { note: Note; short?: boolean }) {
       {note.deleted && (
         <del>
           <span className="visually-hidden">Take out: </span>
-          {clip(note.deleted, short && note.inserted ? 14 : undefined)}
+          {short && note.inserted ? start(clip(note.deleted), 16) : clip(note.deleted)}
         </del>
       )}{' '}
       {note.inserted && (
@@ -50,9 +50,11 @@ export function ChangeText({ note, short }: { note: Note; short?: boolean }) {
 /** The start of a note, for those that are not open. */
 export function NoteLine({ note, onOpen }: { note: Note; onOpen: () => void }) {
   return (
-    <button className={`note-line ${note.kind}`} aria-label={`${noteLabel(note)}. Open it`} aria-expanded={false} data-note={note.id} onClick={onOpen}>
+    <button className={`note-line ${note.kind}`} aria-expanded={false} data-note={note.id} onClick={onOpen}>
       <span>
+        <span className="visually-hidden">{note.kind === 'suggestion' ? 'Suggestion' : 'Comment'} by </span>
         <b>{first(note.user.name)}</b> {note.kind === 'suggestion' ? <ChangeText note={note} short /> : clip(note.body ?? '', 90)}
+        {noteAbout(note) && <span className="visually-hidden">, {noteAbout(note)}</span>}
       </span>
     </button>
   );
@@ -65,10 +67,11 @@ interface Props {
   active: boolean;
   /** Says where the note is, for lists. */
   place?: string;
-  /** Shows the words the remark is about, for places where they are not beside it. */
+  /** Shows the words the comment is about, for places where they are not beside it. */
   quoted?: boolean;
+  /** Makes it the open one, where it stands. */
   onOpen?: () => void;
-  /** Goes to the words. */
+  /** Goes to the words, for lists. Only the place and a click on the card do that: an answer is written where the card is. */
   onShow?: () => void;
   /** Escape, or the button that closes it. */
   onClose?: () => void;
@@ -76,9 +79,11 @@ interface Props {
   focus?: number;
 }
 
-/** A remark with its answers, or a suggestion with what can be done about it. */
+/** A comment with its answers, or a suggestion with what can be done about it. */
 export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, onClose, focus }: Props) {
   const card = useRef<HTMLElement>(null);
+  /** What the note is about, which others see from where it stands. */
+  const about = useId();
   const [answering, setAnswering] = useState(false);
   const [text, setText] = useKept(`reply.${note.id}`, NO_DRAFT, noWords);
   /** The message that its author is correcting. */
@@ -93,13 +98,17 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
   useEffect(() => {
     if (!active) setAnswering(false);
   }, [active]);
+  /** The field goes, and the focus goes back to the card and not to the top of the page. */
+  const stopAnswering = () => {
+    setAnswering(false);
+    card.current?.focus({ preventScroll: true });
+  };
 
   const send = async () => {
     const body = messageOf(text, members);
     if (!body || !(await tools.reply(note, body))) return;
     setText(NO_DRAFT);
-    setAnswering(false);
-    card.current?.focus({ preventScroll: true });
+    stopAnswering();
   };
   const drop = async (id: string) => {
     if (id !== note.id || !note.replies?.length || (await askFirst({ title: 'Delete the whole thread?', action: 'Delete', danger: true }))) tools.remove(id);
@@ -152,15 +161,16 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
       ref={card}
       className={`note-card ${note.kind} ${active ? 'active' : ''} ${note.resolved ? 'resolved' : ''}`}
       aria-label={noteLabel(note)}
+      aria-describedby={about}
       data-note={note.id}
       tabIndex={-1}
-      onClick={(e) => !active && !(e.target as HTMLElement).closest('button') && onOpen?.()}
+      onClick={(e) => !active && !(e.target as HTMLElement).closest('button, a, .note-answer') && (onShow ?? onOpen)?.()}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented || !onClose) return;
+        if (e.key !== 'Escape' || e.defaultPrevented || !(answering || onClose)) return;
         e.preventDefault();
         e.stopPropagation();
-        if (answering) setAnswering(false);
-        else onClose();
+        if (answering) stopAnswering();
+        else onClose!();
       }}
     >
       {place && (
@@ -174,14 +184,22 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             <b>{note.user.name}</b> <span className="muted small">{timeAgo(note.at)}</span>
             {fresh}
           </div>
-          <ChangeText note={note} />
+          <div id={about}>
+            <ChangeText note={note} />
+          </div>
         </>
       ) : (
         <>
           {note.moved && note.quote ? (
-            <p className="note-moved">The text here has changed. This was about: “{clip(note.quote)}”</p>
+            <p id={about} className="note-moved">
+              The text here has changed. This was about: “{clip(note.quote)}”
+            </p>
+          ) : quoted && note.quote ? (
+            <blockquote id={about}>{note.quote}</blockquote>
           ) : (
-            quoted && note.quote && <blockquote>{note.quote}</blockquote>
+            <span id={about} className="visually-hidden">
+              {noteAbout(note)}
+            </span>
           )}
           {message({ ...note, body: note.body })}
           {note.replies?.map(message)}
@@ -226,7 +244,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             <button className="small" disabled={!text.text.trim()} onClick={() => void send()}>
               Send
             </button>
-            <button className="small ghost" onClick={() => (setText(NO_DRAFT), setAnswering(false))}>
+            <button className="small ghost" onClick={() => (setText(NO_DRAFT), stopAnswering())}>
               Cancel
             </button>
           </>
@@ -238,7 +256,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             {tools.canResolve && (
               <button
                 className="small ghost"
-                aria-label={`${note.resolved ? 'Reopen' : 'Resolve'} ${first(note.user.name)}'s remark`}
+                aria-label={`${note.resolved ? 'Reopen' : 'Resolve'} ${first(note.user.name)}'s comment`}
                 onClick={() => tools.resolve(note, !note.resolved)}
               >
                 {note.resolved ? 'Reopen' : 'Resolve'}
@@ -251,7 +269,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
   );
 }
 
-/** A remark that is being written, beside its words. */
+/** A comment that is being written, beside its words. */
 export function NewNote({
   quote,
   kept,
@@ -276,7 +294,7 @@ export function NewNote({
   return (
     <section
       className="note-card comment active new"
-      aria-label="New remark"
+      aria-label="New comment"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
         e.preventDefault();
@@ -293,14 +311,14 @@ export function NewNote({
         onChange={setText}
         people={tools.members}
         meId={tools.meId}
-        label="Your remark"
-        placeholder={tools.members.length > 1 ? 'Write a remark, @ to mention' : 'Write a remark'}
+        label="Your comment"
+        placeholder={tools.members.length > 1 ? 'Write a comment, @ to mention' : 'Write a comment'}
         sendOn="mod-enter"
         onSend={send}
       />
       <div className="note-actions">
         <button className="small" disabled={busy || !text.text.trim()} onClick={send}>
-          Add remark
+          Add comment
         </button>
         <button className="small ghost" onClick={() => (setText(NO_DRAFT), onCancel())}>
           Cancel

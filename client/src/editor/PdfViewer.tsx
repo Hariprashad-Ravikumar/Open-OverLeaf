@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Icon, Menu, keys } from '../components/ui';
+import { askText, Icon, Menu, keys } from '../components/ui';
 import type { NoteBox } from './notes/model';
 import { findAll, newLine } from './page/find';
 import { PAGE_TOP, pageTops, scaleFor, type Zoom } from './page/geometry';
@@ -38,6 +38,8 @@ interface Props {
   /** Goes over the pages: a message, or the whole log when `covered`. */
   cover?: ReactNode;
   covered?: boolean;
+  /** Puts away what covers the pages. */
+  onUncover?: () => void;
   /** A new PDF is being made. */
   busy?: boolean;
   /** Pages that fit the width don't grow wider than this. */
@@ -190,6 +192,11 @@ export function PdfViewer(p: Props) {
     setFinding(true);
     setTimeout(() => (findInput.current?.focus(), findInput.current?.select()), 0);
   };
+  /** What had the focus goes with the search, and reading goes on at the page. */
+  const closeFind = () => {
+    setFinding(false);
+    scroller.current?.focus({ preventScroll: true });
+  };
   const zoomBy = (f: number) => setZoom(Math.min(5, Math.max(0.25, Math.round(scale * f * 100) / 100)));
 
   return (
@@ -203,6 +210,11 @@ export function PdfViewer(p: Props) {
       }}
     >
       <div className="pdf-toolbar" role="toolbar" aria-label="Pages">
+        {covered && doc && p.onUncover && (
+          <button className="ghost small" onClick={() => (p.onUncover!(), scroller.current?.focus({ preventScroll: true }))}>
+            <Icon name="arrowLeft" size={14} /> Pages
+          </button>
+        )}
         {doc && !covered && (
           <>
             <div className="pdf-pages">
@@ -265,6 +277,34 @@ export function PdfViewer(p: Props) {
             >
               {(close) => (
                 <>
+                  {/* What the bar has no room for. The widths are those in shell.css. */}
+                  {box.width < 440 && (
+                    <button onClick={() => (close(), openFind())}>
+                      <Icon name="search" /> Find in the PDF
+                    </button>
+                  )}
+                  {box.width < 390 && (
+                    <button
+                      onClick={async () => {
+                        close();
+                        const n = Number(await askText({ title: 'Go to a page', label: `Page, 1 to ${sizes.length}`, value: String(current), action: 'Go' }));
+                        if (n >= 1 && n <= sizes.length) goTo(Math.round(n));
+                      }}
+                    >
+                      <Icon name="arrowRight" /> Go to a page
+                    </button>
+                  )}
+                  {box.width < 520 && (
+                    <>
+                      <button onClick={() => (close(), zoomBy(1.15))}>
+                        <Icon name="zoomIn" /> Zoom in
+                      </button>
+                      <button onClick={() => (close(), zoomBy(1 / 1.15))}>
+                        <Icon name="zoomOut" /> Zoom out
+                      </button>
+                      <hr />
+                    </>
+                  )}
                   {p.more?.(close, pdf!)}
                   {dark && (
                     <button
@@ -312,7 +352,7 @@ export function PdfViewer(p: Props) {
                 if (e.key === 'Enter') step(e.shiftKey ? -1 : 1);
                 if (e.key !== 'Escape') return;
                 e.stopPropagation();
-                setFinding(false);
+                closeFind();
               }}
             />
             <span className="muted small" role="status">
@@ -325,7 +365,7 @@ export function PdfViewer(p: Props) {
             <button className="icon-btn" onClick={() => step(1)} disabled={!hits.length} aria-label="Next match">
               <Icon name="arrowDown" size={14} />
             </button>
-            <button className="icon-btn" onClick={() => setFinding(false)} aria-label="Close search">
+            <button className="icon-btn" onClick={closeFind} aria-label="Close search">
               <Icon name="close" size={14} />
             </button>
           </div>
@@ -398,20 +438,26 @@ export function PdfViewer(p: Props) {
 /** The page number, which can be typed over. */
 function PageBox({ current, count, onGo }: { current: number; count: number; onGo: (n: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
   const go = () => {
     const n = Number(typed);
     if (typed && n >= 1 && n <= count) onGo(Math.round(n));
     setTyped(null);
   };
+  // The field keeps the focus after Enter, with the number ready to type over.
+  useEffect(() => {
+    if (typed === null && document.activeElement === field.current) field.current?.select();
+  }, [typed]);
   return (
     <input
+      ref={field}
       aria-label="Page"
       inputMode="numeric"
       value={typed ?? current}
       onFocus={(e) => e.target.select()}
       onChange={(e) => setTyped(e.target.value)}
       onBlur={go}
-      onKeyDown={(e) => e.key === 'Enter' && (go(), (e.target as HTMLInputElement).blur())}
+      onKeyDown={(e) => e.key === 'Enter' && go()}
     />
   );
 }

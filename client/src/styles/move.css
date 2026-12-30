@@ -52,7 +52,7 @@
   border-color: var(--accent);
   background: var(--accent-soft);
 }
-.move-note {
+.modal-body .move-note {
   margin: 14px 0 0;
 }
 .move-sum p {

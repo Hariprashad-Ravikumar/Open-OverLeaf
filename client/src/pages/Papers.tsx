@@ -51,7 +51,7 @@ function Flags({ p }: { p: DeskPaper }) {
       )}
       {open > 0 && (
         <span className="paper-flag" title={waits(p)}>
-          {open} {open === 1 ? 'waits' : 'wait'}
+          {open} {open === 1 ? 'note' : 'notes'}
         </span>
       )}
       {p.remote && (

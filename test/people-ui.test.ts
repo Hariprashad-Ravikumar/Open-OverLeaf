@@ -185,7 +185,7 @@ test('a mention in a comment leads to its thread', async () => {
   owner.click(line);
   const thread = await owner.until(() => owner.$('.cm-notes .note-card.active'), 'the remark beside the text');
   assert.equal(thread.dataset.note, threadId);
-  assert.equal(thread.getAttribute('aria-label'), 'Remark by Emmy (guest)');
+  assert.equal(thread.getAttribute('aria-label'), 'Comment by Emmy (guest)');
   assert.doesNotMatch(owner.w.location.search, /thread/);
   owner.click(thread.querySelector('[aria-label="Reply to Emmy (guest)"]'));
   const reply = await owner.until(() => owner.$('.note-answer textarea'), 'room for an answer');

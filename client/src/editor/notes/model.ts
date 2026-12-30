@@ -25,11 +25,11 @@ export interface NoteBox {
   height: number;
 }
 
-/** A remark or a suggestion, the same wherever it shows: beside the source, beside the page and in the list. */
+/** A comment or a suggestion, the same wherever it shows: beside the source, beside the page and in the list. */
 export interface Note {
   id: string;
   kind: 'comment' | 'suggestion';
-  /** Null for a remark on the whole paper. */
+  /** Null for a comment on the whole paper. */
   file: string | null;
   line?: number | null;
   user: NoteUser;
@@ -94,7 +94,17 @@ export const fromChanges = (changes: Change[], file: string, members: Member[]):
 const first = (name: string) => name.trim().split(/\s+/)[0] || 'someone';
 
 /** "Suggestion by Emmy": what a screen reader says for the whole note. */
-export const noteLabel = (n: Note) => `${n.kind === 'suggestion' ? 'Suggestion' : 'Remark'} by ${n.user.name}`;
+export const noteLabel = (n: Note) => `${n.kind === 'suggestion' ? 'Suggestion' : 'Comment'} by ${n.user.name}`;
+
+/** What a comment is about, for those who don't see where it stands. */
+export const noteAbout = (n: Note) => (n.kind === 'suggestion' ? '' : n.file === null ? 'on the whole paper' : n.quote ? `on "${clip(n.quote, 80)}"` : '');
+
+/** The whole note in one sentence, for a mark without words and for a cursor that comes into it. */
+export function noteSays(n: Note): string {
+  const parts =
+    n.kind === 'suggestion' ? [n.deleted && `take out "${clip(n.deleted, 80)}"`, n.inserted && `put in "${clip(n.inserted, 80)}"`] : [clip(n.body ?? '')];
+  return [`${noteLabel(n)}: ${parts.filter(Boolean).join(', ')}`, noteAbout(n)].filter(Boolean).join(', ');
+}
 
 /** "Emmy's deletion": what a button acts on. */
 export function changeName(n: Note): string {
@@ -107,6 +117,9 @@ export function clip(s: string, max = 180): string {
   const one = s.replace(/\s*\n\s*/g, ' ↵ ');
   return one.length > max ? `${one.slice(0, Math.ceil(max * 0.66))} … ${one.slice(-Math.floor(max * 0.22))}` : one;
 }
+
+/** The first words of a passage. */
+export const start = (s: string, max: number) => (s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, '')}…` : s);
 
 export interface NoteFilter {
   kind: 'all' | 'comment' | 'suggestion';

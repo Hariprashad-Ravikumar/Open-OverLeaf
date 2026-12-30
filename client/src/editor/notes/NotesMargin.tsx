@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import { Icon } from '../../components/ui';
 import type { NoteMargin } from './margin';
-import { noteLabel, type Note } from './model';
+import { noteLabel, noteSays, type Note } from './model';
 import { NewNote, NoteCard, NoteLine, type NoteTools } from './NoteCard';
 import { Stack } from './Placed';
 import { groups } from './stack';
 
 /** Room for the link above the notes. */
-const HEAD = 24;
+const HEAD = 36;
 
 interface Item {
   id: string;
@@ -101,8 +101,8 @@ export function NotesMargin({
               <button
                 className={`note-mark ${note?.kind ?? 'comment'} ${now ? 'on' : ''}`}
                 aria-expanded={now}
-                aria-label={g.length > 1 ? `${g.length} notes here` : note ? noteLabel(note) : 'New remark'}
-                title={g.length > 1 ? `${g.length} notes` : note ? noteLabel(note) : 'New remark'}
+                aria-label={g.length > 1 ? `${g.length} notes here` : note ? noteSays(note) : 'New comment'}
+                title={g.length > 1 ? `${g.length} notes` : note ? noteLabel(note) : 'New comment'}
                 onClick={() => onActive(now && g.length === 1 ? null : next(), true)}
               >
                 {g.length > 1 ? g.length : <Icon name={note?.kind === 'suggestion' ? 'edit' : 'comment'} size={14} />}

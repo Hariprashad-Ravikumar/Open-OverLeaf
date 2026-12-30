@@ -52,6 +52,7 @@ export function LeftColumn({ contents, files, tools }: Props) {
           <Divider
             flat
             label="Height of the contents"
+            value={{ now: share * 100, min: 15, max: 85, text: `${Math.round(share * 100)} percent` }}
             onDrag={(e) => {
               const r = box.current!.getBoundingClientRect();
               dragger((_x, y) => setShare(clamp((y - r.top) / r.height)))(e);

@@ -38,7 +38,7 @@ test('the empty desk says what to do first, and the example opens with one press
   await page.until(() => page.$('.first-desk'), 'the empty desk');
   assert.ok(!page.$('.papers'));
   const starts = page.$$('.starts button b').map(page.text);
-  assert.match(starts.join(), /^Start with an example,Start from a template,Upload a \.zip[^,]*,Import from GitHub,Empty paper$/);
+  assert.match(starts.join(), /^Empty project,Start from a template,Upload a \.zip[^,]*,Import from GitHub,Start with an example$/);
   await page.press('.starts button', /Start with an example/);
   await page.until(() => page.w.__oolView?.state.doc.toString().includes('cup of tea'), 'the example in the editor');
   page.close();
@@ -60,7 +60,7 @@ test('the paper that was last open is on top, with what is known about it', asyn
   assert.equal(page.text(top.querySelector('h2')), 'Thesis');
   assert.deepEqual(
     [...top.querySelectorAll('.last-facts li')].map((li) => page.text(li)),
-    ['4 of 4,000 words, 1 page', 'With Emmy Noether', 'Compiles without errors, 1 remark is open'],
+    ['4 of 4,000 words, 1 page', 'With Emmy Noether', 'Compiles without errors, 1 comment is open'],
   );
   assert.deepEqual(
     [...top.querySelectorAll('.last-go a')].map((a: any) => [page.text(a), a.getAttribute('href')]),
@@ -102,14 +102,15 @@ test('the list has the numbers, is kept, and sorts from its headings', async () 
   const row = await page.until(() => page.byText('.project-row', /Thesis/), 'the row');
   assert.equal(page.text(row.querySelector('.col-words')), '4');
   assert.equal(page.text(row.querySelector('.col-owner')), 'You');
-  assert.match(page.text(row.querySelector('.col-title')), /1 waits/);
+  assert.match(page.text(row.querySelector('.col-title')), /1 note/);
   await page.press('.paper-rows th button', 'Words');
   assert.equal(names()[0], 'Thesis');
   assert.equal(page.w.localStorage.getItem('ool.layout'), '"list"');
 });
 
 test('several papers are tagged, archived and moved to the trash together', async () => {
-  page.choose(page.$('.sort'), 'name');
+  assert.ok(!page.$('.sort'), 'the list sorts from its headings');
+  await page.press('.paper-rows th button', 'Title');
   await page.sleep(30);
   page.click(box('Slides'));
   await page.until(() => page.text(page.$('.pick-bar b')) === '1 selected', 'the bar for the selection');
@@ -136,7 +137,7 @@ test('several papers are tagged, archived and moved to the trash together', asyn
   page.click(box('Slides'));
   await page.press('.pick-bar button', 'Move to trash');
   const ask = await page.until(() => page.$('.modal'), 'the question');
-  assert.match(page.text(ask), /Move 1 paper to the trash and leave 1\?/);
+  assert.match(page.text(ask), /Move 1 project to the trash and leave 1\?/);
   await page.press('.modal button', 'Move and leave');
   await page.until(() => names().length === 2, 'both gone');
   await page.press('.dash-filters button', /^Trash/);

@@ -29,7 +29,7 @@ export function AppHeader({ session, children }: { session: Session; children?: 
             aria-haspopup="menu"
             aria-expanded={isOpen}
           >
-            <Avatar name={user.name} color="var(--accent)" size={26} />
+            <Avatar name={user.name} color={user.color ?? '#4f46e5'} size={26} />
             <Icon name="chevronDown" size={13} />
           </button>
         )}

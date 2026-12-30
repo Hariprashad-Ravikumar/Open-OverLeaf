@@ -75,11 +75,18 @@
   appearance: none;
   outline: none;
 }
+/* The app's own cross in place of the browser's. */
 .desk-search input::-webkit-search-cancel-button {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--ink-3);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+    center / contain;
   cursor: pointer;
 }
 .desk-search kbd {
-  font: 12px var(--sans);
+  font: 12px var(--mono);
   border: none;
   background: none;
   padding: 0;
@@ -146,7 +153,13 @@ span.first-page.skeleton {
   width: 100%;
   max-width: 1360px;
   margin: 0 auto;
-  padding: 8px 32px 64px;
+  padding: 24px 32px 64px;
+}
+/* The header ends where the papers under it end. */
+@media (min-width: 861px) {
+  .page.desk .app-header {
+    padding-inline: max(32px, calc((100% - 1296px) / 2));
+  }
 }
 .band {
   display: grid;
@@ -241,6 +254,9 @@ span.first-page.skeleton {
   font-weight: 600;
   margin-right: 8px;
 }
+.pick-bar > button:last-child {
+  margin-right: -9px;
+}
 .dash-filters {
   flex: 1;
   min-width: 0;
@@ -272,13 +288,13 @@ span.first-page.skeleton {
   border-radius: 0;
   background: none;
   color: var(--ink-2);
+  font-weight: 500;
 }
 .dash-filters button:hover:not(:disabled) {
   color: var(--ink);
 }
 .dash-filters button.active {
   color: var(--ink);
-  font-weight: 600;
   box-shadow: inset 0 -2px var(--brand);
 }
 .dash-filters button:focus-visible {
@@ -372,7 +388,7 @@ span.first-page.skeleton {
   color: var(--ink-2);
 }
 .here-now .avatar + .avatar {
-  margin-left: -5px;
+  margin-left: -2px;
 }
 .here-now .avatar {
   box-shadow: 0 0 0 2px var(--surface);
@@ -628,12 +644,12 @@ span.first-page.skeleton {
 .modal.templates {
   max-width: 940px;
 }
-.templates h3 {
-  margin: 36px 0 12px;
+.modal.templates h3 {
+  margin: 4px 0 12px;
   font: 700 17px/1.3 var(--serif);
 }
-.templates section:first-child h3 {
-  margin-top: 4px;
+.modal.templates section + section h3 {
+  margin: 32px 0 12px;
 }
 .template-grid {
   display: grid;

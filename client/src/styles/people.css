@@ -14,7 +14,8 @@
   border-radius: 2px;
 }
 .waiting header button {
-  margin-left: auto;
+  /* Its words end where the line under it ends. */
+  margin: 0 -9px 0 auto;
 }
 .waiting ul {
   list-style: none;
