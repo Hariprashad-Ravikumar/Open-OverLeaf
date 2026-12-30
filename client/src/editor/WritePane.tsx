@@ -132,6 +132,7 @@ export function WritePane(p: Props) {
             tracking={p.tracking}
             onChanges={p.onChanges}
             prefs={p.prefs}
+            spelling={project.spelling ?? project.language}
             visual={visual && tex}
             files={() => p.tree.map((e) => e.path)}
             symbols={{ get: p.symbols }}

@@ -12,6 +12,7 @@ import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from
 import { detectSettings } from '../../shared/moving.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { zipGuard } from '../../shared/zip.js';
+import { readSpelling } from '../../shared/spelling.js';
 import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
@@ -473,7 +474,7 @@ export class Workspace {
     await G.initRepo(dir);
     for (const e of walk(this.dir(projectId)))
       if (e.type === 'file') writeFileAtomic(path.join(dir, e.path), fs.readFileSync(path.join(this.dir(projectId), e.path)));
-    this.db.prepare('UPDATE projects SET compiler = ? WHERE id = ?').run(src.compiler, copy.id);
+    this.db.prepare('UPDATE projects SET compiler = ?, spelling = ? WHERE id = ?').run(src.compiler, src.spelling, copy.id);
     // Keeps suggestions as suggestions. Without this the copy would read as if all were accepted.
     for (const d of this.docs.loadedDocs(projectId)) d.persist();
     const live = path.join(this.stateDir(projectId), 'ydocs');
@@ -501,7 +502,7 @@ export class Workspace {
 
   updateSettings(
     projectId: string,
-    patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean; wordGoal?: unknown },
+    patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean; wordGoal?: unknown; spelling?: unknown },
   ) {
     const goal = patch.wordGoal === undefined ? undefined : readGoal(patch.wordGoal);
     if (patch.name !== undefined) {
@@ -516,6 +517,11 @@ export class Workspace {
     }
     if (patch.autoSync !== undefined) this.db.prepare('UPDATE projects SET auto_sync = ? WHERE id = ?').run(patch.autoSync ? 1 : 0, projectId);
     if (patch.trackAll !== undefined) this.db.prepare('UPDATE projects SET track_all = ? WHERE id = ?').run(patch.trackAll ? 1 : 0, projectId);
+    if (patch.spelling !== undefined) {
+      const spelling = readSpelling(patch.spelling);
+      if (spelling === undefined) throw new HttpError(400, 'Unknown language');
+      this.db.prepare('UPDATE projects SET spelling = ? WHERE id = ?').run(spelling, projectId);
+    }
     if (goal !== undefined)
       this.db.prepare('UPDATE projects SET word_goal = ?, word_goal_kind = ? WHERE id = ?').run(goal?.words ?? null, goal?.kind ?? null, projectId);
     this.events.emit(projectId, { type: 'settings' });

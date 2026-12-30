@@ -17,6 +17,7 @@ import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
 import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
+import { documentLanguage, readSpelling } from '../../../shared/spelling';
 import { hidePdfAuthor } from '../../../shared/blind';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../../shared/reply';
 import { anonymousReport, fullReport, openWork, packFiles, type FullReport } from '../../../shared/report';
@@ -73,6 +74,7 @@ interface Meta {
   main: string;
   compiler: string;
   trackAll: boolean;
+  spelling?: string | null;
   wordGoal?: WordGoal | null;
   createdAt: number;
   updatedAt: number;
@@ -1449,6 +1451,8 @@ export class Backend {
           mainFile: p.meta.main,
           compiler: p.meta.compiler,
           trackAll: p.meta.trackAll,
+          spelling: p.meta.spelling ?? null,
+          language: documentLanguage(this.text(p, p.meta.main) ?? ''),
           guestLinks: false,
           asked: null,
           wordGoal: p.meta.wordGoal ?? null,
@@ -1472,6 +1476,11 @@ export class Backend {
         if (json.mainFile !== undefined) Object.assign(patch, { main: cleanRelPath(json.mainFile), stale: true });
         if (json.compiler !== undefined) patch.compiler = String(json.compiler);
         if (json.trackAll !== undefined) patch.trackAll = !!json.trackAll;
+        if (json.spelling !== undefined) {
+          const spelling = readSpelling(json.spelling);
+          if (spelling === undefined) throw new HttpError(400, 'Unknown language');
+          patch.spelling = spelling;
+        }
         if (json.wordGoal !== undefined) patch.wordGoal = readGoal(json.wordGoal);
         await this.setMeta(id, patch);
         this.emit(id, { type: 'settings' });

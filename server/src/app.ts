@@ -26,6 +26,7 @@ import { Notes } from './notes.js';
 import { Replies } from './reply.js';
 import { AnonymousCopies } from './submit.js';
 import { openWork } from '../../shared/report.js';
+import { documentLanguage } from '../../shared/spelling.js';
 import { Assistant, type AiTask } from './ai.js';
 
 import { colorFor } from './events.js';
@@ -500,6 +501,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         mainFile: project.main_file,
         compiler: project.compiler,
         trackAll: !!project.track_all,
+        spelling: project.spelling,
+        language: documentLanguage(core.docs.readText(project.id, project.main_file) ?? ''),
         remote: guest ? null : project.remote_url,
         ai: !guest && assistant.publicSettings().enabled,
         folderSync: { available: !guest && !!config.syncDir, folder: guest ? null : project.sync_folder },

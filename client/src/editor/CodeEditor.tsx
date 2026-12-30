@@ -108,6 +108,8 @@ interface Props {
   tracking: boolean;
   onChanges: (list: Change[]) => void;
   prefs: EditorPrefs;
+  /** The language that the browser checks the spelling in, "off", or null for the browser's own. */
+  spelling: string | null;
   /** Show the text formatted instead of as source. */
   visual: boolean;
   files: () => string[];
@@ -269,6 +271,9 @@ function decodeAnchor(ydoc: Y.Doc, anchor: string): { from: number; to: number }
   }
 }
 
+const spellingOf = (language: string | null) =>
+  EditorView.contentAttributes.of({ spellcheck: String(language !== 'off'), ...(language && language !== 'off' ? { lang: language } : {}) });
+
 export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -283,6 +288,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     visual: new Compartment(),
     preview: new Compartment(),
     checks: new Compartment(),
+    spelling: new Compartment(),
   });
   const [loading, setLoading] = useState(true);
   const [margin, setMargin] = useState<NoteMargin | null>(null);
@@ -552,7 +558,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
-        EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
+        c.spelling.of(spellingOf(p.spelling)),
+        EditorView.contentAttributes.of({ autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
         baseTheme,
         errorField,
         EditorView.domEventHandlers({
@@ -624,6 +631,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       ],
     });
   }, [props.prefs.fontSize, props.prefs.vim, props.prefs.wrap, props.readOnly, loading]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: compartments.current.spelling.reconfigure(spellingOf(props.spelling)) });
+  }, [props.spelling, loading]);
 
   // The visual editor and its math renderer load only when someone turns them on.
   useEffect(() => {

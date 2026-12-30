@@ -125,6 +125,10 @@ export interface ProjectInfo {
   mainFile: string;
   compiler: string;
   trackAll: boolean;
+  /** The language of the spelling check, "off", or null to go by the document. */
+  spelling: string | null;
+  /** The language that the document says it is in. */
+  language: string | null;
   /** Whether this server lets the owner make links that need no account. */
   guestLinks: boolean;
   /** The role this person has asked the owner for. */

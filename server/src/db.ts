@@ -34,6 +34,7 @@ export interface ProjectRow {
   auto_sync: number;
   /** Everyone's edits become suggestions, not only reviewers'. */
   track_all: number;
+  spelling: string | null;
   /** Folder under the server's sync folder, when folder sync is on. */
   sync_folder: string | null;
   /** How many words the paper should have, or may have at most. */
@@ -268,6 +269,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['users', 'zotero_key', 'TEXT'],
   // When a point was deleted. It can be brought back for a while.
   ['reply_points', 'gone', 'INTEGER'],
+  // The language of the spelling check, or off. Empty goes by the document.
+  ['projects', 'spelling', 'TEXT'],
   ['projects', 'word_goal', 'INTEGER'],
   ['projects', 'word_goal_kind', 'TEXT'],
   // Set for the remarks in the example paper, which nobody here wrote.
