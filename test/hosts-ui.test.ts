@@ -152,6 +152,7 @@ test('a new repository is made at the chosen host', async () => {
   await page.until(() => page.byText('.modal h2', `Sync with ${lab.origin.slice(8)}`), 'the linked project');
   assert.equal(page.$('.sync-remote a').getAttribute('href'), `${lab.origin}/ada-l/My-paper`);
   assert.equal(page.text(page.$('.sync-remote a')), 'ada-l/My-paper');
+  assert.match(page.text(page.$('.sync-remote')), /^ada-l\/My-paper branch main/, 'with a space between');
   assert.ok(lab.repos.has('ada-l/My-paper'));
 });
 

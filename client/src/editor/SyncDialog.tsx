@@ -109,7 +109,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
               </a>
             ) : (
               <code>{st.remote}</code>
-            )}
+            )}{' '}
             <span className="muted">
               branch {st.branch}, {st.lastSyncAt ? `last synced ${timeAgo(st.lastSyncAt)}` : 'not synced yet'}
             </span>
