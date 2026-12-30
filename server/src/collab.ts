@@ -9,7 +9,7 @@ import diff from 'fast-diff';
 import type { WebSocket } from 'ws';
 import { writeFileAtomic } from './fsutil.js';
 import { newId } from './security.js';
-import { listChanges, viewWithout } from '../../shared/tracking.js';
+import { applyPlain, applyTracked, hasInsertions, listChanges, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -340,6 +340,16 @@ export class DocManager {
       if (count) out.push({ path: relPath, count });
     }
     return out.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /** Changes a file as this person, whether or not anyone has it open. Positions are in the text as `readText` gives it. */
+  edit(projectId: string, relPath: string, edits: Edit[], user: TrackedUser, suggest: boolean) {
+    const doc = this.open(projectId, relPath);
+    doc.ydoc.transact(
+      () => (suggest ? applyTracked(doc.ydoc, edits, { id: user.id, name: user.name }) : applyPlain(doc.ydoc, edits, hasInsertions(doc.ydoc))),
+      'server',
+    );
+    this.hooks.onEdit(projectId, user.id);
   }
 
   /** Writes every open doc of a project to disk now. */

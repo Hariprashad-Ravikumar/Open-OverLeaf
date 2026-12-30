@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync, strToU8 } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
+import { finder, MAX_HITS, placeHits, type SearchHit, type SearchQuery } from './search.js';
 import { DocManager } from './collab.js';
 import { EventHub } from './events.js';
 import { KeyedMutex } from './mutex.js';
@@ -180,6 +181,12 @@ export class Workspace {
          ORDER BY p.updated_at DESC`,
       )
       .all(user.id) as unknown as (ProjectRow & { role: Role; owner_name: string })[];
+    const tags = new Map<string, string[]>();
+    for (const t of this.db.prepare('SELECT project_id, tag FROM project_tags WHERE user_id = ? ORDER BY tag').all(user.id) as {
+      project_id: string;
+      tag: string;
+    }[])
+      tags.set(t.project_id, [...(tags.get(t.project_id) ?? []), t.tag]);
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -190,7 +197,41 @@ export class Workspace {
       trashed: !!r.trashed,
       remote: r.remote_url ? (repoWebUrl(r.remote_url) ?? r.remote_url) : null,
       online: this.events.online(r.id).length,
+      thumb: this.thumbTime(r.id),
+      tags: tags.get(r.id) ?? [],
     }));
+  }
+
+  /** Someone's own tags for a project. */
+  setTags(projectId: string, user: UserRow, tags: unknown) {
+    const list = [...new Set((Array.isArray(tags) ? tags : []).map((t) => String(t).replace(/\s+/g, ' ').trim().slice(0, 40)))].filter(Boolean).slice(0, 20);
+    this.db.prepare('DELETE FROM project_tags WHERE project_id = ? AND user_id = ?').run(projectId, user.id);
+    const add = this.db.prepare('INSERT INTO project_tags (user_id, project_id, tag) VALUES (?, ?, ?)');
+    for (const t of list) add.run(user.id, projectId, t);
+    return list.sort();
+  }
+
+  // ---------------------------------------------------------------- the picture of the first page
+  private thumbFile(projectId: string) {
+    return path.join(this.stateDir(projectId), 'thumb');
+  }
+
+  private thumbTime(projectId: string): number | null {
+    const at = fs.statSync(this.thumbFile(projectId), { throwIfNoEntry: false })?.mtimeMs;
+    return at ? Math.round(at) : null;
+  }
+
+  thumb(projectId: string): { data: Buffer; type: string } | null {
+    const file = this.thumbFile(projectId);
+    if (!fs.existsSync(file)) return null;
+    const data = fs.readFileSync(file);
+    return { data, type: imageType(data)! };
+  }
+
+  setThumb(projectId: string, data: Buffer) {
+    if (data.length > 300_000) throw new HttpError(413, 'That picture is too big');
+    if (!imageType(data)) throw new HttpError(400, 'Send a PNG or WebP picture');
+    writeFileAtomic(this.thumbFile(projectId), data);
   }
 
   touch(projectId: string) {
@@ -422,6 +463,48 @@ export class Workspace {
     this.docs.forget(projectId, clean);
     rmrf(abs);
     this.changed(projectId, user.id);
+  }
+
+  // ---------------------------------------------------------------- search and replace
+  private textFiles(projectId: string) {
+    return this.tree(projectId).filter((e) => e.text && e.size <= 5_000_000);
+  }
+
+  search(projectId: string, body: SearchQuery) {
+    const find = finder(body);
+    const hits: SearchHit[] = [];
+    let total = 0;
+    let files = 0;
+    if (find)
+      for (const { path: file } of this.textFiles(projectId)) {
+        const text = this.docs.readText(projectId, file) ?? '';
+        const found = find(text);
+        if (!found.length) continue;
+        files++;
+        total += found.length;
+        if (hits.length < MAX_HITS) hits.push(...placeHits(file, text, found).slice(0, MAX_HITS - hits.length));
+      }
+    return { hits, total, files, cut: total > hits.length };
+  }
+
+  /** Replaces every match. With `suggest`, or for people who may only suggest, each change waits for a decision. */
+  replaceAll(projectId: string, user: UserRow, role: Role, body: SearchQuery & { replacement?: unknown; suggest?: unknown }) {
+    if (role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
+    const suggest = role === 'reviewer' || !!this.project(projectId).track_all || !!body.suggest;
+    const replacement = String(body.replacement ?? '').slice(0, 10_000);
+    const find = finder(body);
+    let replaced = 0;
+    let files = 0;
+    if (find)
+      for (const { path: file } of this.textFiles(projectId)) {
+        const edits = find(this.docs.readText(projectId, file) ?? '', replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! }));
+        if (!edits.length) continue;
+        this.docs.edit(projectId, file, edits, user, suggest);
+        replaced += edits.length;
+        files++;
+      }
+    if (replaced) this.changed(projectId, user.id);
+    return { replaced, files };
   }
 
   // ---------------------------------------------------------------- compile
@@ -980,6 +1063,13 @@ export class Workspace {
 }
 
 // ------------------------------------------------------------------ helpers
+/** What the first bytes say, whatever the sender calls it. */
+function imageType(b: Buffer): string | null {
+  if (b.length > 24 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length > 24 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 const BLANK_DOC = `\\documentclass{article}
 \\begin{document}
 Start writing here.

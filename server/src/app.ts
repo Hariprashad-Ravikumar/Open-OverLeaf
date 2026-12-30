@@ -558,6 +558,40 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
+  P.put(
+    '/tags',
+    json,
+    h((req) => (read(req), { tags: core.setTags(pid(req), req.user!, req.body?.tags) })),
+  );
+
+  P.get(
+    '/thumb',
+    h((req, res) => {
+      read(req);
+      const t = core.thumb(pid(req));
+      if (!t) throw new HttpError(404, 'No picture yet');
+      res.setHeader('Content-Type', t.type);
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.end(t.data);
+    }),
+  );
+  P.put(
+    '/thumb',
+    express.raw({ type: () => true, limit: '300kb' }),
+    h((req) => (write(req), core.setThumb(pid(req), Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)), { ok: true })),
+  );
+
+  P.post(
+    '/search',
+    json,
+    h((req) => (read(req), core.search(pid(req), req.body ?? {}))),
+  );
+  P.post(
+    '/replace',
+    json,
+    h((req) => core.replaceAll(pid(req), req.user!, read(req).role, req.body ?? {})),
+  );
+
   P.get(
     '/changes',
     h((req) => (read(req), core.docs.pendingChanges(pid(req)))),
