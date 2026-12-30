@@ -567,7 +567,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         language: documentLanguage(core.docs.readText(project.id, project.main_file) ?? ''),
         remote: guest ? null : project.remote_url,
         ai: !guest && assistant.publicSettings().enabled,
-        folderSync: { available: !guest && !!config.syncDir, folder: guest ? null : project.sync_folder },
+        folderSync: guest ? { available: false, anywhere: false, folder: null } : core.folders.info(project),
         guestLinks: auth.guestsAllowed(),
         asked: people.request(project.id, req.user!.id),
         wordGoal: project.word_goal ? { words: project.word_goal, kind: project.word_goal_kind === 'limit' ? 'limit' : 'goal' } : null,
@@ -1051,13 +1051,18 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h(async (req) => {
       own(req);
-      if (!config.syncDir) throw new HttpError(400, 'Folder sync is off on this server');
-      if (req.body?.on) {
-        core.folders.enable(pid(req));
-        await core.folders.sync(pid(req));
-      } else core.folders.disable(pid(req));
+      const { folders } = core;
+      const { on, path: folder, sure } = req.body ?? {};
+      if (!config.syncDir && !folders.anywhere) throw new HttpError(400, 'Folder sync is off on this server');
+      let files: number | undefined;
+      if (on && folder !== undefined) ({ files } = await folders.use(pid(req), folder, !!sure));
+      else if (on && config.syncDir) folders.enable(pid(req));
+      else if (on) throw new HttpError(400, 'Choose a folder first');
+      else await folders.disable(pid(req));
+      // What goes wrong in the first round is in the answer, and the next round is two seconds away.
+      if (on && !files) await folders.sync(pid(req)).catch(() => {});
       core.events.emit(pid(req), { type: 'settings' });
-      return { folder: core.project(pid(req)).sync_folder };
+      return { ...folders.info(core.project(pid(req))), ...(files ? { files } : {}) };
     }),
   );
   P.post(
