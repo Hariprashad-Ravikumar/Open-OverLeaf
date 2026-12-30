@@ -6,6 +6,7 @@ import { Workspace } from './service.js';
 import { createApp, VERSION } from './app.js';
 import { attachWebSockets } from './ws.js';
 import { detectTex } from './compile.js';
+import { strayErrors } from './guard.js';
 
 export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = {}) {
   const config = { ...loadConfig(), ...overrides };
@@ -33,7 +34,7 @@ export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = 
 const isMain = process.argv[1] && /(?:^|[\\/])(index\.(?:ts|js))$/.test(process.argv[1]);
 if (isMain) {
   start()
-    .then(async ({ port, config, stop }) => {
+    .then(async ({ port, config, core, stop }) => {
       const tex = await detectTex();
       const host = config.host === '0.0.0.0' ? 'localhost' : config.host;
       console.log(`Open-OverLeaf ${VERSION} is running at http://${host}:${port}`);
@@ -50,6 +51,17 @@ if (isMain) {
           stop().finally(() => process.exit(0));
         });
       }
+      const giveUp = () => {
+        if (stopping) return;
+        stopping = true;
+        console.error('Too many unexpected errors. Saving and shutting down...');
+        stop().finally(() => process.exit(1));
+      };
+      // A promise that fails with nobody waiting for it arrives here as well.
+      process.on(
+        'uncaughtException',
+        strayErrors(() => core.docs.saveAll(), giveUp),
+      );
     })
     .catch((e) => {
       console.error(e);

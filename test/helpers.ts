@@ -1,12 +1,23 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { start } from '../server/src/index.js';
 
-export async function tempDir(prefix = 'ool-test-') {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+const made: string[] = [];
+// Each test file has a process of its own, so this takes away what that file made, whether it passed or not.
+process.on('exit', () => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
+
+/** A folder that is gone when the tests of this file have ended. */
+export function tempDirSync(prefix = 'ool-test-') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  made.push(dir);
+  return dir;
 }
+export const tempDir = async (prefix?: string) => tempDirSync(prefix);
 
 export interface Client {
   base: string;
@@ -20,6 +31,31 @@ export async function startServer(extra: Record<string, unknown> = {}) {
   const srv = await start({ port: 0, host: '127.0.0.1', dataDir, snapshotMinutes: 60, ...extra } as any);
   const base = `http://127.0.0.1:${srv.port}`;
   return { ...srv, base, dataDir };
+}
+
+/** The server as people run it, in a process of its own, so that a test can see it end. */
+export async function startProcess(extra: Record<string, string> = {}) {
+  const dataDir = extra.OPEN_OVERLEAF_DATA_DIR ?? tempDirSync();
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    OPEN_OVERLEAF_DATA_DIR: dataDir,
+    OPEN_OVERLEAF_PORT: String(20000 + Math.floor(Math.random() * 20000)),
+    ...extra,
+  };
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/src/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = { log: '', ended: false };
+  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (out.log += d));
+  const end = new Promise<number | null>((r) => child.on('close', (code) => ((out.ended = true), r(code))));
+  process.on('exit', () => child.kill('SIGKILL'));
+  await waitFor(() => out.ended || /is running at/.test(out.log), 20_000);
+  return {
+    base: `http://127.0.0.1:${env.OPEN_OVERLEAF_PORT}`,
+    port: Number(env.OPEN_OVERLEAF_PORT),
+    dataDir,
+    out,
+    child,
+    stop: () => (child.kill('SIGTERM'), end),
+  };
 }
 
 export function client(base: string, cookie = ''): Client {

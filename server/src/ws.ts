@@ -36,7 +36,7 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
   }, 30_000);
   wss.on('close', () => clearInterval(ping));
 
-  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+  const accept = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean); // ws, doc|events, projectId, docId
     if (parts[0] !== 'ws' || !sameOrigin(req)) {
@@ -52,6 +52,8 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
     const projectId = parts[2];
     const role = projectId ? core.role(projectId, user.id) : null;
     wss.handleUpgrade(req, socket, head, (ws) => {
+      // Bytes that are no websocket message, or a line that breaks. Without a listener this would end the server.
+      ws.on('error', () => ws.terminate());
       alive.set(ws, true);
       ws.on('pong', () => alive.set(ws, true));
       if (!role) {
@@ -75,6 +77,18 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
       }
       ws.close(1008, 'Unknown channel');
     });
+  };
+
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // From here on the web server no longer listens for errors of this connection.
+    socket.on('error', () => socket.destroy());
+    try {
+      accept(req, socket, head);
+    } catch (e) {
+      // Such as an address that is none. Anybody can send one, signed in or not.
+      console.error('[ws]', (e as Error).message);
+      socket.destroy();
+    }
   });
   return wss;
 }

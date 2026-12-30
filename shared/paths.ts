@@ -2,6 +2,8 @@ export class PathError extends Error {
   status = 400;
 }
 
+const utf8 = new TextEncoder();
+
 /** Files Open-OverLeaf never shows or lets a user touch inside a project folder. */
 export function isHiddenName(name: string): boolean {
   return name === '.git';
@@ -19,7 +21,8 @@ export function cleanRelPath(input: unknown): string {
   const parts = raw.split('/');
   for (const part of parts) {
     if (!part || part === '.' || part === '..') throw new PathError(`Invalid path: ${input}`);
-    if (part.length > 255) throw new PathError('Path segment too long');
+    // Disks count bytes, and letters outside English take two or more.
+    if (part.length > 255 || utf8.encode(part).length > 255) throw new PathError('That name is too long. Choose a shorter one.');
   }
   if (parts.some(isHiddenName)) throw new PathError('That path is reserved');
   return parts.join('/');

@@ -4,9 +4,23 @@ import crypto from 'node:crypto';
 
 export function writeFileAtomic(file: string, data: string | Uint8Array): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${crypto.randomBytes(4).toString('hex')}.tmp`);
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
+  // Without the name of the file in it, because that may be as long as a name can be.
+  const tmp = path.join(path.dirname(file), `.${crypto.randomBytes(8).toString('hex')}.tmp`);
+  try {
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Why the disk refused, in words for the person whose text it is about. Null when it was something else. */
+export function diskTrouble(e: unknown): string | null {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  if (code === 'ENOSPC' || code === 'EDQUOT') return 'the disk of the server is full';
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return 'the server may not write to its folder';
+  return (e as NodeJS.ErrnoException | null)?.syscall ? `the server could not write it (${code})` : null;
 }
 
 export interface TreeEntry {

@@ -141,6 +141,7 @@ export class Workspace {
         );
         this.waiting.suggestions(projectId, file, count, fresh);
       },
+      tell: (projectId, userId, text, kind) => this.events.tell(userId, { type: 'notice', text, kind }, projectId),
       writesPaused: (id) => this.gitBusy.has(id),
       locked: (id, rel) => this.copies(id).has(rel),
     });

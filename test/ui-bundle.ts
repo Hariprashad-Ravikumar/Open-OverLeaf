@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import path from 'node:path';
 import fs from 'node:fs';
-import os from 'node:os';
+import { tempDirSync } from './helpers.js';
 import { pathToFileURL } from 'node:url';
 
 const LEGACY = path.resolve('node_modules/pdfjs-dist/legacy/build');
@@ -12,7 +12,7 @@ const LEGACY = path.resolve('node_modules/pdfjs-dist/legacy/build');
  */
 export async function bundleClient({ pages = false } = {}): Promise<string> {
   const worker = pages ? pathToFileURL(path.join(LEGACY, 'pdf.worker.min.mjs')).href : '/pdf.worker.js';
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ool-ui-')), 'app.js');
+  const out = path.join(tempDirSync('ool-ui-'), 'app.js');
   await build({
     entryPoints: [path.resolve('client/src/main.tsx')],
     outfile: out,

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { wordCountOf } from '../shared/project.js';
 import { countWords } from '../shared/words.js';
-import { client, signedIn, startServer } from './helpers.js';
+import { client, signedIn, startServer, tempDirSync } from './helpers.js';
 
 const SAMPLE = String.raw`\documentclass{article}
 \usepackage{graphicx}
@@ -90,7 +90,7 @@ test('the counts agree with texcount', () => {
 });
 
 test('the same counts as the texcount on this machine', { skip: !!spawnSync('texcount', ['-v0']).error }, () => {
-  const dir = fs.mkdtempSync('/tmp/ool-words-');
+  const dir = tempDirSync('ool-words-');
   fs.writeFileSync(path.join(dir, 'a.tex'), SAMPLE);
   const m = /^(\d+)\+(\d+)\+(\d+)/.exec(execFileSync('texcount', ['-brief', '-q', 'a.tex'], { cwd: dir, encoding: 'utf8' }))!;
   const theirs = Number(m[1]) + Number(m[2]) + Number(m[3]);

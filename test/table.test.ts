@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {
   addColumn,
@@ -29,6 +28,7 @@ import {
   type Table,
 } from '../client/src/editor/table.js';
 import { change, mask } from '../shared/latex.js';
+import { tempDirSync } from './helpers.js';
 
 const read = (src: string): Table => {
   const t = readTable(src, 0);
@@ -413,7 +413,7 @@ test('TeX takes every table that the grid writes', () => {
       out.push(now);
     }
   }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ool-table-'));
+  const dir = tempDirSync('ool-table-');
   fs.writeFileSync(
     path.join(dir, 'a.tex'),
     `\\documentclass{article}\\usepackage{booktabs,tabularx,multirow,siunitx,colortbl}\\extrafloats{100}\\begin{document}\n${out.map((t) => `${t}\n\n\\clearpage\n`).join('')}\\end{document}\n`,

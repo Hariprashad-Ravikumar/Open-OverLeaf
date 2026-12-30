@@ -177,7 +177,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       case 'waiting':
         return heardWaiting(ev.item);
       case 'notice':
-        return toast(ev.text, 'info', 9000);
+        return toast(ev.text, ev.kind ?? 'info', ev.kind === 'error' ? 60_000 : 9000);
       case 'elsewhere':
         return paper.close('It is open in another tab. Close it there, then reload this page.');
       case 'gone':

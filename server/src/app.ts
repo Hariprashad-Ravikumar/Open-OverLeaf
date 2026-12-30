@@ -11,6 +11,7 @@ import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
 import { fileName as safeName, HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { bareName, guestName, keepMentions, mentionedIn } from '../../shared/people.js';
+import { diskTrouble } from './fsutil.js';
 import { detectTex } from './compile.js';
 import { EXPORTS, hasPandoc } from './convert.js';
 import { hasLatexdiff } from './marked.js';
@@ -1296,7 +1297,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const { code } = error as { code?: string };
+    const err =
+      code === 'ENAMETOOLONG'
+        ? new HttpError(400, 'That name is too long. Choose a shorter one.')
+        : code === 'ENOSPC' || code === 'EDQUOT' || code === 'EROFS'
+          ? new HttpError(507, `That did not work, because ${diskTrouble(error)}. Tell whoever runs it.`)
+          : error;
     const status =
       err instanceof HttpError
         ? err.status
@@ -1307,7 +1315,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
               ? 400
               : 502
             : ((err as { status?: number }).status ?? 500);
-    if (status >= 500) console.error(err);
+    if (status >= 500) console.error(error);
     const { type, limit } = err as { type?: string; limit?: number };
     const message =
       type === 'entity.too.large' && limit === config.maxUpload

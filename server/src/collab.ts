@@ -7,7 +7,7 @@ import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
-import { writeFileAtomic } from './fsutil.js';
+import { diskTrouble, writeFileAtomic } from './fsutil.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { COPY_NOTE } from '../../shared/linked.js';
@@ -18,6 +18,9 @@ import { applyPlain, applyTracked, hasInsertions, listChanges, namesOf, viewWith
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 const MSG_QUERY_AWARENESS = 3;
+
+/** After a write that failed, the next try comes this much later. */
+const RETRY = 3000;
 
 /** Close codes the client understands. */
 export const CLOSE_DOC_GONE = 4404;
@@ -51,6 +54,8 @@ export interface DocHooks {
   onEdit(projectId: string, userId: string): void;
   /** Called when the undecided suggestions of a file changed: how many each person has there, and who made new ones. */
   onSuggestions(projectId: string, relPath: string, waiting: Map<string, number>, fresh: Set<string>): void;
+  /** Says something to one person who has a file of this project open. */
+  tell(projectId: string, userId: string, text: string, kind: 'info' | 'error'): void;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
   /** True for a file that is a copy from elsewhere and only changes when it is fetched again. */
@@ -73,6 +78,8 @@ class SharedDoc {
   private suggestions = new Set<string>();
   private lookTimer: NodeJS.Timeout | null = null;
   closed = false;
+  /** When the people in the file last heard that it is not saved, or 0 while all is well. */
+  private troubleAt = 0;
   /** Copy of the doc where a reviewer's update is tried before it is let in. */
   private trial: Y.Doc | null = null;
 
@@ -175,7 +182,12 @@ class SharedDoc {
     if (this.writeTimer) clearTimeout(this.writeTimer);
     // Write after 400 ms of quiet, but never wait more than 2 s while someone types.
     const wait = Math.max(0, Math.min(400, this.firstDirtyAt + 2000 - now));
-    this.writeTimer = setTimeout(() => this.flush(), wait);
+    this.writeTimer = setTimeout(() => this.tryFlush(), this.troubleAt ? RETRY : wait);
+  }
+
+  /** Whether the text has changed since it was last written. */
+  get unsaved(): boolean {
+    return this.text.toString() !== this.diskText;
   }
 
   /** Writes the current text to disk unless a git operation holds the folder. */
@@ -186,7 +198,7 @@ class SharedDoc {
     }
     if (this.closed) return;
     if (!force && this.manager.hooks.writesPaused(this.projectId)) {
-      this.writeTimer = setTimeout(() => this.flush(), 300);
+      this.writeTimer = setTimeout(() => this.tryFlush(), 300);
       return;
     }
     this.firstDirtyAt = 0;
@@ -199,19 +211,71 @@ class SharedDoc {
       this.persist();
     }
     this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
+    if (this.troubleAt) this.tellAll(`${this.relPath} is saved again.`, 'info');
+    this.troubleAt = 0;
+  }
+
+  /**
+   * The same where nobody waits for the answer: on a timer, or for many files at once. A write that fails is told to
+   * the people in the file and tried again, and their text stays here until it works. False when it failed.
+   */
+  tryFlush(): boolean {
+    try {
+      this.flush();
+      return true;
+    } catch (e) {
+      console.error(`[save] ${this.projectId}/${this.relPath}`, (e as Error).message);
+      if (Date.now() - this.troubleAt > 60_000) {
+        this.troubleAt = Date.now();
+        const why = diskTrouble(e) ?? 'something went wrong on the server';
+        this.tellAll(`${this.relPath} is not saved, because ${why}. Keep this page open. The server tries again every few seconds.`, 'error');
+      }
+      this.writeTimer ??= setTimeout(() => this.tryFlush(), RETRY);
+      this.tryPersist();
+      return false;
+    }
+  }
+
+  private tellAll(text: string, kind: 'info' | 'error') {
+    for (const id of new Set([...this.conns.values()].map((c) => c.user.id))) this.manager.hooks.tell(this.projectId, id, text, kind);
   }
 
   schedulePersist() {
     if (this.persistTimer) return;
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null;
-      this.persist();
+      // A write that is due in a moment saves the state as well.
+      if (this.firstDirtyAt && !this.troubleAt && !this.manager.hooks.writesPaused(this.projectId)) return this.schedulePersist();
+      this.tryPersist();
     }, 2000);
   }
 
+  tryPersist() {
+    try {
+      this.persist();
+    } catch (e) {
+      console.error(`[save] ${this.projectId}/${this.relPath}`, (e as Error).message);
+      this.schedulePersist();
+    }
+  }
+
+  /**
+   * Saves the Yjs state. The saved state always belongs to the text in the file, because that is how `open` tells what
+   * changed on disk in the meantime. What is not in the file yet goes beside it.
+   */
   persist() {
     if (this.closed) return;
-    writeFileAtomic(this.manager.statePath(this.projectId, this.docId), Y.encodeStateAsUpdate(this.ydoc));
+    const state = this.manager.statePath(this.projectId, this.docId);
+    const ahead = `${state}.ahead`;
+    if (this.unsaved) return writeFileAtomic(ahead, Y.encodeStateAsUpdate(this.ydoc));
+    writeFileAtomic(state, Y.encodeStateAsUpdate(this.ydoc));
+    fs.rmSync(ahead, { force: true });
+  }
+
+  /** Takes in what an earlier run of the server could not write to the file. */
+  catchUp() {
+    const ahead = `${this.manager.statePath(this.projectId, this.docId)}.ahead`;
+    if (fs.existsSync(ahead)) Y.applyUpdate(this.ydoc, fs.readFileSync(ahead));
   }
 
   /**
@@ -309,6 +373,7 @@ export class DocManager {
         doc.diskText = doc.text.toString();
         doc.baseUpdate = Y.encodeStateAsUpdate(doc.ydoc);
         if (doc.diskText !== diskText) doc.reloadFromDisk(diskText);
+        doc.catchUp();
       } catch {
         doc = null;
       }
@@ -446,15 +511,14 @@ export class DocManager {
       }
       this.byPath.delete(`${projectId}\0${p}`);
       this.hooks.onSuggestions(projectId, p, new Map(), new Set());
-      fs.rmSync(this.statePath(projectId, docId), { force: true });
+      for (const end of ['', '.ahead']) fs.rmSync(this.statePath(projectId, docId) + end, { force: true });
     }
     this.writeIndex(projectId, idx);
   }
 
+  /** The project is about to be deleted, so nothing is written any more. */
   closeProject(projectId: string) {
     for (const d of this.loadedDocs(projectId)) {
-      d.flush(true);
-      d.persist();
       d.close(CLOSE_DOC_GONE, 'Project closed');
       this.docs.delete(this.key(projectId, d.docId));
       this.byPath.delete(`${projectId}\0${d.relPath}`);
@@ -477,22 +541,25 @@ export class DocManager {
     for (const d of this.docs.values()) for (const c of d.conns.values()) if (c.user.id === userId) c.ws.close(1012, 'Connect again');
   }
 
-  /** Frees docs nobody is connected to. */
+  /** Frees docs nobody is connected to. One that can't be written stays, because its text is only here. */
   sweep() {
     for (const [k, d] of this.docs) {
-      if (d.conns.size > 0) continue;
-      d.flush(true);
-      d.persist();
+      if (d.conns.size > 0 || !d.tryFlush() || d.unsaved) continue;
+      d.tryPersist();
       d.close(1000, 'idle');
       this.docs.delete(k);
       this.byPath.delete(`${d.projectId}\0${d.relPath}`);
     }
   }
 
+  /** Writes what is open, as far as it goes. */
+  saveAll() {
+    for (const d of this.docs.values()) d.tryFlush();
+  }
+
   shutdown() {
     for (const d of this.docs.values()) {
-      d.flush(true);
-      d.persist();
+      if (d.tryFlush()) d.tryPersist();
       d.close(1001, 'Server is restarting');
     }
     this.docs.clear();

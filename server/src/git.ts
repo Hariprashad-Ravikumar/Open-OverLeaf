@@ -93,6 +93,8 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
         reject(new GitError(`git ${args[0]} failed: ${scrubSecrets(result.stderr.trim() || result.stdout.trim())}`, result, args));
       } else resolve(result);
     });
+    // Git may end before it has read everything. Its exit code says what was wrong.
+    child.stdin.on('error', () => {});
     if (opts.input !== undefined) child.stdin.end(opts.input);
     else child.stdin.end();
   });
