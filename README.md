@@ -260,6 +260,8 @@ claude mcp add --transport http open-overleaf http://localhost:3210/mcp --header
 
 The assistant can list and read files, search, compile and read the errors, run the check before you submit, comment, and suggest edits. It works with your own access to each project, and its edits arrive as suggestions that a person accepts or rejects. The same token also opens your projects over git, so give it only to an assistant you trust. What the assistant reads goes to whoever runs it.
 
+![Work in your own tools, with the address for git, the address for assistants and a button for each token](docs/screenshots/tools.png)
+
 ## Folder sync, and Dropbox
 
 Set `OPEN_OVERLEAF_SYNC_DIR` to a folder on the server, for example one inside Dropbox. Each project's owner can then turn on folder sync for that project, and Open-OverLeaf keeps the two in step in both directions. When both sides change the same lines, it keeps both versions of the file.

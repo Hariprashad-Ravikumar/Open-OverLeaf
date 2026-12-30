@@ -130,7 +130,13 @@ async function person(who, { theme = 'light', width = 1440, height = 860, phone 
   page.shot = async (name) => {
     at = name;
     await page.waitForTimeout(350);
-    for (const p of await page.evaluate(audit)) problems.push(`${name}: ${p}`);
+    let found = await page.evaluate(audit);
+    // The editor measures its lines between two frames, and a busy machine can be caught in the middle of that.
+    if (found.some((p) => p.startsWith('line numbers'))) {
+      await page.waitForTimeout(600);
+      found = await page.evaluate(audit);
+    }
+    for (const p of found) problems.push(`${name}: ${p}`);
     if (outDir) await page.screenshot({ path: path.join(outDir, `${name}.jpg`), type: 'jpeg', quality: 82 });
     console.log('seen', name);
   };
