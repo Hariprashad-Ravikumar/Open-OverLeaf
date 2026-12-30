@@ -10,6 +10,7 @@ import type { Command } from '../Palette';
 import { Checker, type CheckerState } from './checker';
 import type { PaperMark } from './lint';
 import { proseIn, type PlacedMark, type ProseHost } from './marks';
+import { whereNow } from './place';
 
 /** How someone wants their writing checked. It stays in their browser. */
 export interface ProsePrefs {
@@ -55,6 +56,8 @@ export interface Prose {
   state: CheckerState;
   /** The name of the language when it is one that the checker can't read. */
   foreign: string | null;
+  /** A model is set up, and a sentence can be sent to it. */
+  model: boolean;
   /** For the editor. Null while there is nothing to draw. */
   host: ProseHost | null;
   /** The files of the paper, in the order someone reads them. */
@@ -190,14 +193,10 @@ export function useProse(page: Page): Prose {
 
   const go = (m: ListedMark) =>
     page.inText((ed) => {
-      let { from, to } = m;
-      const text = ed.text();
-      // The file may have changed since it was read. The nearest place with the same words is the best guess.
-      if (!m.acts && !readsAs(text.slice(from, to), m.said)) {
-        const at = nearest(text, m.said, from);
-        if (at >= 0) [from, to] = [at, at + m.said.length];
-      }
-      ed.selectRange(from, to);
+      // Marks of the open file move with its text. Another file may have changed since it was read.
+      const from = m.acts ? m.from : whereNow(ed.text(), m);
+      if (from < 0) return toast('This text has changed. The list will follow in a moment');
+      ed.selectRange(from, from + m.to - m.from);
       ed.say(`${m.message} ${keys('Shift+F10')} shows what to do.`);
     }, m.file);
 
@@ -223,6 +222,7 @@ export function useProse(page: Page): Prose {
     prefs,
     setPrefs: page.setPrefs,
     state,
+    model: rewrites,
     foreign: wrong ?? (on && !state.english ? '' : null),
     host,
     files,
@@ -234,11 +234,4 @@ export function useProse(page: Page): Prose {
     retry: () => checker.start(),
     commands,
   };
-}
-
-const readsAs = (source: string, said: string) => source === said || (source.length > 0 && !/^[\p{L} ]*$/u.test(source));
-function nearest(text: string, words: string, near: number): number {
-  const before = text.lastIndexOf(words, near);
-  const after = text.indexOf(words, near);
-  return before < 0 ? after : after < 0 || near - before < after - near ? before : after;
 }

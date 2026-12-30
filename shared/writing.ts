@@ -51,7 +51,7 @@ export const likeIt = (was: string, now: string) =>
 
 // ---------------------------------------------------------------- sentences
 const SHORT =
-  /(?:^|[^\p{L}])(?:e\.g|i\.e|etc|al|cf|vs|pert|exp|stat|syst|theor|expt|cont|corr|eff|max|min|avg|incl|excl|resp|approx|ca|viz|Figs?|Eqs?|Secs?|Sects?|Refs?|Tabs?|Chs?|Nos?|Vol|pp?|Dr|Prof|Mr|Mrs|Ms|St|Thm|Lem|Def|Prop|Cor|App|\p{Lu})$/u;
+  /(?:^|[^\p{L}])(?:e\.g|i\.e|etc|al|cf|vs|pert|exp|stat|syst|theor|expt|cont|corr|eff|max|min|avg|incl|excl|resp|approx|ca|viz|Figs?|Eqs?|Secs?|Sects?|Refs?|Tabs?|Chs?|Nos?|Vol|pp?|Dr|Prof|Mr|Mrs|Ms|St|spp?|ssp|subsp|var|cv|gen|nov|aff|wrt|Thm|Lem|Def|Prop|Cor|App|\p{Lu})$/u;
 /** Where the sentences of one line start and end. */
 export function sentencesOf(line: string): [from: number, to: number][] {
   const out: [number, number][] = [];
@@ -82,7 +82,9 @@ const VS = oneOf(BASE.keys());
 /** Where a clause can start, with everything before it that has to be known. */
 const START = `(?<=^|[.!?:;,—–]["”’)]?\\s|(?<![\\p{L}])(?:that|because|since|while|whereas|although|though|but|where|when|hence|thus|so)\\s)`;
 /** Up to two words between "the" and the noun. */
-const SOME = `(?:(?!(?:and|or|of|in|on|for|to|with|by|from|at|as|but|nor|two|three|four|five|six|several|many|few|both|all|which|that|whose|where|when|is|are|was|were|has|have)\\s)[\\p{Ll}-]+\\s){0,2}`;
+const SOME = `(?:(?!(?:and|or|of|in|on|for|to|with|by|from|at|as|but|nor|about|over|under|between|among|through|during|per|via|against|into|within|without|across|after|before|near|around|along|behind|than|two|three|four|five|six|several|many|few|both|all|which|that|whose|where|when|is|are|was|were|has|have)\\s)[\\p{Ll}-]+\\s){0,2}`;
+/** The same without what goes on with a second noun, as in "various image, speech and text tasks". */
+const ENDS_HERE = `(?!\\s+(?:and|or|but)\\s|\\s*,)`;
 /** Behind a noun, these show that the noun was the whole of it, and not the first half of "error sources". */
 const ENDS = `(?=\\s+(?:is|are|was|were|has|have|had|can|could|may|might|will|would|should|must|do|does|did|of|in|on|for|with|from|to|at|by|as|and|or|but|that|which|who|when|where|while|because|if|than|we|it|they|works|${VS}|${V})(?![${L}-])|\\s*[.,;:)]|\\s*$)`;
 const MANY = 'these|those|several|many|various|multiple|numerous|both|few|two|three|four|five|six|seven|eight|nine|ten|dozens of|hundreds of';
@@ -97,8 +99,11 @@ const NO_START =
   /^(?:The|These|Those|This|That|A|An|Our|Its|Their|To|For|In|On|Of|At|By|With|From|As|If|When|While|Where|Which|What|How|Who|Each|Every|One|None|Neither|Either|Both|All|Some|Any|No|Another|Between|Among|Under|Over|After|Before|Without|Within|Across|Per|Besides|Despite|Given|Using|Like|Unlike|Whether|Because|Since|Although|Though|But|And|Or|So|Thus|Hence|Here|There|Then|Also|We|It|They|He|She|You|I|Let|Does|Do|Did|Is|Are|Was|Were|Has|Have|Can|Could|Should|Would|May|Might|Must|Will|Number|Zed)$/;
 /** Words behind "these" that are several already, or no things at all. */
 const NOT_ONE =
-  /(?:s|ed|ing|ly|ia|ta|ma|ca|la|na|ra|ae|i)$|^(?:people|criteria|phenomena|men|women|children|feet|teeth|mice|geese|fish|sheep|deer|staff|police|aircraft|spacecraft|offspring|matrices|vertices|indices|three|four|five|seven|eight|nine|both|latter|former|alone|again|then|also|same|other|even|here|there|that|which|where|when|more|once|never|often|always|together|themselves|either|neither|still|only|just|just|many|very|much|soon|now|thus|hence|will|must|should|could|would|might|have|were|does|taken|chosen|given|shown|combined|above|below|listed)$/i;
+  /(?:s|ed|ing|ly|ia|ta|ma|ca|la|na|ra|ae|i)$|^(?:people|criteria|phenomena|men|women|children|feet|teeth|mice|geese|fish|sheep|deer|staff|police|aircraft|spacecraft|offspring|matrices|vertices|indices|they|what|three|four|five|seven|eight|nine|both|latter|former|alone|again|then|also|same|other|even|here|there|that|which|where|when|more|once|never|often|always|together|themselves|either|neither|still|only|just|just|many|very|much|soon|now|thus|hence|will|must|should|could|would|might|have|were|does|taken|chosen|given|shown|combined|above|below|listed)$/i;
 
+/** One thing, or no thing at all, though it ends in s. */
+const LOOKS_MANY =
+  /(?:ics|sis|ness|ss|us|is|ous|always|perhaps|besides|towards|sometimes|does|goes|depends|requires|needs|means|costs|seems|makes|takes|gives|shows|tends|remains|contains|becomes|times|news|species|series|rabies|diabetes|economics|physics|mathematics)$/i;
 type Said = Omit<WritingMark, 'from' | 'to'> & { from?: number; to?: number };
 interface Rule {
   re: RegExp;
@@ -195,7 +200,7 @@ const RULES: Rule[] = [
   fixed('(?<=^|[.!?] )However (we|there|they|this|these|our)', 'However, $1', 'A comma goes after “however” at the start of a sentence.', 'Comma'),
   {
     re: new RegExp(
-      `(?<![${L}-])(?<!(?:one|each|any|all|some|most|none|either|neither|which|out|half|part|both|two|three|factor)\\sof\\s)(${MANY})\\s((?:${oneOf(COMMON_ADJECTIVES)})\\s)?(${NOUN})${ENDS}`,
+      `(?<![${L}-])(?<!(?:one|each|any|all|some|most|none|either|neither|which|out|half|part|both|two|three|factor)\\sof\\s)(${MANY})\\s((?:${oneOf(COMMON_ADJECTIVES)})\\s)?(${NOUN})${ENDS}${ENDS_HERE}`,
       'dgiu',
     ),
     say(m) {
@@ -246,7 +251,7 @@ const RULES: Rule[] = [
     say: (m) => agree(m, 0, `${m[1]} ${single(m[2])}`, `“That” is one thing. Write “that ${single(m[2])}”, or “those ${m[2]}” for several.`),
   },
   {
-    re: new RegExp(`(?<![${L}-])(?<!(?:of|than|between)\\s)(these|those)\\s(is|was|has)(?![${L}-])`, 'dgiu'),
+    re: new RegExp(`(?<![${L}-])(?<!(?:of|than|between|among|in|with|to|for|from|by|like)\\s)(these|those)\\s(is|was|has)(?![${L}-])`, 'dgiu'),
     say: (m) => agree(m, 0, `${m[1]} ${plural(m[2])}`, `“${capital(m[1].toLowerCase())}” are several, so they take “${plural(m[2])}”.`),
   },
   {
@@ -306,18 +311,21 @@ const RULES: Rule[] = [
         : agree(m, 2, single(m[2]), `One thing follows, so it is “there ${single(m[2])}”.`),
   },
   {
-    re: new RegExp(`(?<![${L}-])less\\s(${NOUNS})${ENDS}`, 'dgiu'),
-    say: (m) => ({
-      from: m.index,
-      to: m.index + 4,
-      area: 'grammar',
-      rule: 'Fewer',
-      message: `“${m[1]}” can be counted, so there are fewer of them.`,
-      fixes: [likeIt(m[0][0], 'fewer')],
-    }),
+    re: new RegExp(`(?<![${L}-])(?<!\\bor\\s)less\\s(${NOUNS}|[a-z]{3,}(?:[^aeious]s|[^sa]es|[^o]rs|ings|ions|ures|ades))${ENDS}`, 'dgiu'),
+    say: (m) =>
+      LOOKS_MANY.test(m[1])
+        ? null
+        : {
+            from: m.index,
+            to: m.index + 4,
+            area: 'grammar',
+            rule: 'Fewer',
+            message: `“${m[1]}” can be counted, so there are fewer of them.`,
+            fixes: [likeIt(m[0][0], 'fewer')],
+          },
   },
   {
-    re: new RegExp(`(?<![${L}-])(number|couple|variety|series|handful|pair)\\sof\\s((?:${oneOf(COMMON_ADJECTIVES)})\\s)?(${NOUN})${ENDS}`, 'dgiu'),
+    re: new RegExp(`(?<![${L}-])(number|couple|variety|series|handful|pair)\\sof\\s((?:${oneOf(COMMON_ADJECTIVES)})\\s)?(${NOUN})${ENDS}${ENDS_HERE}`, 'dgiu'),
     say: (m) => agree(m, 3, toMany(m[3]), `“${capital(m[1].toLowerCase())} of” goes with more than one: “${toMany(m[3])}”.`),
   },
   {
@@ -363,7 +371,9 @@ const RULES: Rule[] = [
   },
   {
     re: whole('(can|could|must|should|may|might|will|would|cannot)\\s(has|is|was|are|were|does|had|did)', 'dgu'),
-    say(m) {
+    say(m, line) {
+      // "Whether the systems might is unknown": the second verb belongs to "whether".
+      if (/\b(?:whether|what|how|who|than|as|where|when)\b[^.,;:]*$/i.test(line.slice(0, m.index))) return null;
       const base = /^ha/.test(m[2]) ? 'have' : /^d/.test(m[2]) ? 'do' : 'be';
       return { ...at(m, 2), area: 'grammar', rule: 'VerbForm', message: `After “${m[1]}” it is “${base}”.`, fixes: [base] };
     },
@@ -443,6 +453,20 @@ const RULES: Rule[] = [
   fixed('on the contrary to', 'contrary to', 'With something to compare to, it is “contrary to”.'),
   fixed('(is|are|was|were) same (as|for|in)', '$1 the same $2', '“Same” needs “the” in front of it.'),
   fixed('a same', 'the same', '“Same” goes with “the”.'),
+  fixed(
+    '(shown|described|listed|given|discussed|mentioned|explained|defined|presented|see|seen) bellow',
+    '$1 below',
+    'To bellow is to shout. The place is “below”.',
+    'Confused',
+  ),
+  // Harper calls this swearing, and it is a slip.
+  fixed(
+    '(to|can|could|we|may|might|must|will|would|should|they) asses',
+    '$1 assess',
+    'To find out how good something is, is to “assess” it.',
+    'Confused',
+    'spelling',
+  ),
   fixed('looses', 'loses', 'To lose has one o. “Loose” is the opposite of tight.', 'Confused'),
   fixed(
     '(is|are|was|were|be|mainly|mostly|primarily|largely|partly|probably) do to (the|a|an|its|their|this|these|our)',
@@ -501,7 +525,7 @@ const RULES: Rule[] = [
     }),
   },
   {
-    re: /(?<=\p{Ll}{3}[.?]\s)([a-z][\p{Ll}'’]+|a)(?=\s)/dgu,
+    re: /(?<=\p{Ll}{3}[.]\s)([a-z][\p{Ll}'’]+|a)(?=\s)/dgu,
     say: (m, line) =>
       SHORT.test(line.slice(Math.max(0, m.index - 14), m.index - 2)) || /(?:^|\s)\p{Lu}\p{Ll}+[.]\s$/u.test(line.slice(Math.max(0, m.index - 14), m.index))
         ? null
@@ -543,7 +567,19 @@ export function lineMarks(line: string, cited: number[] = [], want: Wanted = {})
     }
   }
   for (const m of line.matchAll(WORDY_RE)) {
-    const now = likeIt(m[0][0], WORDY_FIX.get(m[0].toLowerCase())!);
+    const phrase = m[0].toLowerCase();
+    const before = line.slice(0, m.index);
+    const after = line.slice(m.index + m[0].length);
+    // "A Gaussian prior to the weights" has a prior in it, and after "has been" the number of the verb goes with "a number".
+    if (/^prior/.test(phrase) && /\b(?:an?|the|this|our|its|their|each|\p{L}+(?:ian|ive|ic|al|form|flat|level))\s$/iu.test(before)) continue;
+    if (/^an? .* number of$/.test(phrase) && /\b(?:is|was|been|has|exists|remains)\s$/i.test(before)) continue;
+    // "Whether or not it holds, we go on" needs its "not".
+    if (phrase === 'whether or not' && !/\p{Ll}{3,}\s$/u.test(before)) continue;
+    // "The majority of them" is "most of them".
+    const some =
+      /^(?:the (?:vast )?majority of|an? .* number of|a great deal of|a sufficient \w+ of)$/.test(phrase) &&
+      /^\s(?:the|these|those|this|that|them|us|our|their|its|his|her|which|whom)(?!\p{L})/u.test(after);
+    const now = likeIt(m[0][0], WORDY_FIX.get(phrase)!) + (some ? ' of' : '');
     out.push({
       from: m.index,
       to: m.index + m[0].length,
@@ -589,7 +625,7 @@ export function lineMarks(line: string, cited: number[] = [], want: Wanted = {})
           to: a + first.length,
           area: 'clarity',
           rule: 'Long',
-          message: `This sentence has ${words} words. Two shorter ones may be easier to follow.`,
+          message: `This sentence is long, with about ${words} words. Two shorter ones may be easier to follow.`,
           fixes: [],
           near: 0,
         });
@@ -620,8 +656,12 @@ interface Use extends Seen {
   word: string;
   /** It is explained here. */
   told: boolean;
-  /** Journals want an abstract to stand on its own, so what it explains is explained again later. */
+  /** An abstract and the text under a figure stand on their own, so what they explain is explained again elsewhere. */
   apart: boolean;
+  /** The words in front of it start with its letters, so there is no doubt that it is explained. */
+  sure: boolean;
+  /** How many chapters start before it. People read chapters one by one. */
+  chapter: number;
 }
 interface Variant extends Seen {
   /** What the ways of writing have in common. */
@@ -640,6 +680,8 @@ export interface Scan {
   variants: Variant[];
   /** Abbreviations that a package explains. */
   told: string[];
+  /** The file starts chapters. */
+  chapters: boolean;
 }
 
 const FROM_US = new Map(US_UK.map(([us, uk, only]) => [us, { uk, only }]));
@@ -654,6 +696,8 @@ export const inWay = (word: string, way: 'us' | 'uk') => {
 export const isVariant = (word: string) => FROM_US.has(word.toLowerCase()) || FROM_UK.has(word.toLowerCase());
 
 const PAIR_OF = new Map(EITHER.flatMap((p) => p.map((w) => [w, p] as const)));
+/** Words that are right on both sides of the ocean, in one of two ways. */
+export const isEither = (word: string) => PAIR_OF.has(word.toLowerCase());
 const PAIRS = new Map(OPEN_PAIRS.map((p) => [p.replace('-', ''), p]));
 const REFS: [RegExp, string, Record<string, string>][] = [
   [/\b(Figures?|Figs?\.|figures?|figs?\.)(?=\s(?:Zed|\d))/gu, 'figure', { full: 'Figure', short: 'Fig.', small: 'figure', tiny: 'fig.' }],
@@ -661,47 +705,126 @@ const REFS: [RegExp, string, Record<string, string>][] = [
   [/\b(Sections?|Secs?\.|sections?|secs?\.)(?=\s(?:Zed|\d))/gu, 'section', { full: 'Section', short: 'Sec.', small: 'section', tiny: 'sec.' }],
   [/\b(Tables?|Tabs?\.|tables?|tabs?\.)(?=\s(?:Zed|\d))/gu, 'table', { full: 'Table', short: 'Tab.', small: 'table', tiny: 'tab.' }],
 ];
+/** Two words that go together with a hyphen when a noun comes behind them. */
+const PAIR_BEFORE_NOUN =
+  /(?<![\p{L}-])((?:low|high|long|short|large|small|real|open|full|deep|hard|soft|fast|slow|thin|thick|wide|cold|hot|heavy|light|first|second|third|two|three|one|single|multi|early|late)[- ](?:cost|resolution|quality|dimension|dimensional|temperature|energy|frequency|speed|level|range|term|scale|time|order|power|pressure|density|dose|risk|performance|throughput|voltage|source|size|angle|mass|field|contrast|fidelity|precision|income|body|loop|point|stage|step|phase|component|parameter|photon|particle|layer|mode|state))\s(\p{L}{3,})(?![\p{L}-])/giu;
+const THINGS = new Set(
+  [...PLURAL.keys(), ...PLURAL.values()].concat(
+    'node nodes data imaging spectroscopy hardware electronics software care work stability behavior behaviour memory storage computing processing learning monitoring sensing camera cameras board boards probe probes logger loggers design designs housing housings laser lasers calculations simulations observations limit approximation accuracy physics scattering transport noise'.split(
+      ' ',
+    ),
+  ),
+);
 const wayOfRef = (w: string) => (/^\p{Lu}/u.test(w) ? (w.endsWith('.') ? 'short' : 'full') : w.endsWith('.') ? 'tiny' : 'small');
 const several = (w: string) => (w.endsWith('.') ? `${w.slice(0, -1)}s.` : `${w}s`);
 
 /** Whether the long form of an abbreviation could be these words. */
 const couldMean = (short: string, words: string) => {
   const first = (words.match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w[0].toUpperCase());
-  return first.includes(short[0]);
+  return first.includes(short[0]) || words.includes(HOLE);
 };
+/** Whether these words start with the letters of an abbreviation, one after the other. Small words in between don't count. */
+const spells = (short: string, words: string) => {
+  const list = words.match(/\p{L}+/gu)?.filter((w) => !/^(?:of|the|and|for|in|on|to|a|an|with|by)$/.test(w)) ?? [];
+  const letters = short.replace(/[^A-Z]/g, '').toLowerCase();
+  /** Whether the letters from `at` on can be found from the word `n` on. Each word gives its first letter, and some give more. */
+  const rest = (n: number, at: number): boolean => {
+    if (at === letters.length) return true;
+    const w = list[n]?.toLowerCase();
+    if (w?.[0] !== letters[at]) return false;
+    for (let c = 1, k = at + 1; ;) {
+      if (rest(n + 1, k)) return true;
+      while (c < w.length && w[c] !== letters[k]) c++;
+      if (c >= w.length || k >= letters.length) return false;
+      c++;
+      k++;
+    }
+  };
+  return letters.length > 1 && list.some((_, n) => rest(n, 0) && list.length - n > 1);
+};
+
+/** Parts of the source that stand on their own. */
+function partsOf(src: string) {
+  const parts = (re: RegExp) => [...src.matchAll(re)].map((m) => [m.index, m.index + m[0].length] as const);
+  const abstract = parts(/\\begin\{abstract\}[^]*?\\end\{abstract\}|\\abstract\s*\{(?:[^{}]|\{[^{}]*\})*\}/g);
+  const floats = parts(/\\begin\{((?:wrap|sub|sideways|SC)?(?:figure|table)\*?)\}[^]*?\\end\{\1\}/g);
+  // Who did what, and who paid. Names stand there with their first letters, like EMW.
+  const thanks = parts(
+    /\\(?:section|subsection|subsubsection|paragraph|textbf|bmhead|chapter)\*?\s*\{[^{}]*(?:contribut|acknowledg|funding|competing|interests?\b)[^{}]*\}[^]*?(?=\\(?:section|subsection|subsubsection|paragraph|chapter|bibliography|printbibliography|appendix|begin\{thebib|end\{document)|$)|\\begin\{(ack\w*|acknowledge?ments?)\*?\}[^]*?\\end\{\1\*?\}/gi,
+  );
+  const chapters = [...src.matchAll(/\\chapter\b/g)].map((m) => m.index);
+  const within = (list: (readonly [number, number])[], at: number) => list.some(([a, b]) => at >= a && at < b);
+  return {
+    abstract: (at: number) => within(abstract, at),
+    apart: (at: number) => within(abstract, at) || within(floats, at),
+    thanks: (at: number) => within(thanks, at),
+    chapter: (at: number) => chapters.filter((c) => c <= at).length,
+  };
+}
+/** Whether a place in the source is in an abstract. */
+export const inAbstract = (src: string) => partsOf(src).abstract;
+
+const INSTITUTION =
+  /\b(?:Universit\p{L}+|Institut\p{L}*|Department|Dept|Laborator\p{L}+|School of|Faculty|College|Cent(?:re|er) for|Hospital|Academy|Ministry|Observatory|Road|Street|Avenue|Building|Campus)\b/u;
+/**
+ * Whether a line has names or an address and no sentence. Without \\author they stand on the title page like any other text,
+ * and nothing in them is a word to look up.
+ */
+export function isLabel(line: string): boolean {
+  const words = line.match(/\p{L}[\p{L}.'’-]*/gu) ?? [];
+  if (words.length < 2 || /\b(?:is|are|was|were|be|been|has|have|had|we|it|this|that|which|can|may|will|if|than|when|does|do|not)\b/i.test(line)) return false;
+  const capitals = words.filter((w) => /^\p{Lu}/u.test(w) || /^(?:and|of|for|the|de|la|van|von|der|den|di|al|et|jr|in)$/.test(w)).length / words.length;
+  if (INSTITUTION.test(line)) return capitals > 0.6 && /,/.test(line);
+  return capitals > 0.85 && /(?<!\p{L})\p{Lu}\./u.test(line) && /,|\band\b/.test(line) && !/[.!?]\s*$/.test(line.replace(/(?<!\p{L})\p{Lu}\.\s*$/u, ''));
+}
 
 /** Collects what one file says. `src` is its LaTeX, for what packages explain. */
 export function scan(src: string, p: Prose): Scan {
   const { text } = p;
   const uses: Use[] = [];
-  const abstract = /\\begin\{abstract\}[^]*?\\end\{abstract\}|\\abstract\s*\{(?:[^{}]|\{[^{}]*\})*\}/.exec(src);
-  const apart = (at: number) => !!abstract && p.from[at] >= abstract.index && p.from[at] < abstract.index + abstract[0].length;
+  const parts = partsOf(src);
+  /** Lines with names and addresses, once each. */
+  const labels = new Map<string, boolean>();
+  const label = (line: string) => labels.get(line) ?? (labels.set(line, isLabel(line)), labels.get(line)!);
   for (const m of text.matchAll(/(?<![\p{L}\p{N}.@/-])[A-Z][A-Z0-9]{1,6}s?(?![\p{L}\p{N}@/(-]|\.\p{L})/gu)) {
     const word = m[0].replace(/s$/, '');
-    if (/^[IVXL]+$/.test(word) || KNOWN_SHORT.has(word) || (/\d/.test(word) && word.replace(/\d/g, '').length < 3)) continue;
+    // Numbers of products, genes and places are no abbreviations: LDC205C, PPE56, WC1E.
+    if (/^[IVXL]+$/.test(word) || KNOWN_SHORT.has(word) || /\d{2}|\d[A-Z]/.test(word) || (/\d/.test(word) && word.replace(/\d/g, '').length < 3)) continue;
+    // A piece of a longer name.
+    if (/_\s?$/.test(text.slice(Math.max(0, m.index - 2), m.index)) || /^\s?_/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 2))) continue;
     const line = text.slice(text.lastIndexOf('\n', m.index) + 1, (text.indexOf('\n', m.index) + 1 || text.length + 1) - 1);
     // A line in capitals is a heading that shouts, and none of it is short for something.
-    if (!/\p{Ll}/u.test(line)) continue;
+    if (!/\p{Ll}/u.test(line) || label(line) || parts.thanks(p.from[m.index]) || /^authors?(?:’s|s’)?\s(?:contributions?|statement)/i.test(line)) continue;
     const before = text.slice(Math.max(0, m.index - 120), m.index);
-    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 120);
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 260);
     const inBrackets =
       /[\p{L}\p{N}”’"]\s*\(\s*(?:or |the |hereafter |henceforth |abbreviated (?:as |to )?)?["“]?$/u.test(before) && /^["”]?\s*[),;]/.test(after);
-    const long = /^\s*\(([^()\n]{3,110})\)/.exec(after);
+    const long = /^\s*\(((?:[^()\n]|\([^()\n]*\)){3,250})\)/.exec(after);
+    const front = before
+      .split(/[.;:\n]/)
+      .at(-1)!
+      .split(/[\s-]+/)
+      .slice(-word.length - 4)
+      .join(' ');
     const told =
-      (inBrackets &&
-        couldMean(
-          word,
-          before
-            .split(/[.;:\n]/)
-            .at(-1)!
-            .split(/\s+/)
-            .slice(-word.length - 4)
-            .join(' '),
-        )) ||
-      (!!long && /\s|-/.test(long[1].trim()) && couldMean(word, long[1].split(/\s/)[0]) && !/^(see|e\.g|i\.e|cf|Zed)/.test(long[1])) ||
+      (inBrackets && couldMean(word, front)) ||
+      (!!long &&
+        /\s|-/.test(long[1].trim()) &&
+        couldMean(word, long[1].replace(/^(?:the|an?)\s/i, '').split(/\s/)[0]) &&
+        !/^(see|e\.g|i\.e|cf|Zed)/.test(long[1])) ||
       /^\s*(?:stands for|is short for|, short for|, which stands for|denotes the|means)\s/.test(after) ||
-      /(?:abbreviated|called|known as|denoted|short:?|written)\s(?:as\s|by\s)?["“]?$/.test(before);
-    uses.push({ word, from: m.index, to: m.index + m[0].length, told, apart: apart(m.index) });
+      /(?:abbreviated|called|known as|denoted|short:?|written)\s(?:as\s|by\s)?["“]?$/.test(before) ||
+      // "Sorting Intolerant From Tolerant, or SIFT", "(SEEDS catalog)" and "SAR: Stanford Attentive Reader".
+      (/(?:,\s(?:or|hereafter|henceforth|in short)\s|\()$/.test(before) &&
+        spells(word, front.replace(/[,(]?\s*(?:or|hereafter|henceforth|in short)?\s*$/, ''))) ||
+      spells(word, /^\s?(?:[:=–—]|\s-)\s([^.;:,\n]{5,90})/.exec(after)?.[1] ?? '') ||
+      // A program, a telescope and a license have names, and nobody asks what the letters stand for.
+      /^\s(?:software|package|library|language|catalog(?:ue)?|survey|telescope|satellite|mission|spacecraft|licen[sc]e|toolbox|toolkit)s?(?!\p{L})/u.test(
+        after,
+      );
+    const sure = told && (inBrackets ? spells(word, front) : !!long && !/[,;\d]/.test(long[1]) && spells(word, long[1]));
+    const at = p.from[m.index];
+    uses.push({ word, from: m.index, to: m.index + m[0].length, told, sure, apart: parts.apart(at), chapter: parts.chapter(at) });
   }
   const variants: Variant[] = [];
   const add = (key: string, way: string, from: number, to: number, other: Record<string, string>, oneSided = false) =>
@@ -711,6 +834,8 @@ export function scan(src: string, p: Prose): Scan {
     const w = word.toLowerCase();
     const end = m.index + word.length;
     if (w.length < 4) continue;
+    // A name with capitals of its own, like "superAlfvénic", stays as it is.
+    if (!w.includes('-') && word !== w && word !== capital(w) && word !== word.toUpperCase()) continue;
     if (!w.includes('-')) {
       const pair = PAIR_OF.get(w);
       if (pair) add(`pair ${pair[0]}`, w, m.index, end, { [w === pair[0] ? pair[1] : pair[0]]: likeIt(word, w === pair[0] ? pair[1] : pair[0]) });
@@ -727,24 +852,56 @@ export function scan(src: string, p: Prose): Scan {
       if (us && !us.only) add('ocean', 'us', m.index, end, { uk: likeIt(word, us.uk) });
       else if (uk) add('ocean', 'uk', m.index, end, { us: likeIt(word, uk.us) }, !!uk.only);
       const ize = /^(\p{L}{3,})(i[sz])(e|es|ed|er|ers|ing|ation|ations)$/u.exec(w);
-      if (ize && !ALWAYS_ISE.test(ize[1]) && !/^(?:s|pr|se|caps|overs|res|downs|unders)$/.test(ize[1])) {
+      if (
+        ize &&
+        !/[aou]$/.test(ize[1]) &&
+        !ALWAYS_ISE.test(ize[1]) &&
+        !ALWAYS_ISE.test(ize[1].replace(/^(?:un|non|self|semi|re|pre|over|under|dis|mis)/, '')) &&
+        !/^(?:s|pr|se|caps|ass|se|(?:over|re|down|under|up|right|mid|super|step|batch|grid|sample|pixel|patch|kernel|block|cell|mesh|bin|word|beam|window|full|half|multi|group|effect|file|page|image|lot|queue|cache|chunk|time)s)$/.test(
+          ize[1],
+        )
+      ) {
         const way = ize[2] === 'iz' ? 'ize' : 'ise';
         add('ize', way, m.index, end, { [way === 'ize' ? 'ise' : 'ize']: likeIt(word, `${ize[1]}${way === 'ize' ? 'is' : 'iz'}${ize[3]}`) });
       }
       add(`join ${w.replace(/s$/, '')}`, 'closed', m.index, end, { hyphen: PAIRS.has(w) ? likeIt(word, PAIRS.get(w)!) : '' });
-    } else if (/^\p{L}{2,}-\p{L}{3,}$/u.test(w) && !/^(?:re-(?:form|cover|sign|creat|collect|sort|lease|present|mark)|co-ops?$)/.test(w)) {
+    } else if (
+      /^\p{L}{2,}-\p{L}{3,}$/u.test(w) &&
+      !/^(?:re-(?:form|cover|sign|creat|collect|sort|lease|present|mark|solv|serv|store|act|count|dress|pair|treat)|co-ops?$)/.test(w)
+    ) {
       add(`join ${w.replace('-', '').replace(/s$/, '')}`, 'hyphen', m.index, end, { closed: likeIt(word, w.replace('-', '')) });
     }
   }
   for (const pair of PAIRS.values()) {
     const [a, b] = pair.split('-');
     for (const m of text.matchAll(new RegExp(`(?<![\\p{L}-])${a} ${b}s?(?![\\p{L}-])`, 'giu')))
-      add(`join ${a}${b}`, 'open', m.index, m.index + m[0].length, { closed: m[0].replace(' ', ''), hyphen: m[0].replace(' ', '-') });
+      // "Berkeley Segmentation Data Set" is a name.
+      if (!/\s\p{Lu}/u.test(m[0]))
+        add(`join ${a}${b}`, 'open', m.index, m.index + m[0].length, { closed: m[0].replace(' ', ''), hyphen: m[0].replace(' ', '-') });
   }
+  // "Low-cost sensors" and "low cost sensors": in front of a noun the hyphen belongs there.
+  for (const m of text.matchAll(PAIR_BEFORE_NOUN))
+    if (
+      m[1].includes('-') ||
+      (THINGS.has(m[2].toLowerCase()) &&
+        !/\b(?:at|of|a very|is|are|was|were|as|very|too|so|more|less)\s$/i.test(text.slice(Math.max(0, m.index - 12), m.index)))
+    )
+      add(
+        `noun ${m[1].toLowerCase().replace('-', ' ')}`,
+        m[1].includes('-') ? 'hyphen' : 'open',
+        m.index,
+        m.index + m[1].length,
+        m[1].includes('-') ? {} : { hyphen: m[1].replace(' ', '-') },
+      );
+  /** Where a reference stands and not a formula: "the recurrence equation $T(n) = 2T(n/2)$" refers to nothing. */
+  const refers = new Set(p.holes.filter(([a]) => /^\\[A-Za-z]*ref/i.test(src.slice(p.from[a], p.from[a] + 20))).map(([a]) => a));
   for (const [re, key, ways] of REFS)
     for (const m of text.matchAll(re)) {
-      // A sentence starts with the full word in many journals, whatever stands inside of it.
-      if (/(?:^|\n|[.!?]\s+)$/.test(text.slice(Math.max(0, m.index - 3), m.index)) || text.lastIndexOf('\n', m.index) === m.index - 1) continue;
+      const next = m.index + m[0].length + 1;
+      if (/\p{L}/u.test(text[next]) && !refers.has(next)) continue;
+      // A sentence starts with the full word in many journals, whatever stands inside of it. None starts with the short one.
+      if ((/(?:^|\n|[.!?]\s+)$/.test(text.slice(Math.max(0, m.index - 3), m.index)) || text.lastIndexOf('\n', m.index) === m.index - 1) && !m[0].endsWith('.'))
+        continue;
       const many = /s\.?$/.test(m[0]);
       add(`ref ${key}`, wayOfRef(m[0]), m.index, m.index + m[0].length, Object.fromEntries(Object.entries(ways).map(([k, v]) => [k, many ? several(v) : v])));
     }
@@ -756,7 +913,11 @@ export function scan(src: string, p: Prose): Scan {
     const from = m.index + m[0].length - m[1].length;
     add('data', one ? 'one' : 'many', from, m.index + m[0].length, one ? { many: plural(verb) } : { one: single(verb) });
   }
-  for (const m of text.matchAll(/(?<![\p{L}\p{N}.,-])(\d{1,3}(?:,\d{3})+|\d{5,7})(?![\p{L}\p{N},]|\.\d)/gu)) {
+  // How large numbers are written shows only where they count something: "10000 samples". A postcode, a grant or a place in a
+  // genome has five digits too, and never takes a comma.
+  for (const m of text.matchAll(
+    /(?<![\p{L}\p{N}.,/_#:-]|[–—]|\p{Lu}{2}\s|\b(?:ZIP|zip|code|number|numbers|No\.|no\.|Nos\.|ID|id|IDs|grant|grants|serial|box|Box|position|positions|project|award|contract|version|seed|page|pages|port|year)\s)([1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{4,6})(?=\s(?:\p{Ll}+(?:ed|ing|al|ic|ive|ent|ary|ous|nt)\s)?\p{Ll}{2,}(?:[^s]s|people|data)(?!\p{L}))/gu,
+  )) {
     const comma = m[1].includes(',');
     add(
       'thousands',
@@ -773,7 +934,7 @@ export function scan(src: string, p: Prose): Scan {
       /\\(?:newacronym|DeclareAcronym|acrodef|newglossaryentry|acro|newabbreviation)\b(?:\s*\[[^\]]*\])?\s*\{([^}]*)\}\s*(?:\[([^\]]*)\]\s*)?\{(?:([^{}]*))/g,
     ),
   ].flatMap((m) => [m[1], m[2], ...(m[3] ?? '').split(/[=,]/)].filter(Boolean).map((s) => s!.trim()));
-  return { uses, variants, told };
+  return { uses, variants, told, chapters: /\\chapter\b/.test(src) };
 }
 
 export type Language = 'us' | 'uk' | null;
@@ -810,21 +971,30 @@ export function wholePaper(files: [path: string, scan: Scan][], language: Langua
         area: 'consistency',
         rule: 'Unexplained',
         word,
-        message: `“${word}” is never explained. Write it out the first time, with the short form behind it in brackets.`,
+        message: `No explanation of “${word}” was found. If readers may not know it, write it out the first time, with the short form behind it in brackets.`,
         fixes: [],
         near: 0,
       });
-    for (const { file, use } of explained.filter((u) => !u.use.apart).slice(1))
+    const sure = explained.filter((u) => u.use.sure && !u.use.apart);
+    const chapters = files.some(([, s]) => s.chapters);
+    const before = new Set<string>();
+    for (const { file, use } of sure) {
+      const part = chapters ? `${file} ${use.chapter}` : '';
+      if (!before.has(part)) {
+        before.add(part);
+        continue;
+      }
       mark(file, {
         from: use.from,
         to: use.to,
         area: 'consistency',
         rule: 'ExplainedTwice',
         word,
-        message: `“${word}” was explained before. From then on the short form is enough.`,
+        message: `“${word}” is explained above already. From then on the short form is enough.`,
         fixes: [],
         near: 0,
       });
+    }
   }
 
   const groups = new Map<string, { file: string; v: Variant }[]>();
@@ -850,20 +1020,26 @@ export function wholePaper(files: [path: string, scan: Scan][], language: Langua
     const set = key === 'ocean' && language;
     if (n.size < 2 && !set) continue;
     // The way that is used most stays. When two are even, the one that came first does.
-    const most = set || [...n].sort((a, b) => b[1] - a[1])[0][0];
+    const most = key.startsWith('noun ') ? 'hyphen' : set || [...n].sort((a, b) => b[1] - a[1])[0][0];
     for (const { file, v } of g) {
       if (v.way === most || (v.oneSided && !set && n.size < 2)) continue;
       if (joined && v.way !== 'closed' && most !== 'closed') continue;
       const now = v.other[most] || (joined ? likeThe(g.find((x) => x.v.way === most)!.v.word, v.word) : '');
+      // Said only about what is there: the words that are quoted stand in the paper, and "most" is more than half.
+      const there = g.find((x) => x.v.way === most)?.v.word ?? '';
+      const mostly = 2 * (n.get(most) ?? 0) > g.length;
       const say = () => {
         if (key === 'ocean')
           return set
             ? `This is ${WAYS[v.way]} spelling, and the paper is set to ${WAYS[most]} English.`
-            : `This is ${WAYS[v.way]} spelling, and most of the paper is in ${WAYS[most]} English.`;
-        if (key === 'ize') return `Most of the paper writes such words with -${most}, and this one has -${v.way}.`;
+            : mostly
+              ? `This is ${WAYS[v.way]} spelling, and most of the paper is in ${WAYS[most]} English.`
+              : `This is ${WAYS[v.way]} spelling, and elsewhere the paper has ${WAYS[most]} spelling.`;
+        if (key === 'ize') return `${mostly ? 'Most of the paper' : 'Elsewhere the paper'} writes such words with -${most}, and this one has -${v.way}.`;
         if (key === 'percent') return most === 'sign' ? 'Elsewhere the paper writes % and not the word.' : 'Elsewhere the paper writes out percent.';
-        if (key === 'data') return `Elsewhere the paper writes “data ${now}”. Both are right, and one paper keeps to one of them.`;
-        return `Elsewhere the paper writes “${now}”.`;
+        if (key === 'thousands') return `Elsewhere the paper writes large numbers ${most === 'comma' ? 'with' : 'without'} a comma, as in “${there}”.`;
+        if (key === 'data') return `Elsewhere the paper has “data ${there}”. Both are right, and one paper keeps to one of them.`;
+        return `Elsewhere the paper writes “${there}”.`;
       };
       mark(file, {
         from: v.from,

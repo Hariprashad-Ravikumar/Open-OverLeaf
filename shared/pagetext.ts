@@ -483,7 +483,7 @@ class Reader {
     const a = this.arg(f, p, to);
     if (!a) return p;
     const inner = f.s.slice(a[0], a[1]).trim();
-    const base = inner === '\\i' ? 'i' : inner === '\\j' ? 'j' : (LETTERS[inner.replace(/^\\/, '')] ?? inner);
+    const base = inner === '\\i' ? 'i' : inner === '\\j' ? 'j' : (inner[0] === '\\' && LETTERS[inner.slice(1)]) || inner;
     const [first, ...rest] = [...base];
     if (!first || first === '\\') return a[2];
     this.say(f, (first + ACCENTS[sign]).normalize('NFC') + rest.join(''), i, a[2]);

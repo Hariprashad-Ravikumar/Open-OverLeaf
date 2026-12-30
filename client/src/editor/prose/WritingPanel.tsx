@@ -74,6 +74,7 @@ export function WritingPanel({ prose, file, ed, onClose }: { prose: Prose; file:
       return (
         <div className="writing-start">
           <p>Checks grammar, spelling and style in English. It runs in this browser, so your text is not sent anywhere.</p>
+          {prose.model && <p>A model is set up here too. If you press “Rewrite this sentence” on a mark, that sentence goes to the model.</p>}
           <p>It downloads once, {SIZE}, and works without a connection from then on.</p>
           <button className="primary" onClick={() => prose.setPrefs({ ...prefs, on: true })}>
             Turn on the writing checker

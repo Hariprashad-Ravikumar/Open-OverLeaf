@@ -236,7 +236,7 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
             </Setting>
             <Setting
               label="Check grammar and style"
-              note="For papers in English. It runs in this browser, so your text is not sent anywhere, and downloads once, about 8 MB."
+              note="For papers in English. The checker reads your text in this browser and sends it nowhere. It downloads once, about 8 MB."
             >
               <Switch on={prose.on} label="Check grammar and style" onChange={(on) => setPrefs({ ...prefs, prose: { ...prose, on } })} />
             </Setting>

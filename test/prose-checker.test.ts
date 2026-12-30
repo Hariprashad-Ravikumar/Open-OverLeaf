@@ -45,8 +45,8 @@ recieve
     '\\usepackage{recieve} % recieve',
   );
   assert.deepEqual(await check(src), []);
-  assert.equal((await check(doc('The results of kowalczyk are new.'))).length, 1);
-  assert.deepEqual(await check(doc('The results of kowalczyk are new.'), {}, ['Kowalczyk']), [], 'someone in the bibliography');
+  assert.equal((await check(doc('The results of smyth are new.'))).length, 1);
+  assert.deepEqual(await check(doc('The results of smyth are new.'), {}, ['Smyth']), [], 'someone in the bibliography');
 });
 
 test('what stands beside a formula is judged only where it can be', async () => {
