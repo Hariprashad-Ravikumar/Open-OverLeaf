@@ -20,6 +20,7 @@ import { hasLatexdiff } from './marked.js';
 import { newId, verifyPassword, hashPassword } from './security.js';
 import { guestGate, People, requireAccount } from './people.js';
 import * as GH from './github.js';
+import { GITHUB } from '../../shared/githosts.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { entryIn, Library } from './library.js';
@@ -223,34 +224,74 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
+  const connectGitHub = async (u: UserRow, token: string) => {
+    let gh: GH.GitHubUser;
+    try {
+      gh = await GH.getUser(token);
+    } catch (e) {
+      throw new HttpError(400, `GitHub did not accept that token. Copy it again. (${(e as Error).message})`);
+    }
+    db.prepare('UPDATE users SET github_token = ?, github_login = ? WHERE id = ?').run(core.secrets.seal(token), gh.login, u.id);
+    // Commits only count on a GitHub profile when the email matches the account.
+    if (!u.email) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(GH.noreplyEmail(gh), u.id);
+    if (!u.name || u.name === u.username) if (gh.name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(gh.name, u.id);
+    return { user: publicUser(core.user(u.id)!), suggestedEmail: GH.noreplyEmail(gh) };
+  };
+  const forgetGitHub = (u: UserRow) => {
+    db.prepare('UPDATE users SET github_token = NULL, github_login = NULL WHERE id = ?').run(u.id);
+    return { user: publicUser(core.user(u.id)!) };
+  };
+
   app.put(
     '/api/me/github',
     requireUser,
     json,
-    h(async (req) => {
-      const token = str(req.body?.token, 'token').trim();
-      let gh: GH.GitHubUser;
-      try {
-        gh = await GH.getUser(token);
-      } catch (e) {
-        throw new HttpError(400, `GitHub did not accept that token. Copy it again. (${(e as Error).message})`);
-      }
-      const u = req.user!;
-      db.prepare('UPDATE users SET github_token = ?, github_login = ? WHERE id = ?').run(core.secrets.seal(token), gh.login, u.id);
-      // Commits only count on a GitHub profile when the email matches the account.
-      if (!u.email) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(GH.noreplyEmail(gh), u.id);
-      if (!u.name || u.name === u.username) if (gh.name) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(gh.name, u.id);
-      return { user: publicUser(core.user(u.id)!), suggestedEmail: GH.noreplyEmail(gh) };
-    }),
+    h((req) => connectGitHub(req.user!, str(req.body?.token, 'token').trim())),
   );
 
   app.delete(
     '/api/me/github',
     requireUser,
-    h((req) => {
-      db.prepare('UPDATE users SET github_token = NULL, github_login = NULL WHERE id = ?').run(req.user!.id);
-      return { user: publicUser(core.user(req.user!.id)!) };
+    h((req) => forgetGitHub(req.user!)),
+  );
+
+  // Every git host someone has connected, GitHub too. A token goes in here and never comes out.
+  app.get(
+    '/api/me/hosts',
+    requireUser,
+    requireAccount,
+    h((req) => core.hosts.list(req.user!)),
+  );
+  app.put(
+    '/api/me/hosts',
+    requireUser,
+    requireAccount,
+    json,
+    h(async (req) => {
+      const kind = req.body?.kind;
+      const token = str(req.body?.token, 'token').trim();
+      if (kind === 'github') await connectGitHub(req.user!, token);
+      else if (kind === 'gitlab' || kind === 'forgejo') await core.hosts.connect(req.user!, kind, str(req.body?.origin, 'address'), token);
+      else throw new HttpError(400, 'Pick GitHub, GitLab or Forgejo');
+      return core.hosts.list(core.user(req.user!.id)!);
     }),
+  );
+  app.delete(
+    '/api/me/hosts',
+    requireUser,
+    requireAccount,
+    h((req) => {
+      const origin = String(req.query.origin ?? '');
+      if (origin === GITHUB) forgetGitHub(req.user!);
+      else core.hosts.forget(req.user!, origin);
+      return core.hosts.list(core.user(req.user!.id)!);
+    }),
+  );
+  app.get(
+    '/api/hosts/repos',
+    requireUser,
+    requireAccount,
+    h((req) => core.hosts.repos(req.user!, String(req.query.origin ?? ''))),
   );
 
   app.delete(
@@ -1318,7 +1359,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
-  // ---------------- GitHub sync
+  // ---------------- git sync
   P.use('/sync', requireAccount);
   P.get(
     '/sync',
@@ -1342,8 +1383,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       write(req);
       const name = str(req.body?.name, 'name').trim();
       if (!/^[\w.-]{1,100}$/.test(name)) throw new HttpError(400, 'Repository names use letters, numbers, dots, dashes and underscores');
-      const repo = await GH.createRepo(tokenOf(req.user!), name, req.body?.private !== false, 'LaTeX project edited with Open-OverLeaf');
-      await core.linkRemote(pid(req), req.user!, repo.full_name, 'main');
+      const origin = req.body?.origin === undefined ? GITHUB : str(req.body.origin, 'address');
+      const repo = await core.hosts.create(req.user!, origin, name, req.body?.private !== false);
+      await core.linkRemote(pid(req), req.user!, repo.cloneUrl, 'main');
       return core.sync(pid(req), req.user!, 'Initial commit from Open-OverLeaf', true);
     }),
   );

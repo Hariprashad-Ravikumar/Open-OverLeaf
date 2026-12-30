@@ -77,12 +77,3 @@ export function createRepo(token: string, name: string, isPrivate: boolean, desc
 export function noreplyEmail(user: GitHubUser): string {
   return `${user.id}+${user.login}@users.noreply.github.com`;
 }
-
-export function isGitHubUrl(url: string): boolean {
-  return /^https:\/\/github\.com\//.test(url);
-}
-
-export function repoWebUrl(url: string): string | null {
-  const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(url);
-  return m ? `https://github.com/${m[1]}/${m[2]}` : null;
-}

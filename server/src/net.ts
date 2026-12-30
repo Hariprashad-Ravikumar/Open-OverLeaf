@@ -42,6 +42,10 @@ export interface FetchOptions {
   allowPrivate?: boolean;
   maxBytes?: number;
   timeoutMs?: number;
+  method?: 'GET' | 'POST';
+  body?: string;
+  /** False gives back an answer that points to another address as it is. */
+  follow?: boolean;
 }
 
 export interface Fetched {
@@ -78,9 +82,14 @@ export async function fetchPublic(input: string, opts: FetchOptions = {}, hops =
   };
   const res = await new Promise<Fetched>((resolve, reject) => {
     const mod = url.protocol === 'https:' ? https : http;
-    const req = mod.get(
+    const req = mod.request(
       url,
-      { headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers }, lookup, signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000) },
+      {
+        method: opts.method ?? 'GET',
+        headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers },
+        lookup,
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
+      },
       (r) => {
         const parts: Buffer[] = [];
         let size = 0;
@@ -103,9 +112,10 @@ export async function fetchPublic(input: string, opts: FetchOptions = {}, hops =
         r.on('error', reject);
       },
     );
+    req.end(opts.body);
     req.on('error', (e) => reject(e.name === 'TimeoutError' || e.name === 'AbortError' ? new Error(`${host} took too long to answer`) : e));
   });
-  if (res.status >= 300 && res.status < 400 && res.headers.location) {
+  if (res.status >= 300 && res.status < 400 && res.headers.location && opts.follow !== false) {
     if (hops >= 6) throw new Error('That address redirects too many times');
     const next = new URL(res.headers.location, url);
     // Keys are for the host they were meant for.
