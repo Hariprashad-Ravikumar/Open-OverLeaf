@@ -203,6 +203,7 @@ export class Cited {
   }
 
   private keep(projectId: string, file: string, text: PaperText) {
+    this.checks.delete(projectId);
     // The project may have been deleted in the meantime.
     if (fs.existsSync(this.core.dir(projectId))) writeFileAtomic(file, JSON.stringify(text));
   }
@@ -219,6 +220,7 @@ export class Cited {
   }
   /** Forgets the text of a paper, for example of a wrong PDF. */
   forget(projectId: string, key: string) {
+    this.checks.delete(projectId);
     rmrf(this.fileOf(projectId, 'pdf', key));
     const id = entriesOf(this.input(projectId).files).get(key)?.arxiv;
     if (id) rmrf(this.fileOf(projectId, 'arxiv', id));
