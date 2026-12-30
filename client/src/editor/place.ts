@@ -5,7 +5,7 @@ import { navigate, place as placeNow, useLocation } from '../router';
 export interface Place {
   file: string | null;
   thread: string | null;
-  open: 'chat' | 'suggestions' | 'share' | null;
+  open: 'chat' | 'suggestions' | 'share' | 'outcome' | null;
 }
 
 export function readPlace(loc: string): Place | null {
@@ -13,7 +13,8 @@ export function readPlace(loc: string): Place | null {
   if (!query || !path.startsWith('/project/')) return null;
   const q = new URLSearchParams(query);
   const open = q.get('open');
-  const place: Place = { file: q.get('file'), thread: q.get('thread'), open: open === 'chat' || open === 'suggestions' || open === 'share' ? open : null };
+  const known = open === 'chat' || open === 'suggestions' || open === 'share' || open === 'outcome';
+  const place: Place = { file: q.get('file'), thread: q.get('thread'), open: known ? open : null };
   return place.file || place.thread || place.open ? place : null;
 }
 

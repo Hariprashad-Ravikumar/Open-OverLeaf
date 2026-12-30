@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import type { NoteBox } from '../notes/model';
-import type { PageSize } from './geometry';
+import { under, type PageSize } from './geometry';
 import type { TextPieces } from './layer';
 import { linksOf, type PageLink } from './links';
+import { steady } from './steady';
 import { drawPage } from './usePdf';
 import { markMatches, unmark } from './find';
 
@@ -18,9 +19,17 @@ export interface Laid {
   scale: number;
 }
 
+/** What a click met: the note whose mark lies there, and whether there are words. */
+export interface Met {
+  note: string | null;
+  words: boolean;
+}
+
 interface Props {
   doc: pdfjs.PDFDocumentProxy;
   num: number;
+  /** How many pages there are. */
+  count: number;
   size: PageSize;
   scale: number;
   root: RefObject<HTMLDivElement | null>;
@@ -31,15 +40,48 @@ interface Props {
   onDrawn?: (canvas: HTMLCanvasElement) => void;
   onDoubleClick?: (x: number, y: number) => void;
   /** A click that is no link and selects nothing, in points. */
-  onPoint?: (x: number, y: number) => void;
+  onPoint?: (x: number, y: number, met: Met) => void;
   onLink: (dest: unknown) => void;
   /** Marks and notes over the page. The text is null until it is there. */
   over?: (laid: Laid | null) => ReactNode;
   onLaid?: (num: number, laid: Laid | null) => void;
 }
 
+/** The note whose mark lies under the pointer. The marks themselves let everything through, so that words under them can be selected. */
+function noteUnder(page: HTMLElement, x: number, y: number): string | null {
+  const marks = [...page.querySelectorAll<HTMLElement>('.page-mark')].map((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    // A thin line beside a paragraph is hard to hit.
+    const pad = el.classList.contains('beside') ? 10 : 2;
+    return { left: left - pad, top: top - 2, width: width + 2 * pad, height: height + 4, id: el.dataset.mark! };
+  });
+  return under(marks, x, y)?.id ?? null;
+}
+
+/** The words of a page that is not drawn yet, for people who hear the paper. */
+function useHeard(doc: pdfjs.PDFDocumentProxy, num: number, needed: boolean): string {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (!needed) return;
+    let off = false;
+    // One after the other, so that a long thesis doesn't hold up the pages that are on screen.
+    const t = setTimeout(
+      async () => {
+        const c = await (await doc.getPage(num)).getTextContent();
+        if (!off) setText(c.items.map((x) => ('str' in x ? x.str + (x.hasEOL ? ' ' : '') : '')).join(''));
+      },
+      500 + num * 40,
+    );
+    return () => {
+      off = true;
+      clearTimeout(t);
+    };
+  }, [doc, num, needed]);
+  return needed ? text : '';
+}
+
 /** One page. It is drawn when it comes near the screen. */
-export function Page({ doc, num, size, scale, root, flash, find, active, onDrawn, onDoubleClick, onPoint, onLink, over, onLaid }: Props) {
+export function Page({ doc, num, count, size, scale, root, flash, find, active, onDrawn, onDoubleClick, onPoint, onLink, over, onLaid }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -47,6 +89,7 @@ export function Page({ doc, num, size, scale, root, flash, find, active, onDrawn
   const [marks, setMarks] = useState<NoteBox[]>([]);
   const [laid, setLaid] = useState<Laid | null>(null);
   const [links, setLinks] = useState<PageLink[]>([]);
+  const heard = useHeard(doc, num, !laid);
   const drawn = useRef(onDrawn);
   drawn.current = onDrawn;
   const told = useRef(onLaid);
@@ -59,6 +102,8 @@ export function Page({ doc, num, size, scale, root, flash, find, active, onDrawn
     io.observe(el);
     return () => io.disconnect();
   }, []);
+
+  useEffect(() => steady(textRef.current!), []);
 
   useEffect(() => {
     const on = () => {
@@ -90,11 +135,11 @@ export function Page({ doc, num, size, scale, root, flash, find, active, onDrawn
       drawn.current?.(c);
       const content = await page.getTextContent();
       if (off) return;
-      textRef.current.replaceChildren();
+      for (const old of [...textRef.current.children]) if (!old.classList.contains('endOfContent')) old.remove();
       layer = new pdfjs.TextLayer({ textContentSource: content, container: textRef.current, viewport: page.getViewport({ scale }) });
       await layer.render();
       const items = content.items.filter((x) => 'str' in x);
-      const found = await linksOf(page);
+      const found = await linksOf(page, items);
       if (off || !ref.current) return;
       setLaid({ text: { divs: layer.textDivs, strs: layer.textContentItemsStr, ends: items.map((x) => x.hasEOL) }, el: ref.current, scale });
       setLinks(found);
@@ -130,25 +175,54 @@ export function Page({ doc, num, size, scale, root, flash, find, active, onDrawn
     width: b.width * scale,
     height: b.height * scale,
   });
+  /** Links let the pointer through as well, so a click finds the one that lies under it. */
+  const linkUnder = (e: React.MouseEvent) => under(links, ...at(e));
+  const onClick = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('a, button, .page-pop') || getSelection()?.isCollapsed === false) return;
+    const link = linkUnder(e);
+    if (link?.href) return void window.open(link.href, '_blank', 'noopener,noreferrer');
+    if (link) return onLink(link.dest);
+    onPoint?.(...at(e), { note: noteUnder(ref.current!, e.clientX, e.clientY), words: !!t.closest('.textLayer span') });
+  };
+  const onMove = (e: React.MouseEvent) => {
+    const link = e.buttons ? null : linkUnder(e);
+    ref.current!.classList.toggle('over-link', !!link);
+    ref.current!.title = link?.href ?? '';
+  };
   return (
     <div
       className="pdf-page"
+      role="region"
+      aria-label={`Page ${num} of ${count}`}
       data-page={num}
       ref={ref}
       style={{ width: size.width * scale, height: size.height * scale, ['--total-scale-factor' as string]: scale }}
       onDoubleClick={(e) => onDoubleClick?.(...at(e))}
-      onClick={(e) => {
-        const t = e.target as HTMLElement;
-        if (onPoint && !t.closest('a, button, .page-pop') && getSelection()?.isCollapsed !== false) onPoint(...at(e));
+      onClick={onClick}
+      onAuxClick={(e) => {
+        const link = e.button === 1 && linkUnder(e);
+        if (link && link.href) window.open(link.href, '_blank', 'noopener,noreferrer');
       }}
+      onMouseMove={links.length ? onMove : undefined}
     >
       <canvas ref={canvasRef} style={{ width: size.width * scale, height: size.height * scale }} />
       <div className="textLayer" ref={textRef} />
+      {heard && <div className="visually-hidden">{heard}</div>}
       {links.map((l, i) =>
         l.href ? (
-          <a key={i} className="page-link" style={place(l)} href={l.href} target="_blank" rel="noopener noreferrer" title={l.href} aria-label={l.href} />
+          <a
+            key={i}
+            className="page-link"
+            style={place(l)}
+            href={l.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={l.href}
+            aria-label={l.words || l.href}
+          />
         ) : (
-          <button key={i} className="page-link" style={place(l)} aria-label="Go to that place in the paper" onClick={() => onLink(l.dest)} />
+          <button key={i} className="page-link" style={place(l)} aria-label={l.words || 'Go to that place in the paper'} onClick={() => onLink(l.dest)} />
         ),
       )}
       {marks.map((b, i) => (

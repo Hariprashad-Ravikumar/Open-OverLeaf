@@ -40,6 +40,10 @@ export interface CommandHost {
   submit(part: 'check' | 'reply'): void;
   words(): void;
   share(): void;
+  /** Prints the paper's PDF. */
+  print(withNotes: boolean): void;
+  /** For people without an account. */
+  device?: () => void;
   sync(): void;
   access(): void;
   settings(tab: SettingsTab): void;
@@ -85,7 +89,10 @@ export function commandsFor(h: CommandHost): Command[] {
   c('clone', 'terminal', 'Work in your own tools', h.access, 'git clone folder sync token ai assistant mcp claude');
   c('zip', 'download', 'Download the source (.zip)', () => h.download(`${h.base}/download.zip`));
   if (h.hasPdf) c('pdf', 'download', 'Download the PDF', () => h.download(`${h.base}/output.pdf?download=1`));
-  if (h.hasPdf && h.withNotes) c('notes-pdf', 'download', 'Download the PDF with the remarks', () => h.download(`${h.base}/notes.pdf`), 'comments annotations');
+  if (h.hasPdf && h.withNotes) c('notes-pdf', 'download', 'Download the PDF with the notes', () => h.download(`${h.base}/notes.pdf`), 'comments annotations');
+  if (h.hasPdf) c('print', 'print', 'Print the paper', () => h.print(false), 'printer paper pdf');
+  if (h.hasPdf && h.withNotes) c('print-notes', 'print', 'Print the paper with the notes', () => h.print(true), 'printer comments suggestions');
+  if (h.device) c('device', 'user', 'Use another device as the same person', h.device, 'tablet phone laptop link qr');
   if (h.pandoc)
     for (const [to, name] of [
       ['docx', 'Word (.docx)'],

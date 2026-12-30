@@ -7,6 +7,7 @@ import { WaitingList } from '../components/WaitingList';
 import { Link, navigate } from '../router';
 import type { Session } from '../main';
 import { AppHeader } from './AppHeader';
+import { DEVICE_TITLE, DeviceLink } from './Device';
 import { Part } from './Part';
 import { Sheet } from './Sheet';
 
@@ -36,7 +37,7 @@ export function GuestPage({ session }: { session: Session }) {
         {error ? (
           <div className="banner error inline" role="alert">
             <Icon name="alert" />
-            <span>Could not load your papers. {error}</span>
+            <span>Could not load your projects. {error}</span>
             <button className="small" onClick={load}>
               Try again
             </button>
@@ -46,7 +47,7 @@ export function GuestPage({ session }: { session: Session }) {
             <Spinner /> Loading
           </p>
         ) : open.length === 0 ? (
-          <p className="muted">No paper is open to you any more. Ask the person who invited you for a new link.</p>
+          <p className="muted">No project is open to you any more. Ask the person who invited you for a new link.</p>
         ) : (
           <ul className="guest-projects">
             {open.map((p) => (
@@ -66,7 +67,7 @@ export function GuestPage({ session }: { session: Session }) {
         )}
         <WaitingList quiet />
 
-        <Part title="Your name" lead="Others see it on your remarks and suggestions.">
+        <Part title="Your name" lead="Others see it on your comments and suggestions.">
           <form
             className="row"
             onSubmit={async (e) => {
@@ -80,10 +81,11 @@ export function GuestPage({ session }: { session: Session }) {
           </form>
         </Part>
 
-        <Part
-          title="Make an account"
-          lead="With an account you can write, start your own papers and come back from any computer. Your remarks and the papers above stay yours."
-        >
+        <Part title={DEVICE_TITLE} lead="This browser remembers you. On another device you would start as someone new, unless you open your own link there.">
+          <DeviceLink />
+        </Part>
+
+        <Part title="Make an account" lead="With an account you can edit and start projects of your own. Your comments and the projects above stay yours.">
           {session.status.allowSignup ? (
             <AccountForm
               action="Make my account"
@@ -161,7 +163,7 @@ function AccountForm({
 export function GiveAccountDialog({ guest, onClose, onDone }: { guest: User; onClose: () => void; onDone: () => void }) {
   return (
     <Modal title={`An account for ${bareName(guest.name)}`} onClose={onClose}>
-      <p className="muted">They keep their remarks and papers. Tell them the username and password. They can change the password later.</p>
+      <p className="muted">They keep their comments and projects. Tell them the username and password. They can change the password later.</p>
       <AccountForm action="Make the account" send={(form) => post(`/api/admin/users/${guest.id}/account`, form)} onDone={onDone} />
     </Modal>
   );

@@ -86,7 +86,7 @@ async function project(files: Record<string, string>, compiler = 'pdflatex') {
     const r = await ada.fetchRaw(url('/notes.pdf'));
     const data = Buffer.from(await r.arrayBuffer());
     assert.equal(r.status, 200, data.toString('utf8', 0, 500));
-    assert.match(r.headers.get('content-disposition')!, /remarks\.pdf$/);
+    assert.match(r.headers.get('content-disposition')!, /notes\.pdf$/);
     return look(data);
   };
   return { id, url, compile, remark, pdf };

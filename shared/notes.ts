@@ -392,13 +392,16 @@ export class Paper {
     return best;
   }
 
-  /** The paragraph, heading, item, caption or formula around what someone points at. */
-  passage(at: Pointed): (Passage & { file: string; line: number; text: string }) | null {
+  /** The paragraph, heading, item, caption or formula around what someone points at. `words` is where the very words stand in its text. */
+  passage(at: Pointed): (Passage & { file: string; line: number; text: string; words?: Passage }) | null {
     const f = this.find(at);
     const text = f && this.read(f.file);
     if (!f || text === null) return null;
     const p = f.exact ? passageAt(text, f.from) : f;
-    return p && { file: f.file, line: lineAt(text, p.from), from: p.from, to: p.to, text: text.slice(p.from, p.to) };
+    if (!p) return null;
+    const words = { from: Math.max(f.from, p.from) - p.from, to: Math.min(f.to, p.to) - p.from };
+    const found = f.exact && !!at.quote?.trim() && words.to > words.from;
+    return { file: f.file, line: lineAt(text, p.from), from: p.from, to: p.to, text: text.slice(p.from, p.to), ...(found && { words }) };
   }
 }
 

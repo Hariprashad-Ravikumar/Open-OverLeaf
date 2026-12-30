@@ -4,7 +4,7 @@ import type { NoteBox } from './notes/model';
 import { findAll, newLine } from './page/find';
 import { PAGE_TOP, pageTops, scaleFor, type Zoom } from './page/geometry';
 import { placeOf } from './page/links';
-import { Page, type Flash, type Laid } from './page/Page';
+import { Page, type Flash, type Laid, type Met } from './page/Page';
 import { usePdf, type Pdf } from './page/usePdf';
 
 export type PdfBox = NoteBox;
@@ -16,6 +16,10 @@ export interface PageSide {
 export interface PdfViewerHandle {
   goTo(page: number, y?: number): void;
   current(): number;
+  /** The place at the top of the screen, in points. */
+  here(): { page: number; y: number };
+  /** Opens the search. */
+  find(): void;
 }
 
 interface Props {
@@ -45,7 +49,9 @@ interface Props {
   /** Goes on a page. */
   over?: (page: number, scale: number, laid: Laid | null) => ReactNode;
   onLaid?: (page: number, laid: Laid | null) => void;
-  onPoint?: (page: number, x: number, y: number) => void;
+  onPoint?: (page: number, x: number, y: number, met: Met) => void;
+  /** Buttons for the words that the search stands at. */
+  found?: (page: number) => ReactNode;
   onPage?: (page: number) => void;
   onPdf?: (pdf: Pdf | null) => void;
   /** Gets the first page once per PDF, for the picture on the projects page. */
@@ -122,7 +128,16 @@ export function PdfViewer(p: Props) {
     const el = pageEl(page);
     if (el && scroller.current) scroller.current.scrollTo({ top: Math.max(0, el.offsetTop + y * scale - (y ? 80 : 8)) });
   };
-  useImperativeHandle(p.ref, () => ({ goTo, current: () => current }));
+  useImperativeHandle(p.ref, () => ({
+    goTo,
+    current: () => current,
+    here: () => {
+      const { page, part } = reading.current;
+      const height = sizes[page - 1]?.height ?? 0;
+      return { page, y: Math.max(0, Math.min(height - 60, part * height)) + 8 };
+    },
+    find: openFind,
+  }));
   const follow = async (dest: unknown) => {
     const place = doc && (await placeOf(doc, dest).catch(() => null));
     if (!place) return;
@@ -173,7 +188,7 @@ export function PdfViewer(p: Props) {
   const step = (n: number) => hits.length && setAt((i) => (Math.min(i, hits.length - 1) + n + hits.length) % hits.length);
   const openFind = () => {
     setFinding(true);
-    setTimeout(() => findInput.current?.select(), 0);
+    setTimeout(() => (findInput.current?.focus(), findInput.current?.select()), 0);
   };
   const zoomBy = (f: number) => setZoom(Math.min(5, Math.max(0.25, Math.round(scale * f * 100) / 100)));
 
@@ -303,6 +318,7 @@ export function PdfViewer(p: Props) {
             <span className="muted small" role="status">
               {q ? (hits.length ? `${Math.min(at, hits.length - 1) + 1} of ${hits.length}` : 'None') : ''}
             </span>
+            {hit && p.found?.(hit.page)}
             <button className="icon-btn" onClick={() => step(-1)} disabled={!hits.length} aria-label="Previous match">
               <Icon name="arrowUp" size={14} />
             </button>
@@ -350,6 +366,7 @@ export function PdfViewer(p: Props) {
                     key={i}
                     doc={doc}
                     num={i + 1}
+                    count={sizes.length}
                     size={s}
                     scale={scale}
                     root={scroller}
@@ -358,7 +375,7 @@ export function PdfViewer(p: Props) {
                     active={hit?.page === i + 1 ? hit.nth : -1}
                     onDrawn={i === 0 ? p.onFirstPage : undefined}
                     onDoubleClick={p.onBackward && ((x, y) => p.onBackward!(i + 1, x, y))}
-                    onPoint={p.onPoint && ((x, y) => p.onPoint!(i + 1, x, y))}
+                    onPoint={p.onPoint && ((x, y, met) => p.onPoint!(i + 1, x, y, met))}
                     onLink={follow}
                     onLaid={p.onLaid}
                     over={p.over && ((laid) => p.over!(i + 1, scale, laid))}

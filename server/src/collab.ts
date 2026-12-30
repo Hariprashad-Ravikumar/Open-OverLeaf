@@ -14,6 +14,7 @@ import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
+import { keep, verdict, type Kept } from '../../shared/outcome.js';
 import { isGuestName } from '../../shared/people.js';
 import {
   applyPlain,
@@ -24,6 +25,7 @@ import {
   namesOf,
   settle,
   viewWithout,
+  type Change,
   type Edit,
   type TrackedUser,
 } from '../../shared/tracking.js';
@@ -76,6 +78,8 @@ export interface DocHooks {
   onSuggestions(projectId: string, relPath: string, waiting: Map<string, number>, fresh: Set<string>): void;
   /** Says something to one person who has a file of this project open. */
   tell(projectId: string, userId: string, text: string, kind: 'info' | 'error'): void;
+  /** Called when somebody decided on suggestions, and when ones that were gone are back. */
+  onDecided?(projectId: string, relPath: string, by: string, decided: { change: Change; accepted: boolean }[], back: Set<string>): void;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
   /** True for a file that is a copy from elsewhere and only changes when it is fetched again. */
@@ -106,6 +110,10 @@ class SharedDoc {
   firstDirtyAt = 0;
   /** The suggestions that were there at the last look. */
   private suggestions = new Set<string>();
+  /** The same, with what it takes to tell later whether they were accepted. */
+  private kept: Kept[] = [];
+  /** Whose edits came in since the last look. Null for a change that no person made. */
+  private by: string | null = null;
   private lookTimer: NodeJS.Timeout | null = null;
   closed = false;
   /** When the people in the file last heard that it is not saved, or 0 while all is well. */
@@ -148,6 +156,8 @@ class SharedDoc {
     this.broadcast(encoding.toUint8Array(enc));
     const conn = origin ? this.conns.get(origin as WebSocket) : undefined;
     if (conn) this.manager.hooks.onEdit(this.projectId, conn.user.id);
+    // Suggestions that go with a restore or a change on disk were decided by nobody.
+    if (origin === 'disk') this.by = null;
     if (origin !== 'disk') this.scheduleWrite();
     this.schedulePersist();
     this.lookTimer ??= setTimeout(() => this.lookAtSuggestions(), 1500);
@@ -157,11 +167,20 @@ class SharedDoc {
   watchSuggestions() {
     if (this.lookTimer) clearTimeout(this.lookTimer);
     this.lookTimer = null;
-    this.suggestions = new Set(listChanges(this.ydoc).flatMap((c) => c.ids));
+    this.kept = keep(this.ydoc, listChanges(this.ydoc));
+    this.suggestions = new Set(this.kept.flatMap((k) => k.change.ids));
+  }
+
+  /** Says whose edit comes next. What was decided before it belongs to the one before. */
+  turn(userId: string | null) {
+    if (this.by === userId) return;
+    if (this.lookTimer && this.suggestions.size) this.lookAtSuggestions();
+    this.by = userId;
   }
 
   /** Lets go of the suggestions and leaves the text as it reads. It is about to be replaced by one they were not made in. */
   dropSuggestions() {
+    this.turn(null);
     this.ydoc.transact(() => settle(this.ydoc, null, true), 'disk');
     this.lookAtSuggestions();
   }
@@ -173,17 +192,25 @@ class SharedDoc {
     const now = new Set<string>();
     const count = new Map<string, number>();
     const fresh = new Set<string>();
-    for (const c of listChanges(this.ydoc)) {
+    const back = new Set<string>();
+    const list = listChanges(this.ydoc);
+    for (const c of list) {
       count.set(c.user, (count.get(c.user) ?? 0) + 1);
       for (const id of c.ids) {
         now.add(id);
-        if (!known.has(id)) fresh.add(c.user);
+        if (known.has(id)) continue;
+        fresh.add(c.user);
+        back.add(id);
       }
     }
+    const gone = this.kept.filter((k) => !k.change.ids.some((id) => now.has(id)));
     this.suggestions = now;
+    this.kept = keep(this.ydoc, list);
     if (!fresh.size && now.size === known.size) return;
     try {
       this.manager.hooks.onSuggestions(this.projectId, this.relPath, count, fresh);
+      const decided = this.by ? gone.map((k) => ({ change: k.change, accepted: verdict(this.ydoc, k) })) : [];
+      if (decided.length || back.size) this.manager.hooks.onDecided?.(this.projectId, this.relPath, this.by ?? '', decided, back);
     } catch (e) {
       // This runs on a timer, and a line missing from a list is no reason to stop the server.
       console.error('[waiting]', e);
@@ -349,6 +376,7 @@ class SharedDoc {
     this.old = old;
     const base = this.diskText;
     if (newText === base) return;
+    this.turn(null);
     if (this.text.toString() === base) {
       this.ydoc.transact(() => applyTextDiff(this.text, base, newText), 'disk');
     } else {
@@ -596,6 +624,7 @@ export class DocManager {
     if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
     const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
     const doc = this.open(projectId, relPath);
+    doc.turn(user.id);
     doc.ydoc.transact(
       () => (suggest ? applyTracked(doc.ydoc, edits, { id: user.id, name: user.name }) : applyPlain(doc.ydoc, edits, hasInsertions(doc.ydoc))),
       'server',
@@ -762,6 +791,7 @@ export class DocManager {
       }
       // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
       if (this.hooks.locked(doc.projectId, doc.relPath) || !(conn.user.canWrite || conn.user.canSuggest)) return;
+      doc.turn(conn.user.id);
       decoding.readVarUint(dec);
       const update = decoding.readVarUint8Array(dec);
       const live = subtype === syncProtocol.messageYjsUpdate;

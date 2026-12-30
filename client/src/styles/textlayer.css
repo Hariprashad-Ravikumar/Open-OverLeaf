@@ -44,3 +44,6 @@
   cursor: default;
   user-select: none;
 }
+.textLayer.selecting .endOfContent {
+  top: 0;
+}

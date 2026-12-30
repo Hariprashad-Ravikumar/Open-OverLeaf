@@ -13,6 +13,8 @@ export interface Presence {
 interface Props {
   name: string;
   readOnly: boolean;
+  /** Others only look who is in it, or ask for more. */
+  canShare: boolean;
   connected: boolean;
   others: Presence[];
   modes: Mode[];
@@ -64,7 +66,7 @@ export function TopBar(p: Props) {
         >
           {p.menu}
         </Menu>
-        {p.readOnly && <span className="tag">View only</span>}
+        {p.readOnly && <span className="tag">Read and comment</span>}
         {!p.connected && (
           <span className="conn down" role="status">
             <Spinner size={11} /> Offline
@@ -113,7 +115,7 @@ export function TopBar(p: Props) {
             {others.length > 4 && <span className="presence-more">+{others.length - 4}</span>}
           </div>
         )}
-        {p.onShare && !phone && <button onClick={p.onShare}>Share</button>}
+        {p.onShare && !phone && <button onClick={p.onShare}>{p.canShare ? 'Share' : 'People'}</button>}
       </div>
     </header>
   );

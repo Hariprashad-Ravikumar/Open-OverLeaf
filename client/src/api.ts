@@ -240,6 +240,8 @@ export interface Comment {
   quote: string;
   body: string;
   createdAt: number;
+  /** When its author last changed it. */
+  editedAt?: number | null;
   resolved: number;
   userId: string;
   userName: string;

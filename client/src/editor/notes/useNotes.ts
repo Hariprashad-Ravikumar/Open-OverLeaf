@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, del, get, post, type Comment, type Member } from '../../api';
+import { ApiError, del, get, patch, post, type Comment, type Member } from '../../api';
 import { toast, toastError } from '../../components/ui';
 import type { Change } from '../../../../shared/tracking';
 import { settleAway } from './settle';
@@ -95,11 +95,16 @@ export function useNotes({ projectId, file, comments, changes, members, settleHe
       () => (void loadComments(), true),
       (e) => (toastError(e), false),
     );
+  const edit = (id: string, body: string) =>
+    patch(`${base}/comments/${id}`, { body }).then(
+      async () => (await loadComments(), true),
+      (e) => (toastError(e), false),
+    );
   const resolve = (n: Note, on: boolean) => void post(`${base}/comments/${n.id}/resolve`, { resolved: on }).then(loadComments, toastError);
   const remove = (id: string) => {
     setPaper((p) => p && { ...p, notes: p.notes.filter((n) => n.id !== id) });
     void del(`${base}/comments/${id}`).then(loadComments, toastError);
   };
 
-  return { here, all, open, onPage, elsewhere, reload, actions: { settle, reply, resolve, remove } };
+  return { here, all, open, onPage, elsewhere, reload, actions: { settle, reply, edit, resolve, remove } };
 }

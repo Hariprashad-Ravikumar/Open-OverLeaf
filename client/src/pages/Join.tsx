@@ -37,7 +37,7 @@ export function JoinPage({ token, session }: { token: string; session: Session }
     return (
       <TitlePage title="This link did not work" lead={error}>
         <div className="auth-actions">
-          {user && <button onClick={() => navigate('/')}>Go to your papers</button>}
+          {user && <button onClick={() => navigate('/')}>Go to your projects</button>}
           {(!user || user.guest) && <button onClick={() => navigate(signIn)}>Sign in</button>}
         </div>
       </TitlePage>
@@ -75,7 +75,7 @@ function GuestForm({ token, invitation, session, signIn }: { token: string; invi
       lead={
         <>
           {invitation.by} shared this paper with you.{' '}
-          {invitation.role === 'reviewer' ? 'You can read it, leave remarks and suggest changes.' : 'You can read it and leave remarks.'}
+          {invitation.role === 'reviewer' ? 'You can read it, comment and suggest changes.' : 'You can read it and comment.'}
         </>
       }
       error={error}
@@ -84,7 +84,8 @@ function GuestForm({ token, invitation, session, signIn }: { token: string; invi
       <label>
         Your name
         <span className="hint" id="guest-note">
-          You don't need an account. Others see your name with "(guest)" behind it.
+          You don't need an account. Others see your name with "(guest)" behind it. This browser remembers you. On another device you can go on as the same
+          person: the menu under the name of the project has a link for that.
         </span>
         <input
           autoFocus

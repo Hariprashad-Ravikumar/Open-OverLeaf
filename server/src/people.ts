@@ -2,9 +2,11 @@ import express, { type Express, type NextFunction, type Request, type Response, 
 import { publicUser, requireAdmin, requireUser, type Auth } from './auth.js';
 import type { Config } from './config.js';
 import type { DB, Role, UserRow } from './db.js';
+import { Devices } from './devices.js';
 import { colorFor } from './events.js';
 import { Limiter, newId } from './security.js';
 import { HttpError, type Workspace } from './service.js';
+import { bareName } from '../../shared/people.js';
 
 /** Who is in a project and how they got there: links, guests, requests for more access, and a new owner. */
 
@@ -25,13 +27,14 @@ interface LinkRow {
 const GUEST_MAY = [
   /^GET \/(status|me|projects|waiting)$/,
   /^PATCH \/me$/,
-  /^POST \/(me\/account|login|logout|signup)$/,
+  /^POST \/(me\/account|me\/device|login|logout|signup)$/,
+  /^(GET|POST) \/same\/[^/]+$/,
   /^(GET|POST) \/join\/[^/]+(\/guest)?$/,
   /^(POST|DELETE) \/waiting(\/|$)/,
 ];
 /** What a guest may change in a project, where their role lets them. */
 const GUEST_MAY_IN_PROJECT = [
-  /^(POST|DELETE) \/comments(\/|$)/,
+  /^(POST|PATCH|DELETE) \/comments(\/|$)/,
   /^POST \/(chat|compile|compile\/stop|search|replace|trash|access-request|notes|paragraph|finished)$/,
   /^PUT \/(tags|archive)$/,
   /^DELETE \/access-request$/,
@@ -54,7 +57,7 @@ export function guestGate() {
     if (req.method === 'GET' || req.method === 'HEAD') return next();
     const what = `${req.method} ${inProject[1] ?? '/'}`;
     if (!GUEST_MAY_IN_PROJECT.some((r) => r.test(what))) return needsAccount(res);
-    if (/^POST \/(comments|chat|notes|finished)/.test(what)) talk.hit(req.user.id);
+    if (/^(POST|PATCH) \/(comments|chat|notes|finished)/.test(what)) talk.hit(req.user.id);
     next();
   };
 }
@@ -68,6 +71,7 @@ const text = (v: unknown, what: string): string => {
 export class People {
   /** New accounts and new guests, by address. */
   readonly newcomers = new Limiter(30, 10 * 60_000);
+  private devices: Devices;
   private asks = new Limiter(5, 60 * 60_000, 'You have asked a few times already. Give them an hour.');
 
   constructor(
@@ -76,6 +80,7 @@ export class People {
     private core: Workspace,
     private auth: Auth,
   ) {
+    this.devices = new Devices(db, core, (userId) => core.docs.reconnect(userId));
     // Whoever turns this on trusts everybody who can write in a document, and nobody knows who a guest is.
     if (config.shellEscape) db.exec("UPDATE members SET role = 'viewer' WHERE role != 'viewer' AND user_id IN (SELECT id FROM users WHERE guest = 1)");
   }
@@ -257,6 +262,36 @@ export class People {
       }),
     );
 
+    // ---------------- the same guest on another device
+    app.post(
+      '/api/me/device',
+      requireUser,
+      h((req) => this.devices.make(req.user!)),
+    );
+    const noGuests = () => {
+      if (!auth.guestsAllowed()) throw new HttpError(403, 'This server lets in only people with an account');
+    };
+    // Mail programs open links to show what is behind them, so looking doesn't use one up.
+    app.get(
+      '/api/same/:token',
+      h((req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        noGuests();
+        return { name: bareName(this.devices.whose(String(req.params.token)).name) };
+      }),
+    );
+    app.post(
+      '/api/same/:token',
+      json,
+      h((req, res) => {
+        noGuests();
+        this.newcomers.hit(req.ip ?? '');
+        const user = this.devices.use(String(req.params.token), req.user, req.body?.join === true);
+        auth.startSession(req, res, user);
+        return { project: this.devices.only(user.id) };
+      }),
+    );
+
     app.post(
       '/api/me/account',
       requireUser,
@@ -364,6 +399,15 @@ export class People {
         this.setRole(pid(req), user.id, role);
         const asked = this.request(pid(req), user.id);
         if (asked && RANK[role] >= RANK[asked]) this.requestDone(pid(req), user.id);
+        return members(req);
+      }),
+    );
+    P.post(
+      '/members/:userId/merge',
+      json,
+      h((req) => {
+        own(req);
+        this.devices.mergeIn(pid(req), String(req.params.userId), text(req.body?.into, 'into'));
         return members(req);
       }),
     );

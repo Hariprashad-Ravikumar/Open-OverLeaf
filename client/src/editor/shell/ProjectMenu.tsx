@@ -11,8 +11,14 @@ interface Props {
   onRename?: () => void;
   onCopy?: () => void;
   onShare?: () => void;
+  /** Whether this person can invite others. */
+  shares: boolean;
+  /** Came to read, without an account. */
+  guest: boolean;
   onSync?: () => void;
   onAccess?: () => void;
+  /** For people without an account, who can't sign in elsewhere. */
+  onDevice?: () => void;
   onWord?: () => void;
   onPanel: (p: Panel) => void;
   onWords: () => void;
@@ -40,7 +46,7 @@ export function ProjectMenu(p: Props) {
     <>
       {item('edit', 'Rename', p.onRename)}
       {item('copy', 'Make a copy', p.onCopy)}
-      {p.phone && item('share', 'Share', p.onShare)}
+      {(p.phone || p.guest) && item(p.shares ? 'share' : 'user', p.shares ? 'Share' : 'Who is in the project', p.onShare)}
       {p.modes.map((m) => item(...MODE[m], () => p.onMode(m)))}
       {p.phone && (
         <>
@@ -51,9 +57,11 @@ export function ProjectMenu(p: Props) {
         </>
       )}
       <hr />
-      <a href={p.zip} onClick={p.close}>
-        <Icon name="download" /> Download source (.zip)
-      </a>
+      {!p.guest && (
+        <a href={p.zip} onClick={p.close}>
+          <Icon name="download" /> Download source (.zip)
+        </a>
+      )}
       {p.pdf && (
         <a href={p.pdf} onClick={p.close}>
           <Icon name="pdf" /> Download PDF
@@ -62,6 +70,7 @@ export function ProjectMenu(p: Props) {
       {item('file', 'Download as Word (.docx)', p.onWord)}
       {item('terminal', 'Work in your own tools', p.onAccess)}
       <hr />
+      {item('user', 'Use another device as the same person', p.onDevice)}
       {item('list', 'Word count', p.onWords)}
       {item('settings', 'Settings', p.onSettings)}
     </>

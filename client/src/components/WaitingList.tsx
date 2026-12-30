@@ -20,7 +20,7 @@ export function openWaiting(item: WaitingItem) {
 /** The editor passes on what the server says about this person's list. */
 export function heardWaiting(item?: WaitingItem) {
   window.dispatchEvent(new Event(CHANGED));
-  if (item && (item.kind === 'mention' || item.kind === 'access' || item.kind === 'answer'))
+  if (item && ['mention', 'access', 'answer', 'finished'].includes(item.kind))
     toast(`${item.who.name} ${sayWaiting(item)}`, 'info', 9000, { label: 'Show', run: () => openWaiting(item) });
 }
 

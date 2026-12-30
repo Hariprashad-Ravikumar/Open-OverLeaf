@@ -138,7 +138,7 @@ test('words with a formula and a citation, words that nobody can find, and a rem
   await ada.call('POST', url('/comments'), { threadId: whole.note.id, body: 'Thank you!' });
   const [news] = (await guest.call<{ items: WaitingItem[] }>('GET', '/api/waiting')).items;
   assert.equal(news.file, null);
-  assert.equal(sayWaiting(news), 'replied to a comment on the paper');
+  assert.equal(sayWaiting(news), 'replied to your comment');
   assert.equal(placeOf(news), `/project/${id}?thread=${whole.note.id}`);
   for (const n of [formula, lost, whole]) await ada.call('POST', url(`/comments/${n.note.id}/resolve`), { resolved: true });
   assert.equal((await notes()).length, 1);
@@ -197,6 +197,15 @@ test('an editor changes the text itself, also when it moved, with a point in the
   );
   await assert.rejects(editor.call('POST', url('/paragraph'), { file: 'nope.tex', from: 0, to: 1, old: 'a', text: 'b' }), status(404));
   await assert.rejects(paragraph(editor, { page: 'x', x: 1, y: 2 }), status(400));
+  // The words that were picked are told apart from the rest, also when the source spells them another way.
+  const picked = async (q: Record<string, unknown>) => {
+    const p = await paragraph(editor, q);
+    return p.words && p.text.slice(p.words.from, p.words.to);
+  };
+  assert.equal(await picked(dragged(page, 'wave', '[1].')), 'wave is $u = \\frac{1}{2} E^2$ as in \\cite{smith}.');
+  assert.equal(await picked(dragged(page, 'better.')), 'better.');
+  assert.equal(await picked({ file: 'main.tex', line: 12, quote: 'zebra crossings paint themselves blue' }), undefined);
+  assert.equal(await picked({ file: 'main.tex', line: 12 }), undefined);
   await assert.rejects(paragraph(editor, {}), status(400));
 });
 
@@ -224,7 +233,7 @@ test('"I have read it" reaches the owner with the number of new remarks', async 
   assert.ok(first.remarks >= 5, String(first.remarks));
   const waiting = async () => (await ada.call<{ items: WaitingItem[] }>('GET', '/api/waiting')).items.filter((i) => i.kind === 'finished');
   const [item] = await waiting();
-  assert.equal(sayWaiting(item), `has read the paper and left ${first.remarks} remarks`);
+  assert.equal(sayWaiting(item), `has read the paper and left ${first.remarks} notes`);
   assert.equal(item.text, 'Nearly there.');
   assert.equal(placeOf(item), `/project/${id}?mode=read`);
   assert.ok(
@@ -245,7 +254,7 @@ test('"I have read it" reaches the owner with the number of new remarks', async 
   const list = await waiting();
   assert.deepEqual(
     list.map((i) => sayWaiting(i)),
-    ['has read the paper and left no new remarks', `has read the paper and left ${first.remarks} remarks`],
+    ['has read the paper and left no new notes', `has read the paper and left ${first.remarks} notes`],
   );
   const who = await viewer.call<Finished[]>('GET', url('/finished'));
   assert.deepEqual(

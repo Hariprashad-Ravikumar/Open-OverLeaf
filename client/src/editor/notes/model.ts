@@ -13,6 +13,8 @@ export interface NoteReply {
   at: number;
   body: string;
   names?: Record<string, string>;
+  /** Its author changed it later. */
+  edited?: boolean;
 }
 
 export interface NoteBox {
@@ -35,6 +37,7 @@ export interface Note {
   quote?: string;
   body?: string;
   names?: Record<string, string>;
+  edited?: boolean;
   replies?: NoteReply[];
   resolved?: boolean | number;
   inserted?: string;
@@ -46,6 +49,8 @@ export interface Note {
   words?: string;
   /** Came after this person last said they had read the paper. */
   since?: boolean;
+  /** The words that stand there now are not the ones it was written about. */
+  moved?: boolean;
 }
 
 const GRAY = '#64748b';
@@ -67,8 +72,9 @@ export function fromThreads(comments: Comment[], members: Member[]): Note[] {
     quote: root.quote,
     body: root.body,
     names: root.names,
+    edited: !!root.editedAt,
     resolved: !!root.resolved,
-    replies: rest.map((c) => ({ id: c.id, user: userOf(c.userId, c.userName, members), at: c.createdAt, body: c.body, names: c.names })),
+    replies: rest.map((c) => ({ id: c.id, user: userOf(c.userId, c.userName, members), at: c.createdAt, body: c.body, names: c.names, edited: !!c.editedAt })),
   }));
 }
 

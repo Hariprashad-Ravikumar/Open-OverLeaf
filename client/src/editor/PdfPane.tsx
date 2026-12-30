@@ -28,24 +28,40 @@ interface MenuProps {
   build: { build: string; mine: boolean } | null;
   /** Whether the server can make a PDF with the remarks in it. */
   withNotes: boolean;
+  /** Suggestions that nobody decided on yet. The pages show them as if they were accepted. */
+  undecided?: number;
+  /** Whether a tab that follows each compile is of use to this person. */
+  follows?: boolean;
+  onPrint?: (withNotes: boolean) => void;
   close: () => void;
   onPresent: () => void;
 }
 
 /** What can be done with the finished pages. The same in Write and in Read. */
-export function PagesMenu({ projectId, build, withNotes, close, onPresent }: MenuProps) {
+export function PagesMenu({ projectId, build, withNotes, undecided = 0, follows = true, onPrint, close, onPresent }: MenuProps) {
   const base = `/api/projects/${projectId}`;
   return (
     <>
+      {undecided > 0 && <p className="menu-says">Includes {undecided === 1 ? '1 undecided suggestion' : `${undecided} undecided suggestions`}</p>}
       <a href={`${base}/output.pdf?download=1`} onClick={close}>
         <Icon name="download" /> Download the PDF
       </a>
       {withNotes && (
         <a href={`${base}/notes.pdf`} onClick={close}>
-          <Icon name="comment" /> Download the PDF with the remarks
+          <Icon name="comment" /> Download the PDF with the notes
         </a>
       )}
-      {__BROWSER_EDITION__ ? (
+      {onPrint && (
+        <button onClick={() => (close(), onPrint(false))}>
+          <Icon name="print" /> Print <span className="menu-note">{keys('Mod+P')}</span>
+        </button>
+      )}
+      {onPrint && withNotes && (
+        <button onClick={() => (close(), onPrint(true))}>
+          <Icon name="print" /> Print with the notes
+        </button>
+      )}
+      {__BROWSER_EDITION__ || !follows ? (
         <a href={`${base}/output.pdf?build=${build?.build}`} target="_blank" rel="noreferrer" onClick={close}>
           <Icon name="external" /> Open in a new tab
         </a>
@@ -70,6 +86,7 @@ interface Props {
   highlight: { boxes: PdfBox[]; nonce: number } | null;
   dark: boolean;
   withNotes: boolean;
+  undecided: number;
   onFirstPage?: (canvas: HTMLCanvasElement) => void;
   /** Someone asked for the full screen. */
   present: boolean;
@@ -137,7 +154,9 @@ export function PdfPane(p: Props) {
         onBackward={p.onBackward}
         dark={p.dark}
         end={end}
-        more={(close, open) => <PagesMenu projectId={p.projectId} build={c.pdf} withNotes={p.withNotes} close={close} onPresent={() => setShowing(open)} />}
+        more={(close, open) => (
+          <PagesMenu projectId={p.projectId} build={c.pdf} withNotes={p.withNotes} undecided={p.undecided} close={close} onPresent={() => setShowing(open)} />
+        )}
         onPdf={(next) => ((pdf.current = next), present())}
         busy={c.running}
         onFirstPage={p.onFirstPage}

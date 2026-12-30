@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { bareName } from '../../../shared/people';
 import { del, get, patch, post, timeAgo, type Member, type ProjectInfo, type Role } from '../api';
 import { askFirst, Avatar, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
 import { navigate } from '../router';
@@ -72,6 +73,17 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
     });
     if (ok) await change(del(`${url}/members/${m.id}`));
   };
+  /** A guest who gave the same name on a laptop and a tablet stands here twice. */
+  const twin = (m: Member) => (isOwner && m.guest ? list.find((x) => x.guest && x.id !== m.id && bareName(x.name) === bareName(m.name)) : undefined);
+  const join = async (m: Member, into: Member) => {
+    const name = bareName(m.name);
+    const ok = await askFirst({
+      title: `Is this one ${name} on two devices?`,
+      body: 'Their comments and suggestions then have one author, and both devices go on as that person. This can not be undone.',
+      action: 'Yes, make them one person',
+    });
+    if (ok) await change(post<Member[]>(`${url}/members/${m.id}/merge`, { into: into.id }));
+  };
   const makeOwner = async (m: Member) => {
     const ok = await askFirst({
       title: `Make ${m.name} the owner?`,
@@ -89,7 +101,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
   };
 
   return (
-    <Modal title="Share" onClose={onClose}>
+    <Modal title={isOwner ? 'Share' : 'Who is in the project'} onClose={onClose}>
       {requests.length > 0 && (
         <section className="requests" aria-label="Requests for more access">
           {requests.map((r) => (
@@ -111,7 +123,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
           ))}
         </section>
       )}
-      <h3>Who can get in</h3>
+      {isOwner && <h3>Who can get in</h3>}
       {!isOwner && <AskForMore project={project} onSaved={onSaved} />}
       {isOwner && (
         <form
@@ -141,7 +153,11 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
               <span>
                 {m.name} {m.id === project.me.id && <span className="muted">(you)</span>}
               </span>
-              {(m.guest || m.username) && <span className="muted small">{m.guest ? 'Came through a link, without an account' : `@${m.username}`}</span>}
+              {(m.guest || m.username) && (
+                <span className="muted small">
+                  {m.guest ? `Came through a link, without an account${twin(m) ? '. There are two with this name' : ''}` : `@${m.username}`}
+                </span>
+              )}
             </div>
             {m.role === 'owner' || !isOwner ? (
               <span className="muted small">{ROLE[m.role]}</span>
@@ -169,6 +185,11 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
                       {!m.guest && (
                         <button onClick={() => (close(), void makeOwner(m))}>
                           <Icon name="user" /> Make the owner
+                        </button>
+                      )}
+                      {twin(m) && (
+                        <button onClick={() => (close(), void join(m, twin(m)!))}>
+                          <Icon name="user" /> Same person as the other one
                         </button>
                       )}
                       <button className="danger" onClick={() => (close(), void remove(m))}>
@@ -229,9 +250,15 @@ function AskForMore({ project, onSaved }: { project: ProjectInfo; onSaved: () =>
   );
 }
 
+/** Who gets in with a link. Someone who only reads has no need for an account. */
+const WHO = { anyone: 'Anyone, with just a name', accounts: 'People with an account here' };
+type Who = keyof typeof WHO;
+
 function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolean; hasGuests: boolean }) {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [error, setError] = useState('');
+  /** The link that is about to be made, once it is clear who will open it. */
+  const [asking, setAsking] = useState<{ role: (typeof INVITE)[number]; who: Who } | null>(null);
   const load = () => {
     setError('');
     get<ShareLink[]>(`${url}/share-links`).then(setLinks, (e) => setError((e as Error).message));
@@ -245,11 +272,20 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
     if (await sure(l, 'Turn off this link?', 'Turn it off'))
       await del(`${url}/share-links/${l.token}`).then(() => setLinks((all) => (all ?? []).filter((x) => x.token !== l.token)), toastError);
   };
+  const make = (role: string, guests: boolean) => post<ShareLink>(`${url}/share-links`, { role, guests }).then((l) => (put(l), setAsking(null)), toastError);
+  const change = async (l: ShareLink, who: Who) => {
+    if (who === 'anyone' || (await sure(l, 'Ask for an account from now on?', 'Ask for an account')))
+      await patch<ShareLink>(`${url}/share-links/${l.token}`, { guests: who === 'anyone' }).then(put, toastError);
+  };
 
   return (
     <>
       <h3>Links</h3>
-      <p className="muted small">Anyone who opens a link joins the project. They need an account here, unless you say otherwise.</p>
+      <p className="muted small">
+        {guestLinks
+          ? 'Whoever opens a link joins the project. To edit, they need an account on this server.'
+          : 'Whoever opens a link joins the project. They need an account on this server.'}
+      </p>
       {error && (
         <div className="banner error inline" role="alert">
           <Icon name="alert" /> <span>{error}</span>
@@ -267,6 +303,7 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
         INVITE.map((r) => {
           const l = links.find((x) => x.role === r);
           const { to, lets } = LINK[r];
+          const open = r !== 'editor' && guestLinks;
           return (
             <div key={r} className="invite-link">
               <div className="member-row">
@@ -279,28 +316,60 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
                     Turn off
                   </button>
                 ) : (
-                  <button
-                    className="small"
-                    onClick={() => post<ShareLink>(`${url}/share-links`, { role: r }).then(put, toastError)}
-                    aria-label={`Make a link ${to.toLowerCase()}`}
-                  >
-                    Make a link
-                  </button>
+                  asking?.role !== r && (
+                    <button
+                      className="small"
+                      onClick={() => (open ? setAsking({ role: r, who: 'anyone' }) : void make(r, false))}
+                      aria-label={`Make a link ${to.toLowerCase()}`}
+                    >
+                      Make a link
+                    </button>
+                  )
                 )}
               </div>
+              {asking?.role === r && !l && (
+                <form className="link-who" onSubmit={(e) => (e.preventDefault(), void make(r, asking.who === 'anyone'))}>
+                  <fieldset>
+                    <legend>Who will open it?</legend>
+                    {(Object.keys(WHO) as Who[]).map((who) => (
+                      <label key={who} className="check">
+                        <input
+                          type="radio"
+                          name="who"
+                          autoFocus={who === asking.who}
+                          checked={who === asking.who}
+                          onChange={() => setAsking({ role: r, who })}
+                        />
+                        <span>
+                          {WHO[who]}
+                          <span className="muted small">
+                            {who === 'anyone'
+                              ? 'They type their name and the paper opens. Others see "(guest)" behind it.'
+                              : 'Everyone else gets a page that asks them to sign in.'}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <div className="row">
+                    <button className="small primary">Make the link</button>
+                    <button type="button" className="small ghost" onClick={() => setAsking(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
               {l && <CopyField label={`Link ${to.toLowerCase()}`} value={`${location.origin}/join/${l.token}`} />}
-              {l && r !== 'editor' && guestLinks && (
-                <label className="check small">
-                  <input
-                    type="checkbox"
-                    checked={l.guests}
-                    onChange={async (e) => {
-                      const guests = e.target.checked;
-                      if (guests || (await sure(l, 'Ask for an account again?', 'Ask for an account')))
-                        await patch<ShareLink>(`${url}/share-links/${l.token}`, { guests }).then(put, toastError);
-                    }}
-                  />
-                  Anyone with the link, no account needed. They give a name and show up as a guest.
+              {l && open && (
+                <label className="inline link-for">
+                  Who can open it
+                  <select className="small" value={l.guests ? 'anyone' : 'accounts'} onChange={(e) => void change(l, e.target.value as Who)}>
+                    {(Object.keys(WHO) as Who[]).map((who) => (
+                      <option key={who} value={who}>
+                        {WHO[who]}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               )}
             </div>

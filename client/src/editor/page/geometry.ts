@@ -56,3 +56,23 @@ export function presentStep(key: string, page: number, count: number): number | 
   if (key === 'End') return count;
   return undefined;
 }
+
+/** Where a bar of some width goes that belongs to words at `want`, so that all of it stays on the page. */
+export const keepOn = (want: number, width: number, page: number, edge = 8) => Math.max(edge, Math.min(want, page - width - edge));
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+/** The smallest box under a point: a mark on one word wins over a mark on its paragraph. */
+export function under<T extends Box>(boxes: T[], x: number, y: number): T | null {
+  let best: T | null = null;
+  for (const b of boxes)
+    if (x >= b.left && x <= b.left + b.width && y >= b.top && y <= b.top + b.height && (!best || b.width * b.height < best.width * best.height)) best = b;
+  return best;
+}
+
+/** The room beside the pages for notes. It gives way a little before it goes. */
+export const columnFor = (width: number) => (width >= 860 ? 324 : width >= 780 ? 292 : 0);

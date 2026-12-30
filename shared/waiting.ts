@@ -1,5 +1,5 @@
 /** What waits for someone, and what to say about it. */
-export type WaitingKind = 'mention' | 'reply' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished';
+export type WaitingKind = 'mention' | 'reply' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished' | 'resolved' | 'accepted' | 'rejected';
 
 export interface WaitingItem {
   id: string;
@@ -10,9 +10,13 @@ export interface WaitingItem {
   threadId: string | null;
   /** The start of the message, for mentions, replies and someone who has read the paper. */
   text: string;
+  /** The words that the thread is about. */
+  quote?: string;
+  /** The thread is one that this person started. */
+  mine?: boolean;
   /** The role asked for or given. An answer without one is a no. */
   role: 'owner' | 'editor' | 'reviewer' | 'viewer' | null;
-  /** How many suggestions wait, or how many remarks somebody left. */
+  /** How many suggestions wait, how many notes somebody left, or how many of this person's own were dealt with. */
   count: number;
   at: number;
   seen: boolean;
@@ -20,14 +24,21 @@ export interface WaitingItem {
 
 export const CAN = { owner: 'own', editor: 'edit', reviewer: 'suggest changes in', viewer: 'view' } as const;
 
+/** Names a comment by the words it is about, since a reader doesn't know the files. */
+function theComment(i: WaitingItem): string {
+  const words = i.quote?.replace(/\s+/g, ' ').trim() ?? '';
+  const on = words ? ` on “${words.length > 40 ? `${words.slice(0, 39).trimEnd()}…` : words}”` : '';
+  return `${i.mine ? 'your comment' : 'a comment'}${on}`;
+}
+
 /** What happened, after the name of who did it. */
 export function sayWaiting(i: WaitingItem): string {
   const can = CAN[i.role ?? 'viewer'];
   switch (i.kind) {
     case 'mention':
-      return i.threadId ? `mentioned you in a comment on ${i.file ?? 'the paper'}` : 'mentioned you in the chat';
+      return i.threadId ? `mentioned you in ${theComment(i)}` : 'mentioned you in the chat';
     case 'reply':
-      return `replied to a comment on ${i.file ?? 'the paper'}`;
+      return `replied to ${theComment(i)}`;
     case 'suggestion':
       return `suggested ${i.count === 1 ? 'a change' : `${i.count} changes`} in ${i.file}`;
     case 'access':
@@ -39,19 +50,26 @@ export function sayWaiting(i: WaitingItem): string {
     case 'owner':
       return 'made you the owner of this project';
     case 'finished':
-      return i.count ? `has read the paper and left ${i.count === 1 ? 'one remark' : `${i.count} remarks`}` : 'has read the paper and left no new remarks';
+      return i.count ? `has read the paper and left ${i.count === 1 ? 'one note' : `${i.count} notes`}` : 'has read the paper and left no new notes';
+    case 'resolved':
+      return i.count === 1 ? `resolved ${theComment({ ...i, mine: true })}` : `resolved ${i.count} of your comments`;
+    case 'accepted':
+    case 'rejected':
+      return `${i.kind} ${i.count === 1 ? 'your suggestion' : `${i.count} of your suggestions`}`;
   }
 }
 
 /** Where pressing it leads. The editor reads the part after the question mark. */
 export function placeOf(i: WaitingItem): string {
   const q = new URLSearchParams();
+  const settled = i.kind === 'resolved' || i.kind === 'accepted' || i.kind === 'rejected';
   if (i.file) q.set('file', i.file);
   if (i.threadId) q.set('thread', i.threadId);
   if (i.kind === 'mention' && !i.threadId) q.set('open', 'chat');
   if (i.kind === 'suggestion') q.set('open', 'suggestions');
   if (i.kind === 'access') q.set('open', 'share');
-  if (i.kind === 'finished') q.set('mode', 'read');
+  if (settled && !i.threadId) q.set('open', 'outcome');
+  if (settled || i.kind === 'finished') q.set('mode', 'read');
   const rest = q.toString();
   return `/project/${i.project.id}${rest ? `?${rest}` : ''}`;
 }

@@ -12,12 +12,14 @@ export const newLine = (s: string, end: boolean) => (end && s && !/\s$/.test(s) 
 
 const marksByPage = new Map<number, { ranges: Range[]; active: number }>();
 export const unmark = (page: number) => void marksByPage.delete(page);
+/** The words that the search stands at, when they are on this page. */
+export function foundOn(page: number): Range | null {
+  const m = marksByPage.get(page);
+  return m?.ranges[m.active] ?? null;
+}
 
 /** Marks the matches in a page's text layer. Browsers without CSS highlights still scroll to the page. */
-export function markMatches(layer: HTMLElement, page: number, needle: string, active: number) {
-  const reg = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
-  const Highlight = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
-  if (!reg || !Highlight) return null;
+export function markMatches(layer: HTMLElement, page: number, needle: string, active: number): Range | null {
   if (!needle) {
     marksByPage.delete(page);
   } else {
@@ -47,10 +49,14 @@ export function markMatches(layer: HTMLElement, page: number, needle: string, ac
     });
     marksByPage.set(page, { ranges, active });
   }
-  const rest: Range[] = [];
-  const now: Range[] = [];
-  for (const m of marksByPage.values()) m.ranges.forEach((r, i) => (i === m.active ? now : rest).push(r));
-  reg.set('pdf-find', new Highlight(...rest));
-  reg.set('pdf-find-now', new Highlight(...now));
-  return now[0] ?? null;
+  const reg = (window.CSS as unknown as { highlights?: Map<string, unknown> } | undefined)?.highlights;
+  const Highlight = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+  if (reg && Highlight) {
+    const rest: Range[] = [];
+    const now: Range[] = [];
+    for (const m of marksByPage.values()) m.ranges.forEach((r, i) => (i === m.active ? now : rest).push(r));
+    reg.set('pdf-find', new Highlight(...rest));
+    reg.set('pdf-find-now', new Highlight(...now));
+  }
+  return foundOn(page);
 }

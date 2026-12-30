@@ -44,7 +44,7 @@ export function PageTab({ projectId }: { projectId: string }) {
       <div className="center-page">
         <div className="empty">
           <Icon name="alert" size={34} />
-          <b>This paper could not be opened</b>
+          <b>This project could not be opened</b>
           <p>{error}</p>
         </div>
       </div>

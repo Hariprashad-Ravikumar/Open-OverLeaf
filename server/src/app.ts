@@ -945,7 +945,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req, res) => {
       const { project } = read(req);
       const text = await notes.markdown(project.id);
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-remarks.md`);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-notes.md`);
       res.type('text/markdown').send(text);
     }),
   );
@@ -956,7 +956,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       const data = await notes.pdf(project.id);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-remarks.pdf`);
+      // Printing opens it in the page, and everything else saves it.
+      const how = req.query.inline === '1' ? 'inline' : 'attachment';
+      res.setHeader('Content-Disposition', `${how}; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-notes.pdf`);
       res.end(data);
     }),
   );
@@ -977,6 +979,11 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/finished',
     json,
     h((req) => (read(req), notes.finish(pid(req), req.user!, req.body?.body))),
+  );
+  // What became of the notes that whoever asks has left here.
+  P.get(
+    '/outcome',
+    h((req) => (read(req), core.outcomes.of(pid(req), req.user!.id))),
   );
   P.get(
     '/outline',
@@ -1209,7 +1216,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       read(req);
       const rows = db
         .prepare(
-          `SELECT c.id, c.thread_id AS threadId, c.file, c.anchor, c.quote, c.body, c.created_at AS createdAt, c.resolved,
+          `SELECT c.id, c.thread_id AS threadId, c.file, c.anchor, c.quote, c.body, c.created_at AS createdAt, c.edited_at AS editedAt, c.resolved,
                   iif(c.author IS NULL, u.id, '') AS userId, coalesce(c.author, u.name) AS userName
            FROM comments c JOIN users u ON u.id = c.user_id WHERE c.project_id = ? ORDER BY c.created_at`,
         )
@@ -1233,15 +1240,15 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       if (read(req).role === 'viewer') throw new HttpError(403, 'You can only view this project');
-      db.prepare('UPDATE comments SET resolved = ? WHERE project_id = ? AND thread_id = ?').run(
-        req.body?.resolved === false ? 0 : 1,
-        pid(req),
-        String(req.params.threadId),
-      );
-      if (req.body?.resolved !== false) core.waiting.drop('project_id = ? AND thread_id = ?', pid(req), String(req.params.threadId));
-      core.events.emit(pid(req), { type: 'comments' });
+      core.outcomes.resolve(pid(req), String(req.params.threadId), req.user!.id, req.body?.resolved !== false);
       return { ok: true };
     }),
+  );
+
+  P.patch(
+    '/comments/:commentId',
+    json,
+    h((req) => (read(req), core.editComment(pid(req), req.user!, String(req.params.commentId), req.body?.body))),
   );
 
   P.delete(

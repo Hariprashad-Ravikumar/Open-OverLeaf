@@ -14,14 +14,16 @@ interface Props {
   /** Decides on every suggestion in the open file. Missing when no text is open, or for people who can't. */
   onSettleAll?: (accept: boolean) => void;
   readOnly: boolean;
+  /** Starts with the resolved ones in the list. */
+  resolved?: boolean;
   onShow: (n: Note) => void;
   onOpenFile: (path: string) => void;
   onBack: () => void;
 }
 
 /** Every remark and suggestion of the project in one list. */
-export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, readOnly, onShow, onOpenFile, onBack }: Props) {
-  const [filter, setFilter] = useState<NoteFilter>({ kind: 'all', user: '', file: null, resolved: false });
+export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, readOnly, resolved = false, onShow, onOpenFile, onBack }: Props) {
+  const [filter, setFilter] = useState<NoteFilter>({ kind: 'all', user: '', file: null, resolved });
   const set = (f: Partial<NoteFilter>) => setFilter((was) => ({ ...was, ...f }));
   const shown = useMemo(() => filterNotes(notes, filter), [notes, filter]);
   const files = [...new Set(notes.flatMap((n) => (n.file ? [n.file] : [])))].sort();
