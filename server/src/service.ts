@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync, strToU8 } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
-import { checkSubmission, stripComments, type SubmissionReport } from '../../shared/submit.js';
+import { checkSubmission, latexDate, stripComments, type SubmissionReport } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
@@ -1112,6 +1112,7 @@ export class Workspace {
         files: list.map((e) => ({ path: e.path, size: e.size, text: isTextPath(e.path) ? (this.docs.readText(projectId, e.path) ?? undefined) : undefined })),
         used: filesRead(dir, buildDir, p.main_file),
         bbl,
+        latex: latexDate(readHead(path.join(buildDir, `${outputBase(p.main_file)}.log`))),
       });
       const mainDir = path.posix.dirname(p.main_file);
       const answer = { stamp, report, bbl: bbl ? { name: path.posix.join(mainDir, `${outputBase(p.main_file)}.bbl`), text: bbl } : null };
@@ -1159,6 +1160,14 @@ export class Workspace {
 }
 
 // ------------------------------------------------------------------ helpers
+function readHead(file: string): string {
+  try {
+    return fs.readFileSync(file, 'latin1').slice(0, 5000);
+  } catch {
+    return '';
+  }
+}
+
 /** What the first bytes say, whatever the sender calls it. */
 function imageType(b: Buffer): string | null {
   if (b.length > 24 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';

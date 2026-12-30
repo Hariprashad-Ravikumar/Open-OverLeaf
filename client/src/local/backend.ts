@@ -5,7 +5,7 @@ import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logpars
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
-import { checkSubmission, stripComments } from '../../../shared/submit';
+import { checkSubmission, latexDate, stripComments } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
@@ -732,6 +732,7 @@ export class Backend {
       files: [...p.files].map(([path, f]) => ({ path, size: f.data.length, text: isTextPath(path) ? (this.text(p, path) ?? undefined) : undefined })),
       used: built.read,
       bbl,
+      latex: latexDate(built.log),
     });
     const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
@@ -959,7 +960,10 @@ export class Backend {
         const { report, bbl } = await this.submission(p);
         const files: Record<string, Uint8Array> = {};
         for (const f of q.get('all') === '1' ? [...report.used, ...report.unused] : report.used)
-          files[f] = q.get('comments') !== '1' && /\.(tex|ltx|sty|cls|tikz)$/i.test(f) ? strToU8(stripComments(read(f) ?? '')) : bytes(p.files.get(f)!.data);
+          files[f] =
+            q.get('comments') !== '1' && /\.(tex|ltx|tikz)$/i.test(f) && typeof p.files.get(f)!.data === 'string'
+              ? strToU8(stripComments(read(f) ?? ''))
+              : bytes(p.files.get(f)!.data);
         if (bbl) files[bbl.name] = strToU8(bbl.text);
         if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
         return new FileAnswer(zipSync(files, { level: 6 }), 'application/zip', `${safeName(p.meta.name)}-source.zip`);

@@ -20,7 +20,12 @@ export interface SubmissionInput {
   /** Project files that TeX read during the compile. */
   used: string[];
   bbl: string | null;
+  /** The date of the LaTeX that built it, such as 2025-11-01. */
+  latex?: string;
 }
+
+/** Finds that date in what TeX wrote. */
+export const latexDate = (log: string) => /^LaTeX2e <(\d{4}-\d\d-\d\d)>/m.exec(log)?.[1];
 
 export interface SubmissionReport {
   status: string;
@@ -230,7 +235,11 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
       access,
       'advice',
       'The PDF is not tagged',
-      'Without tags a screen reader meets one long run of text. With LaTeX from November 2025 or later, put \\DocumentMetadata{lang=en, tagging=on} before \\documentclass. Some journal classes do not support it.',
+      `Without tags a screen reader meets one long run of text. ${
+        input.latex && input.latex < '2025-11'
+          ? `Tagging needs LaTeX from November 2025 or later, and the one here is from ${input.latex}.`
+          : 'Put \\DocumentMetadata{lang=en, tagging=on} before \\documentclass. It needs LaTeX from November 2025 or later, and some journal classes do not support it.'
+      }`,
       { places: [{ file: mainFile, line: 1 }] },
     );
 

@@ -83,13 +83,13 @@ await Promise.all([
   })(),
 ]);
 await wait(500);
-await ada.click('button[title="Suggestions and comments"]');
+await ada.click('[data-rail=review]');
 const card = ada.locator('.change-card', { hasText: 'small swings' });
 await card.waitFor();
 await wait(1500);
 await card.getByText('Accept', { exact: true }).click();
 await wait(700);
-await ada.click('button[title="Suggestions and comments"]');
+await ada.click('[data-rail=files]');
 await wait(300);
 const compiled = ada.waitForResponse((r) => r.url().includes('/compile') && r.request().method() === 'POST');
 await ada.keyboard.press('Control+Enter');
