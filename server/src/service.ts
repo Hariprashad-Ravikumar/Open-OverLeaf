@@ -598,7 +598,7 @@ export class Workspace {
   }
 
   // ---------------------------------------------------------------- compile
-  private async compileSlot<T>(fn: () => Promise<T>): Promise<T> {
+  async compileSlot<T>(fn: () => Promise<T>): Promise<T> {
     while (this.compileActive >= this.compileSlots) await new Promise<void>((r) => this.compileWaiters.push(r));
     this.compileActive++;
     try {

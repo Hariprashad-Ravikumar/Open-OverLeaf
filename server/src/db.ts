@@ -139,6 +139,22 @@ CREATE TABLE IF NOT EXISTS file_sources (
   last_error TEXT,
   UNIQUE (project_id, path)
 );
+CREATE TABLE IF NOT EXISTS reply_points (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL,
+  reviewer TEXT NOT NULL,
+  part TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL,
+  answer TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'todo',
+  links TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  by_name TEXT,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reply_project ON reply_points(project_id, ord);
 CREATE TABLE IF NOT EXISTS project_tags (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

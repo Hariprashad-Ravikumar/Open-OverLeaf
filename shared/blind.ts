@@ -31,7 +31,7 @@ function closing(s: string, i: number): number {
 }
 
 /** Where the arguments after a command end, and the text of the ones in braces. Null when it has none. */
-function args(s: string, i: number, want = 1): { end: number; list: { from: number; to: number }[] } | null {
+export function args(s: string, i: number, want = 1): { end: number; list: { from: number; to: number }[] } | null {
   const list: { from: number; to: number }[] = [];
   let end = i;
   while (list.length < want) {
@@ -88,7 +88,7 @@ export function authorNames(src: string): string[] {
 }
 
 /** Takes commands out together with what is in their braces. */
-function dropCommands(s: string, re: RegExp): string {
+export function dropCommands(s: string, re: RegExp): string {
   let out = '';
   let at = 0;
   for (const m of s.matchAll(re)) {

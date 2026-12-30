@@ -18,6 +18,7 @@ import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { References } from './refs.js';
 import { LinkedFiles } from './linked.js';
+import { Replies } from './reply.js';
 import { Assistant, type AiTask } from './ai.js';
 
 import { colorFor } from './events.js';
@@ -88,6 +89,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.use(auth.middleware);
   const refs = new References(config, db, core);
   const linked = new LinkedFiles(config, db, core);
+  const replies = new Replies(config, db, core);
   const assistant = new Assistant(config, db, core.secrets);
 
   // Every state-changing API call must carry this header. Browsers will not add it to
@@ -697,6 +699,76 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.delete(
     '/links/:linkId',
     h((req) => (write(req), linked.unlink(pid(req), req.user!, String(req.params.linkId)))),
+  );
+
+  // ---------------- answers to the reviewers of a journal
+  P.get(
+    '/reply',
+    h((req) => (read(req), { points: replies.list(pid(req)) })),
+  );
+  P.post(
+    '/reply',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.add(req.body?.points)))),
+  );
+  P.delete(
+    '/reply',
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => (b.points = [])))),
+  );
+  P.get(
+    '/reply/changes',
+    h((req) => (read(req), replies.changes(pid(req)))),
+  );
+  P.get(
+    '/reply/passages',
+    h((req) => (read(req), replies.passages(pid(req), String(req.query.from ?? '')))),
+  );
+  P.post(
+    '/reply/export',
+    json,
+    h((req) => (write(req), replies.exportTex(pid(req), req.user!, cleanRelPath(req.body?.file), !!req.body?.replace))),
+  );
+  P.get(
+    '/reply/letter.md',
+    h((req, res) => {
+      const { project } = read(req);
+      const text = replies.markdown(project.id);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-response.md`);
+      res.type('text/markdown').send(text);
+    }),
+  );
+  P.get(
+    '/reply/letter.pdf',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const data = await replies.pdf(project.id);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-response.pdf`);
+      res.end(data);
+    }),
+  );
+  P.patch(
+    '/reply/:pointId',
+    json,
+    h((req) => {
+      write(req);
+      const { version, ...change } = req.body ?? {};
+      return replies.edit(pid(req), req.user!, (b, by) => b.change(String(req.params.pointId), version, change, by));
+    }),
+  );
+  P.post(
+    '/reply/:pointId/split',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b, by) => b.split(String(req.params.pointId), req.body?.version, req.body?.at, by)))),
+  );
+  P.post(
+    '/reply/:pointId/merge',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b, by) => b.merge(String(req.params.pointId), req.body?.version, by)))),
+  );
+  P.delete(
+    '/reply/:pointId',
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.remove(String(req.params.pointId))))),
   );
 
   // ---------------- folder sync and writing help
