@@ -509,14 +509,15 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
     const user = (m: Message) => ({ id: m.userId, name: m.userName, color: input.color(m.userId) });
     const at = anchors.get(id)!;
     const p = at && root.file ? paper.place(root.file, at.from, at.to) : null;
+    const gone = !!p && moved(root.quote, root.source ?? null, paper.source(root.file!, at!.from, at!.to), p.words);
     out.push({
       from: at?.from ?? -1,
       to: at?.to ?? -1,
       note: {
         ...{ id, kind: 'comment', file: root.file || null, ...nobody },
         ...(p && { line: p.line, column: p.column, boxes: p.boxes, words: p.words }),
-        ...(p && moved(root.quote, root.source ?? null, paper.source(root.file!, at!.from, at!.to), p.words) && { moved: true }),
-        ...{ user: user(root), at: root.createdAt, quote: p?.quote || root.quote, body: root.body, names: root.names },
+        ...(gone && { moved: true }),
+        ...{ user: user(root), at: root.createdAt, quote: (!gone && p?.quote) || root.quote, body: root.body, names: root.names },
         replies: rest.map((m) => ({ id: m.id, user: user(m), at: m.createdAt, body: m.body, names: m.names })),
         resolved: !!root.resolved,
         ...fresh([root, ...rest].map((m) => ({ by: m.userId, at: m.createdAt }))),

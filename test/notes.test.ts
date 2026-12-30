@@ -302,6 +302,8 @@ test('a note says when its words are no longer there', async () => {
   assert.deepEqual(await moved(), [false, false, false, false, false], 'neither is what does not show in the words');
   await write(text.replace(/We take.*20~degrees/, 'We take a warm room').replace('The tea', 'Coffee'));
   assert.deepEqual(await moved(), [true, true, true, false, true]);
+  const first = (await ada.call<NotesAnswer>('GET', at('/notes'))).notes.find((n) => n.id === list[1].id)!;
+  assert.equal(first.quote, list[1].quote, 'the words of then are still there to read');
 });
 
 test('a place on a figure takes a comment without words', async () => {
