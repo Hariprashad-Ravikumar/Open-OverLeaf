@@ -142,10 +142,11 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 The browser edition is a folder of plain files. LaTeX itself runs in the page: pdfTeX, BibTeX and makeindex compiled to WebAssembly, with about 55,000 files of TeX Live 2023 that the page fetches as a paper needs them. Put the folder on any web host, or open it from your own computer as in [Try it](#try-it).
 
-- Projects stay in that browser, on that device. Nothing you write is sent anywhere. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
+- Projects stay in that browser, on that device. Nothing you write is sent anywhere, unless you share a project. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
 - After the first compile it works without a connection.
 - It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all the templates.
-- It has no co-authors, GitHub sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
+- A project can be shared live with a link, without accounts. You bring the relay. See [Writing together in the browser edition](#writing-together-in-the-browser-edition).
+- It has no chat, no co-authors who can only suggest, no GitHub sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
 
 I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.
 
@@ -251,6 +252,28 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 - **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
 - **On different servers:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
 
+- **Without any server, each in a browser:** see the next section.
+
+### Writing together in the browser edition
+
+Press **Share** in a project. The first time, it asks for the address of a relay: a small program that passes on what each of you types and keeps it for whoever is away. There is no relay that everybody uses, and this project runs none. Whoever shares brings one, which can be
+
+- any Open-OverLeaf server with `OPEN_OVERLEAF_RELAY=1` that has an `https` address, or
+- a Cloudflare Worker in an account of your own. The free plan is enough, and it stops when it is used up instead of sending a bill. The steps are in [`relay/`](relay/README.md).
+
+You then get two links, one to edit and one to read. The people who open them need no account and set nothing up. Everybody sees the others type, with names and cursors, and can go on without a connection.
+
+What to know before you send a link:
+
+- **What is encrypted:** the text, the pictures, the comments, and the names of files and people. This happens in the browser (AES-GCM), with a key that is only in the link, after the `#`. Browsers don't send that part to any server.
+- **What the relay still sees:** when something is sent and how large it is, the internet addresses, and how many people are there.
+- **What a bad relay can do:** hold back changes, or send old ones again. It can't read them, and it can't make up new ones, because every change that is kept is signed with a key from the link to edit.
+- **Whoever has a link has the paper.** Someone with the link to edit can change and delete everything, and can give any name. Names are what people typed. Someone with the link to read can't change anything and can't comment. You can't put out one person: stop sharing, share again and send the new link to the others.
+- **What you trust besides:** the web page itself. Whoever hosts the page that you and the others open could change its code. Someone with the link to read can also show a false name or cursor while they are there.
+- **After 30 days** without a visit the relay deletes its copy. Everyone who opened the project still has theirs, and the next one who may edit sends it to the relay again.
+- Files can have up to 50 MB, and 30 people can be there at once. Each browser makes its own PDF and keeps its own history. The answers to reviewers stay in the browser where they were written.
+- Sharing needs Chrome or Edge 137, Firefox 129 or Safari 17, or newer.
+
 ## Git access
 
 Open the menu on the project's name and choose **Work in your own tools**. It shows a `git clone` address. Git asks for a password: use your username and an access token, which you make in the same window or under **Account and GitHub**.
@@ -310,9 +333,11 @@ Set these as environment variables (or the matching `bin/open-overleaf.js` flags
 | `OPEN_OVERLEAF_AI_URL`, `OPEN_OVERLEAF_AI_MODEL`, `OPEN_OVERLEAF_AI_KEY` | none               | Address, model name and key for the AI help                                        |
 | `OPEN_OVERLEAF_SANDBOX`                                                  | `auto`             | `off` stops confining compiles to their own project                                |
 | `OPEN_OVERLEAF_PRIVATE_URLS`                                             | `false`            | Let .bib addresses point at your own network (on in single-user mode)              |
+| `OPEN_OVERLEAF_RELAY`                                                    | `false`            | `1` makes this server a relay for shared projects of the browser edition           |
+| `OPEN_OVERLEAF_RELAY_MB`                                                 | `2000`             | How much the relay keeps, for all shared projects together                         |
 | `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses    |
 
-To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`.
+To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`, and on `/relay/` if this server is a relay.
 
 ## Security
 
@@ -324,6 +349,7 @@ Open-OverLeaf is built for people who trust each other enough to share a server,
 - The server checks every edit against the person's role, so a viewer can't write and a reviewer can only suggest.
 - Guests come in only through a link whose owner allowed it. They reach that one project and get no projects of their own, git access, tokens or AI help. If documents may run programs (shell escape), guests can only view. If compiles run without the sandbox, they can view or suggest.
 - A link to edit without an account is off until the owner turns it on. Anyone with this link can change and delete files, add references and choose the main file. They can't change the other settings, restore a version, invite people, or link files from elsewhere. The versions from before stay in History. If the project syncs with GitHub or a folder, what a guest changes goes there with the next sync, like everybody's changes, and that includes files that GitHub acts on, such as workflows.
+- The relay for the browser edition is off until you turn it on. It then takes connections from any web page, because the keys in a link are the whole permission. It reads no cookie, touches no project or account, and keeps its data in a file of its own (`relay.db`). It allows 20 connections and 10 new shared projects an hour for each address, and deletes what nobody opened for 30 days.
 - Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
 - Every state-changing request needs a custom header, which blocks cross-site request forgery. Websockets check the page origin, and a content security policy blocks outside scripts.
 - .bib addresses can't point at the server itself or its network unless you allow it.

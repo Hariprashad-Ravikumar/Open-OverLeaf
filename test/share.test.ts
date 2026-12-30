@@ -10,6 +10,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { Backend, type Compiler, type TemplateSource } from '../client/src/local/backend';
 import { memoryStore, type Store } from '../client/src/local/store';
 import type { RelayServer } from '../server/src/relay';
+import { Kind, newRoom, openRoom, prove, seal } from '../shared/room';
 import { readLink, linkPath } from '../shared/sharelink';
 import type { SharingState } from '../shared/sharing';
 import { applyTracked, listChanges } from '../shared/tracking';
@@ -33,12 +34,15 @@ const stops: (() => unknown)[] = [];
 after(async () => {
   for (const s of stops.reverse()) await s();
 });
+/** The address of another relay to try, such as the one for Cloudflare. What needs a hand on the relay itself is left out then. */
+const OTHER = process.env.TRY_RELAY;
+const skip = !!OTHER;
 async function server(extra = {}) {
   const srv = await startServer({ relay: true, ...extra });
   let on = true;
   const stop = async () => on && ((on = false), await srv.stop());
   stops.push(stop);
-  return { ...srv, stop, address: srv.base.replace('http', 'ws') };
+  return { ...srv, stop, address: OTHER ?? srv.base.replace('http', 'ws') };
 }
 
 /** A browser of its own, with one project open. */
@@ -193,7 +197,7 @@ test('files, folders, names, pictures, settings and comments go both ways', asyn
   assert.match(await ada.text('intro.tex'), /^Typed /);
 });
 
-test('without a connection both go on, and in the end nothing is lost or there twice', async () => {
+test('without a connection both go on, and in the end nothing is lost or there twice', { skip }, async () => {
   const srv = await server();
   const { ada, bob } = await pair(srv);
   await ada.call('PUT', ada.at('/upload?path=p.png'), new Uint8Array([1]));
@@ -255,7 +259,7 @@ test('someone with the link to read sees everything and changes nothing, whateve
   await waitFor(async () => !(await ada.state()).here.some((p) => p.name === 'Eve'));
 });
 
-test('the relay stores no word of the paper, no name of a file or a person', async () => {
+test('the relay stores no word of the paper, no name of a file or a person', { skip }, async () => {
   const srv = await server();
   const { ada, bob } = await pair(srv);
   await ada.call('POST', ada.at('/files'), { path: 'Confidential.tex', content: 'Kaleidoscope theory' });
@@ -272,7 +276,7 @@ test('the relay stores no word of the paper, no name of a file or a person', asy
     for (const b of raw) assert.ok(!b.includes(Buffer.from(word)) && !b.includes(Buffer.from(word, 'utf16le')), word);
 });
 
-test('a relay that lost everything gets it again from whoever may write', async () => {
+test('a relay that lost everything gets it again from whoever may write', { skip }, async () => {
   const srv = await server();
   const { ada, bob, read } = await pair(srv);
   await ada.call('PUT', ada.at('/upload?path=p.png'), new Uint8Array([1, 2]));
@@ -293,7 +297,7 @@ test('a relay that lost everything gets it again from whoever may write', async 
   void again;
 });
 
-test('snapshots take the place of the log, unused files go, and who was away longest still catches up', async () => {
+test('snapshots take the place of the log, unused files go, and who was away longest still catches up', { skip }, async () => {
   const srv = await server();
   const { ada, bob, edit } = await pair(srv);
   await ada.call('PUT', ada.at('/upload?path=old.png'), new Uint8Array(5000));
@@ -345,11 +349,10 @@ test('links that lead nowhere say so and leave nothing behind', async () => {
   const link = readLink(edit)!;
   const eve = await browser('Eve');
   await assert.rejects(eve.join(linkPath({ ...link, secret: link.secret.slice(0, -2) + (link.secret.endsWith('AA') ? 'BA' : 'AA') })), /not complete/);
-  const { newRoom } = await import('../shared/room');
   const fresh = await newRoom();
   await assert.rejects(eve.join(linkPath({ room: fresh.room, secret: fresh.read, address: srv.address })), /nothing at this link/);
   const off = await server({ relay: false });
-  await assert.rejects(eve.call('POST', '/api/share/relay', { address: off.address }), /No relay answers/);
+  await assert.rejects(eve.call('POST', '/api/share/relay', { address: off.base.replace('http', 'ws') }), /No relay answers/);
   await assert.rejects(eve.call('POST', '/api/share/relay', { address: 'http://papers.example.org' }), /wss:/);
   assert.deepEqual(await eve.call('GET', '/api/projects'), []);
   assert.deepEqual(await eve.store.keys('room/'), []);
@@ -478,7 +481,7 @@ async function badRelay(address: string, roll: () => number) {
   return { address: `ws://127.0.0.1:${(wss.address() as { port: number }).port}`, calm: () => (calm = true) };
 }
 
-test('a relay that repeats, mixes up and cuts off gets nobody to another project than the others', async () => {
+test('a relay that repeats, mixes up and cuts off gets nobody to another project than the others', { skip }, async () => {
   for (const seed of (process.env.SEEDS ?? '1 2 3').split(' ').map(Number)) {
     let s = seed;
     const roll = () => (s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x80000000;
@@ -526,4 +529,44 @@ test('a relay that repeats, mixes up and cuts off gets nobody to another project
     await same(...all);
     for (const b of all) await b.leave();
   }
+});
+
+test('after 400 changes a snapshot takes their place, and a relay that slept goes on where it was', async () => {
+  const srv = await server();
+  const r = await newRoom();
+  const keys = await openRoom(r.room, r.edit);
+  const enter = async (query = 'from=0') => {
+    const ws = new WS(`${srv.address}/relay/v1/${r.room}?${query}`);
+    const said: any[] = [];
+    const got: number[] = [];
+    ws.on('message', (d: Buffer, binary) =>
+      binary ? got.push(d.readUInt32BE(1)) : String(d) === 'pong' ? said.push({ pong: true }) : said.push(JSON.parse(String(d))),
+    );
+    stops.push(() => ws.terminate());
+    const last = (k: string) => said.findLast((m) => k in m)?.[k];
+    await waitFor(() => last('ready') !== undefined);
+    ws.send(JSON.stringify({ edit: await prove(keys, last('hello').nonce) }));
+    await waitFor(() => last('editor'));
+    return { ws, last, got };
+  };
+  const a = await enter();
+  const enc = (s: string) => new TextEncoder().encode(s);
+  for (let i = 0; i < 405; i++) {
+    a.ws.send(await seal(keys, Kind.LOG, new Uint8Array(), enc(`change ${i}`)));
+    if (i > 150) await sleep(27);
+  }
+  await waitFor(() => a.last('last') === 405, 20_000);
+  assert.equal(a.last('tidy'), 400);
+  if (OTHER) await sleep(15_000);
+  a.ws.send('ping');
+  await waitFor(() => a.last('pong'));
+  for (const part of [0, 1]) a.ws.send(await seal(keys, Kind.SNAPSHOT, enc(JSON.stringify({ upTo: 400, part, of: 2, id: 'x' })), enc('all')));
+  await waitFor(() => a.last('stored').length === 2);
+  const b = await enter();
+  assert.deepEqual(b.got, [399, 400, 401, 402, 403, 404, 405]);
+  if (OTHER) await sleep(15_000);
+  a.ws.send(await seal(keys, Kind.LOG, new Uint8Array(), enc('after the sleep')));
+  await waitFor(() => b.got.at(-1) === 406);
+  const c = await enter(`from=404&epoch=${a.last('hello').epoch}`);
+  assert.deepEqual(c.got, [405, 406]);
 });

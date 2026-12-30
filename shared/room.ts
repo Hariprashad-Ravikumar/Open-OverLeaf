@@ -6,7 +6,7 @@
  *   read link  #/shared/<room>/r.<content key>
  * What stands after the # is not sent to any server.
  */
-const subtle = globalThis.crypto.subtle;
+const subtle = crypto.subtle;
 type Bytes = Uint8Array<ArrayBuffer>;
 
 /** What a signed frame is for. The number is the first byte of a frame. */
@@ -65,9 +65,9 @@ export interface RoomLinks {
 /** Makes a new room. Its two secrets are the last part of the two links. */
 export async function newRoom(): Promise<RoomLinks> {
   const pair = (await subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
-  const room = b64(new Uint8Array(await subtle.exportKey('raw', pair.publicKey)));
-  const seed = new Uint8Array(await subtle.exportKey('pkcs8', pair.privateKey)).slice(-32);
-  const content = b64(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const room = b64(new Uint8Array((await subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer));
+  const seed = new Uint8Array((await subtle.exportKey('pkcs8', pair.privateKey)) as ArrayBuffer).slice(-32);
+  const content = b64(crypto.getRandomValues(new Uint8Array(32)));
   return { room, edit: `w.${content}.${b64(seed)}`, read: `r.${content}` };
 }
 
@@ -126,7 +126,7 @@ const NONCE = 12;
 export async function seal(keys: RoomKeys, kind: Kind, header: Uint8Array, plain: Uint8Array): Promise<Bytes> {
   if (header.length > 0xffff) throw new Error('Header too long');
   const head = join(Uint8Array.of(kind, header.length >> 8, header.length & 255), header);
-  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE));
+  const nonce = crypto.getRandomValues(new Uint8Array(NONCE));
   const closed = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: head }, keys.content, plain as Bytes));
   const body = join(head, nonce, closed);
   if (kind === Kind.LIVE) return body;

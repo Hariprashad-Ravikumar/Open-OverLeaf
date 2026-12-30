@@ -70,7 +70,7 @@ export interface Host {
   doc(path: string): Y.Doc | undefined;
   /** Adds an empty text file. */
   addText(path: string): Y.Doc;
-  setBlob(path: string, data: Uint8Array): Promise<void>;
+  setBlob(path: string, data: Uint8Array): void;
   move(moves: [from: string, to: string][]): void;
   remove(paths: string[], by: string | null): void;
   meta(meta: Settings): void;
@@ -169,6 +169,7 @@ export class Shared {
   /** When the relay last said something, and how much was still to be sent at the last look. */
   private heardAt = 0;
   private toSend = 0;
+  private pingedAt = 0;
 
   private waiters: { done: () => void; fail: (e: Error) => void }[] = [];
 
@@ -504,7 +505,7 @@ export class Shared {
     }
     const ws = this.ws;
     this.uploading = true;
-    const parts = cut(data, MB);
+    const parts = cut(data, PART);
     const frames: Uint8Array[] = [];
     for (const [part, d] of parts.entries())
       frames.push(await seal(this.keys, Kind.BLOB, utf8.encode(JSON.stringify({ id: blob, part, of: parts.length })), d));
@@ -524,7 +525,7 @@ export class Shared {
     if (!this.ready || this.fetching || this.ws?.readyState !== 1) return;
     for (const f of this.missing()) {
       const here = this.contents(f.blob!);
-      if (here) return void this.arrived(f.blob!, here);
+      if (here) return this.arrived(f.blob!, here);
       if ((this.lacking.get(f.blob!) ?? 0) > Date.now()) continue;
       this.fetching = { id: f.blob!, parts: [], at: Date.now() };
       return this.ask({ get: f.blob });
@@ -541,19 +542,20 @@ export class Shared {
     this.fetching = null;
     const whole = glue(now.parts);
     // The relay could have given any other file of this room.
-    if (data && (await fileName(this.keys, whole)) === now.id) await this.arrived(now.id, whole);
+    if (data && (await fileName(this.keys, whole)) === now.id) this.arrived(now.id, whole);
     else {
       this.lacking.set(now.id, Date.now() + 60_000);
       this.fetch();
     }
   }
-  private async arrived(blob: string, data: Uint8Array) {
+  private arrived(blob: string, data: Uint8Array) {
+    if (!this.running) return;
     for (const f of this.missing()) {
       if (f.blob !== blob) continue;
       const path = this.at.get(f.id) ?? f.path;
       this.record.blobs[f.id] = blob;
       this.at.set(f.id, path);
-      await this.host.setBlob(path, data);
+      this.host.setBlob(path, data);
     }
     this.lacking.delete(blob);
     this.keep();
@@ -607,6 +609,7 @@ export class Shared {
 
   private connect() {
     this.again = null;
+    this.reset();
     const { epoch, address, room } = this.record;
     const from = this.pieces.first() === null ? this.record.seen : Math.min(this.record.seen, this.pieces.first()! - 1);
     let ws: WebSocket;
@@ -628,7 +631,8 @@ export class Shared {
     ws.onclose = (e) => this.ws === ws && this.lost(e.code);
     ws.onerror = () => {};
   }
-  private lost(code: number) {
+  /** Forgets what was about one connection. What was out on it waits again. */
+  private reset() {
     this.ws = null;
     this.ready = this.editor = this.uploading = false;
     this.fetching = null;
@@ -636,14 +640,17 @@ export class Shared {
     this.tidying = null;
     for (const f of [...this.flights].reverse()) this.back(f);
     this.others.clear();
+  }
+  private lost(code: number) {
+    this.reset();
+    // The project was closed, or is no longer shared. Nobody here waits for news of it.
+    if (!this.running) return;
     if (code === CLOSE.people) this.trouble = 'people';
     else if (code === CLOSE.busy) this.trouble = 'busy';
     else if (code === CLOSE.spent) this.trouble = 'spent';
-    if (this.running) {
-      const wait = code === CLOSE.spent ? 600_000 : code === CLOSE.people || code === CLOSE.busy ? 60_000 : Math.min(30_000, 1000 * 2 ** this.tries++);
-      this.again = later(() => this.connect(), wait);
-      if (this.trouble && this.trouble !== 'unreadable') this.waiters.slice().forEach((w) => w.fail(new Error(SAY[this.trouble!])));
-    }
+    const wait = code === CLOSE.spent ? 600_000 : code === CLOSE.people || code === CLOSE.busy ? 60_000 : Math.min(30_000, 1000 * 2 ** this.tries++);
+    this.again = later(() => this.connect(), wait);
+    if (this.trouble && this.trouble !== 'unreadable') this.waiters.slice().forEach((w) => w.fail(new Error(SAY[this.trouble!])));
     this.host.tell({ type: 'presence', users: [] });
     this.say();
   }
@@ -832,6 +839,16 @@ export class Shared {
     // With nobody else here the relay can sleep.
     if (this.others.size && now - this.saidAt > HEARTBEAT) this.sayHere();
     // A line that is dead says nothing of it.
+    // Keeps the line open, and finds out when it is dead: a relay answers this at once.
+    if (this.ready && now - this.heardAt > 45_000 && now - this.pingedAt > 45_000) {
+      this.pingedAt = now;
+      this.ws?.send('ping');
+    }
+    if (this.ready && now - this.heardAt > 110_000) {
+      const ws = this.ws;
+      this.lost(0);
+      return ws?.close();
+    }
     const toSend = this.ws?.bufferedAmount ?? 0;
     if (now - this.heardAt > 30_000 && toSend >= this.toSend && [...this.flights].some((f) => now - f.since > 30_000)) this.ws?.close();
     this.toSend = toSend;
@@ -950,6 +967,7 @@ export class Shared {
   }
   private last = '';
   private say() {
+    if (!this.running) return;
     const state = this.state();
     const now = JSON.stringify(state);
     if (now !== this.last) this.host.tell({ type: 'sharing', state });

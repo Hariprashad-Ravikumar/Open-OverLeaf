@@ -356,6 +356,8 @@ export class Backend {
 
   /** For a new project or a picture: it is either kept or refused, and a refusal must not hold up anything else. */
   private async saveOrRefuse(changes: Record<string, unknown>): Promise<void> {
+    // An older change to the same thing that still waits would come after this one and undo it.
+    for (const k of Object.keys(changes)) delete this.dirty[k];
     await this.store.save(changes);
     this.told(Object.keys(changes));
   }
@@ -519,6 +521,8 @@ export class Backend {
     await this.flush();
     if (this.listeners.get(id)?.size) return;
     p.shared?.stop();
+    // What is still on its way in must not write into a project that is opened again meanwhile.
+    p.shared = null;
     this.open.delete(id);
     for (const d of p.docs.values()) d.destroy();
   }
@@ -1568,12 +1572,14 @@ export class Backend {
         this.emit(id, { type: 'tree' });
         return this.openDoc(p, path, undefined, '');
       },
-      setBlob: async (path, data) => {
+      setBlob: (path, data) => {
+        if (!p.shared) return;
         const entry: Entry = { data, mtime: Date.now() };
         p.files.set(path, entry);
         this.touch(p);
         this.emit(id, { type: 'tree' });
-        await this.saveOrRefuse({ [`file/${id}/${path}`]: entry }).catch((e) => this.onSaveError(e as Error));
+        // Together with the note that it is here, or a crash in between would make it look like a new file.
+        soon({ [`file/${id}/${path}`]: entry });
       },
       move: (moves) => {
         const taken = moves.map(([from, to]) => ({ from, to, entry: p.files.get(from), doc: p.docs.get(from) }));

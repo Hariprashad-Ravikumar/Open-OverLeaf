@@ -6,6 +6,7 @@
  *   {"edit":"<proof>"}              shows that this client may write (see `prove`). Without it no frame is kept
  *   {"get":"<file>"}                asks for a file
  *   {"ask":["<file>"]}              asks which of these files the relay lacks
+ *   ping                            the relay says pong
  * Relay to client: JSON lines, or [type (1)] [number (4, big endian)] [frame]:
  *   {"hello":{"last":n,"people":n,"epoch":"<id>","nonce":"<id>"}} first, always. A new epoch means that the relay starts from nothing
  *   type 1  a kept frame and its number, in order
@@ -176,6 +177,7 @@ export class Relay {
   }
 
   private async question(peer: Peer, seat: Seat, data: string): Promise<void> {
+    if (data === 'ping') return void peer.send('pong');
     if (data.length > 20_000) return;
     const { edit, get, ask } = json(data);
     if (typeof edit === 'string') {
