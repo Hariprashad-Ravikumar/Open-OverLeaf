@@ -59,9 +59,16 @@ export class EventHub {
     return [...seen.values()];
   }
 
+  /** Tells one person something, in every project they have open or in just one. */
+  tell(userId: string, event: Record<string, unknown>, projectId?: string) {
+    const data = JSON.stringify(event);
+    for (const [id, room] of this.rooms)
+      if (!projectId || id === projectId) for (const c of room) if (c.user.id === userId && c.ws.readyState === c.ws.OPEN) c.ws.send(data);
+  }
+
   /** Disconnects one user from a project, for example after they lose access. */
-  kick(projectId: string, userId?: string) {
-    for (const c of this.rooms.get(projectId) ?? []) if (!userId || c.user.id === userId) c.ws.close(4403, 'Access removed');
+  kick(projectId: string, userId?: string, code = 4403, reason = 'Access removed') {
+    for (const c of this.rooms.get(projectId) ?? []) if (!userId || c.user.id === userId) c.ws.close(code, reason);
   }
 
   private sendPresence(projectId: string) {

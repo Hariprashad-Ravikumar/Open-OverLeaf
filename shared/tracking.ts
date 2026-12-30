@@ -361,6 +361,18 @@ export function settle(doc: Y.Doc, ids: string[] | null, accept: boolean): void 
   }
 }
 
+/** The names on someone's own suggestions. */
+export function namesOf(doc: Y.Doc, userId: string): string[] {
+  const names = new Set<string>();
+  const look = (m?: Mark) => m?.u === userId && names.add(String(m.n));
+  for (const r of readRuns(doc)) look(r.ins);
+  deletionMap(doc).forEach((d) => {
+    look(d);
+    for (const r of d?.runs ?? []) look(r.ins);
+  });
+  return [...names];
+}
+
 /**
  * The document as it would read without this user's own suggestions. A reviewer's edits must
  * leave this unchanged; the server compares it before and after each of their updates.

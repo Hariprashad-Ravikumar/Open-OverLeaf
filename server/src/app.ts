@@ -3,16 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mime from 'mime-types';
-import type { DB, Role, UserRow } from './db.js';
+import type { DB, UserRow } from './db.js';
 import { setSetting } from './db.js';
 import type { Config } from './config.js';
 import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
 import { HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
+import { bareName, guestName, keepMentions, mentionedIn } from '../../shared/people.js';
 import { detectTex } from './compile.js';
 import { EXPORTS, hasPandoc } from './convert.js';
 import { hasLatexdiff } from './marked.js';
 import { newId, verifyPassword, hashPassword } from './security.js';
+import { guestGate, People, requireAccount } from './people.js';
 import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
@@ -87,6 +89,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.use(auth.middleware);
   const refs = new References(config, db, core);
   const assistant = new Assistant(config, db, core.secrets);
+  const people = new People(config, db, core, auth);
 
   // Every state-changing API call must carry this header. Browsers will not add it to
   // cross-site form posts, so it blocks CSRF without tokens.
@@ -97,6 +100,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }
     next();
   });
+  app.use('/api', guestGate());
 
   const json = express.json({ limit: '5mb' });
   const raw = express.raw({ type: () => true, limit: config.maxUpload });
@@ -112,6 +116,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       needsSetup: !config.singleUser && auth.userCount() === 0,
       singleUser: config.singleUser,
       allowSignup: auth.signupAllowed(),
+      guests: auth.guestsAllowed(),
       signedIn: !!req.user,
       tex: { ...(await tex()), latexdiff: hasLatexdiff(), pandoc: hasPandoc() },
       sandboxed: core.sandboxed,
@@ -124,7 +129,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h((req, res) => {
       if (auth.userCount() > 0) throw new HttpError(409, 'Open-OverLeaf is already set up');
       const user = auth.createUser({ ...req.body, admin: true });
-      auth.startSession(res, user);
+      auth.startSession(req, res, user);
       return { user: publicUser(user) };
     }),
   );
@@ -134,8 +139,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req, res) => {
       if (!auth.signupAllowed() && auth.userCount() > 0) throw new HttpError(403, 'Sign-up is closed. Ask the admin for an account.');
+      people.newcomers.hit(req.ip ?? '');
       const user = auth.createUser({ ...req.body, admin: auth.userCount() === 0 });
-      auth.startSession(res, user);
+      auth.startSession(req, res, user);
       return { user: publicUser(user) };
     }),
   );
@@ -145,7 +151,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req, res) => {
       const user = auth.checkLogin(str(req.body?.username, 'username').trim(), str(req.body?.password, 'password'), req.ip ?? '');
-      auth.startSession(res, user);
+      auth.startSession(req, res, user);
       return { user: publicUser(user) };
     }),
   );
@@ -170,6 +176,11 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       const u = req.user!;
+      if (u.guest) {
+        if (!bareName(req.body?.name)) throw new HttpError(400, 'Write your name first');
+        db.prepare('UPDATE users SET name = ? WHERE id = ?').run(guestName(req.body.name), u.id);
+        return { user: publicUser(core.user(u.id)!) };
+      }
       const name = req.body?.name !== undefined ? String(req.body.name).trim().slice(0, 100) : u.name;
       const email = req.body?.email !== undefined ? String(req.body.email).trim().slice(0, 200) : u.email;
       if (email && !/^[^\s@]+@[^\s@]+$/.test(email)) throw new HttpError(400, 'That email address does not look right');
@@ -310,6 +321,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       if (String(req.params.id) === req.user!.id) throw new HttpError(400, 'You cannot delete your own account here');
       const owned = db.prepare('SELECT id FROM projects WHERE owner_id = ?').all(String(req.params.id)) as unknown as { id: string }[];
       for (const p of owned) await core.deleteProject(p.id);
+      people.disconnect(String(req.params.id));
       db.prepare('DELETE FROM users WHERE id = ?').run(String(req.params.id));
       return { ok: true };
     }),
@@ -322,7 +334,11 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       if (req.body?.allowSignup !== undefined) setSetting(db, 'allow_signup', req.body.allowSignup ? '1' : '0');
-      return { allowSignup: auth.signupAllowed() };
+      if (req.body?.guests !== undefined) {
+        setSetting(db, 'allow_guests', req.body.guests ? '1' : '0');
+        if (!auth.guestsAllowed()) for (const g of db.prepare('SELECT id FROM users WHERE guest = 1').all() as { id: string }[]) people.disconnect(g.id);
+      }
+      return { allowSignup: auth.signupAllowed(), guests: auth.guestsAllowed() };
     }),
   );
 
@@ -380,21 +396,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
-  app.post(
-    '/api/join/:token',
-    requireUser,
-    h((req) => {
-      const link = db.prepare('SELECT * FROM share_links WHERE token = ?').get(String(req.params.token)) as unknown as
-        { project_id: string; role: Role } | undefined;
-      if (!link) throw new HttpError(404, 'This invite link is no longer valid');
-      const current = core.role(link.project_id, req.user!.id);
-      if (!current) db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(link.project_id, req.user!.id, link.role);
-      else if (current !== 'owner' && RANK[link.role] > RANK[current])
-        db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run(link.role, link.project_id, req.user!.id);
-      core.events.emit(link.project_id, { type: 'members' });
-      return { id: link.project_id };
-    }),
-  );
+  people.routes(app, h);
 
   // Everything below is scoped to one project.
   const P = express.Router({ mergeParams: true });
@@ -404,20 +406,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const write = (req: Request) => core.require(pid(req), req.user!, 'write');
   const own = (req: Request) => core.require(pid(req), req.user!, 'own');
 
-  const members = (projectId: string) =>
-    (
-      db
-        .prepare(
-          "SELECT u.id, u.username, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY m.role = 'owner' DESC, u.name",
-        )
-        .all(projectId) as { id: string; username: string; name: string; role: Role }[]
-    ).map((m) => ({ ...m, color: colorFor(m.id) }));
-
   P.get(
     '/',
     h((req) => {
       const { project, role } = read(req);
       const last = core.lastResult(project.id);
+      const guest = !!req.user!.guest;
       return {
         id: project.id,
         name: project.name,
@@ -425,12 +419,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         mainFile: project.main_file,
         compiler: project.compiler,
         trackAll: !!project.track_all,
-        remote: project.remote_url,
-        ai: assistant.publicSettings().enabled,
-        folderSync: { available: !!config.syncDir, folder: project.sync_folder },
+        remote: guest ? null : project.remote_url,
+        ai: !guest && assistant.publicSettings().enabled,
+        folderSync: { available: !guest && !!config.syncDir, folder: guest ? null : project.sync_folder },
+        guestLinks: auth.guestsAllowed(),
+        asked: people.request(project.id, req.user!.id),
         branch: project.remote_branch,
         tree: core.tree(project.id),
-        members: members(project.id),
+        members: people.members(project.id, req.user!),
         me: { ...publicUser(req.user!), color: colorFor(req.user!.id) },
         lastCompile: last ? { status: last.status, buildId: last.buildId, pdf: last.pdf } : null,
       };
@@ -465,8 +461,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       if (role === 'owner') db.prepare('UPDATE projects SET trashed = ? WHERE id = ?').run(req.body?.trashed ? 1 : 0, pid(req));
       else if (req.body?.trashed) {
         // Collaborators "trash" by leaving the project.
-        db.prepare('DELETE FROM members WHERE project_id = ? AND user_id = ?').run(pid(req), req.user!.id);
-        core.events.emit(pid(req), { type: 'members' });
+        people.leave(pid(req), req.user!.id);
       }
       return { ok: true };
     }),
@@ -794,7 +789,11 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   // ---------------- history
   P.get(
     '/history',
-    h(async (req) => (read(req), core.history(pid(req), Math.min(20_000, Math.max(1, Number(req.query.limit) || 200))))),
+    h(async (req) => {
+      read(req);
+      const list = await core.history(pid(req), Math.min(20_000, Math.max(1, Number(req.query.limit) || 200)));
+      return req.user!.guest ? list.map((e) => ({ ...e, email: '' })) : list;
+    }),
   );
 
   /** The files that differ between a version and now. */
@@ -855,93 +854,26 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
 
   // ---------------- sharing
-  P.get(
-    '/members',
-    h((req) => (read(req), members(pid(req)))),
-  );
-
-  P.post(
-    '/members',
-    json,
-    h((req) => {
-      own(req);
-      const role = inviteRole(req.body?.role);
-      const user = db.prepare('SELECT * FROM users WHERE username = ?').get(str(req.body?.username, 'username').trim()) as UserRow | undefined;
-      if (!user) throw new HttpError(404, 'No account has that username on this server');
-      if (core.role(pid(req), user.id)) throw new HttpError(409, 'That person is already in the project');
-      db.prepare('INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)').run(pid(req), user.id, role);
-      core.events.emit(pid(req), { type: 'members' });
-      return members(pid(req));
-    }),
-  );
-
-  P.patch(
-    '/members/:userId',
-    json,
-    h((req) => {
-      own(req);
-      const role = inviteRole(req.body?.role);
-      const r = core.role(pid(req), String(req.params.userId));
-      if (!r || r === 'owner') throw new HttpError(400, 'Cannot change that member');
-      db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND user_id = ?').run(role, pid(req), String(req.params.userId));
-      core.events.emit(pid(req), { type: 'members' });
-      core.events.kick(pid(req), String(req.params.userId));
-      return members(pid(req));
-    }),
-  );
-
-  P.delete(
-    '/members/:userId',
-    h((req) => {
-      own(req);
-      const r = core.role(pid(req), String(req.params.userId));
-      if (!r || r === 'owner') throw new HttpError(400, 'Cannot remove that member');
-      db.prepare('DELETE FROM members WHERE project_id = ? AND user_id = ?').run(pid(req), String(req.params.userId));
-      core.events.emit(pid(req), { type: 'members' });
-      core.events.kick(pid(req), String(req.params.userId));
-      return members(pid(req));
-    }),
-  );
-
-  P.get(
-    '/share-links',
-    h((req) => (own(req), db.prepare('SELECT token, role, created_at AS createdAt FROM share_links WHERE project_id = ?').all(pid(req)))),
-  );
-
-  P.post(
-    '/share-links',
-    json,
-    h((req) => {
-      own(req);
-      const role = inviteRole(req.body?.role);
-      db.prepare('DELETE FROM share_links WHERE project_id = ? AND role = ?').run(pid(req), role);
-      const token = newId(18);
-      db.prepare('INSERT INTO share_links (token, project_id, role, created_at) VALUES (?, ?, ?, ?)').run(token, pid(req), role, Date.now());
-      return { token, role };
-    }),
-  );
-
-  P.delete(
-    '/share-links/:token',
-    h((req) => {
-      own(req);
-      db.prepare('DELETE FROM share_links WHERE project_id = ? AND token = ?').run(pid(req), String(req.params.token));
-      return { ok: true };
-    }),
-  );
+  people.projectRoutes(P, h);
 
   // ---------------- comments
+  /** Messages, each with the names of the people it mentions. */
+  const withNames = <T extends { body: string }>(rows: T[]) => {
+    const names = core.waiting.names(rows.map((r) => r.body));
+    return rows.map((r) => ({ ...r, names: Object.fromEntries(mentionedIn(r.body).flatMap((id) => (names[id] ? [[id, names[id]]] : []))) }));
+  };
   P.get(
     '/comments',
     h((req) => {
       read(req);
-      return db
+      const rows = db
         .prepare(
           `SELECT c.id, c.thread_id AS threadId, c.file, c.anchor, c.quote, c.body, c.created_at AS createdAt, c.resolved,
                   u.id AS userId, u.name AS userName
            FROM comments c JOIN users u ON u.id = c.user_id WHERE c.project_id = ? ORDER BY c.created_at`,
         )
-        .all(pid(req));
+        .all(pid(req)) as { body: string }[];
+      return withNames(rows);
     }),
   );
 
@@ -965,6 +897,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         pid(req),
         String(req.params.threadId),
       );
+      if (req.body?.resolved !== false) core.waiting.drop('project_id = ? AND thread_id = ?', pid(req), String(req.params.threadId));
       core.events.emit(pid(req), { type: 'comments' });
       return { ok: true };
     }),
@@ -980,6 +913,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       if (c.user_id !== req.user!.id && role !== 'owner') throw new HttpError(403, 'You can only delete your own comments');
       if (c.thread_id === c.id) db.prepare('DELETE FROM comments WHERE project_id = ? AND thread_id = ?').run(pid(req), c.id);
       else db.prepare('DELETE FROM comments WHERE id = ?').run(c.id);
+      core.waiting.drop('project_id = ? AND (comment_id = ? OR thread_id = ?)', pid(req), c.id, c.id);
       core.events.emit(pid(req), { type: 'comments' });
       return { ok: true };
     }),
@@ -995,8 +929,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
           `SELECT c.id, c.body, c.created_at AS createdAt, u.id AS userId, u.name AS userName FROM chat c JOIN users u ON u.id = c.user_id
            WHERE c.project_id = ? ORDER BY c.created_at DESC LIMIT 300`,
         )
-        .all(pid(req)) as unknown as { userId: string }[];
-      return rows.reverse().map((r) => ({ ...r, color: colorFor(r.userId) }));
+        .all(pid(req)) as unknown as { userId: string; body: string }[];
+      return withNames(rows.reverse()).map((r) => ({ ...r, color: colorFor(r.userId) }));
     }),
   );
 
@@ -1005,16 +939,18 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       read(req);
-      const body = str(req.body?.body, 'body').trim().slice(0, 4000);
+      const body = keepMentions(str(req.body?.body, 'body').trim().slice(0, 4000), (id) => !!core.role(pid(req), id));
       if (!body) throw new HttpError(400, 'Write a message first');
       const id = newId(9);
       db.prepare('INSERT INTO chat (id, project_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)').run(id, pid(req), req.user!.id, body, Date.now());
       core.events.emit(pid(req), { type: 'chat', from: req.user!.id });
+      core.waiting.message(pid(req), req.user!.id, body);
       return { id };
     }),
   );
 
   // ---------------- GitHub sync
+  P.use('/sync', requireAccount);
   P.get(
     '/sync',
     h(async (req) => (read(req), core.syncStatus(pid(req), req.user!, req.query.fetch === '1'))),
@@ -1114,12 +1050,6 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   });
 
   return app;
-}
-
-const RANK: Record<Role, number> = { viewer: 0, reviewer: 1, editor: 2, owner: 3 };
-
-function inviteRole(v: unknown): Role {
-  return v === 'viewer' || v === 'reviewer' ? v : 'editor';
 }
 
 function safeName(s: string): string {

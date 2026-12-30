@@ -17,6 +17,8 @@ export interface Config {
   dataDir: string;
   /** Anyone may create an account. The first account is always allowed and becomes admin. */
   allowSignup: boolean;
+  /** Owners may make links that let people in without an account. An admin can also turn this off in the app. */
+  guests: boolean;
   /** Seconds before a compile is stopped. */
   compileTimeout: number;
   /** Largest upload in bytes. */
@@ -49,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: int(env.OPEN_OVERLEAF_PORT ?? env.PORT, 3210),
     dataDir: path.resolve(env.OPEN_OVERLEAF_DATA_DIR ?? path.join(os.homedir(), '.open-overleaf')),
     allowSignup: bool(env.OPEN_OVERLEAF_ALLOW_SIGNUP, false),
+    guests: bool(env.OPEN_OVERLEAF_GUESTS, true),
     compileTimeout: int(env.OPEN_OVERLEAF_COMPILE_TIMEOUT, 240),
     maxUpload: int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024,
     snapshotMinutes: int(env.OPEN_OVERLEAF_SNAPSHOT_MINUTES, 5),

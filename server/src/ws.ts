@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Auth } from './auth.js';
 import type { Workspace } from './service.js';
-import { CLOSE_DOC_REPLACED, CLOSE_FORBIDDEN } from './collab.js';
+import { CLOSE_DOC_REPLACED, CLOSE_FORBIDDEN, rights } from './collab.js';
 import { colorFor } from './events.js';
 
 /** Refuses websocket connections started by other sites (cross-site websocket hijacking). */
@@ -69,7 +69,7 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
           ws.close(CLOSE_DOC_REPLACED, 'Reopen the file');
           return;
         }
-        core.docs.attach(doc, ws, { id: user.id, name: user.name, canWrite: role === 'owner' || role === 'editor', canSuggest: role === 'reviewer' });
+        core.docs.attach(doc, ws, { id: user.id, name: user.name, guest: !!user.guest, ...rights(role) });
         return;
       }
       ws.close(1008, 'Unknown channel');

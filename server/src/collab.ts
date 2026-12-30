@@ -6,10 +6,12 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import type { WebSocket } from 'ws';
+import type { Role } from './db.js';
 import { writeFileAtomic } from './fsutil.js';
 import { newId } from './security.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
-import { applyPlain, applyTracked, hasInsertions, listChanges, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
+import { isGuestName } from '../../shared/people.js';
+import { applyPlain, applyTracked, hasInsertions, listChanges, namesOf, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -27,7 +29,12 @@ export interface ConnUser {
   canWrite: boolean;
   /** May change the text only through suggestions. */
   canSuggest?: boolean;
+  /** Has no account, so the name on their cursor and suggestions is checked. */
+  guest?: boolean;
 }
+
+/** What each role may do to the text of an open file. */
+export const rights = (role: Role) => ({ canWrite: role === 'owner' || role === 'editor', canSuggest: role === 'reviewer' });
 
 interface Conn {
   ws: WebSocket;
@@ -40,6 +47,8 @@ export interface DocHooks {
   stateDir(projectId: string): string;
   /** Called after a user edit, so the project can schedule a history snapshot. */
   onEdit(projectId: string, userId: string): void;
+  /** Called when the undecided suggestions of a file changed: how many each person has there, and who made new ones. */
+  onSuggestions(projectId: string, relPath: string, waiting: Map<string, number>, fresh: Set<string>): void;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
 }
@@ -56,6 +65,9 @@ class SharedDoc {
   writeTimer: NodeJS.Timeout | null = null;
   persistTimer: NodeJS.Timeout | null = null;
   firstDirtyAt = 0;
+  /** The suggestions that were there at the last look. */
+  private suggestions = new Set<string>();
+  private lookTimer: NodeJS.Timeout | null = null;
   closed = false;
   /** Copy of the doc where a reviewer's update is tried before it is let in. */
   private trial: Y.Doc | null = null;
@@ -94,6 +106,32 @@ class SharedDoc {
     if (conn) this.manager.hooks.onEdit(this.projectId, conn.user.id);
     if (origin !== 'disk') this.scheduleWrite();
     this.schedulePersist();
+    this.lookTimer ??= setTimeout(() => this.lookAtSuggestions(), 1500);
+  }
+
+  /** Remembers which suggestions there are, so that later ones count as new. */
+  watchSuggestions() {
+    if (this.lookTimer) clearTimeout(this.lookTimer);
+    this.lookTimer = null;
+    this.suggestions = new Set(listChanges(this.ydoc).flatMap((c) => c.ids));
+  }
+
+  private lookAtSuggestions() {
+    if (this.lookTimer) clearTimeout(this.lookTimer);
+    this.lookTimer = null;
+    const known = this.suggestions;
+    const now = new Set<string>();
+    const count = new Map<string, number>();
+    const fresh = new Set<string>();
+    for (const c of listChanges(this.ydoc)) {
+      count.set(c.user, (count.get(c.user) ?? 0) + 1);
+      for (const id of c.ids) {
+        now.add(id);
+        if (!known.has(id)) fresh.add(c.user);
+      }
+    }
+    this.suggestions = now;
+    if (fresh.size || now.size !== known.size) this.manager.hooks.onSuggestions(this.projectId, this.relPath, count, fresh);
   }
 
   /** Applies a reviewer's update if, leaving their own suggestions aside, the document stays the same. */
@@ -105,7 +143,8 @@ class SharedDoc {
     const before = viewWithout(this.ydoc, conn.user.id);
     Y.applyUpdate(this.trial, update);
     const { pendingStructs, pendingDs } = this.trial.store;
-    if (pendingStructs || pendingDs || viewWithout(this.trial, conn.user.id) !== before) {
+    const posing = conn.user.guest && namesOf(this.trial, conn.user.id).some((n) => !isGuestName(n));
+    if (posing || pendingStructs || pendingDs || viewWithout(this.trial, conn.user.id) !== before) {
       this.trial.destroy();
       this.trial = null;
       return false;
@@ -191,6 +230,8 @@ class SharedDoc {
   }
 
   close(code: number, reason: string) {
+    if (this.lookTimer && code !== CLOSE_DOC_GONE) this.lookAtSuggestions();
+    if (this.lookTimer) clearTimeout(this.lookTimer);
     this.closed = true;
     if (this.writeTimer) clearTimeout(this.writeTimer);
     if (this.persistTimer) clearTimeout(this.persistTimer);
@@ -272,6 +313,7 @@ export class DocManager {
       this.writeIndex(projectId, idx);
       doc.persist();
     }
+    doc.watchSuggestions();
     this.docs.set(this.key(projectId, doc.docId), doc);
     this.byPath.set(`${projectId}\0${relPath}`, doc.docId);
     return doc;
@@ -392,6 +434,7 @@ export class DocManager {
         this.docs.delete(this.key(projectId, docId));
       }
       this.byPath.delete(`${projectId}\0${p}`);
+      this.hooks.onSuggestions(projectId, p, new Map(), new Set());
       fs.rmSync(this.statePath(projectId, docId), { force: true });
     }
     this.writeIndex(projectId, idx);
@@ -405,6 +448,22 @@ export class DocManager {
       this.docs.delete(this.key(projectId, d.docId));
       this.byPath.delete(`${projectId}\0${d.relPath}`);
     }
+  }
+
+  /** Gives someone's open files their new rights, or closes them when they have none left. */
+  setRole(projectId: string, userId: string, role: Role | null) {
+    for (const d of this.loadedDocs(projectId))
+      for (const c of d.conns.values()) {
+        if (c.user.id !== userId) continue;
+        // The rights go first: what is already on its way is refused too.
+        Object.assign(c.user, role ? rights(role) : { canWrite: false, canSuggest: false });
+        if (!role) c.ws.close(CLOSE_FORBIDDEN, 'Access removed');
+      }
+  }
+
+  /** Makes someone's open files connect again, for example under a new name. */
+  reconnect(userId: string) {
+    for (const d of this.docs.values()) for (const c of d.conns.values()) if (c.user.id === userId) c.ws.close(1012, 'Connect again');
   }
 
   /** Frees docs nobody is connected to. */
@@ -478,7 +537,11 @@ export class DocManager {
       syncProtocol.readSyncMessage(dec, enc, doc.ydoc, conn.ws);
       if (encoding.length(enc) > 1) conn.ws.send(encoding.toUint8Array(enc), { binary: true });
     } else if (type === MSG_AWARENESS) {
-      awarenessProtocol.applyAwarenessUpdate(doc.awareness, decoding.readVarUint8Array(dec), conn.ws);
+      // A cursor carries the name of whoever sends it, not the name they say they have.
+      const update = awarenessProtocol.modifyAwarenessUpdate(decoding.readVarUint8Array(dec), (state) =>
+        state?.user ? { ...state, user: { ...state.user, name: conn.user.name } } : state,
+      );
+      awarenessProtocol.applyAwarenessUpdate(doc.awareness, update, conn.ws);
     } else if (type === MSG_QUERY_AWARENESS) {
       const enc = encoding.createEncoder();
       encoding.writeVarUint(enc, MSG_AWARENESS);

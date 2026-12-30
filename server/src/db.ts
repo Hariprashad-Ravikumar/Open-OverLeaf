@@ -14,6 +14,8 @@ export interface UserRow {
   created_at: number;
   github_token: string | null;
   github_login: string | null;
+  /** Came in through a link without an account. Has no password and reaches only the projects of links they used. */
+  guest: number;
 }
 
 export interface ProjectRow {
@@ -134,6 +136,35 @@ CREATE TABLE IF NOT EXISTS project_tags (
   tag TEXT NOT NULL,
   PRIMARY KEY (user_id, project_id, tag)
 );
+CREATE TABLE IF NOT EXISTS access_requests (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS waiting (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  who TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  file TEXT,
+  thread_id TEXT,
+  comment_id TEXT,
+  text TEXT NOT NULL DEFAULT '',
+  role TEXT,
+  count INTEGER NOT NULL DEFAULT 1,
+  at INTEGER NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS waiting_user ON waiting(user_id, at);
+CREATE INDEX IF NOT EXISTS waiting_project ON waiting(project_id, kind);
+CREATE TABLE IF NOT EXISTS archived (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, project_id)
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -155,6 +186,10 @@ export function openDb(dataDir: string): DB {
 const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['projects', 'track_all', 'INTEGER NOT NULL DEFAULT 0'],
   ['projects', 'sync_folder', 'TEXT'],
+  ['users', 'guest', 'INTEGER NOT NULL DEFAULT 0'],
+  ['share_links', 'guests', 'INTEGER NOT NULL DEFAULT 0'],
+  // The link a guest came through. Their access ends with it.
+  ['members', 'link', 'TEXT'],
 ];
 
 function migrate(db: DB) {

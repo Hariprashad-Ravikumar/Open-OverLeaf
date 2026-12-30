@@ -6,6 +6,25 @@ export function newId(bytes = 12): string {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
+/** Lets something happen only so many times for one address or person in a stretch of time. */
+export class Limiter {
+  private seen = new Map<string, { count: number; until: number }>();
+
+  constructor(
+    private max: number,
+    private windowMs: number,
+    private message = 'That was a lot in a short time. Wait a few minutes and try again.',
+  ) {}
+
+  hit(key: string) {
+    const now = Date.now();
+    if (this.seen.size > 5000) for (const [k, s] of this.seen) if (s.until < now) this.seen.delete(k);
+    let s = this.seen.get(key);
+    if (!s || s.until < now) this.seen.set(key, (s = { count: 0, until: now + this.windowMs }));
+    if (++s.count > this.max) throw Object.assign(new Error(this.message), { status: 429 });
+  }
+}
+
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 
 export function hashPassword(password: string): string {

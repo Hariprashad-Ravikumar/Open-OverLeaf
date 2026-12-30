@@ -13,6 +13,8 @@ import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../sha
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
 import { EventHub } from './events.js';
+import { Waiting } from './waiting.js';
+import { keepMentions } from '../../shared/people.js';
 import { KeyedMutex } from './mutex.js';
 import { newId, SecretBox } from './security.js';
 import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
@@ -79,6 +81,7 @@ interface Activity {
 export class Workspace {
   readonly docs: DocManager;
   readonly events = new EventHub();
+  readonly waiting: Waiting;
   readonly locks = new KeyedMutex();
   readonly secrets: SecretBox;
   readonly folders: FolderSync;
@@ -100,10 +103,12 @@ export class Workspace {
   ) {
     fs.mkdirSync(path.join(config.dataDir, 'projects'), { recursive: true });
     this.secrets = new SecretBox(config.dataDir);
+    this.waiting = new Waiting(db, this.events);
     this.docs = new DocManager({
       projectDir: (id) => this.dir(id),
       stateDir: (id) => this.stateDir(id),
       onEdit: (projectId, userId) => this.noteEdit(projectId, userId),
+      onSuggestions: (projectId, file, count, fresh) => this.waiting.suggestions(projectId, file, count, fresh),
       writesPaused: (id) => this.gitBusy.has(id),
     });
     this.sandboxed = setupSandbox(config.dataDir, config.sandbox === 'off');
@@ -186,6 +191,9 @@ export class Workspace {
       tag: string;
     }[])
       tags.set(t.project_id, [...(tags.get(t.project_id) ?? []), t.tag]);
+    const archived = new Set(
+      (this.db.prepare('SELECT project_id FROM archived WHERE user_id = ?').all(user.id) as { project_id: string }[]).map((a) => a.project_id),
+    );
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -194,7 +202,8 @@ export class Workspace {
       updatedAt: r.updated_at,
       createdAt: r.created_at,
       trashed: !!r.trashed,
-      remote: r.remote_url ? (repoWebUrl(r.remote_url) ?? r.remote_url) : null,
+      archived: archived.has(r.id),
+      remote: r.remote_url && !user.guest ? (repoWebUrl(r.remote_url) ?? r.remote_url) : null,
       online: this.events.online(r.id).length,
       thumb: this.thumbTime(r.id),
       tags: tags.get(r.id) ?? [],
@@ -379,6 +388,7 @@ export class Workspace {
     this.submissions.delete(projectId);
     this.docs.closeProject(projectId);
     this.events.kick(projectId);
+    this.waiting.drop('project_id = ?', projectId);
     this.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId);
     rmrf(this.dir(projectId));
     rmrf(this.stateDir(projectId));
@@ -467,6 +477,9 @@ export class Workspace {
     this.db
       .prepare("UPDATE comments SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
       .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
+    this.db
+      .prepare("UPDATE waiting SET file = ? || substr(file, ?) WHERE project_id = ? AND (file = ? OR file LIKE ? || '/%')")
+      .run(cTo, cFrom.length + 1, projectId, cFrom, cFrom);
     this.changed(projectId, user.id);
     this.events.emit(projectId, { type: 'renamed', from: cFrom, to: cTo });
   }
@@ -535,9 +548,12 @@ export class Workspace {
   // ---------------------------------------------------------------- comments
   /** Starts a thread on a passage, or answers one. */
   addComment(projectId: string, user: UserRow, input: Record<string, unknown>): { id: string; threadId: string } {
-    const body = String(input.body ?? '')
-      .trim()
-      .slice(0, 5000);
+    const body = keepMentions(
+      String(input.body ?? '')
+        .trim()
+        .slice(0, 5000),
+      (id) => !!this.role(projectId, id),
+    );
     if (!body) throw new HttpError(400, 'Write a comment first');
     const id = newId(9);
     const threadId = input.threadId ? String(input.threadId) : id;
@@ -555,6 +571,7 @@ export class Workspace {
       .prepare('INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, projectId, threadId, at.file, at.anchor, at.quote, user.id, body, Date.now());
     this.events.emit(projectId, { type: 'comments' });
+    this.waiting.message(projectId, user.id, body, { id: threadId, file: at.file, comment: id });
     return { id, threadId };
   }
 
