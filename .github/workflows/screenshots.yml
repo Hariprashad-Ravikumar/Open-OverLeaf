@@ -21,7 +21,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk lmodern
       - run: npm ci && npm run build
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - name: Pictures of every screen, for a branch that is still being worked on
+        if: github.ref != 'refs/heads/main'
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono
+          node scripts/tour.mjs $RUNNER_TEMP/pictures || true
+          cd $RUNNER_TEMP/pictures
+          git init -q -b design-pictures
+          git config user.name "Hariprashad Ravikumar"
+          git config user.email "Hariprashad-Ravikumar@users.noreply.github.com"
+          git add -A && git commit -qm "Pictures of every screen on ${{ github.ref_name }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" design-pictures
       - name: Take screenshots
+        if: github.ref == 'refs/heads/main'
         run: |
           OPEN_OVERLEAF_SINGLE_USER=1 OPEN_OVERLEAF_DATA_DIR=$RUNNER_TEMP/shots node dist/server/index.js &
           sleep 3

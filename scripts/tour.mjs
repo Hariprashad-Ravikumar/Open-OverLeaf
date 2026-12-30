@@ -1,0 +1,378 @@
+// Opens every screen in a real browser, light and dark, wide and narrow, and fails on console errors,
+// sideways scrolling and controls without a name. With a folder, it also saves a picture of each.
+//   npm i --no-save playwright && npx playwright install chromium
+//   npm run build && node scripts/tour.mjs [folder]
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
+const outDir = process.argv[2];
+if (outDir) fs.mkdirSync(outDir, { recursive: true });
+const port = Number(process.env.PORT ?? 4320);
+const base = `http://127.0.0.1:${port}`;
+const headers = { 'x-open-overleaf': '1' };
+const paper = path.join(import.meta.dirname, 'demo-paper');
+const server = spawn('node', ['--disable-warning=ExperimentalWarning', 'dist/server/index.js'], {
+  env: {
+    ...process.env,
+    OPEN_OVERLEAF_PORT: String(port),
+    OPEN_OVERLEAF_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ool-tour-')),
+    OPEN_OVERLEAF_ALLOW_SIGNUP: 'true',
+  },
+  stdio: ['ignore', 'ignore', 'inherit'],
+});
+for (
+  let i = 0;
+  i < 100 &&
+  !(await fetch(`${base}/api/status`).then(
+    (r) => r.ok,
+    () => false,
+  ));
+  i++
+)
+  await new Promise((r) => setTimeout(r, 100));
+
+const browser = await chromium.launch(process.env.LAUNCH ? JSON.parse(process.env.LAUNCH) : {});
+const problems = [];
+const cookies = {};
+
+/** Runs in the page: what a person with a keyboard, a screen reader or a small screen would trip over. */
+function audit() {
+  const out = [];
+  const seen = (el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+  const name = (el) =>
+    el.getAttribute('aria-label') ||
+    el.labels?.[0]?.textContent.trim() ||
+    el.title ||
+    el.placeholder ||
+    el.textContent.trim() ||
+    el.querySelector('img[alt]')?.alt ||
+    '';
+  for (const el of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button]'))
+    if (seen(el) && !el.closest('.cm-editor') && !name(el)) out.push(`no name: ${el.outerHTML.slice(0, 120)}`);
+  if (document.documentElement.scrollWidth > innerWidth + 1) out.push(`scrolls sideways: ${document.documentElement.scrollWidth} px in ${innerWidth}`);
+  // Contrast of text on its background, by the usual 4.5 to 1.
+  const lum = (c) => {
+    const [r, g, b] = c.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const rgb = (s) => (s.match(/[\d.]+/g) ?? []).map(Number);
+  const paint = (el) => {
+    let color = [255, 255, 255];
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) {
+      const c = getComputedStyle(e).backgroundColor;
+      if (!c.startsWith('rgb')) return null;
+      const [r, g, b, a = 1] = rgb(c);
+      if (a > 0) layers.push([r, g, b, a]);
+      if (a === 1) break;
+    }
+    for (const [r, g, b, a] of layers.reverse()) color = [r, g, b].map((v, i) => v * a + color[i] * (1 - a));
+    return color;
+  };
+  const low = new Set();
+  for (const el of document.querySelectorAll('body *')) {
+    if (!seen(el) || el.closest('.textLayer, .katex, .cm-editor, .pdf-page, [disabled], .avatar, .modal-backdrop ~ *')) continue;
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+    if (!own) continue;
+    const s = getComputedStyle(el);
+    if (Number(s.opacity) < 1 || !s.color.startsWith('rgb(')) continue;
+    if (document.querySelector('.modal-backdrop') && !el.closest('.modal-backdrop')) continue;
+    const bg = paint(el);
+    if (!bg) continue;
+    const [a, b] = [lum(rgb(s.color)), lum(bg)].sort((x, y) => y - x);
+    const ratio = (a + 0.05) / (b + 0.05);
+    const big = parseFloat(s.fontSize) >= 24 || (parseFloat(s.fontSize) >= 18.6 && Number(s.fontWeight) >= 700);
+    if (ratio < (big ? 3 : 4.5)) low.add(`contrast ${ratio.toFixed(2)}: .${el.className || el.tagName} "${el.textContent.trim().slice(0, 30)}"`);
+  }
+  return [...out, ...low];
+}
+
+async function person(who, { theme = 'light', width = 1440, height = 860, phone = false } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce', storageState: cookies[who] });
+  await ctx.addInitScript((t) => {
+    window.__oolTest = true;
+    if (!sessionStorage.getItem('tour')) {
+      sessionStorage.setItem('tour', '1');
+      localStorage.setItem('ool.theme', t);
+    }
+  }, theme);
+  const page = await ctx.newPage();
+  let at = '';
+  page.on('pageerror', (e) => problems.push(`${at}: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && !/status of 40[049]/.test(m.text()) && problems.push(`${at}: console: ${m.text()}`));
+  page.api = async (method, url, data) => {
+    const r = await ctx.request.fetch(base + url, { method, headers, data });
+    if (!r.ok()) throw new Error(`${method} ${url}: ${r.status()} ${await r.text()}`);
+    return r.headers()['content-type']?.includes('json') ? r.json() : r.text();
+  };
+  page.go = (url) => page.goto(base + url);
+  page.open = async (id) => {
+    await page.go(`/project/${id}`);
+    await page.waitForFunction(() => window.__oolView);
+  };
+  page.shot = async (name) => {
+    at = name;
+    await page.waitForTimeout(350);
+    for (const p of await page.evaluate(audit)) problems.push(`${name}: ${p}`);
+    if (outDir) await page.screenshot({ path: path.join(outDir, `${name}.jpg`), type: 'jpeg', quality: 82 });
+    console.log('seen', name);
+  };
+  page.esc = async () => {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(80);
+  };
+  page.select = (text) =>
+    page.evaluate((t) => {
+      const v = window.__oolView;
+      const i = v.state.doc.toString().indexOf(t);
+      v.focus();
+      v.dispatch({ selection: { anchor: i, head: i + t.length }, scrollIntoView: true, userEvent: 'select' });
+    }, text);
+  return page;
+}
+
+try {
+  let p = await person('ada');
+  await p.go('/');
+  await p.waitForSelector('.auth-card');
+  await p.shot('01-setup');
+  await p.api('POST', '/api/setup', { username: 'ada', name: 'Ada Lovelace', email: 'ada@example.com', password: 'tour-password' });
+  await p.go('/');
+  await p.waitForSelector('.welcome');
+  await p.shot('02-projects-empty');
+  cookies.ada = await p.context().storageState();
+  const emmy = await person('emmy');
+  await emmy.api('POST', '/api/signup', { username: 'emmy', name: 'Emmy Noether', email: 'emmy@example.com', password: 'tour-password' });
+
+  const make = async (name, template, files = {}) => {
+    const { id } = await p.api('POST', '/api/projects', { name, template });
+    for (const [f, text] of Object.entries(files)) await p.api('PUT', `/api/projects/${id}/upload?path=${encodeURIComponent(f)}`, text);
+    return id;
+  };
+  const demo = Object.fromEntries(fs.readdirSync(paper).map((f) => [f, fs.readFileSync(path.join(paper, f), 'utf8')]));
+  const thesis = await make('Doctoral thesis', 'thesis');
+  const slides = await make('Group meeting slides', 'beamer');
+  const typo = await make('Draft with a typo', 'article', {
+    ...demo,
+    'main.tex': demo['main.tex'].replace('The effect is small', 'The effect is \\textbff{small}'),
+  });
+  const broken = await make('Does not compile', 'blank', {
+    'main.tex': '\\documentclass{article}\n\\usepackage{notapackage}\n\\begin{document}\nHello\n\\end{document}\n',
+  });
+  const id = await make('Pendulum paper', 'article', demo);
+  for (const x of [thesis, slides, typo, broken, id]) await p.api('POST', `/api/projects/${x}/compile`, {});
+  await p.api('POST', `/api/projects/${id}/members`, { username: 'emmy', role: 'reviewer' });
+  await p.api('PUT', `/api/projects/${id}/tags`, { tags: ['physics', 'with Emmy'] });
+  await p.api('PUT', `/api/projects/${thesis}/tags`, { tags: ['physics'] });
+  for (const x of [thesis, slides, typo]) {
+    await p.open(x);
+    const saved = p.waitForResponse((r) => r.url().endsWith('/thumb') && r.request().method() === 'PUT', { timeout: 60_000 });
+    await p.waitForSelector('.pdf-page canvas');
+    await saved;
+  }
+
+  // Someone suggests two edits and leaves a comment.
+  await emmy.open(id);
+  await emmy.select('only when it swings a little');
+  await emmy.keyboard.type('only for small swings');
+  await emmy.select(' and compare it with theory');
+  await emmy.keyboard.press('Delete');
+  await emmy.select('Clock makers');
+  await emmy.click('button[aria-label="Comment"]');
+  await emmy.fill('.comment-thread.draft textarea', 'Which clock makers? A reference would help here.');
+  await emmy.click('.comment-thread.draft button.primary');
+  await emmy.api('POST', `/api/projects/${id}/chat`, { body: 'I suggested two small edits in the introduction.' });
+  await emmy.shot('10-reviewer');
+
+  await p.open(id);
+  await p.waitForSelector('.pdf-page canvas', { timeout: 60_000 });
+  await p.waitForSelector('.compile-status.success', { timeout: 60_000 });
+  await p.shot('11-editor');
+  await p.select('Clock makers have known for centuries');
+  await p.shot('12-selection');
+  await p.keyboard.press('Control+k');
+  await p.shot('13-commands');
+  await p.fill('.palette input', 'fig');
+  await p.shot('14-commands-search');
+  await p.esc();
+  await p.click('[data-rail=search]');
+  await p.fill('.find-form input', 'pendulum');
+  await p.click('.panel-actions button[aria-label="Replace"]');
+  await p.waitForSelector('.find-hit');
+  await p.shot('15-search');
+  await p.click('[data-rail=review]');
+  await p.shot('16-suggestions');
+  await p.click('.review-tabs button:has-text("Comments")');
+  await p.shot('17-comments');
+  await p.click('[data-rail=chat]');
+  await p.shot('18-chat');
+  await p.click('[data-rail=refs]');
+  await p.shot('19-references');
+  for (const [i, t] of ['Add by DOI or arXiv', 'Zotero and other libraries'].entries()) {
+    await p.click(`.ref-tabs button:has-text("${t}")`);
+    await p.shot(`19-references-${i + 2}`);
+  }
+  await p.esc();
+  await p.click('[data-rail=github]');
+  await p.waitForSelector('.link-form');
+  await p.shot('20-github');
+  await p.esc();
+  await p.click('.topbar button:has-text("Share")');
+  await p.shot('21-share');
+  await p.esc();
+  await p.click('[data-rail=settings]');
+  await p.shot('22-settings');
+  await p.click('.settings-tabs button:has-text("Editor")');
+  await p.shot('23-settings-editor');
+  await p.click('.settings-tabs button:has-text("Keyboard")');
+  await p.shot('24-settings-keys');
+  await p.esc();
+  await p.click('.project-title');
+  await p.shot('25-project-menu');
+  await p.click('.menu button:has-text("Git clone")');
+  await p.shot('26-git-access');
+  await p.esc();
+  await p.click('.compile-more');
+  await p.shot('27-compile-menu');
+  await p.esc();
+  await p.click('[data-rail=files]');
+  await p.click('button[aria-label="Find in the PDF"]');
+  await p.fill('.pdf-find input', 'swing');
+  await p.shot('28-pdf-find');
+  await p.click('.pdf-find button[aria-label="Close search"]');
+  await p.click('button[aria-label="Symbols"]');
+  await p.shot('29-symbols');
+  await p.click('button[aria-label="Close symbols"]');
+  await p.getByText('Visual', { exact: true }).click();
+  await p.locator('.v-math-block .katex').first().waitFor();
+  await p.shot('30-visual');
+  await p.getByText('Source', { exact: true }).click();
+  await p.keyboard.press('Control+f');
+  await p.shot('31-find');
+  await p.esc();
+  await p.click('.tree-row:has-text("references.bib")');
+  await p.waitForTimeout(500);
+  await p.shot('32-two-tabs');
+  await p.click('.topbar button:has-text("History")');
+  await p.waitForSelector('.diff-line, .diff.muted');
+  await p.shot('33-history');
+  await p.open(thesis);
+  await p.waitForSelector('.pdf-page canvas');
+  await p.shot('34-thesis');
+
+  await p.open(typo);
+  await p.waitForSelector('.error-strip', { timeout: 60_000 });
+  await p.click('.error-strip button.small');
+  await p.shot('40-error');
+  await p.click('.compile-status');
+  await p.shot('41-log');
+  await p.open(broken);
+  await p.click('.compile-btn');
+  await p.waitForSelector('.log-entry.error', { timeout: 60_000 });
+  await p.shot('42-no-pdf');
+  await p.go('/project/nothere');
+  await p.waitForSelector('.empty');
+  await p.shot('43-missing-project');
+
+  await p.go('/');
+  await p.waitForSelector('.project-card img');
+  await p.shot('50-projects');
+  await p.click('.project-card:has-text("Pendulum") .menu-wrap button');
+  await p.shot('51-project-actions');
+  await p.esc();
+  await p.click('button[aria-label="List"]');
+  await p.shot('52-projects-list');
+  await p.fill('input[aria-label="Search projects"]', 'zzz');
+  await p.shot('53-projects-none');
+  await p.fill('input[aria-label="Search projects"]', '');
+  await p.click('button[aria-label="Cards"]');
+  await p.click('.dash-side button.primary');
+  await p.shot('54-new-menu');
+  await p.click('.menu button:has-text("template")');
+  await p.waitForSelector('.template-card');
+  await p.waitForLoadState('networkidle');
+  await p.shot('55-templates');
+  await p.esc();
+  await p.click('.dash-side button.primary');
+  await p.click('.menu button:has-text("GitHub")');
+  await p.shot('56-import');
+  await p.esc();
+  await p.go('/account');
+  await p.waitForSelector('.card');
+  await p.shot('57-account');
+
+  p = await person('ada', { theme: 'dark' });
+  await p.go('/');
+  await p.waitForSelector('.project-card img');
+  await p.shot('60-dark-projects');
+  await p.open(id);
+  await p.waitForSelector('.pdf-page canvas');
+  await p.shot('61-dark-editor');
+  await p.click('[data-rail=review]');
+  await p.keyboard.press('Control+k');
+  await p.shot('62-dark-commands');
+  await p.esc();
+  await p.click('[data-rail=settings]');
+  await p.shot('63-dark-settings');
+  await p.esc();
+  await p.click('.topbar button:has-text("History")');
+  await p.waitForSelector('.diff-line, .diff.muted');
+  await p.shot('64-dark-history');
+  await p.open(typo);
+  await p.waitForSelector('.error-strip');
+  await p.click('.compile-status');
+  await p.shot('65-dark-log');
+  await p.go('/account');
+  await p.shot('66-dark-account');
+
+  p = await person('ada', { width: 1024, height: 768 });
+  await p.open(id);
+  await p.waitForSelector('.pdf-page canvas');
+  await p.shot('70-tablet-editor');
+  await p.go('/');
+  await p.waitForSelector('.project-card img');
+  await p.shot('71-tablet-projects');
+
+  p = await person('ada', { width: 390, height: 800, phone: true });
+  await p.go('/');
+  await p.waitForSelector('.project-card img');
+  await p.shot('80-phone-projects');
+  await p.open(id);
+  await p.shot('81-phone-text');
+  await p.click('.phone-bar [data-rail=pdf]');
+  await p.waitForSelector('.pdf-page canvas');
+  await p.shot('82-phone-pdf');
+  await p.click('.phone-bar [data-rail=files]');
+  await p.shot('83-phone-files');
+  await p.click('.phone-bar [data-rail=review]');
+  await p.shot('84-phone-review');
+  await p.click('.phone-bar [data-rail=more]');
+  await p.shot('85-phone-more');
+  await p.click('.palette-item:has-text("Project settings")');
+  await p.shot('86-phone-settings');
+  await p.esc();
+  await p.click('.project-title');
+  await p.shot('87-phone-menu');
+  await p.click('.menu button:has-text("Share")');
+  await p.shot('88-phone-share');
+
+  const out = await person('nobody');
+  await out.go('/login');
+  await out.shot('90-sign-in');
+  await out.go('/signup');
+  await out.shot('91-sign-up');
+} catch (e) {
+  problems.push(String(e.stack ?? e));
+} finally {
+  await browser.close();
+  server.kill('SIGTERM');
+}
+const list = [...new Set(problems)];
+if (outDir) fs.writeFileSync(path.join(outDir, 'problems.txt'), list.join('\n') + '\n');
+if (list.length) {
+  console.error(`${list.length} problems\n${list.join('\n')}`);
+  process.exitCode = 1;
+} else console.log('Every screen opened without a problem');

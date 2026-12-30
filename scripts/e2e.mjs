@@ -179,15 +179,15 @@ try {
     assert.ok(wide <= 392, `the page is ${wide} px wide`);
     const shot = (name) => process.env.SHOTS && phone.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
     await shot('phone1');
-    await phone.click('button[title="PDF only"]');
+    await phone.click('.phone-bar [data-rail=pdf]');
     await phone.waitForSelector('.pdf-page canvas');
     await shot('phone2');
-    await phone.click('button[title="Editor only"]');
+    await phone.click('.phone-bar [data-rail=text]');
     await phone.waitForFunction(() => document.querySelector('.cm-content'));
     await phone.getByText('Visual', { exact: true }).click();
     await phone.locator('.v-title').waitFor();
     await shot('phone3');
-    await phone.click('button[title="Suggestions and comments"]');
+    await phone.click('.phone-bar [data-rail=review]');
     await shot('phone4');
   });
 

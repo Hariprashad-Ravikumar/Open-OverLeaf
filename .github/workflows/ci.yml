@@ -43,6 +43,8 @@ jobs:
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium
       - name: Several people in real browsers
         run: node scripts/e2e.mjs
+      - name: Every screen, light and dark, wide and narrow
+        run: node scripts/tour.mjs
 
   docker:
     runs-on: ubuntu-latest
