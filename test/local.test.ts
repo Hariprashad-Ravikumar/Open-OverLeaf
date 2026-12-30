@@ -378,3 +378,42 @@ test('a full browser still lets go of a file', async () => {
   await s.call('DELETE', `${p}/files?path=big.png`);
   assert.ok(!(await s.call('GET', `${p}/tree`)).some((e: { path: string }) => e.path === 'big.png'));
 });
+
+test('references: the check, its fixes, new entries and a library, all without a server', async () => {
+  let hear: (id: string) => void = () => {};
+  const told: string[] = [];
+  const s = await start(memoryStore(), { tell: (id) => told.push(id), hear: (fn) => (hear = fn) });
+  const p = await make(s, 'blank');
+  const put = (file: string, body: string) => s.call('PUT', `${p}/upload?path=${file}`, strToU8(body));
+  await put('main.tex', '\\cite{a,gone}\\bibliography{refs}');
+  await put('refs.bib', '@article{a, title={One}, author={A, B}, journal={J}, year=2000}\n@article{b, title={Two}, author={A, B}, journal={J}, year=2000}\n');
+  const r = await s.call('GET', `${p}/refs/check`);
+  assert.deepEqual(
+    r.findings.map((f: any) => `${f.kind} ${f.key}`),
+    ['missing gone', 'unused b'],
+  );
+  assert.equal(r.online, null);
+  await s.call('POST', `${p}/refs/fix`, { ids: [r.findings[1].id] });
+  assert.equal(await text(s, p, 'refs.bib'), '@article{a, title={One}, author={A, B}, journal={J}, year=2000}\n');
+  assert.ok((await s.call('GET', `${p}/history`)).some((v: any) => v.message === 'Before fixing references'));
+  await assert.rejects(s.call('POST', `${p}/refs/fix`, { ids: [r.findings[1].id] }), /changed since the check/);
+
+  assert.deepEqual(await s.call('POST', '/api/library', { bibtex: '@book{k, title={The TeXbook}, author={Knuth, D}, year=1984}' }), { added: 1, existing: 0 });
+  assert.deepEqual(await s.call('POST', '/api/library', { project: p.split('/').pop(), file: 'refs.bib', key: 'a' }), { added: 1, existing: 0 });
+  assert.ok(told.includes('library'));
+  const again = await start(s.store);
+  const { total, entries } = await again.call('GET', '/api/library?q=knuth');
+  assert.deepEqual([total, entries.length, entries[0].title], [2, 1, 'The TeXbook']);
+  const added = await s.call('POST', `${p}/refs/add`, { library: entries[0].id, suggest: true });
+  assert.deepEqual(added, { key: 'k', existing: false, file: 'refs.bib', loaded: true, suggested: true });
+  assert.equal((await s.call('GET', `${p}/changes`))[0].path, 'refs.bib');
+  assert.equal((await s.call('POST', `${p}/refs/add`, { library: entries[0].id })).existing, true);
+  assert.match((await s.call<FileAnswer>('GET', '/api/library.bib')).data as string, /@article\{a[^]*@book\{k/);
+  await again.call('DELETE', `/api/library/${entries[0].id}`);
+  hear('library');
+  assert.equal((await s.call('GET', '/api/library')).total, 1);
+  await assert.rejects(s.call('GET', '/api/papers?q=x'), /needs an Open-OverLeaf server/);
+
+  const q = await make(s, 'blank');
+  assert.deepEqual((await s.call('POST', `${q}/refs/add`, { bibtex: '@misc{m, title={M}, year=2001}' })).file, 'references.bib');
+});
