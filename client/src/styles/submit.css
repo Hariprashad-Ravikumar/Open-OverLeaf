@@ -191,6 +191,17 @@
 .submit-options {
   margin-bottom: 12px;
 }
+.submit-get {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+.journal-bad {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--red);
+}
 .submit-options label {
   margin: 0 0 8px;
 }
@@ -209,6 +220,7 @@
   .finding-area {
     display: none;
   }
+  .submit-pack button,
   .submit-pack a.button {
     width: 100%;
   }

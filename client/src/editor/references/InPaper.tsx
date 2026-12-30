@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { post } from '../../api';
-import { Icon, Spinner, toast, toastError } from '../../components/ui';
+import { Icon, Spinner, toast } from '../../components/ui';
 import { parseBib, searchCitations, tidy } from '../../../../shared/bibtex';
 import type { Added } from '../../../../shared/references';
 import { AddTo, copyItem, count, Empty, PaperRow, saveToLibrary, sayAdded, useRefs } from './shared';
@@ -26,7 +26,9 @@ export function InPaper({ onFind }: { onFind?: () => void }) {
       </div>
       {canAdd && (
         <div className="refs-bar">
-          <span className="muted small">{cites ? count(cites.length, 'entry', 'entries') : ''}</span>
+          <span className="muted small" role="status">
+            {cites ? `${query && hits.length < cites.length ? `${hits.length} of ` : ''}${count(cites.length, 'entry', 'entries')}` : ''}
+          </span>
           <span className="spacer" />
           <button className="small" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
             <Icon name="plus" size={14} /> Paste BibTeX
@@ -35,7 +37,7 @@ export function InPaper({ onFind }: { onFind?: () => void }) {
       )}
       {pasting && <Paste onDone={() => setPasting(false)} />}
       {!cites && (
-        <p className="muted refs-wait">
+        <p className="muted refs-wait" role="status">
           <Spinner /> Reading the .bib files
         </p>
       )}
@@ -71,9 +73,11 @@ function Paste({ onDone }: { onDone: () => void }) {
   const { projectId, file, suggesting, reload } = useRefs();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState('');
   const found = useMemo(() => parseBib(text), [text]);
   const add = async () => {
     setBusy(true);
+    setRefused('');
     const answers: (Added & { loaded: boolean; suggested: boolean })[] = [];
     try {
       for (const e of found) answers.push(await post(`/api/projects/${projectId}/refs/add`, { file, bibtex: tidy(e, e.key), suggest: suggesting }));
@@ -85,7 +89,7 @@ function Paste({ onDone }: { onDone: () => void }) {
       }
       onDone();
     } catch (e) {
-      toastError(e);
+      setRefused((e as Error).message);
     } finally {
       setBusy(false);
       if (answers.length) reload();
@@ -104,6 +108,11 @@ function Paste({ onDone }: { onDone: () => void }) {
         <textarea autoFocus rows={6} className="mono" value={text} onChange={(e) => setText(e.target.value)} placeholder="@article{...}" spellCheck={false} />
       </label>
       <AddTo />
+      {refused && (
+        <p className="danger-text small" role="alert">
+          {refused}
+        </p>
+      )}
       <div className="row end">
         <button type="button" onClick={onDone}>
           Cancel

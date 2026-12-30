@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import { stripComments, checkSubmission, type Finding } from '../shared/submit.js';
+import { checkReferences } from '../shared/refcheck.js';
+import { anonymousReport, openWork } from '../shared/report.js';
 import { client, png, startServer, signedIn, type Client } from './helpers.js';
 
 test('comments go, and everything TeX would print stays the same', () => {
@@ -70,6 +72,48 @@ test('the check names what arXiv turns papers away for', () => {
   assert.match(t, /problem: minted/);
   assert.match(t, /advice: The date will change/);
   assert.equal(r.unused.join(), 'old.tex');
+});
+
+test('notes to co-authors that are printed are named, and definitions and hidden ones are not', () => {
+  const check = (text: string) =>
+    checkSubmission({
+      mainFile: 'main.tex',
+      compiler: 'pdflatex',
+      status: 'success',
+      entries: [],
+      files: files({ 'main.tex': text }),
+      used: ['main.tex'],
+      bbl: null,
+    });
+  const has = (text: string) =>
+    check(text)
+      .arxiv.find((f) => /to yourselves/.test(f.title))
+      ?.places?.map((p) => p.line);
+  assert.deepEqual(
+    has('\\newcommand{\\todo}[1]{\\textcolor{red}{#1}}\nA\\todo{Hans: check}\n\\fixme{x} TODO\nIt is TODO.\n% TODO later\n\\missingfigure{plot}'),
+    [2, 3, 4, 6],
+  );
+  assert.equal(has('\\usepackage[disable]{todonotes}\n\\todo{x}'), undefined);
+  assert.equal(has('\\label{TODO} \\input{todo/list} The TODOs.'), undefined);
+  assert.equal(check('A\\todo{x}').arxiv.find((f) => /to yourselves/.test(f.title))!.level, 'problem');
+});
+
+test('what waits in the references and the comments gets a line each', () => {
+  const bib = `@article{a, author={A. Bee}, title={One thing}, journal={J}, year=2020, doi={10.1000/x}}
+@article{b, author={A. Bee}, title={One thing}, journal={J}, year=2020, doi={10.1000/x}}
+@article{c, author={C. Dee}, title={Another}, year=2021}
+@article{d, title={Not cited}}`;
+  const refs = (tex: string) =>
+    checkReferences({
+      files: [
+        { path: 'main.tex', text: `${tex}\\bibliography{refs}` },
+        { path: 'refs.bib', text: bib },
+      ],
+    });
+  const [r, c] = openWork(refs('\\cite{a,b,c}'), 2);
+  assert.equal(r.title, 'References: 1 duplicate, 1 entry without a journal');
+  assert.deepEqual([r.level, r.goTo, c.title, c.goTo], ['advice', 'references', '2 comments are still open', 'notes']);
+  assert.deepEqual(titles(openWork(refs('\\cite{a}'), 0)), ['ok: References: nothing to fix'], 'entries that nothing cites are not printed');
 });
 
 test('suggestions nobody decided about are named', () => {
@@ -146,6 +190,40 @@ test('two people who check at the same time get the same right answer', async ()
   const [a, b] = await Promise.all([first, ada.call('GET', url)]);
   assert.equal(a.status, 'success');
   assert.deepEqual(a, b);
+});
+
+test('the anonymous copy is compiled, measured and there as a PDF', async () => {
+  const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Blind' })).id}`;
+  const src = String.raw`\documentclass{article}\usepackage{hyperref}\hypersetup{pdfauthor={Ada Lovelace}}\author{Ada Lovelace}\title{T}
+\begin{document}\maketitle
+Text of the first page.\newpage Second page.\newpage
+\section*{Acknowledgements}We thank Charles.
+\end{document}`;
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src, true);
+  const r = await ada.call('GET', `${p}/submission?blind=1`);
+  assert.equal(r.measures.pages, 3);
+  assert.equal(r.anonymous.status, 'success');
+  assert.equal(r.anonymous.measures.pages, 2, 'the acknowledgements had a page of their own');
+  assert.deepEqual(r.anonymous.names, []);
+  const res = await ada.fetchRaw(`${p}/submission.pdf`);
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+  assert.match(res.headers.get('content-disposition')!, /attachment.*anonymous\.pdf/);
+  const pdf = Buffer.from(await res.arrayBuffer());
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.doesNotMatch(pdf.toString('latin1'), /Lovelace/);
+  assert.match((await ada.fetchRaw(`${p}/submission.pdf?view=1`)).headers.get('content-disposition')!, /^inline/);
+
+  // A name in the title is not taken out, and the copy says that it shows.
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('\\title{T}', '\\title{The Engine of Ada Lovelace}'), true);
+  const named = await ada.call('GET', `${p}/submission?blind=1`);
+  const built = { status: 'success', entries: [], pages: 1, pdf: true, log: '', toc: '' };
+  assert.deepEqual(anonymousReport(named, { ...built, texts: ['The Engine of Ada\nLovelace', 'Ada'] }).names, ['Ada Lovelace']);
+  assert.deepEqual(anonymousReport(named, { ...built, texts: ['The Engine', 'Ada Lovelace'] }).names, []);
+
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('Second page', '\\undefinedthing \\input{nowhere}'), true);
+  const broken = await ada.call('GET', `${p}/submission?blind=1`);
+  assert.notEqual(broken.anonymous.status, 'success');
+  assert.ok(broken.anonymous.error);
 });
 
 test('files in an old encoding and style files go into the package as they are', async () => {

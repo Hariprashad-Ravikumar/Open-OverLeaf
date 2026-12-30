@@ -39,7 +39,7 @@ export interface ReplyPoint extends NewPoint {
 }
 
 export const pointName = (p: Pick<NewPoint, 'label' | 'part'>) => {
-  const own = p.label ? `point ${p.label}` : 'remark';
+  const own = p.label ? `point ${p.label}` : 'comment';
   const name = p.part ? `${p.part}, ${own}` : own;
   return name.charAt(0).toUpperCase() + name.slice(1);
 };
@@ -56,7 +56,7 @@ function bare(line: string): string {
 
 const ORDINAL: Record<string, string> = { first: '1', second: '2', third: '3', fourth: '4', fifth: '5' };
 const TALK = String.raw`(?:comments?|reports?|reviews?|remarks?|feedback|evaluation|assessment|responses?|suggestions?)`;
-/** What may follow the name of a reviewer in a heading: nothing, a remark in parentheses, a code after dashes, or a colon and the text. */
+/** What may follow the name of a reviewer in a heading: nothing, a note in parentheses, a code after dashes, or a colon and the text. */
 const AFTER = String.raw`(?:['’]s?)?\s*(?:${TALK}(?:\s+(?:to|for)\s+(?:the\s+)?authors?)?\s*)?(?:\((?:[^()]|\([^()]*\))*\)\s*)?(?:(?:--+|[–—])[^:]*)?`;
 const REVIEWER = new RegExp(
   String.raw`^(?:${TALK}\s+(?:from|by|of|for)\s+)?(?:the\s+)?(?:(?:second|third|fourth)\s+(?=report))?(?:report\s+(?:of|by)\s+(?:the\s+)?)?(?:official\s+review\s+of\s+\S+\s+by\s+)?(?:(first|second|third|fourth|fifth)\s+)?(?:anonymous\s+)?(reviewer|referee|review)\s*(?:#|no\.?|number|:)?\s*([A-Za-z\d]{4}|\d{1,2}|[A-Z]|[IVX]{1,4})?(?![\w])${AFTER}(?:([:.])\s*(.*))?$`,
@@ -76,10 +76,21 @@ const FORM =
   /^(?:(?:confidential\s+)?(?:comments?|remarks|review comments|report|text)(?:\s+(?:to|for)\s+(?:the\s+)?(?:authors?|editors?))?(?:\s*\(.*\))?\s*:?|submission\s*:.*|title\s*:.*|authors?\s*:.*|score\s*:.*|recommendation\s*:.*|overall evaluation\s*:?|please use the space provided.*)$/i;
 const FOOTER =
   /^(?:in compliance with (?:data protection|gdpr)|this (?:e-?mail|message) (?:and|is|was|contains)|-+\s*end of|to (?:submit|upload) (?:a|your) revis|when (?:submitting|revising) your)/i;
-const PART =
-  /^(?:(?:major|minor|specific|general|detailed|technical|other|additional|main|editorial|further|line[- ]by[- ]line|critical)\s+(?:points?|comments?|issues?|concerns?|remarks?|revisions?|corrections?|questions?|suggestions?|weaknesses|strengths)|summary(?: of (?:the )?(?:paper|review|contributions?))?|strengths?|weaknesses|strengths and weaknesses|questions?(?: for (?:the )?authors?)?|limitations|typos|requested changes|suggestions|significance|originality|clarity|soundness)(?:\s*\([^)]*\))?\s*:?$/i;
+const PARTS = String.raw`(?:(?:major|minor|specific|general|detailed|technical|other|additional|main|editorial|further|line[- ]by[- ]line|critical)\s+(?:points?|comments?|issues?|concerns?|remarks?|revisions?|corrections?|questions?|suggestions?|weaknesses|strengths)|summary(?: of (?:the )?(?:paper|review|contributions?))?|strengths?|weaknesses|strengths and weaknesses|questions?(?: for (?:the )?authors?)?|limitations|typos|requested changes|suggestions|significance|originality|clarity|soundness)`;
+const PART = new RegExp(String.raw`^${PARTS}(?:\s*\([^)]*\))?\s*:?$`, 'i');
+/** The same with the text behind it, as people paste it from a web form. */
+const PART_AND_TEXT = new RegExp(String.raw`^(${PARTS})\s*:[*_]*\s+(\S.*)$`, 'i');
+/** A mark in numbers. It says how the reviewer judged and asks for nothing. */
+const RATING =
+  /^((?:(?:overall|final|preliminary)\s+)?(?:rating|confidence|score|recommendation|soundness|presentation|contribution|assessment|evaluation|novelty|significance|originality|clarity|quality|reproducibility|excitement|technical quality|reviewer['’]?s? confidence|overall)(?:\s+(?:score|rating|assessment|level))?)\s*:\s*(.*)$/i;
+const VALUE = /^-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?(?:$|[\s:(.,-].{0,140}$)/;
+/** Lines of a form about the review, not about the paper. */
+const FORMAL = /^(?:flag for ethics review|code of conduct|details of ethics concerns|first time reviewer|responsible reviewing(?: acknowledgement)?)\s*:/i;
+const NOTHING = /^(?:none|n\/?a|no|nothing|nil|not applicable|no (?:further )?(?:questions|comments))\s*[.!]?$/i;
+const GOODBYE =
+  /^(?:we (?:very much )?look forward to (?:receiving|hearing|your|seeing).{0,120}|(?:yours|very truly yours|sincerely)(?:\s+(?:sincerely|faithfully|truly|yours))?|(?:with\s+)?(?:my\s+|our\s+)?(?:kind|best|warm)(?:est)?\s+(?:regards|wishes)|regards|cordially|respectfully)\s*[,.]?$/i;
 
-/** `next` is the line below. An editor alone on a line is a heading when a remark to the authors follows, and a signature otherwise. */
+/** `next` is the line below. An editor alone on a line is a heading when a comment to the authors follows, and a signature otherwise. */
 function reviewerOf(line: string, next: string): { name: string; rest: string } | null {
   const t = bare(line);
   if (!t || t.length > 2000 || !/^.{0,60}(?:review|referee|editor|area chair)/i.test(t)) return null;
@@ -209,17 +220,53 @@ const paragraphs = (lines: string[]): string[] => {
   return list.map(unwrap).filter((p) => !/^(?:dear|to the)\s.{0,60}[,:]$/i.test(p));
 };
 
-/** Takes a review apart. A summary in front of numbered points becomes a point of its own. */
-function pointsOf(reviewer: string, lines: string[]): NewPoint[] {
+export interface Rating {
+  reviewer: string;
+  /** Such as "Rating: 6". */
+  text: string;
+}
+
+/** Takes a review apart. A summary in front of numbered points becomes a point of its own. Marks go into `ratings`. */
+function pointsOf(reviewer: string, all: string[], ratings: Rating[]): NewPoint[] {
+  // "Best regards" and the names below it end a review, unless a good deal follows.
+  const bye = all.findIndex(
+    (l, i) => GOODBYE.test(bare(l)) && all.slice(i).filter((x) => x.trim()).length <= 10 && !all.slice(i + 1).some((x) => marksOf(x).length),
+  );
+  const lines = bye < 0 ? all : all.slice(0, bye);
   const parts: { part: string; lines: string[] }[] = [{ part: '', lines: [] }];
-  for (const line of lines) {
+  const heading = (t: string) => t.replace(/\s*:$/, '').replace(/^./, (c) => c.toUpperCase());
+  // One line like this can be a sentence. Several are a form.
+  const form = lines.filter((l) => PART_AND_TEXT.test(bare(l)) || RATING.test(bare(l))).length > 1;
+  for (const [i, line] of lines.entries()) {
     const t = bare(line);
+    const mark = RATING.exec(t);
+    if (mark) {
+      // The value may stand on the line below.
+      const below = mark[2] ? '' : (lines.slice(i + 1, i + 3).find((l) => l.trim()) ?? '');
+      const value = mark[2].replace(/^\W+/, (x) => (x.trim() === '-' ? '-' : '')) || bare(below);
+      if (VALUE.test(value)) {
+        ratings.push({ reviewer, text: `${heading(mark[1])}: ${value}` });
+        if (!mark[2]) lines[lines.indexOf(below, i + 1)] = '';
+        parts.push({ part: '', lines: [] });
+        continue;
+      }
+    }
+    if (FORMAL.test(t)) {
+      parts.push({ part: '', lines: [] });
+      continue;
+    }
+    const both = form ? PART_AND_TEXT.exec(t) : null;
+    if (both) {
+      parts.push({ part: heading(both[1]), lines: [both[2].replace(/^[*_\s]+/, '')] });
+      continue;
+    }
     if (t && t.length < 80 && PART.test(t)) parts.push({ part: t.replace(/\s*:$/, '').replace(/^./, (c) => c.toUpperCase()), lines: [] });
     else if (!FORM.test(t) && !/^\s*[-*_=~#]{4,}\s*$/.test(line)) parts[parts.length - 1].lines.push(line);
   }
   const out: NewPoint[] = [];
   let count = 0;
   for (const { part, lines: own } of parts) {
+    if (NOTHING.test(own.join(' ').trim())) continue;
     const marks = starts(own, count + 1);
     const add = (label: string, text: string) => text && out.push({ reviewer, part, label, text });
     if (!marks) {
@@ -238,8 +285,9 @@ function pointsOf(reviewer: string, lines: string[]): NewPoint[] {
   return out;
 }
 
-/** Takes a decision letter apart into the points that need an answer. `before` is the editor's letter on top. */
-export function splitLetter(letter: string): { before: string; points: NewPoint[] } {
+/** Takes a decision letter apart into the points that need an answer. `before` is the editor's letter on top, and `ratings` are marks that need no answer. */
+export function splitLetter(letter: string): { before: string; points: NewPoint[]; ratings: Rating[] } {
+  const ratings: Rating[] = [];
   let lines = letter
     .slice(0, 2_000_000)
     .replace(/\r\n?/g, '\n')
@@ -265,15 +313,15 @@ export function splitLetter(letter: string): { before: string; points: NewPoint[
     } else if (reviews.length && FOOTER.test(t)) over = true;
     else if (!over) now.push(line);
   }
-  if (!reviews.length) return { before: '', points: pointsOf('Reviewer', lines) };
+  if (!reviews.length) return { before: '', points: pointsOf('Reviewer', lines, ratings), ratings };
 
   const points = new Map<string, NewPoint[]>();
   for (const r of reviews) {
     // Journals with a form print every yes and no, and then the next question.
     if (/^\s*(?:yes|no|partly|n\/a|not applicable|i don['’]t know)\.?\s*$/i.test(r.lines.find((l) => l.trim()) ?? '')) continue;
-    points.set(r.name, [...(points.get(r.name) ?? []), ...pointsOf(r.name, r.lines)]);
+    points.set(r.name, [...(points.get(r.name) ?? []), ...pointsOf(r.name, r.lines, ratings)]);
   }
-  return { before: before.join('\n').trim(), points: [...points.values()].flat() };
+  return { before: before.join('\n').trim(), points: [...points.values()].flat(), ratings };
 }
 
 // ---------------------------------------------------------------- keeping the answers
@@ -297,12 +345,20 @@ function cleanLinks(v: unknown): PointLink[] {
   return out;
 }
 
+/** A deleted point, and where it stood. */
+export interface GonePoint {
+  point: ReplyPoint;
+  ord: number;
+}
+
 /** The points of one project. It checks and changes them; the server and the page keep them in their own ways. */
 export class ReplyBook {
   constructor(
     public points: ReplyPoint[],
     private newId: () => string,
     private now: () => number = Date.now,
+    /** What was deleted and can still come back. */
+    public gone: GonePoint[] = [],
   ) {}
 
   private find(id: string, version: unknown): number {
@@ -390,8 +446,26 @@ export class ReplyBook {
     this.points.splice(i, 1);
   }
 
-  remove(id: string): void {
-    this.points = this.points.filter((p) => p.id !== id);
+  /** Deletes a point as this person saw it. Someone may be writing an answer to it. */
+  remove(id: string, version: unknown): void {
+    const i = this.find(id, version);
+    this.gone.push({ point: this.points[i], ord: i });
+    this.points = this.points.filter((_, k) => k !== i);
+  }
+
+  clear(): void {
+    this.gone.push(...this.points.map((point, ord) => ({ point, ord })));
+    this.points = [];
+  }
+
+  /** Puts deleted points back where they stood. They keep their version, so an answer that was on its way still fits. */
+  restore(ids: unknown): void {
+    const want = new Set(Array.isArray(ids) ? ids : []);
+    const back = this.gone.filter((g) => want.has(g.point.id)).sort((a, b) => a.ord - b.ord);
+    if (!back.length) throw new HttpError(404, 'This point cannot be brought back. It was joined to another one, or deleted long ago.');
+    this.gone = this.gone.filter((g) => !want.has(g.point.id));
+    this.points = [...this.points];
+    for (const g of back) this.points.splice(Math.min(g.ord, this.points.length), 0, g.point);
   }
 }
 

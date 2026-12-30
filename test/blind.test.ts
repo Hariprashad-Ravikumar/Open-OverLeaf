@@ -1,7 +1,7 @@
 /** Finding out who wrote a paper, and making a copy that does not say so. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorNames, blindCopy, checkBlind, hidePdfAuthor, pdfAuthors } from '../shared/blind.js';
+import { authorNames, blindCopy, checkBlind, hidePdfAuthor, pdfAuthors, workplaces } from '../shared/blind.js';
 import type { Finding } from '../shared/submit.js';
 
 const doc = (preamble: string, body = 'Text.') => `\\documentclass{article}\n${preamble}\n\\begin{document}\n\\maketitle\n${body}\n\\end{document}\n`;
@@ -144,6 +144,40 @@ test('grant numbers and personal links are found, ordinary numbers and links are
   const fine = ['\\url{https://doi.org/10.1000/xyz}', '\\url{https://anonymous.4open.science/r/abc}', '\\url{https://www.python.org}'];
   for (const s of links) assert.ok(find(report({ 'main.tex': doc('', s) }).findings, /link|e-mail/i), s);
   for (const s of fine) assert.equal(find(report({ 'main.tex': doc('', s) }).findings, /link|e-mail/i), undefined, s);
+});
+
+test('first names in notes and the place where the authors work are found in the text and in captions', () => {
+  const r = report({
+    'main.tex': doc(
+      '\\author{Anna Schmidt \\and Hans Weber \\and Will Smith \\\\ Heidelberg University, 69120 Heidelberg, Germany}',
+      [
+        'Text.\\todo{Hans: check the sign}',
+        '\\begin{figure}\\caption{Runs on the Heidelberg cluster bwUniCluster.}\\end{figure}',
+        'We will see. Will this hold? \\todo{Will: yes}',
+        'The University of Oxford and other universities in Germany agree.',
+        'A result of Anna Schmidt is old.',
+      ].join('\n'),
+    ),
+  });
+  assert.deepEqual(find(r.findings, /first name/)!.places, [
+    { file: 'main.tex', line: 5 },
+    { file: 'main.tex', line: 7 },
+  ]);
+  assert.deepEqual(find(r.findings, /first name/)!.names, ['Hans', 'Will']);
+  const where = find(r.findings, /where you work/)!;
+  assert.deepEqual(where.places, [{ file: 'main.tex', line: 6 }]);
+  assert.deepEqual(where.names, ['Heidelberg']);
+  assert.ok(!where.handled);
+});
+
+test('the words that name a workplace are told from the general ones', () => {
+  const at = (block: string, names: string[] = ['Ada Lovelace']) => workplaces(block, names).sort();
+  assert.deepEqual(at('\\author{Ada Lovelace\\\\Department of Physics, New Mexico State University, Las Cruces, USA}'), ['New Mexico']);
+  assert.deepEqual(at('\\affiliation{University of Cambridge}\\affiliation{CERN, Geneva}'), ['CERN', 'Cambridge']);
+  assert.deepEqual(at('\\affil{Institut f\\"ur Informatik, Universit\\"at M\\"unster}'), ['Münster']);
+  assert.deepEqual(at('\\address{School of Engineering, Institute of Technology}'), []);
+  assert.deepEqual(at('\\author{Anonymous Authors}'), []);
+  assert.deepEqual(at('\\IEEEauthorblockA{Massachusetts Institute of Technology\\\\ Cambridge, MA}'), ['Massachusetts']);
 });
 
 test('a paper that is anonymous already gets a clean answer', () => {

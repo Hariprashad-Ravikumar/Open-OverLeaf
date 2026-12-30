@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
 import type { Awareness } from 'y-protocols/awareness';
 import { WebsocketProvider } from 'y-websocket';
 import type * as Y from 'yjs';
@@ -7,15 +9,36 @@ import type * as Y from 'yjs';
 export interface DocLink {
   awareness: Awareness;
   synced: boolean;
-  on(event: 'status' | 'connection-close', fn: (e: never) => void): void;
+  on(event: 'status' | 'connection-close' | 'stored', fn: (e: never) => void): void;
   once(event: 'sync', fn: () => void): void;
   connect(): void;
   disconnect(): void;
   destroy(): void;
+  /**
+   * Asks the server to say 'stored' with this number once everything sent so far is on its disk. It says 0
+   * when it takes no changes from this person. Missing where the text needs no server.
+   */
+  ask?(n: number): void;
 }
 
 /** News about a project: files that changed, compiles, who is here. A WebSocket, or something that acts like one. */
 export type EventLink = Pick<WebSocket, 'readyState' | 'send' | 'close' | 'onopen' | 'onmessage' | 'onclose'>;
+
+/** The message for `ask`, as in server/src/collab.ts. */
+const MSG_STORED = 4;
+
+/** The usual connection of Yjs, with a question it doesn't have: has the server stored what was sent? */
+export function docLink(url: string, projectId: string, docId: string, ydoc: Y.Doc, opts: object = {}): DocLink {
+  const link = new WebsocketProvider(url, `${projectId}/${docId}`, ydoc, { disableBc: true, maxBackoffTime: 5000, ...opts });
+  link.messageHandlers[MSG_STORED] = (_enc, dec) => link.emit('stored' as never, [decoding.readVarUint(dec)] as never);
+  const ask = (n: number) => {
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_STORED);
+    encoding.writeVarUint(enc, n);
+    if (link.ws?.readyState === 1) link.ws.send(encoding.toUint8Array(enc));
+  };
+  return Object.assign(link, { ask }) as unknown as DocLink;
+}
 
 const ws = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 
@@ -25,8 +48,7 @@ const ws = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.
  */
 export const live = {
   events: (projectId: string): EventLink => new WebSocket(`${ws()}/events/${projectId}`),
-  doc: (projectId: string, docId: string, ydoc: Y.Doc): DocLink =>
-    new WebsocketProvider(`${ws()}/doc`, `${projectId}/${docId}`, ydoc, { disableBc: true, maxBackoffTime: 5000 }) as unknown as DocLink,
+  doc: (projectId: string, docId: string, ydoc: Y.Doc): DocLink => docLink(`${ws()}/doc`, projectId, docId, ydoc),
   /** An address for a picture or a PDF of the project that an element can show. */
   file: (url: string): string | Promise<string> => url,
 };

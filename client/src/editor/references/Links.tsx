@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { del, get, post, timeAgo } from '../../api';
-import { Icon, Spinner, toast, toastError } from '../../components/ui';
+import { del, get, post, timeAgo, type ApiError } from '../../api';
+import { askFirst, Icon, Spinner, toast, toastError } from '../../components/ui';
 import { Empty, Failed, useRefs } from './shared';
 
 interface Source {
@@ -12,43 +12,105 @@ interface Source {
   error: string | null;
   count: number;
   by: string;
+  /** Keys that the paper cites and the library lacks, right after it took over a file. */
+  lost?: string[];
 }
 
 /** Bibliographies that Zotero or a web address keeps up to date. */
 export function Links() {
-  const { projectId, reload } = useRefs();
+  const { projectId, reload, files } = useRefs();
   const [list, setList] = useState<Source[] | null>(null);
   const [kind, setKind] = useState<'zotero' | 'url'>('zotero');
   const [key, setKey] = useState('');
   const [places, setPlaces] = useState<{ path: string; name: string }[] | null>(null);
   const [path, setPath] = useState('');
   const [url, setUrl] = useState('');
-  const [file, setFile] = useState('zotero.bib');
+  const [named, setFile] = useState<string | null>(null);
+  // Projects that come from elsewhere often have such a file already.
+  const usual = files.find((f) => !f.linked && /(^|\/)zotero\.bib$/i.test(f.path))?.path ?? 'zotero.bib';
+  const file = named ?? (kind === 'zotero' ? usual : 'library.bib');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  /** What went wrong with the form below, beside it. */
+  const [refused, setRefused] = useState('');
+  /** The account has a key from before. */
+  const [hasKey, setHasKey] = useState(false);
+  const [newKey, setNewKey] = useState(false);
+  const [lost, setLost] = useState<string[]>([]);
   const load = () =>
     get<Source[]>(`/api/projects/${projectId}/refs`).then(
       (l) => (setList(l), setError('')),
       (e) => setError((e as Error).message),
     );
-  useEffect(() => void load(), [projectId]);
+  useEffect(() => {
+    void load();
+    get<{ hasKey: boolean }>(`/api/projects/${projectId}/refs/zotero`).then(
+      (r) => setHasKey(r.hasKey),
+      () => {},
+    );
+  }, [projectId]);
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
+    setRefused('');
     try {
       await fn();
       if (what !== 'places') reload();
     } catch (e) {
-      toastError(e);
+      if (what === 'places' || what === 'link') setRefused((e as Error).message);
+      else toastError(e);
       if (what !== 'places') void load();
     } finally {
       setBusy('');
     }
   };
+  const showPlaces = () =>
+    run('places', async () => {
+      const p = await post<{ path: string; name: string }[]>(`/api/projects/${projectId}/refs/zotero`, { key: typing ? key : undefined });
+      setPlaces(p);
+      setPath(p[0].path);
+      setKey('');
+      setHasKey(true);
+      setNewKey(false);
+    });
+  const forget = async () => {
+    const ok = await askFirst({
+      title: 'Delete your Zotero key?',
+      body: 'Files that you linked in any project stay as they are, and cannot be refreshed until you paste a key again.',
+      action: 'Delete the key',
+      danger: true,
+    });
+    if (ok) await run('forget', async () => (await del('/api/me/zotero'), setHasKey(false), setPlaces(null)));
+  };
+  const link = () =>
+    run('link', async () => {
+      const label = kind === 'zotero' ? `Zotero: ${places?.find((p) => p.path === path)?.name ?? 'library'}` : '';
+      const send = (replace: boolean) => post<Source[]>(`/api/projects/${projectId}/refs`, { kind, path, url, file, label, replace });
+      let answer: Source[];
+      try {
+        answer = await send(false);
+      } catch (e) {
+        if ((e as ApiError).status !== 409 || !/already has text/.test((e as Error).message)) throw e;
+        const ok = await askFirst({
+          title: `Replace ${file}?`,
+          body: `${kind === 'zotero' ? 'Zotero' : 'The library'} fills it from now on. The old one is kept in History.`,
+          action: `Replace ${file}`,
+        });
+        if (!ok) return;
+        answer = await send(true);
+      }
+      setList(answer);
+      setLost(answer.flatMap((s) => s.lost ?? []));
+      setPlaces(null);
+      setUrl('');
+      const loaded = files.some((f) => f.path === file && f.loaded);
+      toast(loaded ? `Linked. ${file} is filled from there now.` : `Linked. Load ${file} with \\bibliography or \\addbibresource.`, 'success');
+    });
+  const typing = !hasKey || newKey;
   return (
     <>
       {error && <Failed message={error} onRetry={() => void load()} />}
       {!list && !error && (
-        <p className="muted refs-wait">
+        <p className="muted refs-wait" role="status">
           <Spinner /> Looking for linked libraries
         </p>
       )}
@@ -86,45 +148,64 @@ export function Links() {
           </button>
         </div>
       ))}
+      {lost.length > 0 && (
+        <div className="banner warn inline" role="status">
+          <Icon name="alert" />
+          <span>
+            {lost.length === 1 ? '1 citation has' : `${lost.length} citations have`} no entry in the new file: {lost.slice(0, 8).join(', ')}
+            {lost.length > 8 && ` and ${lost.length - 8} more`}. Add them to Zotero and refresh, or take them from the old file in History.
+          </span>
+        </div>
+      )}
       <h3>Link a library</h3>
-      <div className="seg small">
-        <button aria-pressed={kind === 'zotero'} className={kind === 'zotero' ? 'active' : ''} onClick={() => (setKind('zotero'), setFile('zotero.bib'))}>
+      <div className="seg small" role="group" aria-label="Where the library is">
+        <button aria-pressed={kind === 'zotero'} className={kind === 'zotero' ? 'active' : ''} onClick={() => (setKind('zotero'), setFile(null))}>
           Zotero
         </button>
-        <button aria-pressed={kind === 'url'} className={kind === 'url' ? 'active' : ''} onClick={() => (setKind('url'), setFile('library.bib'))}>
+        <button aria-pressed={kind === 'url'} className={kind === 'url' ? 'active' : ''} onClick={() => (setKind('url'), setFile(null))}>
           A .bib web address
         </button>
       </div>
       {kind === 'zotero' ? (
         <>
-          <p className="muted small">
-            Make a read-only key at{' '}
-            <a href="https://www.zotero.org/settings/keys/new" target="_blank" rel="noreferrer">
-              zotero.org/settings/keys
-            </a>{' '}
-            and paste it here. It is stored encrypted on this server.
-          </p>
-          <div className="row wrap">
-            <input
-              value={key}
-              onChange={(e) => (setKey(e.target.value), setPlaces(null))}
-              placeholder="Zotero key"
-              aria-label="Zotero key"
-              autoComplete="off"
-            />
-            <button
-              disabled={!key.trim() || !!busy}
-              onClick={() =>
-                run('places', async () => {
-                  const p = await post<{ path: string; name: string }[]>(`/api/projects/${projectId}/refs/zotero`, { key });
-                  setPlaces(p);
-                  setPath(p[0].path);
-                })
-              }
-            >
-              {busy === 'places' ? <Spinner /> : 'Show my collections'}
-            </button>
-          </div>
+          {typing ? (
+            <>
+              <p className="muted small">
+                Make a read-only key at{' '}
+                <a href="https://www.zotero.org/settings/keys/new" target="_blank" rel="noreferrer">
+                  zotero.org/settings/keys
+                </a>{' '}
+                and paste it here. It is stored encrypted with your account, and serves your other projects too.
+              </p>
+              <form className="row wrap" onSubmit={(e) => (e.preventDefault(), void showPlaces())}>
+                <input
+                  value={key}
+                  onChange={(e) => (setKey(e.target.value), setPlaces(null))}
+                  placeholder="Zotero key"
+                  aria-label="Zotero key"
+                  autoComplete="off"
+                />
+                <button type="submit" disabled={!key.trim() || !!busy}>
+                  {busy === 'places' ? <Spinner /> : 'Show my collections'}
+                </button>
+              </form>
+            </>
+          ) : (
+            <div className="row wrap">
+              <span className="muted small">Your Zotero key is kept with your account.</span>
+              {!places && (
+                <button disabled={!!busy} onClick={() => void showPlaces()}>
+                  {busy === 'places' ? <Spinner /> : 'Show my collections'}
+                </button>
+              )}
+              <button className="small ghost" onClick={() => (setNewKey(true), setPlaces(null))}>
+                Use another key
+              </button>
+              <button className="small ghost" onClick={() => void forget()}>
+                Delete the key
+              </button>
+            </div>
+          )}
           {places && (
             <select value={path} onChange={(e) => setPath(e.target.value)} aria-label="Collection">
               {places.map((p) => (
@@ -144,26 +225,25 @@ export function Links() {
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.org/refs.bib" aria-label="Address" />
         </>
       )}
+      {refused && (
+        <p className="danger-text small" role="alert">
+          {refused}
+        </p>
+      )}
       <div className="row wrap">
         <label className="inline">
           Save as
-          <input value={file} onChange={(e) => setFile(e.target.value)} />
+          <input value={file} onChange={(e) => setFile(e.target.value)} list="refs-bibs" />
+          <datalist id="refs-bibs">
+            {files
+              .filter((f) => !f.linked)
+              .map((f) => (
+                <option key={f.path} value={f.path} />
+              ))}
+          </datalist>
         </label>
         <div className="spacer" />
-        <button
-          className="primary"
-          disabled={!!busy || (kind === 'zotero' ? !path || !places : !url.trim())}
-          onClick={() =>
-            run('link', async () => {
-              const label = kind === 'zotero' ? `Zotero: ${places?.find((p) => p.path === path)?.name ?? 'library'}` : '';
-              setList(await post(`/api/projects/${projectId}/refs`, { kind, key, path, url, file, label }));
-              setKey('');
-              setPlaces(null);
-              setUrl('');
-              toast(`Linked. Load ${file} with \\bibliography or \\addbibresource.`, 'success');
-            })
-          }
-        >
+        <button className="primary" disabled={!!busy || (kind === 'zotero' ? !path || !places : !url.trim())} onClick={() => void link()}>
           {busy === 'link' ? <Spinner /> : 'Link this library'}
         </button>
       </div>

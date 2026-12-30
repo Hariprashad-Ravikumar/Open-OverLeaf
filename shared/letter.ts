@@ -1,5 +1,6 @@
 import { plain } from './bibtex.js';
 import { args, dropCommands } from './blind.js';
+import { citesOf } from './notes.js';
 import { macrosOf, pointName, relocate, type PointLink, type ReplyPoint } from './reply.js';
 import { codeOnly } from './submit.js';
 
@@ -10,6 +11,10 @@ export interface LetterInput {
   title: string;
   /** Definitions of the paper's own commands, by name. */
   macros?: Map<string, string>;
+  /** What the last compile printed for each citation key, such as "3" or "Lee, 2021". */
+  cites?: Map<string, string>;
+  /** The number and the page of each label. */
+  labels?: Map<string, { number: string; page: string }>;
 }
 
 const GREEK = 'alpha beta gamma delta varepsilon zeta eta theta iota kappa lambda mu nu xi o pi rho varsigma sigma tau upsilon varphi chi psi omega'.split(' ');
@@ -187,11 +192,25 @@ const plainText = (s: string) =>
     .map((p) => (p.includes('\\item ') ? p : p.replace(/\n/g, '\\\\{}\n')))
     .join('\n\n');
 
-/** Citations and references mean nothing outside the paper, so their keys stand in for them. */
-const loose = (s: string) =>
-  s
-    .replace(/\\\w*cite\w*\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]*)\}/g, (_, keys: string) => `[${keys.split(',').map(plainKey).join(', ')}]`)
-    .replace(/\\(?:eq|page|auto|c|C|name|v)?ref\*?\s*\{([^}]*)\}/g, (_, key: string) => `(${plainKey(key)})`);
+type Printed = Pick<LetterInput, 'cites' | 'labels'>;
+
+/** Citations and references as the paper prints them. The keys stand in for ones that the last compile did not know. */
+function printed(s: string, { cites, labels }: Printed, say: (known: string | undefined, key: string) => string): string {
+  return s
+    .replace(/\\(?!no)\w*cite\w*\*?\s*((?:\[[^\]]*\]\s*)*)\{([^}]*)\}/g, (_, notes: string, keys: string) => {
+      const list = [...notes.matchAll(/\[([^\]]*)\]/g)].map((m) => m[1].trim());
+      // With two notes, the first stands in front.
+      const [before, after] = list.length > 1 ? list : ['', list[0] ?? ''];
+      const inner = keys.split(',').map((k) => say(cites?.get(k.trim()), k));
+      return `[${before ? `${before} ` : ''}${[...inner, after].filter(Boolean).join(', ')}]`;
+    })
+    .replace(/\\(eq|page|auto|c|C|name|v)?ref\*?\s*\{([^}]*)\}/g, (_, kind: string | undefined, key: string) => {
+      const at = labels?.get(key.trim());
+      const shown = kind === 'page' ? at?.page : at?.number;
+      return shown && kind !== 'eq' ? say(shown, key) : `(${say(shown, key)})`;
+    });
+}
+const loose = (s: string, paper: Printed = {}) => printed(s, paper, (known, key) => (known === undefined ? plainKey(key) : plainTex(known)));
 
 /** An answer as people type it: LaTeX where they mean it, and a % or an & where they mean that. */
 export function looseTex(s: string): string {
@@ -244,9 +263,9 @@ function lists(s: string): string {
 }
 
 /** A passage of the paper, without what only means something inside the paper. */
-function passageTex(quote: string): string {
+function passageTex(quote: string, paper: Printed): string {
   // Comments are blanked and keep their length, so a line that held only one goes.
-  const s = loose(codeOnly(quote))
+  const s = loose(codeOnly(quote), paper)
     .replace(/^[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/\\label\s*\{[^}]*\}/g, '')
@@ -303,10 +322,13 @@ export function letterTex(points: ReplyPoint[], input: LetterInput): string {
     body.push(`\\section*{${plainTex(reviewer)}}`);
     for (const p of list) {
       body.push(`\\point{${plainTex(pointName(p))}}`, `\\begin{reviewer}\n${plainText(p.text)}\n\\end{reviewer}`);
-      body.push(p.answer.trim() ? looseTex(loose(p.answer.trim())) : '\\textbf{[There is no answer yet.]}');
+      body.push(p.answer.trim() ? looseTex(loose(p.answer.trim(), input)) : '\\textbf{[There is no answer yet.]}');
       for (const l of p.links) {
-        if (l.was?.trim() && !l.quote.trim()) body.push(`\\begin{changed}{Taken out (${plainTex(where(l))})}\n${passageTex(l.was)}\n\\end{changed}`);
-        else body.push(`\\begin{changed}{${l.kind === 'place' ? 'In the paper' : 'New text'} (${plainTex(where(l))})}\n${passageTex(l.quote)}\n\\end{changed}`);
+        if (l.was?.trim() && !l.quote.trim()) body.push(`\\begin{changed}{Taken out (${plainTex(where(l))})}\n${passageTex(l.was, input)}\n\\end{changed}`);
+        else
+          body.push(
+            `\\begin{changed}{${l.kind === 'place' ? 'In the paper' : 'New text'} (${plainTex(where(l))})}\n${passageTex(l.quote, input)}\n\\end{changed}`,
+          );
       }
     }
   }
@@ -356,7 +378,7 @@ export function letterMarkdown(points: ReplyPoint[], input: LetterInput): string
   for (const [reviewer, list] of byReviewer(points)) {
     out.push(`## ${reviewer}`);
     for (const p of list) {
-      out.push(`### ${pointName(p)}`, quote(p.text), p.answer.trim() || '**There is no answer yet.**');
+      out.push(`### ${pointName(p)}`, quote(p.text), printed(p.answer.trim(), input, (known, key) => known ?? key.trim()) || '**There is no answer yet.**');
       for (const l of p.links) {
         const gone = !l.quote.trim() && !!l.was;
         out.push(`**${gone ? 'Taken out' : l.kind === 'place' ? 'In the paper' : 'New text'}** (${where(l)})`, code(gone ? l.was! : l.quote));
@@ -368,7 +390,7 @@ export function letterMarkdown(points: ReplyPoint[], input: LetterInput): string
 
 // ---------------------------------------------------------------- what the paper adds
 /** The title of the paper as plain text, and its own commands. `texts` are its .tex and .sty files. */
-export function letterInput(name: string, main: string, texts: string[]): Required<LetterInput> {
+export function letterInput(name: string, main: string, texts: string[], made?: { aux: string[]; bbl: string | null }): LetterInput {
   const s = codeOnly(main);
   const at = /\\title\b\*?/.exec(s);
   const title = at && args(s, at.index + at[0].length)?.list[0];
@@ -380,7 +402,43 @@ export function letterInput(name: string, main: string, texts: string[]): Requir
         ),
       )
     : '';
-  return { title: text.replace(/\s+/g, ' ').trim() || name, macros: macrosOf(texts) };
+  return { title: text.replace(/\s+/g, ' ').trim() || name, macros: macrosOf(texts), cites: citesIn(made, texts), labels: labelsIn(made?.aux ?? []) };
+}
+
+/** What each citation looks like in the finished paper. BibTeX leaves it in the .aux files, biblatex in the .bbl. */
+function citesIn(made: { aux: string[]; bbl: string | null } | undefined, texts: string[]): Map<string, string> {
+  if (!made) return new Map();
+  const bbl = made.bbl ?? '';
+  if (!/\\entry\{/.test(bbl)) return citesOf(made.aux, Object.fromEntries(texts.map((t, i) => [String(i), t])));
+  const options = texts.map((t) => /\\usepackage\s*\[([^\]]*)\]\s*\{biblatex\}/.exec(codeOnly(t))?.[1]).find((o) => o !== undefined) ?? '';
+  const style = /\b(?:cite)?style\s*=\s*\{?([\w-]+)/.exec(options)?.[1] ?? 'numeric';
+  const out = new Map<string, string>();
+  // The list for the first section, in the order in which it is printed.
+  const list = /\\datalist\b[^\n]*\n([^]*?)\\enddatalist/.exec(bbl)?.[1] ?? bbl;
+  let n = 0;
+  for (const m of list.matchAll(/\\entry\{([^{}]+)\}[^\n]*\n([^]*?)\\endentry/g)) {
+    n++;
+    const field = (name: string) => new RegExp(`\\\\field\\{${name}\\}\\{([^{}]*)\\}`).exec(m[2])?.[1];
+    const alpha = field('labelalpha');
+    if (/^alphabetic/.test(style) && alpha) out.set(m[1], `${alpha}${field('extraalpha') ?? ''}`);
+    else if (/^(?:author|apa|chicago|mla|harvard|bath|oxyear|windycity)/.test(style)) {
+      const people = /\\name\{(?:labelname|author|editor)\}[^]*?\n {4}\}/.exec(m[2])?.[0] ?? '';
+      const names = [...people.matchAll(/\bfamily=\{([^\n]*)\},?$/gm)].map((x) => plain(x[1]));
+      const who = names.length > 2 ? `${names[0]} et al.` : names.join(' and ');
+      out.set(m[1], [who || plain(field('title')), /^(?:authortitle|mla)/.test(style) ? '' : field('year')].filter(Boolean).join(', '));
+    } else out.set(m[1], String(n));
+  }
+  return out;
+}
+
+function labelsIn(aux: string[]): NonNullable<LetterInput['labels']> {
+  const out: NonNullable<LetterInput['labels']> = new Map();
+  for (const text of aux)
+    for (const m of text.matchAll(/^\\newlabel\{([^{}\n]+)\}\{\{((?:[^{}\n]|\{[^{}\n]*\})*)\}\{([^{}\n]*)\}/gm)) {
+      const number = plain(m[2]);
+      if (number && !m[1].includes('@')) out.set(m[1], { number, page: plain(m[3]) });
+    }
+  return out;
 }
 
 /** Points with their passages looked up in the paper as it is now, and the names of the ones whose passage has changed since. */

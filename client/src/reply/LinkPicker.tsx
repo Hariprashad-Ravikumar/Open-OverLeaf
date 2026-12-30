@@ -77,8 +77,8 @@ function Choice({ link, on, note, onClick }: { link: PointLink; on: boolean; not
 }
 
 const Waiting = () => (
-  <div className="center-pad">
-    <Spinner />
+  <div className="center-pad" role="status">
+    <Spinner /> <span className="visually-hidden">Looking for passages</span>
   </div>
 );
 
@@ -115,7 +115,11 @@ function Places({ projectId, is, toggle }: Lists) {
     <>
       <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Words from the passage" aria-label="Words from the passage" />
       <div className="choices">
-        {error && <p className="field-error">{error}</p>}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
         {found?.map((l) => (
           <Choice key={`${l.file}:${l.line}`} link={l} on={is(l)} onClick={() => toggle(l)} />
         ))}
@@ -132,7 +136,12 @@ function Suggestions({ projectId, is, toggle }: Lists) {
   useEffect(() => {
     get<(Passage & { by: string })[]>(`/api/projects/${projectId}/reply/changes`).then(setList, (e) => setError((e as Error).message));
   }, [projectId]);
-  if (error) return <p className="field-error">{error}</p>;
+  if (error)
+    return (
+      <p className="field-error" role="alert">
+        {error}
+      </p>
+    );
   if (!list) return <Waiting />;
   return (
     <div className="choices">
@@ -173,7 +182,12 @@ function Since({ projectId, is, toggle }: Lists) {
     );
     return () => void (off = true);
   }, [sha, projectId]);
-  if (error && !versions) return <p className="field-error">{error}</p>;
+  if (error && !versions)
+    return (
+      <p className="field-error" role="alert">
+        {error}
+      </p>
+    );
   if (!versions) return <Waiting />;
   const from = versions.find((v) => v.sha === sha);
   return (
@@ -190,7 +204,11 @@ function Since({ projectId, is, toggle }: Lists) {
         </select>
       </label>
       <div className="choices">
-        {error && <p className="field-error">{error}</p>}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
         {!list && !error && <Waiting />}
         {list?.map((c, i) => {
           const link: PointLink = { kind: 'version', ...c, since: from && label(from) };

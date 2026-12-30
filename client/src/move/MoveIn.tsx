@@ -42,6 +42,7 @@ async function send(name: string, zip: Source, progress: (part: number) => void)
 /** One for the whole app, so that it goes on while someone looks at a project. */
 export const moving = new MoveRun({
   send,
+  arrived: async (print) => (await post<{ id: string; name: string }[]>('/api/projects/arrived', { prints: [print] }))[0] ?? null,
   compile: (id) => post<CompileResult>(`/api/projects/${id}/compile`, {}),
   picture: async (id) => ((await drawPicture(id)) ? `/api/projects/${id}/thumb?t=${Date.now()}` : null),
 });
@@ -80,11 +81,14 @@ export function progressOf(m: MoveRun): string {
   const left = m.items.filter((i) => i.state === 'queued' || i.state === 'compiling').length;
   const here = `${n(s.here, 'project is', 'projects are')} here.`;
   if (left) return `${here} Making ${n(left, 'more PDF')}.`;
+  const before = m.before.length;
+  const twice = s.skipped - before;
   return [
     s.here ? here : '',
+    before ? `${n(before, 'project was', 'projects were')} here already and ${before === 1 ? 'was' : 'were'} left out.` : '',
     s.made ? `${n(s.made, 'PDF')} made.` : '',
     s.look ? `${n(s.look, 'project needs', 'projects need')} a look.` : '',
-    s.skipped ? `${s.skipped} came twice and ${s.skipped === 1 ? 'was' : 'were'} left out.` : '',
+    twice ? `${twice} came twice and ${twice === 1 ? 'was' : 'were'} left out.` : '',
     s.failed ? `${s.failed} could not be brought over.` : '',
   ]
     .filter(Boolean)
@@ -116,12 +120,15 @@ function Page({ item, mark }: { item: MoveItem; mark?: string }) {
   );
 }
 
+/** The button goes away once it is pressed, so its row keeps the focus. */
+const toRow = (e: React.MouseEvent) => e.currentTarget.closest('li')?.focus();
+
 function Row({ item, run }: { item: MoveItem; run: MoveRun }) {
   const v = item.verdict;
   const look = item.state === 'failed' ? 'bad' : item.state === 'done' ? (v?.kind ?? 'ok') : item.state;
   const icon = ({ ok: 'check', partly: 'info', bad: 'alert', skipped: 'copy' } as Record<string, string>)[look];
   return (
-    <li className={`move-row ${look}`}>
+    <li className={`move-row ${look}`} tabIndex={-1}>
       <Page item={item} mark={icon} />
       <div className="move-what">
         {item.id ? (
@@ -132,13 +139,18 @@ function Row({ item, run }: { item: MoveItem; run: MoveRun }) {
           <span className="move-name">{item.name}</span>
         )}
         <span className="move-say">
-          {v?.text ?? item.why ?? STATE[item.state]}
+          {v?.text ?? item.why ?? (item.before && item.before !== item.name ? `Here already, as ${item.before}` : STATE[item.state])}
           {item.state === 'sending' && item.sent > 0 && !__BROWSER_EDITION__ && `, ${Math.round(item.sent * 100)}%`}
         </span>
         {v?.todo && <span className="move-todo">{v.todo}</span>}
       </div>
+      {item.state === 'skipped' && item.before !== undefined && (
+        <button className="small" onClick={(e) => (toRow(e), run.bringAgain([item]))} aria-label={`Bring it again: ${item.name}`}>
+          Bring it again
+        </button>
+      )}
       {run.canRetry(item) && (
-        <button className="small" onClick={() => run.retry(item)}>
+        <button className="small" onClick={(e) => (toRow(e), run.retry(item))} aria-label={`Try again: ${item.name}`}>
           Try again
         </button>
       )}
@@ -245,6 +257,14 @@ export function MoveIn({ start, onClose }: { start?: Dropped | null; onClose: ()
       {some && (
         <div className="move-sum">
           <p role="status">{progressOf(run)}</p>
+          {!run.arriving && run.before.length > 1 && (
+            <p className="small">
+              The same files came over before, and may have been changed here since.{' '}
+              <button className="link small" onClick={() => run.bringAgain(run.before)}>
+                Bring all {run.before.length} again as new projects
+              </button>
+            </p>
+          )}
           {run.busy && (
             <div className="move-bar" role="progressbar" aria-label="Projects brought over" aria-valuemin={0} aria-valuemax={s.all} aria-valuenow={done}>
               <i style={{ width: `${s.all ? ((done + (run.items.find((i) => i.state === 'sending')?.sent ?? 0)) / s.all) * 100 : 0}%` }} />

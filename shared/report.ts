@@ -2,6 +2,7 @@ import { blindCopy, checkBlind, hidePdfAuthor, pdfAuthors, type BlindReport } fr
 import { HttpError } from './errors.js';
 import { abstractWords, layoutFindings, pictureSize, printedPictures, referencesStart, type FontInfo, type ImageInfo, type Measures } from './limits.js';
 import { flatten } from './project.js';
+import type { RefKind, RefReport } from './refcheck.js';
 import { checkSubmission, stripComments, type Finding, type SubmissionInput, type SubmissionReport } from './submit.js';
 
 /** Everything the window "Check before you submit" shows. */
@@ -10,6 +11,81 @@ export interface FullReport extends SubmissionReport {
   layout: Finding[];
   measures: Measures;
   blind: BlindReport;
+  /** What waits in the project, as it is now. */
+  work?: Finding[];
+  /** The copy without the authors, compiled. Only made when someone asks for it. */
+  anonymous?: AnonymousReport;
+}
+
+/** What waits in the project itself: the references that the check has something to say about, and comments nobody settled. */
+export function openWork(refs: RefReport, comments: number): Finding[] {
+  const out: Finding[] = [];
+  const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const about = refs.findings.filter((f) => f.cited);
+  const of = (kind: RefKind) => about.filter((f) => f.kind === kind);
+  // Entries that lack the same thing are named together, and the first thing an entry lacks speaks for it.
+  const lacks = new Map<string, number>();
+  for (const f of of('fields')) lacks.set(f.lacks?.[0] ?? '', (lacks.get(f.lacks?.[0] ?? '') ?? 0) + 1);
+  const [broken, lacking] = [lacks.get('') ?? 0, [...lacks].filter(([what]) => what).sort((a, b) => b[1] - a[1])];
+  const parts = [
+    [of('retracted').length, 'paper that was retracted or is in doubt', 'papers that were retracted or are in doubt'] as const,
+    [of('missing').length, 'citation without an entry', 'citations without an entry'] as const,
+    [of('duplicate').length, 'duplicate', 'duplicates'] as const,
+    [broken, 'broken entry', 'broken entries'] as const,
+    ...(lacking.length > 3
+      ? [[lacking.reduce((n, [, k]) => n + k, 0), 'entry that lacks something', 'entries that lack something'] as const]
+      : lacking.map(([what, n]) => {
+          const a = /^[aeiou]/.test(what) ? 'an' : 'a';
+          return [n, `entry without ${a} ${what}`, `entries without ${a} ${what}`] as const;
+        })),
+    [of('identifier').length, 'broken DOI or arXiv number', 'broken DOIs or arXiv numbers'] as const,
+    [of('record').length, 'entry that differs from Crossref', 'entries that differ from Crossref'] as const,
+  ].filter(([n]) => n);
+  if (parts.length)
+    out.push({
+      level: about.some((f) => f.level === 'problem' && f.kind !== 'missing') ? 'problem' : 'advice',
+      title: `References: ${parts.map(([n, one, many]) => count(n, one, many)).join(', ')}`,
+      detail: 'The check of the references names them and offers to settle most of them.',
+      goTo: 'references',
+    });
+  else if (refs.cited) out.push({ level: 'ok', title: 'References: nothing to fix', detail: '' });
+  if (comments)
+    out.push({
+      level: 'advice',
+      title: `${count(comments, 'comment is', 'comments are')} still open`,
+      detail: 'They are not printed, but someone may have asked for a change that is not made yet.',
+      goTo: 'notes',
+    });
+  return out;
+}
+
+export interface AnonymousReport {
+  status: string;
+  /** Why there is no PDF, or what went wrong in it. */
+  error?: string;
+  pdf: boolean;
+  measures: Measures;
+  /** Authors whose full name still stands on the first page. */
+  names: string[];
+}
+
+/** What the finished copy is like. `texts` are its pages in words and `first` the first one, where something here can read them. */
+export function anonymousReport(
+  report: FullReport,
+  built: { status: string; entries: SubmissionInput['entries']; pages?: number; pdf: boolean; log: string; toc: string; texts?: string[]; first?: string },
+): AnonymousReport {
+  const first = (built.texts?.[0] ?? built.first ?? '').replace(/\s+/g, ' ');
+  return {
+    status: built.status,
+    error: built.status === 'success' ? undefined : (built.entries.find((e) => e.severity === 'error')?.message ?? 'TeX stopped before it was done.'),
+    pdf: built.pdf,
+    measures: {
+      pages: built.pages ?? null,
+      refs: built.pages ? referencesStart(built.texts ?? null, built.toc, built.log) : null,
+      abstract: report.measures.abstract,
+    },
+    names: report.blind.names.filter((n) => first.includes(n)),
+  };
 }
 
 export interface FullInput extends SubmissionInput {

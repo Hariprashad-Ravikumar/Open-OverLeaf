@@ -27,6 +27,9 @@ import { References } from './refs.js';
 import { LinkedFiles } from './linked.js';
 import { Notes } from './notes.js';
 import { Replies } from './reply.js';
+import { AnonymousCopies } from './submit.js';
+import { openWork } from '../../shared/report.js';
+import { documentLanguage } from '../../shared/spelling.js';
 import { Assistant, type AiTask } from './ai.js';
 
 import { colorFor } from './events.js';
@@ -99,6 +102,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const library = new Library(db);
   const linked = new LinkedFiles(config, db, core);
   const replies = new Replies(config, db, core);
+  const anonymous = new AnonymousCopies(config, core);
   const notes = new Notes(db, core);
   const assistant = new Assistant(config, db, core.secrets);
   const people = new People(config, db, core, auth);
@@ -246,6 +250,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       db.prepare('UPDATE users SET github_token = NULL, github_login = NULL WHERE id = ?').run(req.user!.id);
       return { user: publicUser(core.user(req.user!.id)!) };
     }),
+  );
+
+  app.delete(
+    '/api/me/zotero',
+    requireUser,
+    h((req) => (refs.forgetZoteroKey(req.user!), { ok: true })),
   );
 
   const tokenOf = (u: UserRow) => {
@@ -413,6 +423,13 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
 
   app.post(
+    '/api/projects/arrived',
+    requireUser,
+    json,
+    h((req) => core.arrived(req.user!, (Array.isArray(req.body?.prints) ? req.body.prints : []).map(String).slice(0, 500))),
+  );
+
+  app.post(
     '/api/projects/import-document',
     requireUser,
     raw,
@@ -504,6 +521,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         mainFile: project.main_file,
         compiler: project.compiler,
         trackAll: !!project.track_all,
+        spelling: project.spelling,
+        language: documentLanguage(core.docs.readText(project.id, project.main_file) ?? ''),
         remote: guest ? null : project.remote_url,
         ai: !guest && assistant.publicSettings().enabled,
         folderSync: { available: !guest && !!config.syncDir, folder: guest ? null : project.sync_folder },
@@ -641,12 +660,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.get(
     '/doc',
     h((req) => {
-      read(req);
-      const rel = cleanRelPath(req.query.path);
+      const { role, project } = read(req);
+      // Someone who comes back with text they typed knows the document, and its file may have another name by now.
+      const known = typeof req.query.doc === 'string' ? core.docs.pathOf(pid(req), req.query.doc) : null;
+      const rel = known ?? cleanRelPath(req.query.path);
       if (!isTextPath(rel)) throw new HttpError(400, 'Only text files open in the editor');
       core.readRaw(pid(req), rel);
       const doc = core.docs.open(pid(req), rel);
-      return { docId: doc.docId, path: rel };
+      return { docId: doc.docId, path: rel, suggest: role === 'reviewer' || !!project.track_all };
     }),
   );
 
@@ -675,7 +696,25 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   P.get(
     '/submission',
-    h(async (req) => (read(req), (await core.submission(pid(req))).report)),
+    h(async (req) => {
+      read(req);
+      const { report: checked } = await core.submission(pid(req));
+      const report = { ...checked, work: openWork(refs.check(pid(req)), core.openComments(pid(req))) };
+      if (req.query.blind !== '1') return report;
+      return { ...report, anonymous: (await anonymous.make(pid(req))).report };
+    }),
+  );
+  P.get(
+    '/submission.pdf',
+    h(async (req, res) => {
+      read(req);
+      const { file } = await anonymous.make(pid(req));
+      if (!file) throw new HttpError(400, 'The anonymous copy has no PDF, because it did not compile. Submit says what went wrong.');
+      res.setHeader('Content-Type', 'application/pdf');
+      // The name of a project often holds a name.
+      res.setHeader('Content-Disposition', `${req.query.view === '1' ? 'inline' : 'attachment'}; filename*=UTF-8''anonymous.pdf`);
+      res.end(fs.readFileSync(file));
+    }),
   );
   P.get(
     '/submission.zip',
@@ -773,10 +812,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/refs/online',
     h((req) => (contribute(req), refs.stopLookUp(pid(req)))),
   );
+  P.get(
+    '/refs/zotero',
+    h((req) => (write(req), { hasKey: !!refs.zoteroKey(req.user!) })),
+  );
   P.post(
     '/refs/zotero',
     json,
-    h((req) => (write(req), refs.zoteroPlaces(str(req.body?.key, 'key').trim()))),
+    h((req) => (write(req), refs.zoteroPlaces(req.user!, typeof req.body?.key === 'string' ? req.body.key.trim() : ''))),
   );
   P.post(
     '/refs',
@@ -823,7 +866,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
   P.delete(
     '/reply',
-    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => (b.points = [])))),
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.clear()))),
+  );
+  P.post(
+    '/reply/restore',
+    json,
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.restore(req.body?.ids)))),
   );
   P.get(
     '/reply/changes',
@@ -878,7 +926,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
   P.delete(
     '/reply/:pointId',
-    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.remove(String(req.params.pointId))))),
+    h((req) => (write(req), replies.edit(pid(req), req.user!, (b) => b.remove(String(req.params.pointId), Number(req.query.version))))),
   );
 
   // ---------------- remarks and changes on the page

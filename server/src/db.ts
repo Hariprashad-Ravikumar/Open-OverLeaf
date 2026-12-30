@@ -13,6 +13,7 @@ export interface UserRow {
   is_admin: number;
   created_at: number;
   github_token: string | null;
+  zotero_key: string | null;
   github_login: string | null;
   /** Came in through a link without an account. Has no password and reaches only the projects of links they used. */
   guest: number;
@@ -33,6 +34,7 @@ export interface ProjectRow {
   auto_sync: number;
   /** Everyone's edits become suggestions, not only reviewers'. */
   track_all: number;
+  spelling: string | null;
   /** Folder under the server's sync folder, when folder sync is on. */
   sync_folder: string | null;
   /** How many words the paper should have, or may have at most. */
@@ -267,6 +269,14 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['share_links', 'guests', 'INTEGER NOT NULL DEFAULT 0'],
   // The link a guest came through. Their access ends with it.
   ['members', 'link', 'TEXT'],
+  // Sealed, like the GitHub token.
+  ['users', 'zotero_key', 'TEXT'],
+  // When a point was deleted. It can be brought back for a while.
+  ['reply_points', 'gone', 'INTEGER'],
+  // The name and the contents of the zip it came from.
+  ['projects', 'print', 'TEXT'],
+  // The language of the spelling check, or off. Empty goes by the document.
+  ['projects', 'spelling', 'TEXT'],
   ['projects', 'word_goal', 'INTEGER'],
   ['projects', 'word_goal_kind', 'TEXT'],
   // Set for the remarks in the example paper, which nobody here wrote.

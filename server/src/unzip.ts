@@ -32,8 +32,8 @@ export async function receive(from: [Readable, ...Transform[]], file: string, mo
   }
 }
 
-/** Unpacks the project in a zip into a folder, one file after another, so that its size never has to fit into memory. */
-export async function unzipProject(file: string, dir: string, most: number): Promise<void> {
+/** Unpacks the project in a zip into a folder, one file after another, so that its size never has to fit into memory. Says what was in it. */
+export async function unzipProject(file: string, dir: string, most: number): Promise<ZipEntry[]> {
   const handle = await fs.promises.open(file);
   try {
     const { size } = await handle.stat();
@@ -47,7 +47,8 @@ export async function unzipProject(file: string, dir: string, most: number): Pro
     };
     const guard = zipGuard(most);
     const list: Record<string, ZipEntry> = {};
-    for (const e of await listZip(src)) {
+    const all = await listZip(src);
+    for (const e of all) {
       guard({ originalSize: e.size, size: e.packed });
       list[e.name] = e;
     }
@@ -66,6 +67,7 @@ export async function unzipProject(file: string, dir: string, most: number): Pro
         writeFileAtomic(to, await one.read(0, one.size));
       } else await unpackLarge(file, src, e, to);
     }
+    return all;
   } finally {
     await handle.close();
   }

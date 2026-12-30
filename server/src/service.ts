@@ -14,6 +14,8 @@ import { detectSettings } from '../../shared/moving.js';
 import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { tooLarge } from '../../shared/uploads.js';
+import { printOf } from '../../shared/zip.js';
+import { readSpelling } from '../../shared/spelling.js';
 import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder, SearchLine } from './search.js';
@@ -37,6 +39,7 @@ import { markedPdf } from './marked.js';
 import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
+import { anonymousDir } from './submit.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
 
 export { HttpError };
@@ -393,13 +396,14 @@ export class Workspace {
         throw new HttpError(413, tooLarge('/import-zip', null, limits)!);
       }
       const files = path.join(work, 'files');
-      await unzipProject(file, files, this.config.maxImport * 4);
+      const print = printOf(name, await unzipProject(file, files, this.config.maxImport * 4));
       const project = this.insertProject(owner, name, 'main.tex');
       try {
         fs.renameSync(files, this.dir(project.id));
         await G.initRepo(this.dir(project.id));
         this.detectSettings(project.id);
         await G.commitAll(this.dir(project.id), `Import ${project.name}`, this.authorFor(owner));
+        this.db.prepare('UPDATE projects SET print = ? WHERE id = ?').run(print, project.id);
       } catch (e) {
         this.db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
         rmrf(this.dir(project.id));
@@ -409,6 +413,14 @@ export class Workspace {
     } finally {
       rmrf(work);
     }
+  }
+
+  /** Projects of this person that came from these very zips, and are not in the trash. */
+  arrived(user: UserRow, prints: string[]): { print: string; id: string; name: string }[] {
+    const find = this.db.prepare(
+      `SELECT p.print, p.id, p.name FROM projects p JOIN members m ON m.project_id = p.id AND m.user_id = ? WHERE p.print = ? AND p.trashed = 0 ORDER BY p.created_at LIMIT 1`,
+    );
+    return prints.map((print) => find.get(user.id, print) as { print: string; id: string; name: string } | undefined).filter((x) => !!x);
   }
 
   /** A new project with these files in it. */
@@ -496,7 +508,7 @@ export class Workspace {
     await G.initRepo(dir);
     for (const e of walk(this.dir(projectId)))
       if (e.type === 'file') writeFileAtomic(path.join(dir, e.path), fs.readFileSync(path.join(this.dir(projectId), e.path)));
-    this.db.prepare('UPDATE projects SET compiler = ? WHERE id = ?').run(src.compiler, copy.id);
+    this.db.prepare('UPDATE projects SET compiler = ?, spelling = ? WHERE id = ?').run(src.compiler, src.spelling, copy.id);
     // Keeps suggestions as suggestions. Without this the copy would read as if all were accepted.
     for (const d of this.docs.loadedDocs(projectId)) d.persist();
     const live = path.join(this.stateDir(projectId), 'ydocs');
@@ -519,11 +531,12 @@ export class Workspace {
     rmrf(this.dir(projectId));
     rmrf(this.stateDir(projectId));
     rmrf(this.buildDir(projectId));
+    rmrf(anonymousDir(this.config, projectId));
   }
 
   updateSettings(
     projectId: string,
-    patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean; wordGoal?: unknown },
+    patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean; wordGoal?: unknown; spelling?: unknown },
   ) {
     const goal = patch.wordGoal === undefined ? undefined : readGoal(patch.wordGoal);
     if (patch.name !== undefined) {
@@ -538,6 +551,11 @@ export class Workspace {
     }
     if (patch.autoSync !== undefined) this.db.prepare('UPDATE projects SET auto_sync = ? WHERE id = ?').run(patch.autoSync ? 1 : 0, projectId);
     if (patch.trackAll !== undefined) this.db.prepare('UPDATE projects SET track_all = ? WHERE id = ?').run(patch.trackAll ? 1 : 0, projectId);
+    if (patch.spelling !== undefined) {
+      const spelling = readSpelling(patch.spelling);
+      if (spelling === undefined) throw new HttpError(400, 'Unknown language');
+      this.db.prepare('UPDATE projects SET spelling = ? WHERE id = ?').run(spelling, projectId);
+    }
     if (goal !== undefined)
       this.db.prepare('UPDATE projects SET word_goal = ?, word_goal_kind = ? WHERE id = ?').run(goal?.words ?? null, goal?.kind ?? null, projectId);
     this.events.emit(projectId, { type: 'settings' });
@@ -1444,6 +1462,12 @@ export class Workspace {
     } finally {
       rmrf(buildDir);
     }
+  }
+
+  /** Comments that nobody settled. */
+  openComments(projectId: string): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM comments WHERE project_id = ? AND id = thread_id AND resolved = 0').get(projectId);
+    return (row as { n: number }).n;
   }
 
   /** The source as a journal or arXiv wants it. */

@@ -27,6 +27,13 @@ const ARXIV = process.env.OPEN_OVERLEAF_ARXIV_API ?? 'https://arxiv.org';
 const WEEK = 7 * 86_400_000;
 const LARGEST = 5_000_000;
 
+/** Collections that are read of one library. Nobody picks from a longer list. */
+const MOST_PLACES = 5000;
+interface Collection {
+  key: string;
+  data: { name: string; parentCollection?: string | false };
+}
+
 interface Job extends Progress {
   stop: boolean;
 }
@@ -239,35 +246,75 @@ export class References {
     }));
   }
 
-  /** What a Zotero key can read: the person's library and collections, and their groups. */
-  async zoteroPlaces(key: string): Promise<{ path: string; name: string }[]> {
+  /** The key that this person keeps with their account. */
+  zoteroKey(user: UserRow): string | null {
+    try {
+      return user.zotero_key ? this.core.secrets.open(user.zotero_key) : null;
+    } catch {
+      return null;
+    }
+  }
+  forgetZoteroKey(user: UserRow) {
+    this.db.prepare('UPDATE users SET zotero_key = NULL WHERE id = ?').run(user.id);
+  }
+
+  /** What a Zotero key can read: the person's library and collections, and their groups with theirs. A new key that works stays with the account. */
+  async zoteroPlaces(user: UserRow, typed: string): Promise<{ path: string; name: string }[]> {
+    const key = typed || this.zoteroKey(user);
+    if (!key) throw new HttpError(400, 'Paste your Zotero key first');
     const headers = { 'Zotero-API-Key': key, 'Zotero-API-Version': '3' };
-    const json = async (p: string) => {
+    const ask = async (p: string) => {
       const r = await this.get(ZOTERO + p, headers);
       if (r.status === 403 || r.status === 404) throw new HttpError(400, 'Zotero did not accept that key');
       if (r.status !== 200) throw new Error(`Zotero answered ${r.status}`);
-      return JSON.parse(r.body);
+      return { list: JSON.parse(r.body), total: Number(r.headers['total-results'] ?? 0) };
+    };
+    /** All pages of a list. */
+    const all = async <T>(p: string): Promise<T[]> => {
+      const out: T[] = [];
+      for (let start = 0; start < MOST_PLACES; start += 100) {
+        const { list, total } = await ask(`${p}?limit=100&start=${start}`);
+        out.push(...list);
+        if (!list.length || out.length >= total) break;
+      }
+      return out;
+    };
+    /** The collections of a library under their full names, such as "Thesis / Chapter 1". */
+    const collections = async (base: string, before = '') => {
+      const list = await all<Collection>(`${base}/collections`);
+      const byKey = new Map(list.map((c) => [c.key, c]));
+      const nameOf = (c: Collection, seen = new Set<string>()): string => {
+        const above = c.data.parentCollection ? byKey.get(c.data.parentCollection) : undefined;
+        return above && !seen.has(c.key) ? `${nameOf(above, seen.add(c.key))} / ${c.data.name}` : c.data.name;
+      };
+      return list
+        .filter((c) => /^[A-Z0-9]+$/.test(c.key))
+        .map((c) => ({ path: `${base}/collections/${c.key}`, name: before + nameOf(c) }))
+        .sort((x, y) => x.name.localeCompare(y.name));
     };
     try {
-      const me = await json(`/keys/${encodeURIComponent(key)}`);
+      const { list: me } = await ask(`/keys/${encodeURIComponent(key)}`);
       const base = `/users/${Number(me.userID)}`;
-      const out = [{ path: base, name: 'My library (everything)' }];
-      for (const c of await json(`${base}/collections?limit=100`)) out.push({ path: `${base}/collections/${c.key}`, name: c.data.name });
-      for (const g of await json(`${base}/groups?limit=100`)) out.push({ path: `/groups/${Number(g.id)}`, name: `Group: ${g.data.name}` });
+      const out = [{ path: base, name: 'My library (everything)' }, ...(await collections(base))];
+      for (const g of await all<{ id: number; data: { name: string } }>(`${base}/groups`)) {
+        const group = `/groups/${Number(g.id)}`;
+        out.push({ path: group, name: `Group: ${g.data.name}` }, ...(await collections(group, `Group: ${g.data.name} / `)));
+      }
+      if (typed) this.db.prepare('UPDATE users SET zotero_key = ? WHERE id = ?').run(this.core.secrets.seal(typed), user.id);
       return out;
     } catch (e) {
       throw fail(e, 'Could not reach Zotero');
     }
   }
 
-  async link(projectId: string, user: UserRow, body: { kind?: unknown; file?: unknown; url?: unknown; key?: unknown; path?: unknown; label?: unknown }) {
+  async link(projectId: string, user: UserRow, body: Record<'kind' | 'file' | 'url' | 'path' | 'label' | 'replace', unknown>) {
     const kind = body.kind === 'url' ? 'url' : 'zotero';
     const file = cleanRelPath(body.file);
     if (!/\.bib$/i.test(file)) throw new HttpError(400, 'The file name must end in .bib');
     if (this.db.prepare('SELECT 1 FROM ref_sources WHERE project_id = ? AND file = ?').get(projectId, file))
       throw new HttpError(409, `${file} is already filled from another library`);
-    if (this.core.docs.readText(projectId, file)?.trim())
-      throw new HttpError(409, `${file} already has text in it. Pick a new file name, so nothing gets replaced.`);
+    const there = !!this.core.docs.readText(projectId, file)?.trim();
+    if (there && !body.replace) throw new HttpError(409, `${file} already has text in it`);
     let config: Record<string, string>;
     if (kind === 'url') {
       const url = String(body.url ?? '').trim();
@@ -276,8 +323,16 @@ export class References {
     } else {
       const path = String(body.path ?? '');
       if (!/^\/(users|groups)\/\d+(\/collections\/[A-Z0-9]+)?$/.test(path)) throw new HttpError(400, 'Pick a Zotero library');
-      config = { key: String(body.key ?? '').trim(), path };
+      // The key is the one of the account, so that a new one there serves every project.
+      if (!this.zoteroKey(user)) throw new HttpError(400, 'Paste your Zotero key first');
+      config = { path };
     }
+    const lacking = () =>
+      checkReferences(this.input(projectId))
+        .findings.filter((f) => f.kind === 'missing')
+        .map((f) => f.key);
+    const before = new Set(there ? lacking() : []);
+    if (there) await this.core.takeSnapshot(projectId, `Before ${kind === 'url' ? 'another library' : 'Zotero'} took over ${file}`);
     const id = newId(9);
     const label = String(body.label ?? '').slice(0, 100) || (kind === 'url' ? new URL(config.url).host : 'Zotero');
     this.db
@@ -289,7 +344,9 @@ export class References {
       this.db.prepare('DELETE FROM ref_sources WHERE id = ?').run(id);
       throw e;
     }
-    return this.list(projectId);
+    // What was typed into the old file by hand is not in the library.
+    const lost = there ? lacking().filter((k) => !before.has(k)) : [];
+    return this.list(projectId).map((s) => (s.id === id ? { ...s, lost } : s));
   }
 
   async refresh(projectId: string, id: string) {
@@ -299,7 +356,7 @@ export class References {
     if (!user) throw new HttpError(404, 'The person who linked this left');
     try {
       const config = JSON.parse(this.core.secrets.open(s.config)) as Record<string, string>;
-      const text = s.kind === 'url' ? await this.fromUrl(config.url) : await this.fromZotero(config.path, config.key);
+      const text = s.kind === 'url' ? await this.fromUrl(config.url) : await this.fromZotero(config.path, this.keyOf(config, user));
       const count = parseBib(text).length;
       if (!count && s.count > 0) throw new HttpError(502, `The library came back empty, so ${s.file} was left as it was`);
       await this.core.free(projectId);
@@ -312,6 +369,17 @@ export class References {
       this.db.prepare('UPDATE ref_sources SET last_error = ? WHERE id = ?').run(err.message, id);
       throw err;
     }
+  }
+
+  /** Libraries that were linked before keys belonged to accounts carry their own. */
+  private keyOf(config: Record<string, string>, user: UserRow): string {
+    const key = config.key || this.zoteroKey(user);
+    if (!key)
+      throw new HttpError(
+        400,
+        `${user.name || user.username} deleted their Zotero key. They can paste a new one here, or someone else links the library again.`,
+      );
+    return key;
   }
 
   unlink(projectId: string, id: string) {

@@ -110,6 +110,53 @@ function surname(name: string): string | null {
   return /collaboration/i.test(name) || last.length < 3 || PARTICLE.test(last) ? null : last;
 }
 
+/** Words that say what a place is and not which one. */
+const GENERAL =
+  /^(?:the|of|for|and|de|di|du|des|der|die|das|für|la|le|zu|at|in|department|dept|departamento|abteilung|fachbereich|faculty|fakultät|faculté|school|college|division|group|chair|lehrstuhl|cent(?:er|re)|centro|laborator\w*|lab|labs|institut\w*|universi\w*|hochschule|technische|technical|academy|research|science|sciences|scientific|computing|computer|informatik|informatics|physics|physik|mathematics|mathematik|chemistry|biology|medicine|medical|engineering|technology|applied|theoretical|experimental|interdisciplinary|data|national|state|federal|hospital|clinic|street|road|avenue|author|authors|usa|uk|phd|gmbh|inc|ltd|llc|corp|company|corporation|germany|deutschland|france|italy|spain|england|scotland|china|japan|india|canada|austria|switzerland|schweiz|netherlands|belgium|sweden|norway|denmark|finland|poland|australia|brazil|mexico|korea|israel|russia|turkey|portugal|greece|ireland|singapore|united|states|kingdom|north|south|east|west|new)$/i;
+const CAPITAL = String.raw`\p{Lu}[\p{L}'’-]+`;
+const KIND = String.raw`(?:University|Universit(?:ät|aet|é|à|y|eit|et|etet|at|as)|Universi(?:dad|dade|teit|tet|tetet)|Institute|Institut|Instituto|College|Hochschule|Polytechnic|Laborator(?:y|ies)|Observatory|Hospital)`;
+
+/** What stands in the author block about where the authors work, down to the words that name one place: "Heidelberg", "New Mexico", "CERN". */
+export function workplaces(src: string, names: string[]): string[] {
+  const s = codeOnly(src);
+  const lines: string[] = [];
+  const own = /\\(?:author|affil|affiliation|institution|institute|address|altaffiliation|curraddr|presentaddress|IEEEauthorblockA)\b\*?/g;
+  for (const m of s.matchAll(own)) {
+    const a = args(s, m.index + m[0].length);
+    if (!a) continue;
+    // Each line, each part between commas and each inner command stands for itself.
+    const text = s.slice(a.list[0].from, a.list[0].to).replace(/\\(?:thanks|email|ead|texttt|url|href|orcid\w*)\b\*?\s*\{[^{}]*\}/g, '\n');
+    lines.push(
+      ...text
+        .split(/\\\\(?:\[[^\]]*\])?|\\(?:and|And|AND|newline|quad|qquad|institution|city|IEEEauthorblock[AN]|inst|affiliation)\b|[,;\n]/)
+        .map((x) => plain(x)),
+    );
+  }
+  const person = new Set(names.flatMap((n) => [n, ...n.split(' ')]));
+  const out = new Set<string>();
+  const add = (words: string) => {
+    const list = words.trim().split(/\s+/);
+    while (list.length && GENERAL.test(list[0]) && !/^(?:new|north|south|east|west)$/i.test(list[0])) list.shift();
+    while (list.length && GENERAL.test(list.at(-1)!) && !/^New$/.test(list.at(-2) ?? '')) list.pop();
+    const name = list.join(' ');
+    if (name.length > 2 && !GENERAL.test(name) && !person.has(name) && (/^New /.test(name) || !list.every((w) => GENERAL.test(w)))) out.add(name);
+  };
+  const before = new RegExp(String.raw`((?:${CAPITAL}\s+){1,3})${KIND}(?!\p{L})`, 'gu');
+  const after = new RegExp(String.raw`${KIND}\s+(?:(?:of|de|di|du|der|zu|at|in|do|da)\s+)?(${CAPITAL}(?:\s+${CAPITAL})?)`, 'gu');
+  for (const line of lines) {
+    for (const re of [before, after]) for (const m of line.matchAll(re)) add(m[1]);
+    // CERN, ETH and the like, and the town behind a postal code.
+    for (const m of line.matchAll(/(?<![\p{L}\d])[A-Z]{3,6}(?![\p{L}\d])/gu)) add(m[0]);
+    const town = new RegExp(String.raw`^\s*(?:[A-Z]{1,2}-)?\d{4,6}\s+(${CAPITAL})`, 'u').exec(line);
+    if (town) add(town[1]);
+  }
+  return [...out];
+}
+
+/** First names that are ordinary words too. They only count in front of a colon, as in "Mark: check this". */
+const ORDINARY =
+  /^(?:will|may|mark|april|june|august|grace|hope|faith|rose|art|bill|frank|grant|rich|summer|dawn|joy|chase|drew|max|min|van|sky|amber|crystal|ray|gene|miles|norm|rob|sue|pat|jack|christian|page|dean|earl|victor|sun|bin|long|song|yang|fan|an|can|see|so|in|he|we|the|law|chance|reed|penny|ivy|lily|iris|violet|holly|heath|cliff|dale|glen|lane|wade)$/i;
+
 // ---------------------------------------------------------------- what goes
 /** Commands that say who the authors are or where they work. The number is how many arguments they take. */
 const EXTRA: Record<string, number> = Object.fromEntries(
@@ -386,7 +433,7 @@ export function checkBlind(input: BlindInput): BlindReport {
   const { changes } = blindCopy(texts, input.mainFile, input.used);
   const findings: Finding[] = [];
   type Hit = { file: string; line: number; text: string };
-  const found: Record<'author' | 'ack' | 'meta' | 'extra' | 'own' | 'grant' | 'link' | 'mail' | 'name' | 'comment', Hit[]> = {
+  const found: Record<'author' | 'ack' | 'meta' | 'extra' | 'own' | 'grant' | 'link' | 'mail' | 'name' | 'first' | 'place' | 'comment', Hit[]> = {
     author: [],
     ack: [],
     meta: [],
@@ -396,6 +443,8 @@ export function checkBlind(input: BlindInput): BlindReport {
     link: [],
     mail: [],
     name: [],
+    first: [],
+    place: [],
     comment: [],
   };
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -404,6 +453,13 @@ export function checkBlind(input: BlindInput): BlindReport {
   const anyName = wordsOf(surnames);
   // Notes between co-authors use first names.
   const anyWord = wordsOf([...new Set(names.flatMap((x) => x.split(/[ .]+/)))].filter((w) => w.length > 2 && !PARTICLE.test(w)));
+  // Co-authors call each other by the first name, in notes that may still be printed.
+  const firsts = [...new Set(names.map((x) => x.split(' ')[0]).filter((w) => w.length > 2 && !w.includes('.') && !surnames.includes(w)))];
+  const family = `(?!\\s+(?:\\p{Lu}\\.\\s*)*(?:${surnames.map(esc).join('|') || '$^'})(?!\\p{L}))`;
+  const calls = firsts.map((w) => (ORDINARY.test(w) ? `${esc(w)}(?=\\s*:)` : esc(w) + family));
+  const anyFirst = calls.length ? new RegExp(`(?<![\\p{L}\\d])(?:${calls.join('|')})(?![\\p{L}\\d])`, 'gu') : null;
+  const places = [...new Set(tex.flatMap(([, t]) => workplaces(t, names)))];
+  const anyPlace = wordsOf(places);
   for (const [file, text] of tex) {
     const mask = codeOnly(text);
     const lineOf = liner(text);
@@ -423,9 +479,11 @@ export function checkBlind(input: BlindInput): BlindReport {
     look('grant', GRANT);
     look('link', /\bhttps?:\/\/[^\s{}<>"\\]+/g, personal);
     look('mail', /[\w.+-]+@[\w-]+\.[\w.-]*\w/g);
+    const prose = plainAccents(left.replace(/\\\w*cite\w*\*?\s*(?:\[[^\]]*\]\s*)*\{[^}]*\}/g, (x) => x.replace(/[^\n]/g, ' ')));
+    if (anyFirst) look('first', anyFirst, undefined, prose);
+    if (anyPlace) look('place', anyPlace, undefined, prose);
     if (anyName) {
-      const prose = left.replace(/\\\w*cite\w*\*?\s*(?:\[[^\]]*\]\s*)*\{[^}]*\}/g, (x) => x.replace(/[^\n]/g, ' '));
-      look('name', anyName, undefined, plainAccents(prose));
+      look('name', anyName, undefined, prose);
       for (const [i, line] of text.split('\n').entries()) {
         const at = /(?:^|[^\\])%(.*)$/.exec(line)?.[1];
         if (at && anyWord && plainAccents(at).search(anyWord) >= 0) found.comment.push({ file, line: i + 1, text: at.trim() });
@@ -490,6 +548,23 @@ export function checkBlind(input: BlindInput): BlindReport {
       'This is fine where you write about published work as someone else would.',
       found.name,
       { names: each(found.name) },
+    );
+
+  if (found.first.length)
+    add(
+      'problem',
+      `${n(found.first.length, "place has a co-author's first name", "places have a co-author's first name")} in the text`,
+      'Most of these are notes to each other. Look at them, and take the note or the name out.',
+      found.first,
+      { names: each(found.first) },
+    );
+  if (found.place.length)
+    add(
+      'advice',
+      `${n(found.place.length, 'place names', 'places name')} where you work`,
+      'The words come from your author block. In the text and in captions, write “our cluster” or “a university” until the paper is accepted.',
+      found.place,
+      { names: each(found.place) },
     );
 
   const low = surnames.map((x) => fold(x));

@@ -550,6 +550,10 @@ test('the check before submitting measures and hides names here too', async () =
   const r = await s.call('GET', `${p}/submission`);
   assert.deepEqual(r.measures, { pages: 2, refs: { page: 2, alone: false }, abstract: 3 });
   assert.deepEqual(r.blind.names, ['Ada Lovelace']);
+  const blind = await s.call('GET', `${p}/submission?blind=1`);
+  assert.equal(blind.anonymous.pdf, true);
+  assert.equal(blind.anonymous.measures.pages, 2);
+  assert.equal((await s.call<FileAnswer>('GET', `${p}/submission.pdf`)).name, 'anonymous.pdf');
   const zip = await s.call<FileAnswer>('GET', `${p}/submission.zip?blind=1`);
   assert.equal(zip.name, 'anonymous-source.zip');
   const main = strFromU8(unzipSync(zip.data as Uint8Array)['main.tex']);

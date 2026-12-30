@@ -90,6 +90,20 @@ test('a point is split at the cursor and joined again', async () => {
   assert.equal((await points())[1].text, 'Show the errors.\n\nExplain the sign.');
 });
 
+test('deleting a point moves the focus on, and Undo brings it back with its answer', async () => {
+  const gone = card(/Too long/);
+  page.click(gone.querySelector('header .icon-btn'));
+  await page.press('.menu button', 'Delete');
+  await page.until(() => page.$$('.point').length === 2, 'two points');
+  assert.equal(page.w.document.activeElement, card(/Show the errors/), 'the next card has the focus');
+  assert.equal((await points()).length, 2);
+  await page.press('.toast button', 'Undo');
+  await page.until(() => card(/Too long/)?.querySelector('textarea')?.value === 'We cut it by half.', 'the point with its answer');
+  assert.equal(page.$$('.point')[0], card(/Too long/), 'where it stood');
+  // Nothing speaks each time an answer is saved.
+  assert.equal(page.$$('.point [role=status]').length, 0);
+});
+
 test('a passage is linked, quoted, opened, and lands in the letter', async () => {
   page.click(card(/Show the errors/).querySelector('.point-link'));
   page.type(await page.until(() => page.field('Words from the passage'), 'the search'), 'error analysis');

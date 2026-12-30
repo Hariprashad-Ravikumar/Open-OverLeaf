@@ -58,7 +58,7 @@ interface Props {
   onCursor: (line: number, column: number) => void;
   onText: (text: string, initial: boolean) => void;
   onStatus: (connected: boolean) => void;
-  onGone: (reason: string) => void;
+  onGone: (reason: string, offline: boolean) => void;
   onFind: () => void;
   /** The line under the text. */
   status: ReactNode;
@@ -132,6 +132,7 @@ export function WritePane(p: Props) {
             tracking={p.tracking}
             onChanges={p.onChanges}
             prefs={p.prefs}
+            spelling={project.spelling ?? project.language}
             visual={visual && tex}
             files={() => p.tree.map((e) => e.path)}
             symbols={{ get: p.symbols }}

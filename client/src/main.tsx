@@ -31,6 +31,12 @@ function App() {
     setSession({ status, user, refresh });
   };
 
+  // What was typed without a connection in an earlier visit goes out now.
+  const me = session?.user;
+  useEffect(() => {
+    if (me && !__BROWSER_EDITION__) void import('./keep').then(async (k) => (await k.textsOf(me)).sendWaiting());
+  }, [me?.id]);
+
   useEffect(() => {
     refresh().catch(() => setSession(null));
   }, []);

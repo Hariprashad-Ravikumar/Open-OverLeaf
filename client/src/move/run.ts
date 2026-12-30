@@ -1,6 +1,6 @@
 import type { LogEntry } from '../../../shared/logparser.js';
 import { verdict, type Verdict } from '../../../shared/moving.js';
-import { fingerprint, listZip, unpackDrop, type Parcel, type Source } from '../../../shared/zip.js';
+import { listZip, printOf, unpackDrop, type Parcel, type Source } from '../../../shared/zip.js';
 
 export interface MoveItem {
   key: number;
@@ -15,6 +15,8 @@ export interface MoveItem {
   /** The address of a picture of its first page, once there is a PDF. */
   picture?: string;
   why?: string;
+  /** It was here before this move began, under this name. The person can bring it over once more. */
+  before?: string;
 }
 
 interface Result {
@@ -25,6 +27,8 @@ interface Result {
 }
 
 export interface MoveDeps {
+  /** The project that came from this very zip on an earlier day. */
+  arrived?(print: string): Promise<{ id: string; name: string } | null>;
   send(name: string, zip: Source, progress: (part: number) => void): Promise<{ id: string }>;
   compile(id: string): Promise<Result>;
   /** Draws the first page of the PDF. Null where that is not possible. */
@@ -44,6 +48,8 @@ export class MoveRun {
   private parcels = new Map<number, Parcel>();
   private files = new Map<number, string[]>();
   private known = new Map<string, MoveItem>();
+  /** Those that someone wants a second time. */
+  private twice = new Set<number>();
   private sending = false;
   private compiling = false;
   private next = 0;
@@ -106,6 +112,20 @@ export class MoveRun {
   }
   canRetry = (item: MoveItem) => item.state === 'failed' && this.parcels.has(item.key);
 
+  /** Projects that were here already and were left out. */
+  get before() {
+    return this.items.filter((i) => i.state === 'skipped' && i.before !== undefined);
+  }
+  /** Brings projects over once more, next to the ones that are here. */
+  bringAgain(items: MoveItem[]) {
+    for (const item of items) {
+      if (item.state !== 'skipped' || !this.parcels.has(item.key)) continue;
+      this.twice.add(item.key);
+      this.tell(item, { state: 'waiting', sent: 0, id: undefined, before: undefined });
+    }
+    void this.send();
+  }
+
   /** Forgets the projects that have not started. */
   callOff() {
     this.items = this.items.filter((i) => i.state !== 'waiting');
@@ -119,6 +139,7 @@ export class MoveRun {
     this.parcels.clear();
     this.files.clear();
     this.known.clear();
+    this.twice.clear();
     this.tell();
   }
 
@@ -131,10 +152,16 @@ export class MoveRun {
         try {
           const zip = await this.parcels.get(item.key)!.open();
           const list = await listZip(zip);
-          const print = `${item.name}\n${fingerprint(list)}`;
+          const print = printOf(item.name, list);
           const twin = this.known.get(print);
           if (twin?.id) {
             this.tell(item, { state: 'skipped', id: twin.id });
+            continue;
+          }
+          // When this can't be found out, the project comes over. A double is better than a gap.
+          const old = this.twice.has(item.key) ? null : await this.deps.arrived?.(print).catch(() => null);
+          if (old) {
+            this.tell(item, { state: 'skipped', id: old.id, before: old.name });
             continue;
           }
           const now = item;

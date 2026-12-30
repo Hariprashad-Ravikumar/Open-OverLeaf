@@ -1,6 +1,6 @@
-import type { symbolsOf } from '../../shared/project';
-import { tooLarge, type UploadLimits } from '../../shared/uploads';
-import type { WordGoal } from '../../shared/words';
+import type { symbolsOf } from '../../shared/project.js';
+import { tooLarge, type UploadLimits } from '../../shared/uploads.js';
+import type { WordGoal } from '../../shared/words.js';
 
 /** What the server takes at most, once it has said so. */
 let limits: UploadLimits | undefined;
@@ -21,6 +21,24 @@ export class ApiError extends Error {
   }
 }
 
+const NO_SERVER = 'The server cannot be reached. Check your connection, then try again.';
+/** True when an answer never came: there is no connection, or the server behind the address is down. */
+export const isOffline = (e: unknown) => e instanceof ApiError && e.status === 0;
+
+/** Asks the server. When no answer comes the error has the status 0, whichever way the browser puts it. */
+async function ask(url: string, init?: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e;
+    throw new ApiError(NO_SERVER, 0);
+  }
+  // A web server in front of this one says so when there is nothing behind it. Our own errors are JSON.
+  if (res.status >= 502 && !res.headers.get('content-type')?.includes('json')) throw new ApiError(NO_SERVER, 0);
+  return res;
+}
+
 export async function api<T = any>(method: string, url: string, body?: unknown, opts: { raw?: boolean; signal?: AbortSignal } = {}): Promise<T> {
   const headers: Record<string, string> = { 'X-Open-Overleaf': '1' };
   let payload: BodyInit | undefined;
@@ -34,7 +52,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
       payload = JSON.stringify(body);
     }
   }
-  const res = await fetch(url, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal });
+  const res = await ask(url, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal });
   const type = res.headers.get('content-type') ?? '';
   const data = type.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {
@@ -49,7 +67,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
 
 /** Fetches a file and hands it to the browser to keep, so that a refusal can be shown on the page. */
 export async function saveFile(url: string): Promise<string> {
-  const res = await fetch(url);
+  const res = await ask(url);
   if (!res.ok)
     throw new ApiError(
       ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `That did not work (${res.status}). Try again.`,
@@ -121,6 +139,10 @@ export interface ProjectInfo {
   mainFile: string;
   compiler: string;
   trackAll: boolean;
+  /** The language of the spelling check, "off", or null to go by the document. */
+  spelling: string | null;
+  /** The language that the document says it is in. */
+  language: string | null;
   /** Whether this server lets the owner make links that need no account. */
   guestLinks: boolean;
   /** The role this person has asked the owner for. */
@@ -203,7 +225,7 @@ export interface SyncSummary {
 export interface Comment {
   id: string;
   threadId: string;
-  /** Empty for a remark on the whole paper. */
+  /** Empty for a comment on the whole paper. */
   file: string;
   anchor: string;
   quote: string;

@@ -45,8 +45,10 @@ import { collab, REVIEW_ORIGIN } from './tracked';
 import { replaceDiagnostics, typingChecks } from './typingchecks';
 import { openText } from './opentext';
 import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
-import { api, get, plain, type Comment, type LogEntry } from '../api';
-import { live, type DocLink } from '../live';
+import { api, isOffline, plain, type Comment, type LogEntry } from '../api';
+import { textsOf } from '../keep';
+import type { DocLink } from '../live';
+import type { OpenText } from '../texts';
 import { Spinner, toast, toastError } from '../components/ui';
 
 /** Where someone was in each file, for when they come back to it. */
@@ -106,13 +108,15 @@ interface Props {
   tracking: boolean;
   onChanges: (list: Change[]) => void;
   prefs: EditorPrefs;
+  /** The language that the browser checks the spelling in, "off", or null for the browser's own. */
+  spelling: string | null;
   /** Show the text formatted instead of as source. */
   visual: boolean;
   files: () => string[];
   symbols: SymbolSource;
   entries: LogEntry[];
   comments: Comment[];
-  /** The words of a remark that is being written. */
+  /** The words of a comment that is being written. */
   draft: string | null;
   /** Draws the notes in the column beside the text. */
   notes: (margin: NoteMargin) => ReactNode;
@@ -125,7 +129,8 @@ interface Props {
   onAssist?: () => void;
   onCursor: (line: number, column: number) => void;
   onText: (text: string, initial: boolean) => void;
-  onGone: (reason: string) => void;
+  /** The file can't be open: it was deleted, or there is no connection and no copy here. */
+  onGone: (reason: string, offline: boolean) => void;
   onStatus: (connected: boolean) => void;
 }
 
@@ -266,6 +271,9 @@ function decodeAnchor(ydoc: Y.Doc, anchor: string): { from: number; to: number }
   }
 }
 
+const spellingOf = (language: string | null) =>
+  EditorView.contentAttributes.of({ spellcheck: String(language !== 'off'), ...(language && language !== 'off' ? { lang: language } : {}) });
+
 export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -280,6 +288,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     visual: new Compartment(),
     preview: new Compartment(),
     checks: new Compartment(),
+    spelling: new Compartment(),
   });
   const [loading, setLoading] = useState(true);
   const [margin, setMargin] = useState<NoteMargin | null>(null);
@@ -423,62 +432,35 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   useEffect(() => {
     let disposed = false;
     let view: EditorView | null = null;
-    let provider: DocLink | null = null;
-    let ydoc: Y.Doc | null = null;
-    let connected = true;
+    let text: OpenText | null = null;
+    let undo: Y.UndoManager | null = null;
     const place = `${props.projectId}/${props.path}`;
     setLoading(true);
 
     (async () => {
-      let docId: string;
       try {
-        ({ docId } = await get<{ docId: string }>(`/api/projects/${props.projectId}/doc?path=${encodeURIComponent(props.path)}`));
+        const texts = await textsOf(props.user);
+        if (disposed) return;
+        text = await texts.open(props.projectId, props.path, {
+          onStatus: (connected) => propsRef.current.onStatus(connected),
+          onGone: (reason) => propsRef.current.onGone(reason, false),
+          onAgain: (refused) => {
+            if (refused) toast('You can only suggest changes here. The file was opened again.', 'error');
+            setReopen((n) => n + 1);
+          },
+        });
       } catch (e) {
-        if (!disposed) propsRef.current.onGone((e as Error).message);
+        if (!disposed) propsRef.current.onGone((e as Error).message, isOffline(e));
         return;
       }
-      if (disposed) return;
-      ydoc = new Y.Doc();
-      const ytext = ydoc.getText('content');
-      provider = live.doc(props.projectId, docId, ydoc);
+      if (disposed) return text.leave();
+      const { ydoc, ytext, link: provider } = text;
       provider.awareness.setLocalStateField('user', { name: props.user.name, color: props.user.color, colorLight: props.user.color + '33' });
       yref.current = { ydoc, ytext, provider };
-      provider.on('status', ({ status }: { status: string }) => {
-        connected = status === 'connected';
-        if (!disposed) propsRef.current.onStatus(connected);
-      });
-      provider.on('connection-close', (event: CloseEvent | null) => {
-        if (!event) return;
-        if (event.code === 4409) {
-          // The server restarted and has not loaded this file yet. Ask it to, then let the
-          // provider reconnect with the same document, so nothing typed offline is lost.
-          // (y-websocket does not retry 44xx closes by itself.)
-          get<{ docId: string }>(`/api/projects/${props.projectId}/doc?path=${encodeURIComponent(props.path)}`)
-            .then((r) => {
-              if (r.docId !== docId) {
-                provider?.disconnect();
-                setReopen((n) => n + 1);
-              } else if (!disposed) provider?.connect();
-            })
-            .catch(() => {});
-        } else if (event.code === 4410) {
-          // The server refused an edit that was not a suggestion. Start again from its copy.
-          provider?.disconnect();
-          toast('You can only suggest here. The file was reloaded.', 'error');
-          setReopen((n) => n + 1);
-        } else if (event.code === 4404 || event.code === 4403) {
-          provider?.disconnect();
-          propsRef.current.onGone(event.reason || 'This file was deleted');
-        }
-      });
-      await new Promise<void>((resolve) => {
-        if (provider!.synced) resolve();
-        else provider!.once('sync', () => resolve());
-      });
-      if (disposed) return;
 
       const undoManager = new Y.UndoManager([ytext, deletionMap(ydoc)]);
-      yref.current!.undo = undoManager;
+      yref.current.undo = undoManager;
+      undo = undoManager;
       const c = compartments.current;
       const p = propsRef.current;
       const isTex = /\.(tex|ltx|tikz)$/i.test(p.path);
@@ -541,7 +523,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           ...yUndoManagerKeymap,
           indentWithTab,
         ]),
-        collab(ytext, provider!.awareness, undoManager, {
+        collab(ytext, provider.awareness, undoManager, {
           tracking: () => (propsRef.current.tracking ? { id: propsRef.current.user.id, name: propsRef.current.user.name } : null),
           onChanges(list) {
             if (disposed) return;
@@ -576,7 +558,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
-        EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
+        c.spelling.of(spellingOf(p.spelling)),
+        EditorView.contentAttributes.of({ autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
         baseTheme,
         errorField,
         EditorView.domEventHandlers({
@@ -627,14 +610,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         viewRef.current = null;
         view.destroy();
       }
-      provider?.awareness.setLocalState(null);
-      const end = () => {
-        provider?.destroy();
-        ydoc?.destroy();
-      };
-      // What was typed without a connection stays until it has reached the server.
-      if (provider && view && !connected) provider.once('sync', () => setTimeout(end, 3000));
-      else end();
+      undo?.destroy();
+      // What was typed without a connection waits there until it has reached the server.
+      if (yref.current && text) text.leave();
       yref.current = null;
     };
   }, [props.projectId, props.path, reopen]);
@@ -653,6 +631,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       ],
     });
   }, [props.prefs.fontSize, props.prefs.vim, props.prefs.wrap, props.readOnly, loading]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: compartments.current.spelling.reconfigure(spellingOf(props.spelling)) });
+  }, [props.spelling, loading]);
 
   // The visual editor and its math renderer load only when someone turns them on.
   useEffect(() => {
@@ -729,13 +711,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     view.dispatch({ effects: setErrors.of([...notes].map(([line, text]) => ({ line, text }))) });
   }, [props.entries, props.path, loading]);
 
-  // Where the remarks on this file stand, and the one that is being written.
+  // Where the comments on this file stand, and the one that is being written.
   useEffect(() => {
     const view = viewRef.current;
     const y = yref.current;
     if (!view || !y) return;
     const place = (id: string, kind: Anchor['kind'], anchor: string): Anchor => {
-      // Words that are gone altogether leave their remark at the top.
+      // Words that are gone altogether leave their comment at the top.
       const r = decodeAnchor(y.ydoc, anchor);
       return { id, kind, from: r?.from ?? 0, to: r?.to ?? 0 };
     };

@@ -30,12 +30,14 @@ import { detectSettings } from '../../../shared/moving';
 import { fillTemplate, flatten, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
 import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
-import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../../shared/reply';
-import { fullReport, packFiles } from '../../../shared/report';
+import { documentLanguage, readSpelling } from '../../../shared/spelling';
+import { hidePdfAuthor } from '../../../shared/blind';
+import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../../shared/reply';
+import { anonymousReport, fullReport, openWork, packFiles, type FullReport } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, evenLines, hasInsertions, listChanges, settle, wordEdits } from '../../../shared/tracking';
-import { zipGuard } from '../../../shared/zip';
+import { fromBytes, listZip, printOf, zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
 import { LocalLibrary } from './library';
@@ -85,6 +87,9 @@ interface Meta {
   main: string;
   compiler: string;
   trackAll: boolean;
+  spelling?: string | null;
+  /** The name and the contents of the zip it came from. */
+  print?: string;
   wordGoal?: WordGoal | null;
   createdAt: number;
   updatedAt: number;
@@ -140,11 +145,15 @@ interface Open {
   links: Copied[];
   /** Answers to the reviewers. */
   reply: ReplyPoint[];
+  /** Deleted points, until the project is closed. */
+  goneReply: GonePoint[];
   files: Map<string, Entry>;
   docs: Map<string, Y.Doc>;
   comments: Comment[];
   build: Build | null;
   part: Build | null;
+  /** The copy without the authors, and the state of the project it was made from. */
+  anonymous?: { of: string; pdf: Uint8Array | null };
   sync: { of: Uint8Array; data: Sync } | null;
   paper: Paper | null;
   /** The files have been asked, and none names an encoding from before UTF-8. */
@@ -406,6 +415,7 @@ export class Backend {
       comments: comments ?? [],
       links: links ?? [],
       reply: reply ?? [],
+      goneReply: [],
       build: build ?? null,
       part: null,
       sync: null,
@@ -1059,6 +1069,34 @@ export class Backend {
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
   }
 
+  /** Changes when the text or the files do. */
+  private stamp = (p: Open) => JSON.stringify([p.meta.main, [...p.files].map(([rel, f]) => [rel, f.data.length, f.mtime])]);
+
+  /** The report together with the copy without the authors, compiled as reviewers will get it. */
+  private async anonymous(p: Open): Promise<FullReport> {
+    const of = this.stamp(p);
+    const { report, bbl } = await this.submission(p);
+    const files = packFiles(report, p.meta.main, bbl, (rel) => bytes(p.files.get(rel)!.data), { blind: true });
+    const built = await this.compiler.compile({ files: new Map(Object.entries(files)), main: p.meta.main, aux: new Map() });
+    const { result } = this.toBuild(p, built, Date.now(), null);
+    const toc = [...built.aux].find(([name]) => name.endsWith('.toc'))?.[1];
+    const pdf = built.pdf ? (hidePdfAuthor(built.pdf) ?? built.pdf) : null;
+    p.anonymous = { of, pdf };
+    const first = pdf && (await this.readPages?.(pdf, [1]).catch(() => null));
+    return {
+      ...report,
+      anonymous: anonymousReport(report, {
+        status: result.status,
+        entries: result.entries,
+        pages: result.pages,
+        pdf: !!pdf,
+        log: built.log,
+        toc: toc ? new TextDecoder().decode(toc) : '',
+        first: first ? first.words.map((w) => w.text).join(' ') : undefined,
+      }),
+    };
+  }
+
   // ---------------------------------------------------------------- remarks and changes on the page
   private async paper(p: Open): Promise<Paper> {
     p.paper ??= new Paper(
@@ -1225,6 +1263,13 @@ export class Backend {
     return { id: cid, threadId: root?.id ?? cid };
   }
 
+  /** What the last compile knows about citations and labels. */
+  private made(p: Open): { aux: string[]; bbl: string | null } | undefined {
+    if (!p.build) return undefined;
+    const files = (ext: string) => [...p.build!.aux].filter(([f]) => f.endsWith(ext)).map(([, data]) => new TextDecoder().decode(data));
+    return { aux: files('.aux'), bbl: files('.bbl')[0] ?? null };
+  }
+
   // ---------------------------------------------------------------- answers to reviewers
   private letter(p: Open) {
     if (!p.reply.length) throw new HttpError(400, 'Paste the decision letter first');
@@ -1238,7 +1283,7 @@ export class Backend {
     } catch {
       // Chapters that hold each other. The name of the project will do for a title.
     }
-    return { points, stale, input: letterInput(p.meta.name, main, texts) };
+    return { points, stale, input: letterInput(p.meta.name, main, texts, this.made(p)) };
   }
 
   private async replies(p: Open, method: string, rest: string, q: URLSearchParams, json: Record<string, unknown>): Promise<unknown> {
@@ -1290,17 +1335,19 @@ export class Backend {
       this.emit(id, { type: 'tree' });
       return { path: file, open: points.filter((x) => !x.answer.trim()).length, stale };
     }
-    const book = new ReplyBook([...p.reply], newId);
+    const book = new ReplyBook([...p.reply], newId, Date.now, p.goneReply);
     const [, point, act] = /^\/reply\/(\w+)(?:\/(split|merge))?$/.exec(rest) ?? [];
     const by = this.person.name;
     if (rest === '/reply' && method === 'POST') book.add(json.points);
-    else if (rest === '/reply' && method === 'DELETE') book.points = [];
+    else if (rest === '/reply' && method === 'DELETE') book.clear();
+    else if (rest === '/reply/restore' && method === 'POST') book.restore(json.ids);
     else if (point && act === 'split') book.split(point, json.version, json.at, by);
     else if (point && act === 'merge') book.merge(point, json.version, by);
     else if (point && method === 'PATCH') book.change(point, json.version, json, by);
-    else if (point && method === 'DELETE') book.remove(point);
+    else if (point && method === 'DELETE') book.remove(point, Number(q.get('version')));
     else throw new HttpError(404, 'Not found');
     p.reply = book.points;
+    p.goneReply = book.gone;
     await this.save({ [`reply/${id}`]: p.reply });
     this.emit(id, { type: 'reply' });
     return { points: p.reply };
@@ -1358,9 +1405,21 @@ export class Backend {
         if (t.example) await this.addGuide(id, t.main);
         return { id };
       }
-      case 'POST /api/projects/import-zip':
+      case 'POST /api/projects/import-zip': {
         if (!(body instanceof Uint8Array)) throw new HttpError(400, 'Send the zip file as the request body');
-        return this.fromBackup(q.get('name') ?? 'Imported project', body);
+        const name = q.get('name') ?? 'Imported project';
+        const made = await this.fromBackup(name, body);
+        if (!made.id) return made;
+        const meta = this.meta(made.id);
+        meta.print = printOf(name, await listZip(fromBytes(body)).catch(() => []));
+        await this.save({ [`project/${made.id}`]: meta });
+        return made;
+      }
+      case 'POST /api/projects/arrived':
+        return (Array.isArray(json.prints) ? json.prints : []).flatMap((print) => {
+          const p = [...this.metas.values()].find((m) => m.print === print && !m.trashed);
+          return p ? [{ print, id: p.id, name: p.name }] : [];
+        });
       case 'GET /api/library': {
         const { total, entries } = await this.library.search(q.get('q') ?? '');
         return { total, entries: entries.map(({ hay: _hay, ...e }) => e) };
@@ -1501,6 +1560,8 @@ export class Backend {
           mainFile: p.meta.main,
           compiler: p.meta.compiler,
           trackAll: p.meta.trackAll,
+          spelling: p.meta.spelling ?? null,
+          language: documentLanguage(this.text(p, p.meta.main) ?? ''),
           guestLinks: false,
           asked: null,
           wordGoal: p.meta.wordGoal ?? null,
@@ -1524,6 +1585,11 @@ export class Backend {
         if (json.mainFile !== undefined) Object.assign(patch, { main: cleanRelPath(json.mainFile), stale: true });
         if (json.compiler !== undefined) patch.compiler = String(json.compiler);
         if (json.trackAll !== undefined) patch.trackAll = !!json.trackAll;
+        if (json.spelling !== undefined) {
+          const spelling = readSpelling(json.spelling);
+          if (spelling === undefined) throw new HttpError(400, 'Unknown language');
+          patch.spelling = spelling;
+        }
         if (json.wordGoal !== undefined) patch.wordGoal = readGoal(json.wordGoal);
         await this.setMeta(id, patch);
         this.emit(id, { type: 'settings' });
@@ -1589,7 +1655,15 @@ export class Backend {
       case 'GET /download.zip':
         return new FileAnswer(this.zip(p), 'application/zip', `${safeName(p.meta.name)}.zip`);
       case 'GET /submission':
-        return (await this.submission(p)).report;
+        return {
+          ...(q.get('blind') === '1' ? await this.anonymous(p) : (await this.submission(p)).report),
+          work: openWork(checkReferences(this.refInput(p)), p.comments.filter((c) => c.id === c.threadId && !c.resolved).length),
+        };
+      case 'GET /submission.pdf': {
+        if (p.anonymous?.of !== this.stamp(p)) await this.anonymous(p);
+        if (!p.anonymous?.pdf) throw new HttpError(400, 'The anonymous copy has no PDF, because it did not compile. Submit says what went wrong.');
+        return new FileAnswer(p.anonymous.pdf, 'application/pdf', 'anonymous.pdf');
+      }
       case 'GET /submission.zip': {
         const { report, bbl } = await this.submission(p);
         const opts = { comments: q.get('comments') === '1', all: q.get('all') === '1', blind: q.get('blind') === '1' };

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { patch, type ProjectInfo, type TreeEntry } from '../api';
 import { keys, Modal, setTheme, toastError, useTheme, type Theme, isMac } from '../components/ui';
+import { languageName, SPELLING } from '../../../shared/spelling';
 import { AbbreviationSettings } from './AbbreviationSettings';
 import type { EditorPrefs } from './CodeEditor';
 import { tabKeys } from './hooks';
@@ -137,6 +138,22 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
                 {!texFiles.includes(project.mainFile) && <option value={project.mainFile}>{project.mainFile} (missing)</option>}
                 {texFiles.map((f) => (
                   <option key={f}>{f}</option>
+                ))}
+              </select>
+            </Setting>
+            <Setting label="Spelling" note="Your browser checks the words. It needs a dictionary for the language, which you add in its own settings.">
+              <select
+                value={project.spelling ?? ''}
+                disabled={readOnly}
+                onChange={(e) => save({ spelling: e.target.value || null })}
+                aria-label="Language of the spelling check"
+              >
+                <option value="">{project.language ? `As in the document: ${languageName(project.language)}` : 'As your browser is set'}</option>
+                <option value="off">Off</option>
+                {SPELLING.map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
                 ))}
               </select>
             </Setting>

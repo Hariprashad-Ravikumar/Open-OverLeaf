@@ -29,6 +29,7 @@ export function PageTab({ projectId }: { projectId: string }) {
     void latest();
   }, [projectId]);
   useEvents(projectId, !error, null, {
+    onLost: () => {},
     onNews: (ev) => {
       if (ev.type !== 'compile' || ev.part) return;
       setRunning(ev.state === 'running');

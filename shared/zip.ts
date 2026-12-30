@@ -123,6 +123,9 @@ export function zipGuard(max: number): (f: { originalSize: number; size: number 
   };
 }
 
+/** What a project that came in as a zip is known by, so that the same download is told from a new one. */
+export const printOf = (name: string, list: ZipEntry[]) => `${name.trim().slice(0, 150)}\n${fingerprint(list)}`;
+
 /** The same for two downloads of the same project, though the dates inside a zip change every time. */
 export function fingerprint(list: ZipEntry[]): string {
   const names = list
