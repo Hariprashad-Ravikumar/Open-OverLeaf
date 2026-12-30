@@ -6,7 +6,10 @@ import { unzipSync, zipSync, strToU8 } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
 import { checkSubmission, stripComments, type SubmissionReport } from '../../shared/submit.js';
-import { finder, MAX_HITS, placeHits, type SearchHit, type SearchQuery } from './search.js';
+import { HttpError } from '../../shared/errors.js';
+import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
+import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
+import { finder } from './search.js';
 import { DocManager } from './collab.js';
 import { EventHub } from './events.js';
 import { KeyedMutex } from './mutex.js';
@@ -14,31 +17,12 @@ import { newId, SecretBox } from './security.js';
 import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import * as G from './git.js';
-import {
-  compile,
-  ENGINES,
-  filesRead,
-  outputBase,
-  resolveInput,
-  servedDir,
-  synctexBackward,
-  synctexForward,
-  type CompileResult,
-  type Engine,
-} from './compile.js';
+import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
-import { parseBib, toCitation, type Citation } from '../../shared/bibtex.js';
 import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
 
-export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { HttpError };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** Templates sit next to the server in both dev (server/src) and build (dist/server). */
@@ -272,12 +256,7 @@ export class Workspace {
       if (e.type !== 'file' || e.path === 'template.json') continue;
       let data = fs.readFileSync(path.join(tdir, e.path));
       if (isTextPath(e.path)) {
-        data = Buffer.from(
-          data
-            .toString('utf8')
-            .replaceAll('{{TITLE}}', escapeTex(project.name))
-            .replaceAll('{{AUTHOR}}', escapeTex(owner.name || owner.username)),
-        );
+        data = Buffer.from(fillTemplate(data.toString('utf8'), project.name, owner.name || owner.username));
       }
       writeFileAtomic(path.join(dir, e.path), data);
     }
@@ -301,20 +280,15 @@ export class Workspace {
       if (e instanceof HttpError) throw e;
       throw new HttpError(400, 'That file is not a valid zip archive');
     }
-    const entries = Object.entries(files).filter(
-      ([p]) => !p.endsWith('/') && !p.startsWith('__MACOSX/') && !p.split('/').some((s) => s === '.DS_Store' || s === '.git'),
-    );
+    const entries = projectFiles(files);
     if (!entries.length) throw new HttpError(400, 'The zip archive is empty');
-    // Drop a single top-level folder, as most zips of a project have one.
-    const tops = new Set(entries.map(([p]) => p.split('/')[0]));
-    const strip = tops.size === 1 && entries.every(([p]) => p.includes('/')) ? [...tops][0] + '/' : '';
     const project = this.insertProject(owner, name, 'main.tex');
     const dir = this.dir(project.id);
     await G.initRepo(dir);
     for (const [p, data] of entries) {
       let rel: string;
       try {
-        rel = cleanRelPath(p.slice(strip.length));
+        rel = cleanRelPath(p);
       } catch {
         continue;
       }
@@ -1068,70 +1042,14 @@ export class Workspace {
 
   /** Labels, citation keys and macros across the project, for autocomplete. */
   symbols(projectId: string) {
-    const labels = new Map<string, { file: string; line: number }>();
-    const cites: Citation[] = [];
-    const commands = new Set<string>();
-    const environments = new Set<string>();
-    const files: string[] = [];
-    for (const e of walk(this.dir(projectId))) {
-      if (e.type !== 'file') continue;
-      files.push(e.path);
-      if (e.size > 2_000_000) continue;
-      if (/\.(tex|sty|cls|ltx)$/i.test(e.path)) {
-        const text = this.docs.readText(projectId, e.path) ?? '';
-        const lines = text.split('\n');
-        lines.forEach((line, i) => {
-          const code = line.replace(/(^|[^\\])%.*$/, '$1');
-          for (const m of code.matchAll(/\\label\{([^}]+)\}/g)) if (!labels.has(m[1])) labels.set(m[1], { file: e.path, line: i + 1 });
-          for (const m of code.matchAll(/\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z@]+)\}?/g)) commands.add(m[1]);
-          for (const m of code.matchAll(/\\(?:DeclareMathOperator|def)\*?\s*\{?\\([A-Za-z@]+)/g)) commands.add(m[1]);
-          for (const m of code.matchAll(/\\newenvironment\{([^}]+)\}/g)) environments.add(m[1]);
-          for (const m of code.matchAll(/\\newtheorem\{([^}]+)\}/g)) environments.add(m[1]);
-        });
-      } else if (/\.bib$/i.test(e.path)) {
-        const text = this.docs.readText(projectId, e.path) ?? '';
-        for (const b of parseBib(text)) cites.push(toCitation(b, e.path));
-      }
-    }
-    return {
-      labels: [...labels].map(([name, at]) => ({ name, ...at })),
-      cites,
-      commands: [...commands],
-      environments: [...environments],
-      files,
-    };
+    return symbolsOf(
+      walk(this.dir(projectId)).filter((e) => e.type === 'file'),
+      (rel) => this.docs.readText(projectId, rel),
+    );
   }
 
-  /** Rough word count that follows \input and \include. Uses texcount when installed. */
-  wordCount(projectId: string): { words: number; headers: number; math: number; files: string[] } {
-    const p = this.project(projectId);
-    const dir = this.dir(projectId);
-    const seen = new Set<string>();
-    let words = 0;
-    let headers = 0;
-    let math = 0;
-    const visit = (rel: string) => {
-      if (seen.has(rel) || seen.size > 200) return;
-      seen.add(rel);
-      const text = this.docs.readText(projectId, rel);
-      if (text === null) return;
-      const body = rel === p.main_file && text.includes('\\begin{document}') ? text.slice(text.indexOf('\\begin{document}')) : text;
-      const r = countWords(body);
-      words += r.words;
-      headers += r.headers;
-      math += r.math;
-      for (const m of body.matchAll(/\\(?:input|include|subfile)\{([^}]+)\}/g)) {
-        let target: string;
-        try {
-          target = cleanRelPath(resolveInput(dir, p.main_file, m[1].trim()));
-        } catch {
-          continue;
-        }
-        if (fs.existsSync(path.join(dir, target))) visit(target);
-      }
-    };
-    visit(p.main_file);
-    return { words, headers, math, files: [...seen] };
+  wordCount(projectId: string) {
+    return wordCountOf(this.project(projectId).main_file, (rel) => this.docs.readText(projectId, rel));
   }
 }
 
@@ -1149,26 +1067,16 @@ Start writing here.
 \\end{document}
 `;
 
-function escapeTex(s: string): string {
-  return s.replace(/[\\{}$&#^_%~]/g, (c) =>
-    c === '\\' ? '\\textbackslash{}' : c === '~' ? '\\textasciitilde{}' : c === '^' ? '\\textasciicircum{}' : `\\${c}`,
-  );
-}
-
 function capitalize(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 export function detectMainFile(dir: string): string {
   const tex = walk(dir).filter((e) => e.type === 'file' && /\.(tex|ltx)$/i.test(e.path));
-  const withClass = tex.filter((e) => /\\documentclass/.test(fs.readFileSync(path.join(dir, e.path), 'utf8').slice(0, 20000)));
-  const prefer = ['main.tex', 'paper.tex', 'thesis.tex', 'manuscript.tex', 'article.tex', 'report.tex', 'document.tex'];
-  for (const name of prefer) {
-    const hit = withClass.find((e) => e.path === name) ?? withClass.find((e) => e.path.endsWith('/' + name));
-    if (hit) return hit.path;
-  }
-  const shallow = withClass.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
-  return shallow[0]?.path ?? tex[0]?.path ?? 'main.tex';
+  return pickMainFile(
+    tex.map((e) => e.path),
+    (rel) => fs.readFileSync(path.join(dir, rel), 'utf8'),
+  );
 }
 
 function repoNameFrom(url: string): string {
@@ -1224,31 +1132,4 @@ export function friendlyGitError(stderr: string, url: string, hasToken: boolean)
 function cloneHint(e: unknown, url: string, hasToken: boolean): string {
   const stderr = e instanceof G.GitError ? e.result.stderr : String(e);
   return friendlyGitError(stderr, url, hasToken);
-}
-
-/** Word counter for LaTeX source; it ignores commands, comments and math. */
-export function countWords(src: string): { words: number; headers: number; math: number } {
-  let text = src.replace(/(^|[^\\])%.*$/gm, '$1');
-  text = text.replace(/\\end\{document\}[\s\S]*$/, '');
-  let math = 0;
-  const mathRe =
-    /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$]*\$|\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}[\s\S]*?\\end\{\1\*?\}/g;
-  text = text.replace(mathRe, () => {
-    math++;
-    return ' ';
-  });
-  let headers = 0;
-  text = text.replace(/\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\{([^}]*)\}/g, (_m, _c, title: string) => {
-    headers += title.split(/\s+/).filter(Boolean).length;
-    return ' ';
-  });
-  text = text
-    .replace(
-      /\\(begin|end|label|ref|eqref|cite\w*|includegraphics|input|include|usepackage|documentclass|bibliography\w*|url|href)\*?(\[[^\]]*\])?\{[^}]*\}/g,
-      ' ',
-    )
-    .replace(/\\[a-zA-Z@]+\*?/g, ' ')
-    .replace(/[{}[\]~\\&]/g, ' ');
-  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
-  return { words, headers, math };
 }

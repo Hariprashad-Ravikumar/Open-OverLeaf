@@ -38,9 +38,10 @@
     "dev:client": "vite --config client/vite.config.ts",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build --config client/vite.config.ts",
+    "build:browser": "vite build --config client/vite.config.ts --mode browser",
     "build:server": "node scripts/build-server.mjs",
     "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
-    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit && tsc -p client/tsconfig.test.json --noEmit",
     "test": "node --test --test-concurrency=1 --test-timeout=120000 --import tsx test/*.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

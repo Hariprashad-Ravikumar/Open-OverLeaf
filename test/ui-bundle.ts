@@ -14,7 +14,13 @@ export async function bundleClient(): Promise<string> {
     platform: 'browser',
     target: 'es2022',
     jsx: 'automatic',
-    define: { 'import.meta.env.DEV': 'false', 'process.env.NODE_ENV': '"production"' },
+    define: {
+      __BROWSER_EDITION__: 'false',
+      __VERSION__: '"test"',
+      'import.meta.env.BASE_URL': '"/"',
+      'import.meta.env.DEV': 'false',
+      'process.env.NODE_ENV': '"production"',
+    },
     logLevel: 'error',
     splitting: false,
     plugins: [

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { readLog } from '../server/src/compile.js';
-import { parseTexLog } from '../server/src/logparser.js';
+import { parseTexLog } from '../shared/logparser.js';
 
 test('TeX logs preserve UTF-8 diagnostics and tolerate legacy lines', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tex-log-'));

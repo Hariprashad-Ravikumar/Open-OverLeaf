@@ -8,6 +8,7 @@ import { AuthPage } from './pages/Auth';
 import { Dashboard } from './pages/Dashboard';
 import { AccountPage } from './pages/Account';
 import { JoinPage } from './pages/Join';
+import { ThisBrowserPage } from './pages/ThisBrowser';
 
 const EditorPage = lazy(() => import('./editor/EditorPage'));
 
@@ -67,7 +68,7 @@ function App() {
       </Suspense>
     );
   else if ((m = /^\/join\/([\w-]+)$/.exec(path))) page = <JoinPage token={m[1]} />;
-  else if (path === '/account') page = <AccountPage session={session} />;
+  else if (path === '/account') page = __BROWSER_EDITION__ ? <ThisBrowserPage session={session} /> : <AccountPage session={session} />;
   else page = <Dashboard session={session} />;
 
   return (
@@ -79,4 +80,12 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+const show = () => createRoot(document.getElementById('root')!).render(<App />);
+if (__BROWSER_EDITION__)
+  void import('./local').then(async ({ install }) => {
+    const compiler = await install(__VERSION__);
+    show();
+    // LaTeX is on its way while the person looks around.
+    compiler.start();
+  });
+else show();

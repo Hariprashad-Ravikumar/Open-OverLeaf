@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, get, post, del, timeAgo } from '../api';
+import { useFile, useHere } from '../live';
 import { Link, navigate } from '../router';
 import { askFirst, askText, Avatar, Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
 import { usePersisted } from '../editor/hooks';
@@ -69,7 +70,7 @@ export function AppHeader({ session }: { session: Session }) {
         {(close) => (
           <>
             <button onClick={() => (close(), navigate('/account'))}>
-              <Icon name="settings" /> Account and GitHub
+              <Icon name="settings" /> {__BROWSER_EDITION__ ? 'Your name and backup' : 'Account and GitHub'}
             </button>
             {!session.status.singleUser && (
               <button
@@ -156,7 +157,7 @@ export function Dashboard({ session }: { session: Session }) {
     { icon: 'file', name: 'Blank project', note: 'One empty document', run: () => setDialog('new') },
     { icon: 'grid', name: 'From a template', note: 'Article, thesis, slides, letter and more', run: () => setDialog('template') },
     { icon: 'upload', name: 'Upload a .zip', note: 'For example, a project downloaded from Overleaf', run: () => zipInput.current?.click() },
-    { icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') },
+    ...(__BROWSER_EDITION__ ? [] : [{ icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') }]),
   ];
 
   const editTags = async (p: ProjectRow) => {
@@ -206,6 +207,7 @@ export function Dashboard({ session }: { session: Session }) {
           Docker image.
         </div>
       )}
+      {__BROWSER_EDITION__ && <Kept some={!!projects?.length} />}
       <main className="dashboard">
         <aside className="dash-side">
           <Menu
@@ -235,7 +237,7 @@ export function Dashboard({ session }: { session: Session }) {
             }}
           />
           <nav className="dash-filters" aria-label="Projects">
-            {FILTERS.map(([k, label, icon]) => (
+            {(__BROWSER_EDITION__ ? FILTERS.filter(([k]) => k !== 'mine' && k !== 'shared') : FILTERS).map(([k, label, icon]) => (
               <button
                 key={k}
                 className={filter === k && !tag ? 'active' : ''}
@@ -408,14 +410,39 @@ export function Dashboard({ session }: { session: Session }) {
   );
 }
 
+/** Where the projects of the edition without a server are, said once until it is read. */
+function Kept({ some }: { some: boolean }) {
+  const { keeps, problem } = useHere();
+  const [read, setRead] = usePersisted('ool.kept', false);
+  if (problem || !keeps)
+    return (
+      <div className="banner warn" role="alert">
+        <Icon name="alert" /> {problem ?? 'This browser refuses to keep anything for this site. Projects are gone when you close the tab.'}
+      </div>
+    );
+  if (read || !some) return null;
+  return (
+    <div className="banner info">
+      <Icon name="info" /> Your projects are kept in this browser and nowhere else. Back up what you can't lose.
+      <button className="small" onClick={() => (setRead(true), navigate('/account'))}>
+        Backup
+      </button>
+      <button className="small ghost" onClick={() => setRead(true)}>
+        Got it
+      </button>
+    </div>
+  );
+}
+
 /** The top of the first page, or a plain sheet until the project has been opened with this version. */
 function Thumb({ p }: { p: ProjectRow }) {
   const [broken, setBroken] = useState(false);
+  const src = useFile(p.thumb ? `/api/projects/${p.id}/thumb?t=${p.thumb}` : null);
   return (
     <Link to={`/project/${p.id}`} className="project-thumb">
       <span className="visually-hidden">Open {p.name}</span>
-      {p.thumb && !broken ? (
-        <img src={`/api/projects/${p.id}/thumb?t=${p.thumb}`} alt="" loading="lazy" onError={() => setBroken(true)} />
+      {src && !broken ? (
+        <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
       ) : (
         <span className="sheet" aria-hidden>
           <i style={{ width: '56%' }} />
@@ -573,7 +600,12 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
         {templates.map((t) => (
           <button key={t.id} className="template-card" onClick={() => setChosen(t)}>
             <span className="template-thumb">
-              <img src={`/templates/${t.id}.webp`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+              <img
+                src={`${import.meta.env.BASE_URL}templates/${t.id}.webp`}
+                alt=""
+                loading="lazy"
+                onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
+              />
             </span>
             <strong>{t.name}</strong>
             <span className="muted">{t.description}</span>

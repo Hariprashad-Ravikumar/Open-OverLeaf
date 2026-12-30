@@ -2,7 +2,8 @@ import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseBibLog, parseTexLog, type LogEntry } from './logparser.js';
+import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
+import { chapterOf } from '../../shared/project.js';
 import { rmrf, walk } from './fsutil.js';
 import { sandboxed, spawnTex, texEnv, type Access } from './sandbox.js';
 import { dropFormat, FROM_FORMAT, formatEnv, prepareFormat, readyFormat } from './preamble.js';
@@ -152,28 +153,13 @@ function searchPaths(projectDir: string, mainFile: string): Record<string, strin
   return { TEXINPUTS: list('TEXINPUTS', tex), BIBINPUTS: list('BIBINPUTS', bib), BSTINPUTS: list('BSTINPUTS', bib) };
 }
 
-/** The project file that `name` means in an \input: next to the main document first, then from the top folder, like searchPaths. */
-export function resolveInput(projectDir: string, mainFile: string, name: string): string {
-  const rel = /\.\w+$/.test(name) ? name : `${name}.tex`;
-  const beside = path.posix.join(path.posix.dirname(mainFile), rel);
-  return !beside.startsWith('../') && fs.existsSync(path.join(projectDir, beside)) ? beside : path.posix.normalize(rel);
-}
-
-/** The \include'd file that holds `file`, directly or through \input. */
-export function chapterOf(projectDir: string, mainFile: string, file: string): string | null {
-  const read = (rel: string) => {
-    try {
-      return fs.readFileSync(path.join(projectDir, rel), 'utf8').replace(/(^|[^\\])%.*$/gm, '$1');
-    } catch {
-      return '';
-    }
-  };
-  const targets = (src: string, cmd: RegExp) => [...src.matchAll(cmd)].map((m) => m[1].trim());
-  const holds = (rel: string, depth: number): boolean =>
-    rel === file ||
-    (depth < 6 && targets(read(rel), /\\(?:input|subfile)\s*\{([^}]+)\}/g).some((t) => holds(resolveInput(projectDir, mainFile, t), depth + 1)));
-  return targets(read(mainFile), /\\include\s*\{([^}]+)\}/g).find((t) => /^[\w./ -]+$/.test(t) && holds(resolveInput(projectDir, mainFile, t), 0)) ?? null;
-}
+const reader = (projectDir: string) => (rel: string) => {
+  try {
+    return fs.readFileSync(path.join(projectDir, rel), 'utf8');
+  } catch {
+    return null;
+  }
+};
 
 function problem(message: string, hint: string): CompileResult {
   return {
@@ -196,7 +182,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
       'LuaLaTeX documents can read any file the server can. Open-OverLeaf isolates compiles with Landlock on Linux 5.13 or newer, and that did not work here. Use XeLaTeX instead, or ask the admin about OPEN_OVERLEAF_SANDBOX in the README.',
     );
   const base = outputBase(opts.mainFile);
-  const only = opts.only ? chapterOf(opts.projectDir, opts.mainFile, opts.only.file) : null;
+  const only = opts.only ? chapterOf(opts.mainFile, opts.only.file, reader(opts.projectDir)) : null;
   if (opts.only && !only)
     return problem(
       `${opts.only.file} is not a chapter of ${opts.mainFile}.`,

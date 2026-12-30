@@ -14,6 +14,7 @@ import {
   type SyncStatus,
   type TreeEntry,
 } from '../api';
+import { live, useFile, type EventLink } from '../live';
 import { navigate } from '../router';
 import { Icon, Modal, Spinner, askText, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
@@ -43,6 +44,8 @@ import { dragger, usePersisted, usePhone } from './hooks';
 import { parseOutline } from './latex';
 import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
+
+const SOLO = __BROWSER_EDITION__;
 
 export default function EditorPage({ projectId }: { projectId: string; session: Session }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
@@ -100,7 +103,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
   const editor = useRef<CodeEditorHandle>(null);
   const symbolsRef = useRef<Symbols | null>(null);
   const pendingLine = useRef<number | null>(null);
-  const eventsRef = useRef<WebSocket | null>(null);
+  const eventsRef = useRef<EventLink | null>(null);
   const autoTimer = useRef<number | null>(null);
   const lastEdit = useRef(0);
   const compiling = useRef(false);
@@ -185,9 +188,9 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
     if (!loaded) return;
     let closed = false;
     let retry = 0;
-    let ws: WebSocket;
+    let ws: EventLink;
     const open = () => {
-      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/events/${projectId}`);
+      ws = live.events(projectId);
       eventsRef.current = ws;
       ws.onopen = () => {
         retry = 0;
@@ -227,6 +230,10 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
             break;
           case 'notice':
             toast(ev.text, 'info', 9000);
+            break;
+          case 'elsewhere':
+            setProject(null);
+            setLoadError('It is open in another tab. Close it there, then reload this page.');
             break;
           case 'pushed':
             toast(`${ev.by} pushed changes with git`);
@@ -613,7 +620,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
   const pdfUrl = `/api/projects/${projectId}/output.pdf?download=1`;
 
   const togglePanel = (p: Panel) => (panel === p && !showHistory ? setPanel(null) : openPanel(p));
-  const railTop: RailItem[] = [
+  const railItems: RailItem[] = [
     { id: 'files', icon: 'files', label: 'Files', on: panel === 'files', onClick: () => togglePanel('files') },
     { id: 'search', icon: 'search', label: 'Search', on: panel === 'search', shortcut: 'Mod+Shift+F', onClick: () => togglePanel('search') },
     { id: 'review', icon: 'comment', label: 'Suggestions and comments', on: panel === 'review', count: waiting, onClick: () => togglePanel('review') },
@@ -621,12 +628,14 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
     { id: 'refs', icon: 'book', label: 'References', onClick: () => setDialog('refs') },
     { id: 'github', icon: syncBusy ? 'sync' : 'github', label: 'GitHub sync', count: toSync, busy: syncBusy, onClick: () => setDialog('sync') },
   ];
+  // Without a server there is nobody else to talk to and nothing to sync with.
+  const railTop = SOLO ? railItems.filter((i) => i.id !== 'chat' && i.id !== 'github') : railItems;
   const railBottom: RailItem[] = [
     { id: 'keys', icon: 'keyboard', label: 'Keyboard shortcuts', onClick: () => setSettings('keys') },
     { id: 'settings', icon: 'settings', label: 'Settings', onClick: () => setSettings('project') },
   ];
 
-  const commandList: Command[] = [
+  const allCommands: Command[] = [
     { id: 'compile', group: 'Commands', icon: 'play', label: 'Compile', shortcut: 'Mod+Enter', words: 'build run pdf', run: () => compile() },
     { id: 'clean', group: 'Commands', icon: 'restore', label: 'Compile from scratch', words: 'clear cache delete aux clean', run: compileClean },
     {
@@ -696,6 +705,8 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
     { id: 'keys', group: 'Settings', icon: 'keyboard', label: 'Keyboard shortcuts', run: () => setSettings('keys') },
     { id: 'home', group: 'Settings', icon: 'arrowLeft', label: 'All projects', run: () => navigate('/') },
   ];
+
+  const commandList = SOLO ? allCommands.filter((c) => !['chat', 'share', 'sync', 'clone'].includes(c.id)) : allCommands;
 
   const sidePanel = panel && (
     <aside
@@ -928,7 +939,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
         onView={chooseView}
         onPalette={() => setCommands('all')}
         onHistory={() => setShowHistory(!showHistory)}
-        onShare={() => setDialog('share')}
+        onShare={SOLO ? undefined : () => setDialog('share')}
         onFollow={(p) => p.file && goTo(p.file)}
         menu={(close) => (
           <>
@@ -942,21 +953,27 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
             </button>
             {phone && (
               <>
-                <button onClick={() => (close(), setDialog('share'))}>
-                  <Icon name="share" /> Share
-                </button>
+                {!SOLO && (
+                  <button onClick={() => (close(), setDialog('share'))}>
+                    <Icon name="share" /> Share
+                  </button>
+                )}
                 <button onClick={() => (close(), setShowHistory(true))}>
                   <Icon name="history" /> History
                 </button>
-                <button onClick={() => (close(), openPanel('chat'))}>
-                  <Icon name="chat" /> Chat
-                </button>
+                {!SOLO && (
+                  <button onClick={() => (close(), openPanel('chat'))}>
+                    <Icon name="chat" /> Chat
+                  </button>
+                )}
                 <button onClick={() => (close(), setDialog('refs'))}>
                   <Icon name="book" /> References
                 </button>
-                <button onClick={() => (close(), setDialog('sync'))}>
-                  <Icon name="github" /> GitHub sync
-                </button>
+                {!SOLO && (
+                  <button onClick={() => (close(), setDialog('sync'))}>
+                    <Icon name="github" /> GitHub sync
+                  </button>
+                )}
               </>
             )}
             <hr />
@@ -968,9 +985,11 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
                 <Icon name="pdf" /> Download PDF
               </a>
             )}
-            <button onClick={() => (close(), setDialog('access'))}>
-              <Icon name="terminal" /> Git clone and folder sync
-            </button>
+            {!SOLO && (
+              <button onClick={() => (close(), setDialog('access'))}>
+                <Icon name="terminal" /> Git clone and folder sync
+              </button>
+            )}
             <hr />
             <button onClick={() => (close(), setDialog('submit'))}>
               <Icon name="shield" /> Check before you submit
@@ -1194,18 +1213,9 @@ function Divider({
 
 function FilePreview({ projectId, path }: { projectId: string; path: string }) {
   const url = `/api/projects/${projectId}/raw?path=${encodeURIComponent(path)}`;
-  if (/\.(png|jpe?g|gif|webp)$/i.test(path))
-    return (
-      <div className="file-preview">
-        <img src={url} alt={path} />
-      </div>
-    );
-  if (/\.pdf$/i.test(path))
-    return (
-      <div className="file-preview">
-        <iframe title={path} src={url} />
-      </div>
-    );
+  const src = useFile(/\.(png|jpe?g|gif|webp|pdf)$/i.test(path) ? url : null);
+  if (/\.(png|jpe?g|gif|webp)$/i.test(path)) return <div className="file-preview">{src && <img src={src} alt={path} />}</div>;
+  if (/\.pdf$/i.test(path)) return <div className="file-preview">{src && <iframe title={path} src={src} />}</div>;
   return (
     <div className="file-preview">
       <div className="empty">

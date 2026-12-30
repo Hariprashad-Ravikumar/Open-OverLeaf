@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { plain, type CompileResult, type LogEntry } from '../api';
+import { useHere } from '../live';
 import { Icon, Menu, Spinner, keys } from '../components/ui';
 import { LogPanel } from './LogPanel';
 import { PdfViewer, type PdfBox } from './PdfViewer';
@@ -31,6 +32,7 @@ const s = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** The PDF, the button that makes it and what TeX said about it. */
 export function PdfPane(p: Props) {
   const { result, running, logs } = p;
+  const { fetching } = useHere();
   const errors = result?.entries.filter((e) => e.severity === 'error') ?? [];
   const warnings = result?.entries.filter((e) => e.severity === 'warning').length ?? 0;
   const [hidden, setHidden] = useState<string | null>(null);
@@ -43,17 +45,19 @@ export function PdfPane(p: Props) {
     return () => clearInterval(t);
   }, [running]);
 
-  const status = !result
-    ? null
-    : result.status === 'timeout'
-      ? { kind: 'error', icon: 'alert', text: 'Timed out' }
-      : errors.length
-        ? { kind: 'error', icon: 'alert', text: s(errors.length, 'error') }
-        : result.status !== 'success'
-          ? { kind: 'error', icon: 'alert', text: 'Failed' }
-          : warnings
-            ? { kind: 'warning', icon: 'info', text: s(warnings, 'warning') }
-            : { kind: 'success', icon: 'check', text: result.part ? 'This chapter only' : 'Up to date' };
+  const status = fetching
+    ? { kind: '', icon: 'download', text: `Getting ${fetching}` }
+    : !result
+      ? null
+      : result.status === 'timeout'
+        ? { kind: 'error', icon: 'alert', text: 'Timed out' }
+        : errors.length
+          ? { kind: 'error', icon: 'alert', text: s(errors.length, 'error') }
+          : result.status !== 'success'
+            ? { kind: 'error', icon: 'alert', text: 'Failed' }
+            : warnings
+              ? { kind: 'warning', icon: 'info', text: s(warnings, 'warning') }
+              : { kind: 'success', icon: 'check', text: result.part ? 'This chapter only' : 'Up to date' };
   const first = errors[0];
 
   const lead = (

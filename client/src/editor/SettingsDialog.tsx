@@ -80,11 +80,20 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
                 ))}
               </select>
             </Setting>
-            <Setting label="Compiler" note="BibTeX and Biber run on their own when the document needs them.">
+            <Setting
+              label="Compiler"
+              note={
+                __BROWSER_EDITION__ ? 'XeLaTeX and LuaLaTeX need an Open-OverLeaf server.' : 'BibTeX and Biber run on their own when the document needs them.'
+              }
+            >
               <select value={project.compiler} disabled={readOnly} onChange={(e) => save({ compiler: e.target.value })} aria-label="Compiler">
                 <option value="pdflatex">pdfLaTeX</option>
-                <option value="xelatex">XeLaTeX</option>
-                <option value="lualatex">LuaLaTeX</option>
+                <option value="xelatex" disabled={__BROWSER_EDITION__}>
+                  XeLaTeX
+                </option>
+                <option value="lualatex" disabled={__BROWSER_EDITION__}>
+                  LuaLaTeX
+                </option>
               </select>
             </Setting>
             <Setting label="Track changes for everyone" note="Every edit becomes a suggestion that an editor accepts or rejects.">

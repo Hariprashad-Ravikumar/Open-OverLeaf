@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTexLog } from '../server/src/logparser.js';
+import { parseTexLog } from '../shared/logparser.js';
 
 test('one missing package is one error, not three', () => {
   const log = [

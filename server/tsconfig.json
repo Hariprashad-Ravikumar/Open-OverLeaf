@@ -10,5 +10,6 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../shared/**/*.ts", "../test/**/*.ts"]
+  "include": ["src/**/*.ts", "../shared/**/*.ts", "../test/**/*.ts"],
+  "exclude": ["../test/local.test.ts", "../test/browser-tex.test.ts"]
 }

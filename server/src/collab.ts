@@ -5,10 +5,10 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import diff from 'fast-diff';
 import type { WebSocket } from 'ws';
 import { writeFileAtomic } from './fsutil.js';
 import { newId } from './security.js';
+import { applyTextDiff } from '../../shared/textdiff.js';
 import { applyPlain, applyTracked, hasInsertions, listChanges, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
 
 const MSG_SYNC = 0;
@@ -42,22 +42,6 @@ export interface DocHooks {
   onEdit(projectId: string, userId: string): void;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
-}
-
-/** Applies the change from `from` to `to` onto a Y.Text, using a character diff. */
-export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
-  if (from === to) return;
-  const ops = diff(from, to);
-  let index = 0;
-  for (const [op, text] of ops) {
-    if (op === diff.EQUAL) index += text.length;
-    else if (op === diff.DELETE) ytext.delete(index, text.length);
-    else {
-      // Empty attributes, or text next to someone's suggestion would become part of it.
-      ytext.insert(index, text, {});
-      index += text.length;
-    }
-  }
 }
 
 class SharedDoc {

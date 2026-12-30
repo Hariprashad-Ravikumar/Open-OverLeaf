@@ -1,0 +1,163 @@
+// Uses the browser edition the way one person would, in a real browser: no server answers anything but files.
+//   npm run build:browser, put the output of browser/pack.mjs in dist/browser/tex, then
+//   node scripts/browser-check.mjs [chromium|firefox|webkit] [folder for pictures]
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const which = process.argv[2] ?? 'chromium';
+const outDir = process.argv[3];
+if (outDir) fs.mkdirSync(outDir, { recursive: true });
+const playwright = await import(process.env.PLAYWRIGHT ?? 'playwright');
+const port = 4330 + ['chromium', 'firefox', 'webkit'].indexOf(which);
+const server = spawn('node', [path.join(import.meta.dirname, '../browser/serve.mjs'), 'dist/browser', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => server.stdout.once('data', r));
+
+const browser = await playwright[which].launch();
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, acceptDownloads: true });
+const problems = [];
+const page = await ctx.newPage();
+page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
+await page.addInitScript(() => (window.__oolTest = true));
+let n = 0;
+const picture = async (name) => outDir && (await page.screenshot({ path: path.join(outDir, `${which}-${String(++n).padStart(2, '0')}-${name}.png`) }));
+const step = async (name, fn) => {
+  const at = Date.now();
+  try {
+    await fn();
+    console.log(`ok   ${name} (${((Date.now() - at) / 1000).toFixed(1)} s)`);
+  } catch (e) {
+    await picture('failed');
+    problems.push(`${name}: ${e.message}`);
+    console.log(`FAIL ${name}: ${e.message}`);
+  }
+};
+const type = (at, text) =>
+  page.evaluate(
+    ([a, t]) => {
+      const v = window.__oolView;
+      const i = v.state.doc.toString().indexOf(a);
+      if (i < 0) throw new Error(`No "${a}" in the text`);
+      v.dispatch({ changes: { from: i, insert: t } });
+    },
+    [at, text],
+  );
+const compiled = (text = /Up to date|warning/) => page.locator('.compile-status', { hasText: text }).waitFor({ timeout: 90_000 });
+const inPdf = (text) => page.waitForFunction((t) => document.querySelector('.pdf-pane .textLayer')?.textContent.includes(t), text, { timeout: 60_000 });
+
+await step('the page opens with nothing set up', async () => {
+  await page.goto(`http://localhost:${port}/`);
+  await page.getByText('Start your first project').waitFor();
+  await picture('welcome');
+});
+await step('a template becomes a PDF in the browser', async () => {
+  await page.locator('.starts button', { hasText: 'From a template' }).click();
+  await picture('templates');
+  await page.locator('.modal button', { hasText: 'Research article' }).click();
+  const name = page.locator('.modal input');
+  await name.fill('Pendulum');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__oolView);
+  await compiled();
+  await inPdf('Pendulum');
+  await picture('editor');
+});
+await step('typing compiles again on its own', async () => {
+  await type('\\section{', 'Written without a server.\n\n');
+  await inPdf('Written without a server');
+});
+await step('a mistake shows on its line', async () => {
+  await type('Written without', '\\textbff{x} ');
+  await page.locator('.compile-status', { hasText: '1 error' }).waitFor({ timeout: 60_000 });
+  await page.locator('.cm-error-note, .error-note, .cm-lintRange-error').first().waitFor();
+  await picture('mistake');
+  await page.evaluate(() => {
+    const v = window.__oolView;
+    const i = v.state.doc.toString().indexOf('\\textbff{x} ');
+    v.dispatch({ changes: { from: i, to: i + 12 } });
+  });
+  await compiled();
+});
+await step('the source and the PDF point to each other', async () => {
+  await page.keyboard.press('Control+k');
+  await page.locator('.palette input').fill('Show this line');
+  await page.keyboard.press('Enter');
+  await page.locator('.synctex-mark').first().waitFor({ timeout: 10_000 });
+});
+await step('the project is there after a reload', async () => {
+  await page.waitForTimeout(900);
+  await page.reload();
+  await page.waitForFunction(() => window.__oolView?.state.doc.toString().includes('Written without a server'));
+  await inPdf('Written without a server');
+});
+await step('the history has a version to go back to', async () => {
+  await page.locator('.topbar button', { hasText: 'History' }).click();
+  await page.locator('.diff-hunk').first().waitFor();
+  await picture('history');
+  await page.locator('.topbar button', { hasText: 'History' }).click();
+});
+await step('the submission check compiles from scratch', async () => {
+  await page.keyboard.press('Control+k');
+  await page.locator('.palette input').fill('Check before');
+  await page.keyboard.press('Enter');
+  await page.getByText('It compiles from scratch').waitFor({ timeout: 60_000 });
+  await picture('submit');
+  await page.keyboard.press('Escape');
+});
+await step('the source and the PDF can be downloaded', async () => {
+  await page.locator('.project-title').click();
+  for (const [label, name] of [
+    ['Download source', 'Pendulum.zip'],
+    ['Download PDF', 'Pendulum.pdf'],
+  ]) {
+    if (!(await page.getByText(label).isVisible())) await page.locator('.project-title').click();
+    const [d] = await Promise.all([page.waitForEvent('download'), page.getByText(label).click()]);
+    assert.equal(d.suggestedFilename(), name);
+    assert.ok(fs.statSync(await d.path()).size > 500);
+  }
+});
+await step('a second tab with the same project is told so', async () => {
+  const other = await ctx.newPage();
+  await other.goto(page.url());
+  await other.getByText('open in another tab').waitFor({ timeout: 15_000 });
+  await other.close();
+});
+await step('it works without a connection', async () => {
+  await page.evaluate(
+    async () =>
+      (await navigator.serviceWorker.ready) &&
+      new Promise((r) => (navigator.serviceWorker.controller ? r() : navigator.serviceWorker.addEventListener('controllerchange', r))),
+  );
+  await page.reload();
+  await inPdf('Written without a server');
+  await type('Written without', 'Offline. ');
+  await inPdf('Offline.');
+  server.kill();
+  if (which !== 'webkit') await ctx.setOffline(true);
+  await page.reload();
+  await page.waitForFunction(() => window.__oolView?.state.doc.toString().includes('Offline.'));
+  await type('Offline.', 'Still ');
+  await inPdf('Still Offline.');
+});
+await step('the projects page shows the paper and the backup holds it', async () => {
+  await page.locator('.topbar .brand').click();
+  await page.locator('.project-card img').first().waitFor();
+  await picture('projects');
+  await page.locator('.user-btn').click();
+  await page.getByText('Your name and backup').click();
+  await picture('this-browser');
+  const [d] = await Promise.all([page.waitForEvent('download'), page.getByText('Back up everything').click()]);
+  assert.ok(fs.statSync(await d.path()).size > 500);
+});
+
+await browser.close();
+server.kill();
+// The step without a connection makes the browser complain about files it can't reach.
+const real = problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|ERR_CONNECTION_REFUSED|NetworkError|Failed to load resource|access control checks/.test(p));
+if (real.length) {
+  console.log(`\n${real.join('\n')}`);
+  process.exit(1);
+}
+console.log(`\nEverything works in ${which}.`);

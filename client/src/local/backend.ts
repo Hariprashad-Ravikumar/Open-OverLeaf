@@ -1,0 +1,1018 @@
+import { gunzipSync, strToU8, unzipSync, zipSync } from 'fflate';
+import * as Y from 'yjs';
+import { HttpError } from '../../../shared/errors';
+import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
+import { cleanRelPath, isTextPath } from '../../../shared/paths';
+import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
+import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
+import { checkSubmission, stripComments } from '../../../shared/submit';
+import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
+import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
+import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
+import type { Store } from './store';
+import { parseSync, pdfToSource, sourceToPdf, type Sync } from './synctex';
+import type { Files } from './tex/engine';
+import type { Built, Job } from './tex/latexmk';
+
+/**
+ * The part of the server that one person needs, inside the page. It answers the same requests as
+ * server/src/app.ts, so the interface doesn't know the difference. Projects live in the browser's
+ * database and TeX runs in a web worker.
+ */
+
+export interface Compiler {
+  compile(job: Omit<Job, 'onPartial'>, onPartial?: (b: Built) => void): Promise<Built>;
+  /** Makes the running compile fail with `Stopped`. */
+  stop(): void;
+}
+export class Stopped extends Error {}
+
+/** An answer that is a file and not JSON. */
+export class FileAnswer {
+  constructor(
+    readonly data: Uint8Array | string,
+    readonly type: string,
+    readonly name: string,
+  ) {}
+}
+
+export interface TemplateSource {
+  id: string;
+  name: string;
+  description: string;
+  main: string;
+  files: Record<string, string>;
+}
+
+interface Meta {
+  id: string;
+  name: string;
+  main: string;
+  compiler: string;
+  trackAll: boolean;
+  createdAt: number;
+  updatedAt: number;
+  trashed: boolean;
+  tags: string[];
+  /** When the picture of the first page was made. */
+  thumb: number | null;
+}
+interface Entry {
+  data: string | Uint8Array;
+  mtime: number;
+}
+interface Version {
+  sha: string;
+  time: number;
+  message: string;
+  parent: string | null;
+  name: string | null;
+  /** The contents of every file at that moment, by the name of its blob. */
+  files: Record<string, string>;
+  changed: { status: string; path: string }[];
+}
+interface Build {
+  result: CompileResult;
+  log: string;
+  blg: string;
+  pdf: Uint8Array | null;
+  synctex: Uint8Array | null;
+  aux: Files;
+  read: string[];
+}
+interface Open {
+  meta: Meta;
+  files: Map<string, Entry>;
+  docs: Map<string, Y.Doc>;
+  comments: Comment[];
+  build: Build | null;
+  part: Build | null;
+  sync: { of: Uint8Array; data: Sync } | null;
+  /** Whether something changed since the last saved version. */
+  edited: number;
+  snapshotAt: number;
+}
+
+export interface Person {
+  name: string;
+}
+
+const ME = 'me';
+const COLOR = '#4353d9';
+const SNAPSHOT_EVERY = 5 * 60_000;
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => (b % 36).toString(36)).join('');
+const bytes = (d: string | Uint8Array) => (typeof d === 'string' ? strToU8(d) : d);
+const safeName = (s: string) => s.replace(/[^\w .()-]+/g, '_').trim() || 'project';
+const TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+};
+
+/** A name for a file's contents. Two of these 53-bit hashes and the length leave no room for a mix-up by chance. */
+function blobName(d: string | Uint8Array): string {
+  const hash = (seed: number) => {
+    let a = 0xdeadbeef ^ seed;
+    let b = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < d.length; i++) {
+      const c = typeof d === 'string' ? d.charCodeAt(i) : d[i];
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  };
+  return `${typeof d === 'string' ? 't' : 'b'}${d.length.toString(36)}-${hash(0)}-${hash(7)}`;
+}
+
+export class Backend {
+  private metas = new Map<string, Meta>();
+  private thumbs = new Map<string, Uint8Array>();
+  private open = new Map<string, Promise<Open>>();
+  private listeners = new Map<string, Set<(event: Record<string, unknown>) => void>>();
+  private dirty: Record<string, unknown> = {};
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private saving: Promise<void> = Promise.resolve();
+  private compiling = new Map<string, { again: boolean; running: Promise<CompileResult> }>();
+  private person: Person = { name: 'You' };
+  /** Told when a save fails, since the edit that caused it is long done. */
+  onSaveError: (e: Error) => void = () => {};
+
+  private constructor(
+    private store: Store,
+    private compiler: Compiler,
+    private templates: TemplateSource[],
+    private version: string,
+  ) {}
+
+  static async start(store: Store, compiler: Compiler, templates: TemplateSource[], version: string): Promise<Backend> {
+    const b = new Backend(store, compiler, templates, version);
+    for (const [, m] of await store.list<Meta>('project/')) b.metas.set(m.id, m);
+    for (const [k, t] of await store.list<Uint8Array>('thumb/')) b.thumbs.set(k.slice(6), t);
+    b.person = (await store.get<Person>('person')) ?? b.person;
+    return b;
+  }
+
+  // ---------------------------------------------------------------- saving
+  /** Writes together what changed together. Typing waits for a short pause. */
+  private save(changes: Record<string, unknown>, soon = false): Promise<void> {
+    Object.assign(this.dirty, changes);
+    if (soon) {
+      this.timer ??= setTimeout(() => void this.flush().catch(() => {}), 400);
+      return Promise.resolve();
+    }
+    return this.flush();
+  }
+
+  flush(): Promise<void> {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const changes = this.dirty;
+    if (!Object.keys(changes).length) return this.saving;
+    this.dirty = {};
+    this.saving = this.saving
+      .catch(() => {})
+      .then(() => this.store.save(changes))
+      .catch((e) => {
+        // What could not be saved is tried again with the next change, unless something newer took its place.
+        this.dirty = { ...changes, ...this.dirty };
+        this.onSaveError(e as Error);
+        throw e;
+      });
+    return this.saving;
+  }
+
+  // ---------------------------------------------------------------- events
+  listen(id: string, fn: (event: Record<string, unknown>) => void): () => void {
+    let set = this.listeners.get(id);
+    if (!set) this.listeners.set(id, (set = new Set()));
+    set.add(fn);
+    return () => set.delete(fn);
+  }
+  private emit(id: string, event: Record<string, unknown>) {
+    for (const fn of this.listeners.get(id) ?? []) fn(event);
+  }
+
+  // ---------------------------------------------------------------- projects
+  private meta(id: string): Meta {
+    const m = this.metas.get(id);
+    if (!m) throw new HttpError(404, 'This project is not in this browser. Projects stay in the browser they were made in.');
+    return m;
+  }
+
+  private project(id: string): Promise<Open> {
+    this.meta(id);
+    let p = this.open.get(id);
+    if (!p) {
+      p = this.load(id);
+      this.open.set(id, p);
+      p.catch(() => this.open.delete(id));
+    }
+    return p;
+  }
+
+  private async load(id: string): Promise<Open> {
+    const cut = `file/${id}/`.length;
+    const [files, comments, build] = await Promise.all([
+      this.store.list<Entry>(`file/${id}/`),
+      this.store.get<Comment[]>(`comments/${id}`),
+      this.store.get<Build>(`build/${id}`),
+    ]);
+    return {
+      meta: this.meta(id),
+      files: new Map(files.map(([k, v]) => [k.slice(cut), v])),
+      docs: new Map(),
+      comments: comments ?? [],
+      build: build ?? null,
+      part: null,
+      sync: null,
+      edited: 0,
+      snapshotAt: Date.now(),
+    };
+  }
+
+  /** Lets go of a project nobody looks at any more. */
+  async close(id: string) {
+    const p = await this.open.get(id);
+    if (!p) return;
+    if (p.edited) await this.snapshot(p, 'Edits');
+    await this.flush();
+    if (this.listeners.get(id)?.size) return;
+    this.open.delete(id);
+    for (const d of p.docs.values()) d.destroy();
+  }
+
+  private async create(name: string, main: string, files: [string, string | Uint8Array][], message: string): Promise<Meta> {
+    const now = Date.now();
+    const meta: Meta = {
+      id: newId(),
+      name: name.trim().slice(0, 150) || 'Untitled',
+      main,
+      compiler: 'pdflatex',
+      trackAll: false,
+      createdAt: now,
+      updatedAt: now,
+      trashed: false,
+      tags: [],
+      thumb: null,
+    };
+    const changes: Record<string, unknown> = { [`project/${meta.id}`]: meta };
+    for (const [p, data] of files) changes[`file/${meta.id}/${p}`] = { data, mtime: now } satisfies Entry;
+    await this.save(changes);
+    this.metas.set(meta.id, meta);
+    await this.snapshot(await this.project(meta.id), message);
+    return meta;
+  }
+
+  private async fromZip(name: string, zip: Uint8Array): Promise<Meta> {
+    let files: Record<string, Uint8Array>;
+    let unpacked = 0;
+    try {
+      files = unzipSync(zip, {
+        filter: (f) => {
+          unpacked += f.originalSize;
+          if (unpacked > 200 * 1024 * 1024) throw new HttpError(400, 'The archive is larger than 200 MB unpacked');
+          return true;
+        },
+      });
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      throw new HttpError(400, 'That file is not a valid zip archive');
+    }
+    const list: [string, string | Uint8Array][] = [];
+    for (const [p, data] of projectFiles(files)) {
+      try {
+        const rel = cleanRelPath(p);
+        list.push([rel, isTextPath(rel) ? new TextDecoder().decode(data) : data]);
+      } catch {
+        /* a name that can't be a file here */
+      }
+    }
+    if (!list.length) throw new HttpError(400, 'The zip archive is empty');
+    const text = new Map(list);
+    const main = pickMainFile(
+      list.map(([p]) => p).filter((p) => /\.(tex|ltx)$/i.test(p)),
+      (p) => String(text.get(p)),
+    );
+    return this.create(name, main, list, `Import ${name}`);
+  }
+
+  private async remove(id: string) {
+    this.meta(id);
+    this.open.delete(id);
+    const gone: Record<string, unknown> = {
+      [`project/${id}`]: undefined,
+      [`thumb/${id}`]: undefined,
+      [`comments/${id}`]: undefined,
+      [`build/${id}`]: undefined,
+    };
+    for (const kind of ['file', 'doc', 'version', 'blob']) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
+    for (const k of Object.keys(this.dirty)) if (k.includes(`/${id}`)) delete this.dirty[k];
+    await this.save(gone);
+    this.metas.delete(id);
+    this.thumbs.delete(id);
+  }
+
+  private touch(p: Open) {
+    p.meta.updatedAt = Date.now();
+    p.edited ||= Date.now();
+    void this.save({ [`project/${p.meta.id}`]: p.meta }, true);
+  }
+
+  private setMeta(id: string, patch: Partial<Meta>) {
+    return this.save({ [`project/${id}`]: Object.assign(this.meta(id), patch) });
+  }
+
+  // ---------------------------------------------------------------- files
+  private text = (p: Open, rel: string): string | null => {
+    const d = p.docs.get(rel);
+    if (d) return d.getText('content').toString();
+    const f = p.files.get(rel);
+    return f ? (typeof f.data === 'string' ? f.data : new TextDecoder().decode(f.data)) : null;
+  };
+
+  private tree(p: Open): TreeEntry[] {
+    const out = new Map<string, TreeEntry>();
+    for (const [rel, f] of p.files) {
+      const parts = rel.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        const dir = parts.slice(0, i).join('/');
+        if (!out.has(dir)) out.set(dir, { path: dir, type: 'dir', size: 0, mtime: f.mtime, text: false });
+      }
+      out.set(rel, { path: rel, type: 'file', size: f.data.length, mtime: f.mtime, text: isTextPath(rel) });
+    }
+    return [...out.values()].sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  private exists = (p: Open, rel: string) => p.files.has(rel) || [...p.files.keys()].some((f) => f.startsWith(`${rel}/`));
+
+  private put(p: Open, rel: string, data: string | Uint8Array) {
+    const entry: Entry = { data, mtime: Date.now() };
+    p.files.set(rel, entry);
+    const changes: Record<string, unknown> = { [`file/${p.meta.id}/${rel}`]: entry };
+    const doc = p.docs.get(rel);
+    if (doc && typeof data === 'string') {
+      const text = doc.getText('content');
+      doc.transact(() => applyTextDiff(text, text.toString(), data), 'local');
+      changes[`doc/${p.meta.id}/${rel}`] = Y.encodeStateAsUpdate(doc);
+    }
+    this.touch(p);
+    return this.save(changes);
+  }
+
+  private async drop(p: Open, rel: string) {
+    const changes: Record<string, unknown> = {};
+    for (const f of [...p.files.keys()]) {
+      if (f !== rel && !f.startsWith(`${rel}/`)) continue;
+      p.files.delete(f);
+      p.docs.get(f)?.destroy();
+      p.docs.delete(f);
+      changes[`file/${p.meta.id}/${f}`] = undefined;
+      changes[`doc/${p.meta.id}/${f}`] = undefined;
+    }
+    if (!Object.keys(changes).length) throw new HttpError(404, 'File not found');
+    this.touch(p);
+    await this.save(changes);
+  }
+
+  private async rename(p: Open, from: string, to: string) {
+    if (!this.exists(p, from)) throw new HttpError(404, 'File not found');
+    if (this.exists(p, to)) throw new HttpError(409, 'A file or folder with that name already exists');
+    if (to.startsWith(`${from}/`)) throw new HttpError(400, 'Cannot move a folder into itself');
+    const id = p.meta.id;
+    const changes: Record<string, unknown> = {};
+    const moved = (f: string) => (f === from ? to : f.startsWith(`${from}/`) ? to + f.slice(from.length) : f);
+    for (const [f, entry] of [...p.files]) {
+      const next = moved(f);
+      if (next === f) continue;
+      p.files.delete(f);
+      p.files.set(next, entry);
+      const state = p.docs.has(f) ? Y.encodeStateAsUpdate(p.docs.get(f)!) : (this.dirty[`doc/${id}/${f}`] ?? (await this.store.get(`doc/${id}/${f}`)));
+      const doc = p.docs.get(f);
+      if (doc) {
+        p.docs.delete(f);
+        p.docs.set(next, doc);
+      }
+      Object.assign(changes, { [`file/${id}/${f}`]: undefined, [`doc/${id}/${f}`]: undefined, [`file/${id}/${next}`]: entry });
+      if (state) changes[`doc/${id}/${next}`] = state;
+    }
+    p.meta.main = moved(p.meta.main);
+    for (const c of p.comments) c.file = moved(c.file);
+    this.touch(p);
+    await this.save({ ...changes, [`comments/${id}`]: p.comments });
+    this.emit(id, { type: 'tree' });
+    this.emit(id, { type: 'renamed', from, to });
+  }
+
+  /** The shared document of a text file, with its suggestions and the places comments point to. */
+  async doc(id: string, rel: string): Promise<Y.Doc> {
+    const p = await this.project(id);
+    const known = p.docs.get(rel);
+    if (known) return known;
+    const text = this.text(p, rel);
+    if (text === null) throw new HttpError(404, 'File not found');
+    const state = (this.dirty[`doc/${id}/${rel}`] as Uint8Array | undefined) ?? (await this.store.get<Uint8Array>(`doc/${id}/${rel}`));
+    const again = p.docs.get(rel);
+    if (again) return again;
+    const doc = new Y.Doc();
+    const ytext = doc.getText('content');
+    if (state) Y.applyUpdate(doc, state);
+    if (ytext.toString() !== text) doc.transact(() => applyTextDiff(ytext, ytext.toString(), text));
+    p.docs.set(rel, doc);
+    doc.on('update', (_u: Uint8Array, origin: unknown) => {
+      if (origin === 'local') return;
+      // The file may have been renamed since it was opened.
+      const at = [...p.docs].find(([, d]) => d === doc)?.[0];
+      if (!at) return;
+      const entry: Entry = { data: ytext.toString(), mtime: Date.now() };
+      p.files.set(at, entry);
+      this.touch(p);
+      void this.save({ [`file/${id}/${at}`]: entry, [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(doc) }, true);
+      if (Date.now() - p.snapshotAt > SNAPSHOT_EVERY) void this.snapshot(p, 'Edits').catch(() => {});
+    });
+    return doc;
+  }
+
+  // ---------------------------------------------------------------- history
+  private async snapshot(p: Open, message: string): Promise<void> {
+    p.snapshotAt = Date.now();
+    const id = p.meta.id;
+    const last = (await this.versions(id)).at(-1);
+    const files: Record<string, string> = {};
+    const blobs: Record<string, unknown> = {};
+    const have = new Set(await this.store.keys(`blob/${id}/`));
+    for (const [rel, f] of p.files) {
+      const key = `blob/${id}/${(files[rel] = blobName(f.data))}`;
+      if (!have.has(key)) blobs[key] = f.data;
+    }
+    const changed = [
+      ...Object.keys(files)
+        .filter((f) => files[f] !== last?.files[f])
+        .map((path) => ({ status: last?.files[path] ? 'M' : 'A', path })),
+      ...Object.keys(last?.files ?? {})
+        .filter((f) => !files[f])
+        .map((path) => ({ status: 'D', path })),
+    ];
+    p.edited = 0;
+    if (!changed.length) return;
+    const time = Math.max(Date.now(), (last?.time ?? 0) + 1);
+    const v: Version = { sha: `${time.toString(36).padStart(9, '0')}${newId()}`, time, message, parent: last?.sha ?? null, name: null, files, changed };
+    await this.save({ ...blobs, [`version/${id}/${v.sha}`]: v });
+    this.emit(id, { type: 'history' });
+  }
+
+  private async versions(id: string): Promise<Version[]> {
+    await this.flush();
+    return (await this.store.list<Version>(`version/${id}/`)).map(([, v]) => v);
+  }
+
+  private async blob(id: string, name: string | undefined): Promise<string | Uint8Array | null> {
+    return name ? ((await this.store.get<string | Uint8Array>(`blob/${id}/${name}`)) ?? null) : null;
+  }
+
+  private async diff(p: Open, from: string | null, to: string, rel: string): Promise<string> {
+    const id = p.meta.id;
+    const at = async (sha: string | null) => {
+      if (!sha) return null;
+      if (sha === 'WORKTREE') return p.files.get(rel)?.data ?? null;
+      return this.blob(id, (await this.store.get<Version>(`version/${id}/${sha}`))?.files[rel]);
+    };
+    const [a, b] = [await at(from), await at(to)];
+    if (a instanceof Uint8Array || b instanceof Uint8Array) return a && b && blobName(a) === blobName(b) ? '' : 'Binary files differ\n';
+    return unifiedDiff(a ?? '', b ?? '');
+  }
+
+  private async restore(p: Open, sha: string, rel?: string) {
+    const id = p.meta.id;
+    await this.snapshot(p, 'Before restoring an older version');
+    const v = await this.store.get<Version>(`version/${id}/${sha}`);
+    if (!v) throw new HttpError(400, 'There is no such version');
+    if (rel && !v.files[rel]) throw new HttpError(404, 'That file does not exist in this version');
+    for (const f of rel ? [rel] : Object.keys(v.files)) {
+      const data = await this.blob(id, v.files[f]);
+      if (data !== null) await this.put(p, f, data);
+    }
+    if (!rel) for (const f of [...p.files.keys()]) if (!v.files[f]) await this.drop(p, f);
+    await this.snapshot(p, rel ? `Restored ${rel} from an older version` : 'Restored an older version');
+    this.emit(id, { type: 'tree' });
+  }
+
+  // ---------------------------------------------------------------- compile
+  private async compile(p: Open, opts: { stopOnError?: boolean; only?: string }): Promise<CompileResult> {
+    const id = p.meta.id;
+    const busy = this.compiling.get(id);
+    if (busy) {
+      // One more run after this one covers everything asked for in the meantime.
+      busy.again = true;
+      await busy.running.catch(() => {});
+      return this.compile(p, opts);
+    }
+    const running = this.compileNow(p, opts);
+    this.compiling.set(id, { again: false, running });
+    try {
+      return await running;
+    } finally {
+      this.compiling.delete(id);
+    }
+  }
+
+  private async compileNow(p: Open, opts: { stopOnError?: boolean; only?: string }): Promise<CompileResult> {
+    const id = p.meta.id;
+    const started = Date.now();
+    const buildId = started.toString(36);
+    const event = (state: string, more = {}) => this.emit(id, { type: 'compile', state, buildId, part: !!opts.only, ...more });
+    event('running');
+    let build: Build;
+    try {
+      if (p.meta.compiler !== 'pdflatex')
+        return this.problem(
+          p,
+          `${p.meta.compiler === 'xelatex' ? 'XeLaTeX' : 'LuaLaTeX'} does not run in the browser.`,
+          'Choose pdfLaTeX in Settings, or open this project on an Open-OverLeaf server.',
+        );
+      if (!p.files.has(p.meta.main)) return this.problem(p, `The main document ${p.meta.main} is missing.`, 'Choose another main document in Settings.');
+      const files: Files = new Map([...p.files].map(([rel, f]) => [rel, bytes(f.data)]));
+      const job = { files, main: p.meta.main, aux: p.build?.aux ?? new Map(), stopOnError: opts.stopOnError, only: opts.only };
+      const built = await this.compiler.compile(job, (b) => {
+        if (opts.only || !b.pdf) return;
+        p.build = this.toBuild(p, b, started);
+        event('partial', { buildId: p.build.result.buildId });
+      });
+      if (opts.only && !built.part)
+        return this.problem(
+          p,
+          `${opts.only} is not a chapter of ${p.meta.main}.`,
+          'Compiling one chapter works for files that the main document brings in with \\include. Open one of those, or switch back to the whole document.',
+        );
+      build = this.toBuild(p, built, started);
+    } catch (e) {
+      if (e instanceof Stopped) return this.problem(p, 'The compile was stopped.', 'Press Compile to run it again.');
+      throw e;
+    } finally {
+      event('done');
+    }
+    if (opts.only) p.part = build;
+    else {
+      p.build = build;
+      void this.save({ [`build/${id}`]: build }, true);
+    }
+    return build.result;
+  }
+
+  private problem(_p: Open, message: string, hint: string): CompileResult {
+    const entries: LogEntry[] = [{ severity: 'error', message, file: null, line: null, context: '', hint }];
+    return { status: 'error', buildId: Date.now().toString(36), durationMs: 0, pdf: false, entries, output: '' };
+  }
+
+  private toBuild(p: Open, b: Built, started: number): Build {
+    const entries = parseTexLog(b.log, '/work');
+    if (b.blg) entries.push(...parseBibLog(b.blg, 'bibtex'));
+    if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')))
+      entries.push({
+        severity: 'warning',
+        message: 'The bibliography needs Biber, which does not run in the browser.',
+        file: p.meta.main,
+        line: null,
+        context: '',
+        hint: 'Load biblatex as \\usepackage[backend=bibtex]{biblatex} to use BibTeX here.',
+      });
+    const failed = entries.some((e) => e.severity === 'error');
+    if (!b.pdf && !entries.length)
+      entries.push({
+        severity: 'error',
+        message: 'TeX stopped before it could read the document.',
+        file: null,
+        line: null,
+        context: b.output.trim().split('\n').slice(-25).join('\n'),
+        hint: 'The lines below are the last thing it printed.',
+      });
+    const pages = /Output written on .*?\((\d+) pages?/.exec(b.log)?.[1];
+    // The last good pages stay in view while the document doesn't compile.
+    const old = b.pdf ? null : b.part ? p.part : p.build;
+    return {
+      result: {
+        status: !b.pdf ? 'error' : failed ? 'failure' : 'success',
+        buildId: `${started.toString(36)}-${Date.now().toString(36)}`,
+        durationMs: Date.now() - started,
+        pdf: !!(b.pdf ?? old?.pdf),
+        pages: pages ? Number(pages) : undefined,
+        part: b.part,
+        entries,
+        output: b.output.slice(-50_000),
+      },
+      log: b.log.slice(-2_000_000),
+      blg: b.blg,
+      pdf: b.pdf ?? old?.pdf ?? null,
+      synctex: b.pdf ? b.synctex : (old?.synctex ?? null),
+      aux: b.aux,
+      read: b.read,
+    };
+  }
+
+  private async syncOf(p: Open, part: boolean): Promise<Sync | null> {
+    const of = (part ? p.part : p.build)?.synctex;
+    if (!of) return null;
+    if (p.sync?.of !== of) {
+      p.sync = { of, data: parseSync(new TextDecoder().decode(gunzipSync(of))) };
+    }
+    return p.sync.data;
+  }
+
+  private async submission(p: Open) {
+    const files: Files = new Map([...p.files].map(([rel, f]) => [rel, bytes(f.data)]));
+    const built = await this.compiler.compile({ files, main: p.meta.main, aux: new Map() });
+    const base = p.meta.main
+      .split('/')
+      .pop()!
+      .replace(/\.(tex|ltx)$/i, '');
+    const bblData = built.aux.get(`${base}.bbl`);
+    const bbl = bblData ? new TextDecoder().decode(bblData) : null;
+    const { result } = this.toBuild(p, built, Date.now());
+    const report = checkSubmission({
+      mainFile: p.meta.main,
+      compiler: p.meta.compiler,
+      status: result.status,
+      entries: result.entries,
+      files: [...p.files].map(([path, f]) => ({ path, size: f.data.length, text: isTextPath(path) ? (this.text(p, path) ?? undefined) : undefined })),
+      used: built.read,
+      bbl,
+    });
+    const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
+    return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
+  }
+
+  // ---------------------------------------------------------------- requests
+  async handle(method: string, url: string, body?: unknown): Promise<unknown> {
+    const u = new URL(url, 'http://x');
+    const q = u.searchParams;
+    const json = (body && typeof body === 'object' && !(body instanceof Uint8Array) ? body : {}) as Record<string, unknown>;
+    const str = (v: unknown, what: string) => {
+      if (typeof v !== 'string') throw new HttpError(400, `${what} is missing`);
+      return v;
+    };
+    const m = /^\/api\/projects\/(\w+)(\/.*)?$/.exec(u.pathname);
+    if (m && !u.pathname.startsWith('/api/projects/import-')) return this.inProject(method, m[1], m[2] ?? '', q, json, body, str);
+    switch (`${method} ${u.pathname}`) {
+      case 'GET /api/status':
+        return {
+          version: this.version,
+          needsSetup: false,
+          singleUser: true,
+          allowSignup: false,
+          signedIn: true,
+          sandboxed: true,
+          browser: true,
+          tex: { latexmk: true, synctex: true, engines: { pdflatex: true, xelatex: false, lualatex: false }, version: null },
+        };
+      case 'GET /api/me':
+        return { user: this.me() };
+      case 'PATCH /api/me':
+        this.person = { name: str(json.name, 'name').trim().slice(0, 80) || 'You' };
+        await this.save({ person: this.person });
+        return { ok: true };
+      case 'GET /api/templates':
+        return this.templates.map(({ files: _files, ...t }) => t);
+      case 'GET /api/projects':
+        return [...this.metas.values()]
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            role: 'owner',
+            owner: this.person.name,
+            updatedAt: p.updatedAt,
+            createdAt: p.createdAt,
+            trashed: p.trashed,
+            remote: null,
+            online: 0,
+            thumb: p.thumb,
+            tags: p.tags,
+          }));
+      case 'POST /api/projects': {
+        const t = this.templates.find((x) => x.id === (json.template ?? 'blank'));
+        if (!t) throw new HttpError(400, 'Unknown template');
+        const name = String(json.name ?? 'Untitled');
+        const author = this.person.name === 'You' ? 'Your name' : this.person.name;
+        const files = Object.entries(t.files).map(([p, text]) => [p, fillTemplate(text, name, author)] as [string, string]);
+        return { id: (await this.create(name, t.main, files, `Create ${name}`)).id };
+      }
+      case 'POST /api/projects/import-zip':
+        if (!(body instanceof Uint8Array)) throw new HttpError(400, 'Send the zip file as the request body');
+        return { id: (await this.fromZip(q.get('name') ?? 'Imported project', body)).id };
+      case 'GET /api/backup.zip':
+        return new FileAnswer(await this.backup(), 'application/zip', `open-overleaf-${new Date().toISOString().slice(0, 10)}.zip`);
+    }
+    throw new HttpError(404, 'This part needs an Open-OverLeaf server');
+  }
+
+  private me() {
+    return { id: ME, username: 'you', name: this.person.name, email: '', isAdmin: false, githubLogin: null, hasGithubToken: false, color: COLOR };
+  }
+
+  /** Every project as its own zip, in one zip. Each can be uploaded here or on a server. */
+  private async backup(): Promise<Uint8Array> {
+    const out: Record<string, Uint8Array> = {};
+    for (const m of this.metas.values()) {
+      if (m.trashed) continue;
+      let name = safeName(m.name);
+      for (let n = 2; out[`${name}.zip`]; n++) name = `${safeName(m.name)} ${n}`;
+      out[`${name}.zip`] = this.zip(await this.project(m.id));
+    }
+    if (!Object.keys(out).length) throw new HttpError(400, 'There are no projects to back up');
+    return zipSync(out, { level: 0 });
+  }
+
+  private zip(p: Open): Uint8Array {
+    const files: Record<string, Uint8Array> = {};
+    for (const [rel, f] of p.files) files[rel] = bytes(f.data);
+    if (!Object.keys(files).length) files['README.txt'] = strToU8('Empty project');
+    return zipSync(files, { level: 6 });
+  }
+
+  private async inProject(
+    method: string,
+    id: string,
+    rest: string,
+    q: URLSearchParams,
+    json: Record<string, unknown>,
+    body: unknown,
+    str: (v: unknown, what: string) => string,
+  ): Promise<unknown> {
+    if (method === 'DELETE' && !rest) return (await this.remove(id), { ok: true });
+    if (method === 'POST' && rest === '/trash') return (await this.setMeta(id, { trashed: !!json.trashed }), { ok: true });
+    if (method === 'PUT' && rest === '/tags') {
+      const tags = [...new Set((Array.isArray(json.tags) ? json.tags : []).map((t) => String(t).replace(/\s+/g, ' ').trim().slice(0, 40)))]
+        .filter(Boolean)
+        .slice(0, 20)
+        .sort();
+      await this.setMeta(id, { tags });
+      return { tags };
+    }
+    if (method === 'PUT' && rest === '/thumb') {
+      this.thumbs.set(id, body as Uint8Array);
+      await this.save({ [`thumb/${id}`]: body, [`project/${id}`]: Object.assign(this.meta(id), { thumb: Date.now() }) });
+      return { ok: true };
+    }
+
+    const p = await this.project(id);
+    const read = (rel: string) => this.text(p, rel);
+    const list = [...p.files].map(([path, f]) => ({ path, size: f.data.length })).sort((a, b) => a.path.localeCompare(b.path));
+    const part = q.get('part') === '1';
+    const resolve = /^\/comments\/(\w+)(\/resolve)?$/.exec(rest);
+    if (resolve) {
+      if (method === 'DELETE') p.comments = p.comments.filter((c) => c.id !== resolve[1] && c.threadId !== resolve[1]);
+      else for (const c of p.comments) if (c.threadId === resolve[1]) c.resolved = json.resolved === false ? 0 : 1;
+      await this.save({ [`comments/${id}`]: p.comments });
+      this.emit(id, { type: 'comments' });
+      return { ok: true };
+    }
+    switch (`${method} ${rest}`) {
+      case 'GET ': {
+        const info: ProjectInfo = {
+          id,
+          name: p.meta.name,
+          role: 'owner',
+          mainFile: p.meta.main,
+          compiler: p.meta.compiler,
+          trackAll: p.meta.trackAll,
+          ai: false,
+          folderSync: { available: false, folder: null },
+          remote: null,
+          branch: null,
+          tree: this.tree(p),
+          members: [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR }],
+          me: this.me(),
+          lastCompile: p.build ? { status: p.build.result.status, buildId: p.build.result.buildId, pdf: p.build.result.pdf } : null,
+        };
+        return info;
+      }
+      case 'PATCH ': {
+        const patch: Partial<Meta> = {};
+        if (json.name !== undefined) {
+          patch.name = String(json.name).trim().slice(0, 150);
+          if (!patch.name) throw new HttpError(400, 'Name cannot be empty');
+        }
+        if (json.mainFile !== undefined) patch.main = cleanRelPath(json.mainFile);
+        if (json.compiler !== undefined) patch.compiler = String(json.compiler);
+        if (json.trackAll !== undefined) patch.trackAll = !!json.trackAll;
+        await this.setMeta(id, patch);
+        this.emit(id, { type: 'settings' });
+        return { ok: true };
+      }
+      case 'POST /copy': {
+        const copy = await this.create(
+          String(json.name ?? '') || `${p.meta.name} (copy)`,
+          p.meta.main,
+          [...p.files].map(([rel, f]) => [rel, f.data]),
+          `Copy of ${p.meta.name}`,
+        );
+        await this.setMeta(copy.id, { compiler: p.meta.compiler });
+        return { id: copy.id };
+      }
+      case 'GET /tree':
+        return this.tree(p);
+      case 'GET /members':
+        return [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR }];
+      case 'POST /files': {
+        const rel = cleanRelPath(json.path);
+        if (this.exists(p, rel)) throw new HttpError(409, 'A file or folder with that name already exists');
+        await this.put(p, json.type === 'folder' ? `${rel}/.gitkeep` : rel, typeof json.content === 'string' ? json.content : '');
+        this.emit(id, { type: 'tree' });
+        return { path: rel };
+      }
+      case 'PUT /upload': {
+        const rel = cleanRelPath(q.get('path'));
+        if (!p.files.has(rel) && this.exists(p, rel)) throw new HttpError(409, 'A folder with that name exists');
+        const data = body instanceof Uint8Array ? body : new Uint8Array();
+        await this.put(p, rel, isTextPath(rel) ? new TextDecoder().decode(data) : data);
+        this.emit(id, { type: 'tree' });
+        return { path: rel };
+      }
+      case 'POST /rename':
+        await this.rename(p, cleanRelPath(json.from), cleanRelPath(json.to));
+        return { ok: true };
+      case 'DELETE /files':
+        await this.drop(p, cleanRelPath(q.get('path')));
+        this.emit(id, { type: 'tree' });
+        return { ok: true };
+      case 'GET /raw': {
+        const rel = cleanRelPath(q.get('path'));
+        const f = p.files.get(rel);
+        if (!f) throw new HttpError(404, 'File not found');
+        const type = isTextPath(rel) ? 'text/plain; charset=utf-8' : (TYPES[rel.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream');
+        return new FileAnswer(f.data, type, rel.split('/').pop()!);
+      }
+      case 'GET /doc': {
+        const rel = cleanRelPath(q.get('path'));
+        if (!isTextPath(rel)) throw new HttpError(400, 'Only text files open in the editor');
+        await this.doc(id, rel);
+        return { docId: rel, path: rel };
+      }
+      case 'GET /download.zip':
+        return new FileAnswer(this.zip(p), 'application/zip', `${safeName(p.meta.name)}.zip`);
+      case 'GET /submission':
+        return (await this.submission(p)).report;
+      case 'GET /submission.zip': {
+        const { report, bbl } = await this.submission(p);
+        const files: Record<string, Uint8Array> = {};
+        for (const f of q.get('all') === '1' ? [...report.used, ...report.unused] : report.used)
+          files[f] = q.get('comments') !== '1' && /\.(tex|ltx|sty|cls|tikz)$/i.test(f) ? strToU8(stripComments(read(f) ?? '')) : bytes(p.files.get(f)!.data);
+        if (bbl) files[bbl.name] = strToU8(bbl.text);
+        if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
+        return new FileAnswer(zipSync(files, { level: 6 }), 'application/zip', `${safeName(p.meta.name)}-source.zip`);
+      }
+      case 'POST /search': {
+        const re = pattern(json as SearchQuery);
+        const hits: SearchHit[] = [];
+        let [total, files] = [0, 0];
+        if (re)
+          for (const f of list) {
+            if (!isTextPath(f.path) || f.size > 5_000_000) continue;
+            const text = read(f.path) ?? '';
+            const found = matches(re, text, null, false);
+            if (!found.length) continue;
+            files++;
+            total += found.length;
+            if (hits.length < MAX_HITS) hits.push(...placeHits(f.path, text, found).slice(0, MAX_HITS - hits.length));
+          }
+        return { hits, total, files, cut: total > hits.length };
+      }
+      case 'POST /replace': {
+        const re = pattern(json as SearchQuery);
+        const suggest = p.meta.trackAll || !!json.suggest;
+        let [replaced, files] = [0, 0];
+        if (re)
+          for (const f of list) {
+            if (!isTextPath(f.path) || f.size > 5_000_000) continue;
+            const edits = matches(re, read(f.path) ?? '', String(json.replacement ?? '').slice(0, 10_000), !!json.regex).map((h) => ({
+              from: h.from,
+              to: h.to,
+              insert: h.insert!,
+            }));
+            if (!edits.length) continue;
+            const doc = await this.doc(id, f.path);
+            doc.transact(
+              () => (suggest ? applyTracked(doc, edits, { id: ME, name: this.person.name }) : applyPlain(doc, edits, hasInsertions(doc))),
+              'replace',
+            );
+            replaced += edits.length;
+            files++;
+          }
+        if (replaced) this.emit(id, { type: 'tree' });
+        return { replaced, files };
+      }
+      case 'GET /changes': {
+        const out: { path: string; count: number }[] = [];
+        const cut = `doc/${id}/`.length;
+        await this.flush();
+        for (const key of await this.store.keys(`doc/${id}/`)) {
+          const doc = await this.doc(id, key.slice(cut)).catch(() => null);
+          const count = doc ? listChanges(doc).length : 0;
+          if (count) out.push({ path: key.slice(cut), count });
+        }
+        return out;
+      }
+      case 'GET /comments':
+        return p.comments;
+      case 'POST /comments': {
+        const text = str(json.body, 'body').trim().slice(0, 5000);
+        if (!text) throw new HttpError(400, 'Write a comment first');
+        const cid = newId();
+        const root = json.threadId ? p.comments.find((c) => c.id === json.threadId) : null;
+        if (json.threadId && !root) throw new HttpError(404, 'Thread not found');
+        p.comments.push({
+          id: cid,
+          threadId: root?.id ?? cid,
+          file: root?.file ?? cleanRelPath(json.file),
+          anchor: root?.anchor ?? str(json.anchor, 'anchor'),
+          quote: root?.quote ?? String(json.quote ?? '').slice(0, 500),
+          body: text,
+          createdAt: Date.now(),
+          resolved: 0,
+          userId: ME,
+          userName: this.person.name,
+        });
+        await this.save({ [`comments/${id}`]: p.comments });
+        this.emit(id, { type: 'comments' });
+        return { id: cid, threadId: root?.id ?? cid };
+      }
+      case 'GET /refs':
+        return [];
+      case 'GET /symbols':
+        return symbolsOf(list, read);
+      case 'GET /wordcount':
+        return wordCountOf(p.meta.main, read);
+      case 'GET /sync':
+        return { linked: false };
+      case 'POST /compile':
+        return this.compile(p, { stopOnError: !!json.stopOnError, only: typeof json.only === 'string' && json.only ? cleanRelPath(json.only) : undefined });
+      case 'POST /compile/stop':
+        this.compiler.stop();
+        return { ok: true };
+      case 'GET /compile':
+        return p.build?.result ?? null;
+      case 'DELETE /cache':
+        if (p.build) p.build.aux = new Map();
+        return { ok: true };
+      case 'GET /output.pdf': {
+        const pdf = (part ? p.part : p.build)?.pdf;
+        if (!pdf) throw new HttpError(404, 'No PDF yet. Compile first.');
+        return new FileAnswer(pdf, 'application/pdf', `${safeName(p.meta.name)}.pdf`);
+      }
+      case 'GET /output.log':
+        return new FileAnswer(p.build?.log ?? '', 'text/plain; charset=utf-8', 'output.log');
+      case 'GET /synctex/forward': {
+        const s = await this.syncOf(p, part);
+        return s ? sourceToPdf(s, q.get('file') ?? '', Number(q.get('line')) || 1) : [];
+      }
+      case 'GET /synctex/backward': {
+        const s = await this.syncOf(p, part);
+        return s ? pdfToSource(s, Number(q.get('page')), Number(q.get('x')), Number(q.get('y'))) : null;
+      }
+      case 'GET /history': {
+        if (p.edited) await this.snapshot(p, 'Edits');
+        const out: HistoryEntry[] = (await this.versions(id))
+          .reverse()
+          .slice(0, 300)
+          .map((v) => ({
+            sha: v.sha,
+            kind: 'snapshot',
+            author: this.person.name,
+            email: '',
+            time: v.time,
+            message: v.message,
+            parent: v.parent,
+            files: v.changed,
+            name: v.name,
+          }));
+        return out;
+      }
+      case 'GET /history/diff':
+        return this.diff(p, q.get('from'), q.get('to') ?? 'WORKTREE', cleanRelPath(q.get('path')));
+      case 'POST /history/restore':
+        await this.restore(p, str(json.sha, 'sha'), json.path ? cleanRelPath(json.path) : undefined);
+        return { ok: true };
+      case 'PUT /history/name': {
+        const key = `version/${id}/${str(json.sha, 'sha')}`;
+        const v = await this.store.get<Version>(key);
+        if (!v) throw new HttpError(400, 'There is no such version');
+        await this.save({
+          [key]: {
+            ...v,
+            name:
+              String(json.name ?? '')
+                .trim()
+                .slice(0, 100) || null,
+          },
+        });
+        this.emit(id, { type: 'history' });
+        return { ok: true };
+      }
+    }
+    throw new HttpError(404, 'This part needs an Open-OverLeaf server');
+  }
+}

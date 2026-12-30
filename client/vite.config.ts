@@ -1,18 +1,37 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const target = process.env.OPEN_OVERLEAF_DEV_SERVER ?? 'http://127.0.0.1:3210';
 
-export default defineConfig({
+/** Writes the service worker of the browser edition, with the list of files it should keep. */
+const offline: Plugin = {
+  name: 'offline',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const files = Object.keys(bundle).filter((f) => !/\.(ttf|woff)$/.test(f));
+    const sw = fs.readFileSync(new URL('../browser/sw.js', import.meta.url), 'utf8');
+    this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw.replace('self.SHELL;', `${JSON.stringify(['./', 'favicon.svg', 'theme.js', ...files])};`) });
+  },
+};
+
+/** `vite build --mode browser` makes the edition that needs no server: static files for any web host. */
+export default defineConfig(({ mode }) => ({
+  base: mode === 'browser' ? './' : '/',
+  define: {
+    __BROWSER_EDITION__: JSON.stringify(mode === 'browser'),
+    __VERSION__: JSON.stringify(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version),
+  },
   root: fileURLToPath(new URL('.', import.meta.url)),
-  plugins: [react()],
+  plugins: [react(), mode === 'browser' && offline],
   build: {
-    outDir: fileURLToPath(new URL('../dist/client', import.meta.url)),
+    outDir: fileURLToPath(new URL(mode === 'browser' ? '../dist/browser' : '../dist/client', import.meta.url)),
     emptyOutDir: true,
     sourcemap: false,
     chunkSizeWarningLimit: 2000,
   },
+  worker: { format: 'es' },
   server: {
     port: 5173,
     proxy: {
@@ -20,4 +39,4 @@ export default defineConfig({
       '/ws': { target: target.replace(/^http/, 'ws'), ws: true },
     },
   },
-});
+}));

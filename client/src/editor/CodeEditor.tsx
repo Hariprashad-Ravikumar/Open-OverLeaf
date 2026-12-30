@@ -1,6 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as Y from 'yjs';
-import { WebsocketProvider } from 'y-websocket';
 import { yUndoManagerKeymap } from 'y-codemirror.next';
 import { Compartment, EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
@@ -33,6 +32,7 @@ import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from 
 import { collab, REVIEW_ORIGIN } from './tracked';
 import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
 import { get, plain, type Comment, type LogEntry } from '../api';
+import { live, type DocLink } from '../live';
 import { Spinner, toast } from '../components/ui';
 
 export interface EditorPrefs {
@@ -261,7 +261,7 @@ function decodeAnchor(ydoc: Y.Doc, anchor: string): { from: number; to: number }
 export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const yref = useRef<{ ydoc: Y.Doc; ytext: Y.Text; provider: WebsocketProvider; undo?: Y.UndoManager } | null>(null);
+  const yref = useRef<{ ydoc: Y.Doc; ytext: Y.Text; provider: DocLink; undo?: Y.UndoManager } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const compartments = useRef({ font: new Compartment(), vim: new Compartment(), ro: new Compartment(), wrap: new Compartment(), visual: new Compartment() });
@@ -386,7 +386,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   useEffect(() => {
     let disposed = false;
     let view: EditorView | null = null;
-    let provider: WebsocketProvider | null = null;
+    let provider: DocLink | null = null;
     let ydoc: Y.Doc | null = null;
     setLoading(true);
 
@@ -401,8 +401,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (disposed) return;
       ydoc = new Y.Doc();
       const ytext = ydoc.getText('content');
-      const wsBase = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/doc`;
-      provider = new WebsocketProvider(wsBase, `${props.projectId}/${docId}`, ydoc, { disableBc: true, maxBackoffTime: 5000 });
+      provider = live.doc(props.projectId, docId, ydoc);
       provider.awareness.setLocalStateField('user', { name: props.user.name, color: props.user.color, colorLight: props.user.color + '33' });
       yref.current = { ydoc, ytext, provider };
       provider.on('status', ({ status }: { status: string }) => {

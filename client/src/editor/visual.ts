@@ -3,6 +3,7 @@ import 'katex/dist/katex.min.css';
 import { EditorSelection, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import type { Symbols } from '../api';
+import { live } from '../live';
 
 /**
  * The visual editor. The document stays LaTeX and everyone still edits the same text; this only
@@ -345,7 +346,7 @@ function parse(src: string, ctx: VisualContext): { setup: { from: number; to: nu
         inline(i, end, `g${arg}${file}`, () => {
           if (file && /\.(png|jpe?g|gif|webp)$/i.test(file)) {
             const img = el('img', 'v-img') as HTMLImageElement;
-            img.src = `/api/projects/${ctx.projectId}/raw?path=${encodeURIComponent(file)}`;
+            void Promise.resolve(live.file(`/api/projects/${ctx.projectId}/raw?path=${encodeURIComponent(file)}`)).then((src) => (img.src = src));
             img.alt = arg;
             return img;
           }
