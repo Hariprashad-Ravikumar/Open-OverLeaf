@@ -65,7 +65,7 @@ export function useWriting(page: Page) {
       open({ file, line }) {
         const v = view();
         if (v && now.current.file) trail.current = [...trail.current.slice(-49), { file: now.current.file, pos: v.state.selection.main.head }];
-        now.current.inText((ed) => line && ed.gotoLine(line), file);
+        now.current.inText((ed) => (line ? ed.gotoLine(line) : ed.focus()), file);
       },
       back() {
         const last = trail.current.pop();

@@ -232,6 +232,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     if (phone) setSmallColumn(false);
     setSubmitPart(undefined);
     go(m);
+    // Whoever pressed Write goes on in the text, unless something there took the focus.
+    if (m === 'write' && !writes) inText((ed) => document.activeElement?.closest('.modes, .phone-bar') && ed.focus());
   };
 
   /** Does something in the text. A file that was closed, or hidden behind the page, needs a moment to open. */
@@ -240,15 +242,19 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     if (phone) setSmallColumn(false);
     if (!path) return;
     setFile(path);
+    const from = document.activeElement;
     let tries = 60;
     const look = () => {
       const ed = editor.current;
-      if (ed?.opened() === path) act(ed);
-      else if (tries--) setTimeout(look, 50);
+      if (ed?.opened() !== path) return void (tries-- && setTimeout(look, 50));
+      const now = document.activeElement as HTMLElement | null;
+      act(ed);
+      // Someone who began to write somewhere else while the file opened stays there, or their words would land in the text.
+      if (now !== from && now?.closest('input, textarea, select, .modal, .palette, .menu')) now.focus({ preventScroll: true });
     };
     look();
   };
-  const goTo = (path: string, line?: number) => inText((ed) => line && ed.gotoLine(line), path);
+  const goTo = (path: string, line?: number) => inText((ed) => (line ? ed.gotoLine(line) : ed.focus()), path);
   const openHit = (h: SearchHit) => inText((ed) => ed.selectSpan(h.line, h.column, h.length), h.file);
   const showPage = () => {
     setPageHidden(false);
@@ -363,6 +369,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   };
   const goToNote = (n: Note) => {
     setActive(n.id);
+    if (phone) setPanel(null);
     if (!writes || !n.file) {
       if (n.file && !n.boxes?.length && n.line) void forward(n.file, n.line, 0, true);
       return;

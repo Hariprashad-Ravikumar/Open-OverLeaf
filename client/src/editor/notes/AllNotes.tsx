@@ -91,7 +91,6 @@ export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, r
             active={n.id === active}
             quoted
             place={n.file ? `${n.file}${n.line ? `, line ${n.line}` : ''}` : 'The whole paper'}
-            onOpen={() => onShow(n)}
             onShow={() => onShow(n)}
           />
         ))}

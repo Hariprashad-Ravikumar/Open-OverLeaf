@@ -615,7 +615,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (last && Math.max(last.anchor, last.head) <= ytext.length)
         view.dispatch({ selection: { anchor: last.anchor, head: last.head }, effects: EditorView.scrollIntoView(last.top, { y: 'start', yMargin: 0 }) });
       else propsRef.current.onCursor(1, 0);
-      view.focus();
+      // Nothing else has the focus. Whoever asked for the text gives it the focus themselves.
+      if (!document.activeElement || document.activeElement === document.body) view.focus();
     })();
 
     return () => {

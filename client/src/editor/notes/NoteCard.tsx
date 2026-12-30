@@ -62,8 +62,9 @@ interface Props {
   place?: string;
   /** Shows the words the remark is about, for places where they are not beside it. */
   quoted?: boolean;
+  /** Makes it the open one, where it stands. */
   onOpen?: () => void;
-  /** Goes to the words. */
+  /** Goes to the words, for lists. Only the place and a click on the card do that: an answer is written where the card is. */
   onShow?: () => void;
   /** Escape, or the button that closes it. */
   onClose?: () => void;
@@ -86,13 +87,17 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
   useEffect(() => {
     if (!active) setAnswering(false);
   }, [active]);
+  /** The field goes, and the focus goes back to the card and not to the top of the page. */
+  const stopAnswering = () => {
+    setAnswering(false);
+    card.current?.focus({ preventScroll: true });
+  };
 
   const send = async () => {
     const body = messageOf(text, members);
     if (!body || !(await tools.reply(note, body))) return;
     setText(NO_DRAFT);
-    setAnswering(false);
-    card.current?.focus({ preventScroll: true });
+    stopAnswering();
   };
   const drop = async (id: string) => {
     if (id !== note.id || !note.replies?.length || (await askFirst({ title: 'Delete the whole thread?', action: 'Delete', danger: true }))) tools.remove(id);
@@ -124,13 +129,13 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
       aria-label={noteLabel(note)}
       data-note={note.id}
       tabIndex={-1}
-      onClick={(e) => !active && !(e.target as HTMLElement).closest('button') && onOpen?.()}
+      onClick={(e) => !active && !(e.target as HTMLElement).closest('button, a, .note-answer') && (onShow ?? onOpen)?.()}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented || !onClose) return;
+        if (e.key !== 'Escape' || e.defaultPrevented || !(answering || onClose)) return;
         e.preventDefault();
         e.stopPropagation();
-        if (answering) setAnswering(false);
-        else onClose();
+        if (answering) stopAnswering();
+        else onClose!();
       }}
     >
       {place && (
@@ -192,7 +197,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             <button className="small" disabled={!text.text.trim()} onClick={() => void send()}>
               Send
             </button>
-            <button className="small ghost" onClick={() => setAnswering(false)}>
+            <button className="small ghost" onClick={stopAnswering}>
               Cancel
             </button>
           </>
