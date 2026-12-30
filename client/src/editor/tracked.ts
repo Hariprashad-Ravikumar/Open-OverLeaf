@@ -19,7 +19,7 @@ export const REVIEW_ORIGIN = 'review';
 
 const redraw = StateEffect.define<null>();
 
-class StruckText extends WidgetType {
+export class StruckText extends WidgetType {
   constructor(
     readonly text: string,
     readonly title: string,

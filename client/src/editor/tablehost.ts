@@ -4,6 +4,7 @@ import { macrosOf, mask, type TextChange } from '../../../shared/latex';
 import type { Symbols } from '../api';
 import { readTable } from './table';
 import type { GridHost } from './tablegrid';
+import { StruckText } from './tracked';
 
 /** What a grid needs from the editor around it, in the text or in a window. */
 export interface TableTools {
@@ -33,15 +34,14 @@ export function loadPackage(src: string, pkg: string, project: string[] = []): T
 export const allMacros = (src: string, symbols: Symbols | null) => ({ ...symbols?.macros, ...macrosOf(src) });
 
 /** Suggestions and comments on a stretch of text, read from what the editor has marked. */
-function marksIn(view: EditorView, from: number, to: number): { who?: string; comment?: boolean } {
-  const out: { who?: string; comment?: boolean } = {};
+function marksIn(view: EditorView, from: number, to: number): { suggested?: boolean; comment?: boolean } {
+  const out: { suggested?: boolean; comment?: boolean } = {};
   for (const source of view.state.facet(EditorView.decorations)) {
     const set = typeof source === 'function' ? source(view) : source;
     set.between(from, to, (_a, _b, deco) => {
-      const { class: cls, attributes, widget } = deco.spec as { class?: string; attributes?: { style?: string }; widget?: { who?: string } };
-      if (cls === 'cm-suggested') out.who = /--who:([^;]+)/.exec(attributes?.style ?? '')?.[1];
-      else if (cls === 'cm-comment-mark') out.comment = true;
-      else if (widget?.who) out.who = widget.who;
+      const { class: cls, widget } = deco.spec as { class?: string; widget?: unknown };
+      if (cls === 'cm-suggested' || widget instanceof StruckText) out.suggested = true;
+      else if (cls?.startsWith('cm-comment-mark')) out.comment = true;
     });
   }
   return out;

@@ -64,8 +64,8 @@
   background: var(--accent-soft);
 }
 .tg-suggested {
-  color: color-mix(in srgb, var(--who) 78%, var(--ink));
-  background: color-mix(in srgb, var(--who) 11%, transparent);
+  color: var(--green);
+  background: var(--green-soft);
 }
 .tg-commented {
   background: var(--comment-bg);

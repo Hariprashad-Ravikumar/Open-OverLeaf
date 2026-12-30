@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { navigate, useLocation } from '../router';
+import { navigate, place as placeNow, useLocation } from '../router';
 
 /** Where in a project a link leads: a file, a comment thread in it, or something to open beside it. */
 export interface Place {
@@ -33,7 +33,7 @@ export function usePlace(ready: boolean, go: (p: Place) => void) {
   useEffect(() => {
     const place = ready ? readPlace(loc) : null;
     if (!place) return;
-    navigate(withoutPlace(loc), true);
+    navigate(withoutPlace(placeNow()), true);
     goRef.current(place);
   }, [ready, loc]);
 }
