@@ -829,7 +829,7 @@ export class Backend {
       .replace(/\.(tex|ltx)$/i, '');
     const bblData = built.aux.get(`${base}.bbl`);
     const bbl = bblData ? new TextDecoder().decode(bblData) : null;
-    const { result } = this.toBuild(p, built, Date.now());
+    const { result } = this.toBuild(p, built, Date.now(), null);
     const toc = built.aux.get(`${base}.toc`);
     const report = fullReport({
       mainFile: p.meta.main,
