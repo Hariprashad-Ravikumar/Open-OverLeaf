@@ -405,6 +405,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     },
   }));
 
+  // Fonts that come late and the change to the visual editor and back move lines without the editor noticing,
+  // and the line numbers would then stand beside the wrong ones. A new theme makes it measure everything again.
+  const remeasure = useRef(() => {});
+  remeasure.current = () =>
+    viewRef.current?.dispatch({
+      effects: compartments.current.font.reconfigure(EditorView.theme({ '&': { fontSize: `${propsRef.current.prefs.fontSize}px` } })),
+    });
+
   // Open the shared document and the editor.
   useEffect(() => {
     let disposed = false;
@@ -552,13 +560,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       ];
       view = new EditorView({ state: EditorState.create({ doc: ytext.toString(), extensions }), parent: host.current! });
       viewRef.current = view;
-      // The first measurement can come before the fonts, and the line numbers would then drift away from their lines.
-      const measured = view;
-      const measure = () =>
-        viewRef.current === measured &&
-        measured.dispatch({ effects: c.font.reconfigure(EditorView.theme({ '&': { fontSize: `${propsRef.current.prefs.fontSize}px` } })) });
-      setTimeout(measure, 150);
-      void document.fonts?.ready.then(() => setTimeout(measure, 0));
+      setTimeout(() => remeasure.current(), 150);
+      void document.fonts?.ready.then(() => setTimeout(() => remeasure.current(), 0));
       // Lets the automated UI tests drive the editor; unused in normal use.
       if ((window as unknown as { __oolTest?: boolean }).__oolTest) (window as unknown as { __oolView?: EditorView }).__oolView = view;
       setLoading(false);
@@ -611,7 +614,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     const view = viewRef.current;
     if (!view) return;
     const c = compartments.current.visual;
-    if (!props.visual) return void view.dispatch({ effects: c.reconfigure([]) });
+    if (!props.visual) {
+      view.dispatch({ effects: c.reconfigure([]) });
+      const t = setTimeout(() => remeasure.current(), 60);
+      return () => clearTimeout(t);
+    }
     let off = false;
     void import('./visual').then(({ visualMode }) => {
       if (off || viewRef.current !== view) return;
@@ -624,6 +631,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         // The cursor starts in the first line of text, below the folded setup.
         ...(start >= 0 && s.selection.main.head < start + 16 ? { selection: { anchor: firstText(s.doc.toString(), start + 16) } } : {}),
       });
+      setTimeout(() => remeasure.current(), 60);
     });
     return () => {
       off = true;

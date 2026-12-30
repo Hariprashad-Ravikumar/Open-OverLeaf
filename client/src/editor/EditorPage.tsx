@@ -897,7 +897,10 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           visual={visual}
           palette={symbolBar}
           ai={project.ai}
-          onVisual={setVisual}
+          onVisual={(on) => {
+            setVisual(on);
+            editor.current?.focus();
+          }}
           onWrap={(a, b) => editor.current?.wrap(a, b)}
           onPalette={() => setSymbolBar(!symbolBar)}
           onReferences={() => setDialog('refs')}

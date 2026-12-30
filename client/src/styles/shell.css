@@ -369,6 +369,7 @@
   /* The bar can scroll sideways. How edits are made stays in sight. */
   position: sticky;
   right: 0;
+  box-shadow: 8px 0 0 var(--surface);
 }
 .mode-select:hover:not(:disabled) {
   background-color: var(--surface-2);
