@@ -8,6 +8,7 @@ import { Backend, FileAnswer, type Compiler, type Others, type TemplateSource } 
 import { memoryStore, type Store } from '../client/src/local/store';
 import type { Built } from '../client/src/local/tex/latexmk';
 import { usesOf } from '../shared/names';
+import { listChanges } from '../shared/tracking';
 import { unifiedDiff } from '../shared/textdiff';
 import { MoveRun } from '../client/src/move/run';
 import { splitLetter } from '../shared/reply';
@@ -638,4 +639,80 @@ test('the example has a suggestion and two remarks in it here too, and they are 
   await look(s);
   await s.b.flush();
   await look(await start(s.store));
+});
+
+test('files from Windows and from before UTF-8 keep every letter, and change only once someone edits them', async () => {
+  const s = await start();
+  const main = '\\documentclass{article}\r\n\\usepackage[latin1]{inputenc}\r\nSchrödinger\r\n\\input{two}\r\n';
+  const latin1 = (t: string) => new Uint8Array(Buffer.from(t, 'latin1'));
+  const { id } = await s.call('POST', '/api/projects/import-zip?name=old', zipSync({ 'main.tex': latin1(main), 'two.tex': latin1('Poincaré\r\n') }));
+  const p = `/api/projects/${id}`;
+  const heard: any[] = [];
+  s.b.listen(id, (e) => heard.push(e));
+  const raw = async (f: string) => (await s.call<FileAnswer>('GET', `${p}/raw?path=${f}`)).data;
+  const doc = await s.b.doc(id, 'main.tex');
+  const content = doc.getText('content');
+  assert.equal(content.toString(), main.replaceAll('\r', ''));
+  assert.deepEqual(await raw('main.tex'), latin1(main), 'opening changes nothing');
+  doc.transact(() => content.insert(content.toString().indexOf('Schr'), 'Dear '), 'editor');
+  const now = main.replaceAll('\r', '').replace('Schr', 'Dear Schr').replace('latin1', 'utf8');
+  assert.equal(content.toString(), now);
+  assert.equal(await raw('main.tex'), now);
+  assert.equal(await raw('two.tex'), 'Poincaré\n');
+  assert.match(heard.find((e) => e.type === 'notice')?.text, /saved as UTF-8 now.*main\.tex.*History/);
+  await s.call('POST', `${p}/compile`, {});
+  assert.equal(strFromU8(s.tex.jobs.at(-1)!.files.get('two.tex')!), 'Poincaré\n');
+  const history = await s.call('GET', `${p}/history`);
+  const first = history.at(-1).sha;
+  assert.match(await s.call('GET', `${p}/history/diff?from=${first}&path=main.tex`), /^-Schrödinger$[^]*^\+Dear Schrödinger$/m);
+  assert.equal(await s.call('GET', `${p}/history/diff?from=${first}&path=two.tex`), '');
+  // One file from back then fits the others as they are now. All of them are as they were.
+  await s.call('POST', `${p}/history/restore`, { sha: first, path: 'two.tex' });
+  assert.equal(await raw('two.tex'), 'Poincaré\n');
+  await s.call('POST', `${p}/history/restore`, { sha: first });
+  assert.deepEqual([await raw('main.tex'), await raw('two.tex')], [latin1(main), latin1('Poincaré\r\n')]);
+  await s.b.flush();
+  const again = await start(s.store);
+  assert.equal((await again.b.doc(id, 'main.tex')).getText('content').toString(), main.replaceAll('\r', ''));
+});
+
+test('going back to a version takes away the suggestions of the files that change, and of files that go', async () => {
+  const s = await start();
+  const p = await make(s);
+  const id = p.split('/').pop()!;
+  const first = (await s.call('GET', `${p}/history`))[0].sha;
+  await s.call('POST', `${p}/files`, { path: 'new.tex', content: 'Some words' });
+  await s.call('POST', `${p}/replace`, { query: 'two |words', replacement: '', regex: true, suggest: true });
+  assert.deepEqual(await s.call('GET', `${p}/changes`), [
+    { path: 'ch/one.tex', count: 1 },
+    { path: 'new.tex', count: 1 },
+  ]);
+  await s.b.flush();
+  // Nobody has the files open.
+  const again = await start(s.store);
+  await again.call('POST', `${p}/history/restore`, { sha: first });
+  assert.equal(await text(again, p, 'ch/one.tex'), 'One two three\n');
+  assert.deepEqual(await again.call('GET', `${p}/changes`), []);
+  await again.call('POST', `${p}/files`, { path: 'new.tex', content: 'Some words' });
+  assert.deepEqual(listChanges(await again.b.doc(id, 'new.tex')), []);
+  // A file that stays the same keeps what waits in it.
+  await again.call('POST', `${p}/replace`, { query: 'words', replacement: 'things', suggest: true });
+  const [now] = await again.call('GET', `${p}/history`);
+  await again.call('POST', `${p}/files`, { path: 'more.tex', content: 'x' });
+  await again.call('POST', `${p}/history/restore`, { sha: now.sha });
+  assert.deepEqual(await again.call('GET', `${p}/changes`), [{ path: 'new.tex', count: 1 }]);
+});
+
+test('a copy keeps suggestions as suggestions', async () => {
+  const s = await start();
+  const p = await make(s);
+  await s.call('POST', `${p}/replace`, { query: 'two', replacement: '2', suggest: true });
+  const copy = `/api/projects/${(await s.call('POST', `${p}/copy`, {})).id}`;
+  assert.deepEqual(await s.call('GET', `${copy}/changes`), [{ path: 'ch/one.tex', count: 1 }]);
+  await s.b.flush();
+  const again = await start(s.store);
+  const second = `/api/projects/${(await again.call('POST', `${copy}/copy`, {})).id}`;
+  const [c] = listChanges(await again.b.doc(second.split('/').pop()!, 'ch/one.tex'));
+  assert.deepEqual([c.kind, c.deleted, c.inserted], ['replace', 'two', '2']);
+  assert.equal((await again.call('GET', '/api/projects')).find((x: any) => second.endsWith(x.id)).suggestions, 1);
 });

@@ -10,7 +10,7 @@ import { latexDate } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
-import { inUtf8, texReads, textOf } from '../../shared/encoding.js';
+import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { zipGuard } from '../../shared/zip.js';
 import { readGoal } from '../../shared/words.js';
@@ -550,6 +550,7 @@ export class Workspace {
   createFile(projectId: string, user: UserRow, rel: string, content = '') {
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs)) throw new HttpError(409, 'A file or folder with that name already exists');
+    this.docs.clean(projectId, cleanRelPath(rel));
     writeFileAtomic(abs, content);
     this.changed(projectId, user.id);
   }
@@ -589,6 +590,7 @@ export class Workspace {
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) throw new HttpError(409, 'A folder with that name exists');
     this.docs.flushProject(projectId);
+    this.docs.clean(projectId, cleanRelPath(rel));
     writeFileAtomic(abs, data);
     if (isTextPath(rel)) this.docs.reloadProject(projectId, [rel]);
     this.changed(projectId, user.id);
@@ -1037,6 +1039,13 @@ export class Workspace {
     );
   }
 
+  private putBack(projectId: string, rel: string, data: Buffer | string) {
+    const abs = resolveInside(this.dir(projectId), rel);
+    if (fs.existsSync(abs) && fs.readFileSync(abs).equals(Buffer.from(data as string))) return;
+    if (isTextPath(rel)) this.docs.dropSuggestions(projectId, rel);
+    writeFileAtomic(abs, data);
+  }
+
   /** A file from before the project was saved as UTF-8 has to fit the others as they are now. */
   private async likeTheOthers(projectId: string, sha: string, rel: string, data: Buffer): Promise<string | undefined> {
     if (!texReads(rel) || this.docs.isOld(projectId)) return undefined;
@@ -1054,13 +1063,13 @@ export class Workspace {
         const clean = cleanRelPath(rel);
         const data = await G.showFile(dir, sha, clean);
         if (!data) throw new HttpError(404, 'That file does not exist in this version');
-        writeFileAtomic(resolveInside(dir, clean), (await this.likeTheOthers(projectId, sha, clean, data)) ?? data);
+        this.putBack(projectId, clean, (await this.likeTheOthers(projectId, sha, clean, data)) ?? data);
       } else {
         const files = new Set(await G.listTree(dir, sha));
         for (const e of walk(dir)) if (e.type === 'file' && !files.has(e.path)) rmrf(path.join(dir, e.path));
         for (const f of files) {
           const data = await G.showFile(dir, sha, f);
-          if (data) writeFileAtomic(resolveInside(dir, f), data);
+          if (data) this.putBack(projectId, f, data);
         }
         removeEmptyDirs(dir);
       }
@@ -1081,11 +1090,9 @@ export class Workspace {
       .get(projectId)
       .run(async () => {
         if (!fs.existsSync(this.dir(projectId))) return;
-        await G.snapshot(this.dir(projectId), 'Before the files were saved as UTF-8', this.authorFor(this.user(this.project(projectId).owner_id)!));
+        await G.snapshot(this.dir(projectId), BEFORE_UTF8, this.authorFor(this.user(this.project(projectId).owner_id)!));
         const said = this.docs.inUtf8(projectId);
-        const now = said.length ? ` ${said.join(', ')} ${said.length === 1 ? 'says' : 'say'} so too.` : '';
-        const text = `The files of this project were in an old text encoding. They are saved as UTF-8 now.${now} The version from before is in History.`;
-        this.events.emit(projectId, { type: 'notice', text });
+        this.events.emit(projectId, { type: 'notice', text: utf8Notice(said) });
         this.events.emit(projectId, { type: 'history' });
       })
       .catch((e) => {

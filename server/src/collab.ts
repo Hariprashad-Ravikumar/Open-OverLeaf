@@ -14,7 +14,18 @@ import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLine
 import { COPY_NOTE } from '../../shared/linked.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
 import { isGuestName } from '../../shared/people.js';
-import { applyPlain, applyTracked, evenLines, hasInsertions, listChanges, namesOf, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
+import {
+  applyPlain,
+  applyTracked,
+  evenLines,
+  hasInsertions,
+  listChanges,
+  namesOf,
+  settle,
+  viewWithout,
+  type Edit,
+  type TrackedUser,
+} from '../../shared/tracking.js';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -131,6 +142,12 @@ class SharedDoc {
     if (this.lookTimer) clearTimeout(this.lookTimer);
     this.lookTimer = null;
     this.suggestions = new Set(listChanges(this.ydoc).flatMap((c) => c.ids));
+  }
+
+  /** Lets go of the suggestions and leaves the text as it reads. It is about to be replaced by one they were not made in. */
+  dropSuggestions() {
+    this.ydoc.transact(() => settle(this.ydoc, null, true), 'disk');
+    this.lookAtSuggestions();
   }
 
   private lookAtSuggestions() {
@@ -495,9 +512,26 @@ export class DocManager {
     }
   }
 
+  /** Before other text is put in the place of a file: what was suggested in it goes, whether or not it is open. */
+  dropSuggestions(projectId: string, relPath: string) {
+    if (this.readIndex(projectId)[relPath] && this.onDisk(projectId, relPath)) this.open(projectId, relPath).dropSuggestions();
+  }
+
+  private onDisk = (projectId: string, relPath: string) => fs.existsSync(path.join(this.hooks.projectDir(projectId), relPath));
+
+  /** Forgets what is left over from files that are gone, so that a new one of the same name starts afresh. */
+  clean(projectId: string, relPath?: string) {
+    if (this.hooks.writesPaused(projectId)) return;
+    for (const [p, docId] of Object.entries(this.readIndex(projectId))) {
+      if (relPath !== undefined && p !== relPath) continue;
+      if (!this.docs.has(this.key(projectId, docId)) && !this.onDisk(projectId, p)) this.forget(projectId, p);
+    }
+  }
+
   /** How many suggestions wait in each file, including files nobody has open. */
   pendingChanges(projectId: string): { path: string; count: number }[] {
     const out: { path: string; count: number }[] = [];
+    this.clean(projectId);
     for (const [relPath, docId] of Object.entries(this.readIndex(projectId))) {
       const open = this.docs.get(this.key(projectId, docId));
       let count = 0;
@@ -555,6 +589,7 @@ export class DocManager {
       if (file) d.reloadFromDisk(file);
       else this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'This file was deleted');
     }
+    if (!onlyPaths) this.clean(projectId);
   }
 
   /** Moves docs when files or folders are renamed. */
@@ -583,8 +618,9 @@ export class DocManager {
   forget(projectId: string, relPath: string, code = CLOSE_DOC_GONE, reason = 'This file was deleted') {
     const idx = this.readIndex(projectId);
     const prefix = relPath + '/';
-    for (const [p, docId] of Object.entries(idx)) {
-      if (p !== relPath && !p.startsWith(prefix)) continue;
+    const gone = Object.entries(idx).filter(([p]) => p === relPath || p.startsWith(prefix));
+    if (!gone.length) return;
+    for (const [p, docId] of gone) {
       delete idx[p];
       const d = this.docs.get(this.key(projectId, docId));
       if (d) {

@@ -1,6 +1,19 @@
 import { gunzipSync, strToU8, unzipSync, zipSync } from 'fflate';
 import * as Y from 'yjs';
 import { parseBib, tidy } from '../../../shared/bibtex';
+import {
+  BEFORE_UTF8,
+  decodeText,
+  inUtf8,
+  isOldName,
+  namedEncoding,
+  projectEncoding,
+  sameLines,
+  sayUtf8,
+  texReads,
+  textOf,
+  utf8Notice,
+} from '../../../shared/encoding';
 import { HttpError } from '../../../shared/errors';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
@@ -21,7 +34,7 @@ import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../../s
 import { fullReport, packFiles } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
-import { applyPlain, applyTracked, hasInsertions, listChanges, wordEdits } from '../../../shared/tracking';
+import { applyPlain, applyTracked, evenLines, hasInsertions, listChanges, settle, wordEdits } from '../../../shared/tracking';
 import { zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
@@ -134,6 +147,8 @@ interface Open {
   part: Build | null;
   sync: { of: Uint8Array; data: Sync } | null;
   paper: Paper | null;
+  /** The files have been asked, and none names an encoding from before UTF-8. */
+  utf8: boolean;
   /** Whether something changed since the last saved version. */
   edited: number;
   snapshotAt: number;
@@ -175,13 +190,11 @@ function textsOf(files: Files): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [f, data] of files) {
     if (!/\.(tex|ltx)$/i.test(f)) continue;
-    const text = asText(data);
-    out[f] = typeof text === 'string' ? text : legacy(text);
+    out[f] = textOf(data);
   }
   return out;
 }
-/** Old LaTeX files are nearly always in this encoding. */
-const legacy = (data: Uint8Array) => new TextDecoder('windows-1252').decode(data);
+const shown = (d: string | Uint8Array) => (typeof d === 'string' ? sameLines(d) : textOf(d));
 
 const TYPES: Record<string, string> = {
   png: 'image/png',
@@ -397,6 +410,7 @@ export class Backend {
       part: null,
       sync: null,
       paper: null,
+      utf8: false,
       edited: 0,
       snapshotAt: Date.now(),
     };
@@ -415,7 +429,14 @@ export class Backend {
     for (const d of p.docs.values()) d.destroy();
   }
 
-  private async create(name: string, main: string, files: [string, string | Uint8Array][], message: string, compiler = 'pdflatex'): Promise<Meta> {
+  private async create(
+    name: string,
+    main: string,
+    files: [string, string | Uint8Array][],
+    message: string,
+    compiler = 'pdflatex',
+    docs: Record<string, Uint8Array> = {},
+  ): Promise<Meta> {
     const now = Date.now();
     const meta: Meta = {
       id: newId(),
@@ -431,6 +452,7 @@ export class Backend {
     };
     const changes: Record<string, unknown> = { [`project/${meta.id}`]: meta };
     for (const [p, data] of files) changes[`file/${meta.id}/${p}`] = { data, mtime: now } satisfies Entry;
+    for (const [p, state] of Object.entries(docs)) changes[`doc/${meta.id}/${p}`] = state;
     await this.saveOrRefuse(changes);
     this.metas.set(meta.id, meta);
     await this.snapshot(await this.project(meta.id), message);
@@ -466,7 +488,7 @@ export class Backend {
       }
     }
     if (!list.length) throw new HttpError(400, 'The zip archive is empty');
-    const text = new Map(list.map(([p, d]) => [p, typeof d === 'string' ? d : legacy(d)]));
+    const text = new Map(list.map(([p, d]) => [p, shown(d)]));
     const { main, compiler } = detectSettings([...text.keys()], (p) => text.get(p) ?? '');
     return this.create(name, main, list, `Import ${name}`, compiler);
   }
@@ -564,8 +586,37 @@ export class Backend {
     const d = p.docs.get(rel);
     if (d) return d.getText('content').toString();
     const f = p.files.get(rel);
-    return f ? (typeof f.data === 'string' ? f.data : legacy(f.data)) : null;
+    return f ? this.decoded(p, f.data) : null;
   };
+  private decoded = (p: Open, data: string | Uint8Array) =>
+    typeof data === 'string' ? sameLines(data) : decodeText(data, () => namedEncoding(textOf(data)) ?? this.encoding(p.meta.main, p.files)).text;
+
+  private encoding = (main: string, files: Map<string, Entry>) =>
+    projectEncoding(main, [...files.keys()], (f) => (files.has(f) ? shown(files.get(f)!.data) : null));
+
+  /**
+   * The first edit in a project from before UTF-8. The files as they were go into the history, and then all of them are
+   * saved as UTF-8 and say so, because LaTeX reads them all in the same way.
+   */
+  private toUtf8(p: Open) {
+    const id = p.meta.id;
+    p.utf8 = true;
+    void this.snapshot(p, BEFORE_UTF8, new Map(p.files)).catch(() => {});
+    const files = [...p.files].map(([f, e]): [string, string | Uint8Array] => [f, e.data]);
+    const said: string[] = [];
+    const changes: Record<string, unknown> = {};
+    for (const [f, text] of inUtf8(p.meta.main, files)) {
+      if (sayUtf8(shown(p.files.get(f)!.data)).length) said.push(f);
+      const doc = p.docs.get(f);
+      if (doc) doc.transact(() => applyPlain(doc, sayUtf8(doc.getText('content').toString()), hasInsertions(doc)), 'local');
+      const entry: Entry = { data: doc ? doc.getText('content').toString() : text, mtime: Date.now() };
+      p.files.set(f, entry);
+      changes[`file/${id}/${f}`] = entry;
+      if (doc) changes[`doc/${id}/${f}`] = Y.encodeStateAsUpdate(doc);
+    }
+    void this.save(changes, true);
+    this.emit(id, { type: 'notice', text: utf8Notice(said) });
+  }
 
   private tree(p: Open): TreeEntry[] {
     const out = new Map<string, TreeEntry>();
@@ -587,13 +638,14 @@ export class Backend {
     for (let at = rel.lastIndexOf('/'); at > 0; at = rel.lastIndexOf('/', at - 1))
       if (p.files.has(rel.slice(0, at))) throw new HttpError(409, `${rel.slice(0, at)} is a file, so nothing can go inside it`);
     const entry: Entry = { data, mtime: Date.now() };
+    p.utf8 = false;
     if (typeof data !== 'string') await this.saveOrRefuse({ [`file/${p.meta.id}/${rel}`]: entry });
     p.files.set(rel, entry);
     const changes: Record<string, unknown> = typeof data === 'string' ? { [`file/${p.meta.id}/${rel}`]: entry } : {};
     const doc = p.docs.get(rel);
     if (doc) {
       const text = doc.getText('content');
-      doc.transact(() => applyTextDiff(text, text.toString(), typeof data === 'string' ? data : legacy(data)), 'local');
+      doc.transact(() => applyTextDiff(text, text.toString(), this.decoded(p, data)), 'local');
       changes[`doc/${p.meta.id}/${rel}`] = Y.encodeStateAsUpdate(doc);
     }
     this.touch(p);
@@ -601,8 +653,9 @@ export class Backend {
   }
 
   /** Changes a few places in a file, as suggestions when those are on. */
-  private async change(p: Open, rel: string, edits: TextEdit[], suggest: boolean) {
+  private async change(p: Open, rel: string, wanted: TextEdit[], suggest: boolean) {
     const doc = await this.doc(p.meta.id, rel);
+    const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
     doc.transact(() => (suggest ? applyTracked(doc, edits, { id: ME, name: this.person.name }) : applyPlain(doc, edits, hasInsertions(doc))), 'replace');
   }
 
@@ -709,6 +762,16 @@ export class Backend {
     this.emit(id, { type: 'renamed', from, to });
   }
 
+  /** The shared documents of a project as they are now, by file. */
+  private async states(p: Open): Promise<Record<string, Uint8Array>> {
+    const id = p.meta.id;
+    await this.flush();
+    const cut = `doc/${id}/`.length;
+    const out = Object.fromEntries((await this.store.list<Uint8Array>(`doc/${id}/`)).map(([k, state]) => [k.slice(cut), state]));
+    for (const [f, doc] of p.docs) out[f] = Y.encodeStateAsUpdate(doc);
+    return Object.fromEntries(Object.entries(out).filter(([f]) => p.files.has(f)));
+  }
+
   /** The shared document of a text file, with its suggestions and the places comments point to. */
   async doc(id: string, rel: string): Promise<Y.Doc> {
     const p = await this.project(id);
@@ -722,6 +785,8 @@ export class Backend {
     const doc = new Y.Doc();
     const ytext = doc.getText('content');
     if (state) Y.applyUpdate(doc, state);
+    // Until 0.3 the ends of Windows lines were kept as two letters.
+    evenLines(doc, 'local');
     if (ytext.toString() !== text) doc.transact(() => applyTextDiff(ytext, ytext.toString(), text));
     p.docs.set(rel, doc);
     doc.on('update', (_u: Uint8Array, origin: unknown) => {
@@ -730,6 +795,12 @@ export class Backend {
       // The file may have been renamed since it was opened.
       const at = [...p.docs].find(([, d]) => d === doc)?.[0];
       if (!at) return;
+      const now = ytext.toString();
+      if (texReads(at)) {
+        const foreign = /[^\0-\x7f]/.test(now);
+        if (typeof p.files.get(at)?.data !== 'string' || (foreign && !p.utf8 && isOldName(this.encoding(p.meta.main, p.files)))) this.toUtf8(p);
+        else if (foreign) p.utf8 = true;
+      }
       const entry: Entry = { data: ytext.toString(), mtime: Date.now() };
       p.files.set(at, entry);
       this.touch(p);
@@ -740,14 +811,14 @@ export class Backend {
   }
 
   // ---------------------------------------------------------------- history
-  private async snapshot(p: Open, message: string): Promise<void> {
+  private async snapshot(p: Open, message: string, then?: Open['files']): Promise<void> {
     p.snapshotAt = Date.now();
     const id = p.meta.id;
     const last = (await this.versions(id)).at(-1);
     const files: Record<string, string> = {};
     const blobs: Record<string, unknown> = {};
     const have = new Set(await this.store.keys(`blob/${id}/`));
-    for (const [rel, f] of p.files) {
+    for (const [rel, f] of then ?? p.files) {
       const key = `blob/${id}/${(files[rel] = blobName(f.data))}`;
       if (!have.has(key)) blobs[key] = f.data;
     }
@@ -759,7 +830,7 @@ export class Backend {
         .filter((f) => !files[f])
         .map((path) => ({ status: 'D', path })),
     ];
-    p.edited = 0;
+    if (!then) p.edited = 0;
     if (!changed.length) return;
     const time = Math.max(Date.now(), (last?.time ?? 0) + 1);
     const v: Version = { sha: `${time.toString(36).padStart(9, '0')}${newId()}`, time, message, parent: last?.sha ?? null, name: null, files, changed };
@@ -793,7 +864,7 @@ export class Backend {
       return this.blob(id, (await this.store.get<Version>(`version/${id}/${sha}`))?.files[rel]);
     };
     const [a, b] = [await at(from), await at(to)];
-    if (isTextPath(rel)) return unifiedDiff(typeof a === 'string' || !a ? (a ?? '') : legacy(a), typeof b === 'string' || !b ? (b ?? '') : legacy(b), around);
+    if (isTextPath(rel)) return unifiedDiff(a ? shown(a) : '', b ? shown(b) : '', around);
     if (a instanceof Uint8Array || b instanceof Uint8Array) return a && b && blobName(a) === blobName(b) ? '' : 'Binary files differ\n';
     return unifiedDiff(a ?? '', b ?? '', around);
   }
@@ -804,9 +875,26 @@ export class Backend {
     const v = await this.store.get<Version>(`version/${id}/${sha}`);
     if (!v) throw new HttpError(400, 'There is no such version');
     if (rel && !v.files[rel]) throw new HttpError(404, 'That file does not exist in this version');
+    // One file from before the project was saved as UTF-8 has to fit the others as they are now.
+    const main = await this.blob(id, v.files[p.meta.main]);
+    const fit = rel && !isOldName(this.encoding(p.meta.main, p.files));
+    const kept = new Set([...(await this.store.keys(`doc/${id}/`)), ...[...p.docs.keys()].map((f) => `doc/${id}/${f}`)]);
     for (const f of rel ? [rel] : Object.keys(v.files)) {
-      const data = await this.blob(id, v.files[f]);
-      if (data !== null) await this.put(p, f, data);
+      const then = await this.blob(id, v.files[f]);
+      if (then === null) continue;
+      const data =
+        (fit &&
+          inUtf8(p.meta.main, [
+            [p.meta.main, main ?? ''],
+            [f, then],
+          ]).get(f)) ||
+        then;
+      const now = p.files.get(f);
+      if (now && blobName(now.data) === blobName(data)) continue;
+      // What was suggested was meant for the text that goes now.
+      const doc = now && kept.has(`doc/${id}/${f}`) ? await this.doc(id, f) : null;
+      doc?.transact(() => settle(doc, null, true), 'local');
+      await this.put(p, f, data);
     }
     if (!rel) for (const f of [...p.files.keys()]) if (!v.files[f]) await this.drop(p, f);
     await this.snapshot(p, rel ? `Restored ${rel} from an older version` : 'Restored an older version');
@@ -1447,8 +1535,10 @@ export class Backend {
           p.meta.main,
           [...p.files].map(([rel, f]) => [rel, f.data]),
           `Copy of ${p.meta.name}`,
+          p.meta.compiler,
+          // Without these the copy would read as if all suggestions were accepted.
+          await this.states(p),
         );
-        await this.setMeta(copy.id, { compiler: p.meta.compiler });
         const picture = this.thumbs.get(id);
         if (picture) await this.inProject('PUT', copy.id, '/thumb', q, {}, picture, str);
         return { id: copy.id };

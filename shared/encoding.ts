@@ -104,6 +104,13 @@ export function projectEncoding(main: string, files: string[], read: (path: stri
   return null;
 }
 
+/** What people read after that. `said` are the files that named another encoding. */
+export const utf8Notice = (said: string[]) =>
+  `The files of this project were in an old text encoding. They are saved as UTF-8 now.${
+    said.length ? ` ${said.join(', ')} ${said.length === 1 ? 'says' : 'say'} so too.` : ''
+  } The version from before is in History.`;
+export const BEFORE_UTF8 = 'Before the files were saved as UTF-8';
+
 /** The files of a project that have to change to have all of it in UTF-8, with their new text. The ones that name the encoding come last. */
 export function inUtf8(main: string, files: Iterable<[string, Uint8Array | string]>): Map<string, string> {
   const all = new Map([...files].filter(([p]) => texReads(p)));
