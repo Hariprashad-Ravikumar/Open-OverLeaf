@@ -39,13 +39,16 @@ export function useMedia(query: string): boolean {
   return on;
 }
 
-export const usePhone = () => useMedia('(max-width: 720px)');
+/** One thing at a time, with the views at the bottom. */
+export const usePhone = () => useMedia('(max-width: 759px)');
+/** Room for the text and the page, but not for the contents beside them. */
+export const useTablet = () => useMedia('(min-width: 760px) and (max-width: 1100px)');
 
 /** Drags a divider with the mouse, a pen or a finger. Arrow keys move it too. */
-export function dragger(onMove: (x: number) => void) {
+export function dragger(onMove: (x: number, y: number) => void) {
   return (e: React.PointerEvent) => {
     e.preventDefault();
-    const move = (ev: PointerEvent) => onMove(ev.clientX);
+    const move = (ev: PointerEvent) => onMove(ev.clientX, ev.clientY);
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);

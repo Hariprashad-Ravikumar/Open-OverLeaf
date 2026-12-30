@@ -50,6 +50,7 @@ const paths: Record<string, string> = {
   pdf: 'M6 3h8l4 4v14H6zM9 13h6M9 17h4',
   log: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
   split: 'M4 5h16v14H4zM12 5v14',
+  column: 'M4 5h16v14H4zM9 5v14',
   wand: 'M5 19l9-9M14 4v3M12.5 5.5h3M19 9v3M17.5 10.5h3M19 3v2M18 4h2',
   sigma: 'M17 6V4H6l6 8-6 8h11v-2',
   book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',

@@ -6,21 +6,22 @@ interface Props {
   tex: boolean;
   visual: boolean;
   palette: boolean;
-  ai: boolean;
+  /** Without a keyboard, undoing needs buttons. */
+  phone: boolean;
   onVisual: (v: boolean) => void;
   onWrap: (before: string, after: string) => void;
   onPalette: () => void;
   onReferences: () => void;
   /** Asks for the size of a new table. */
   onTable: () => void;
-  onAssist: () => void;
+  onComment: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  /** Goes at the right end: how edits are made, and comments. */
+  /** Goes at the right end: how edits are made. */
   children?: ReactNode;
 }
 
-const HEADINGS = [
+export const HEADINGS = [
   ['Section', '\\section{'],
   ['Subsection', '\\subsection{'],
   ['Subsubsection', '\\subsubsection{'],
@@ -30,22 +31,22 @@ const FIGURE = [
   '\n\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{',
   '}\n  \\caption{What the figure shows}\n  \\label{fig:name}\n\\end{figure}\n',
 ];
-
 const LIST = ['\n\\begin{itemize}\n  \\item ', '\n\\end{itemize}\n'];
 const NUMBERED = ['\n\\begin{enumerate}\n  \\item ', '\n\\end{enumerate}\n'];
 /** Icon, name, what goes before the selection and what goes after it. */
 export const INSERTS = [
   ['image', 'Figure', ...FIGURE],
   ['sigma', 'Numbered equation', '\n\\begin{equation}\n  \\label{eq:name}\n  ', '\n\\end{equation}\n'],
+  ['sigma', 'Inline math', '$', '$'],
   ['list', 'Bulleted list', ...LIST],
   ['rows', 'Numbered list', ...NUMBERED],
-  ['sigma', 'Inline math', '$', '$'],
+  ['terminal', 'Code', '\n\\begin{verbatim}\n', '\n\\end{verbatim}\n'],
   ['link', 'Link', '\\href{https://}{', '}'],
   ['more', 'Footnote', '\\footnote{', '}'],
 ];
 
-/** Common LaTeX without remembering the commands, in both editors. */
-export function FormatBar({ tex, visual, palette, ai, onVisual, onWrap, onPalette, onReferences, onTable, onAssist, onUndo, onRedo, children }: Props) {
+/** Common LaTeX without remembering the commands. In the source there is less of it, since the source has commands. */
+export function FormatBar({ tex, visual, palette, phone, onVisual, onWrap, onPalette, onReferences, onTable, onComment, onUndo, onRedo, children }: Props) {
   // The focus stays in the text, so the button acts on the selection.
   const keep = (e: React.MouseEvent) => e.preventDefault();
   const tool = (icon: ReactNode, label: string, run: () => void, extra = '', combo?: string) => (
@@ -53,82 +54,78 @@ export function FormatBar({ tex, visual, palette, ai, onVisual, onWrap, onPalett
       {icon}
     </button>
   );
+  const word = (label: string, run: () => void, extra = '', title = label) => (
+    <button className={`ghost small ${extra}`} onMouseDown={keep} onClick={run} title={title} aria-label={label}>
+      {label}
+    </button>
+  );
+  const choices = (label: string, title: string, items: (close: () => void) => ReactNode) => (
+    <Menu
+      trigger={(open, isOpen) => (
+        <button className={`ghost small ${isOpen ? 'on' : ''}`} onClick={open} title={title} aria-haspopup="menu" aria-expanded={isOpen}>
+          {label} <Icon name="chevronDown" size={12} />
+        </button>
+      )}
+    >
+      {items}
+    </Menu>
+  );
   return (
     <div className="format-bar" role="toolbar" aria-label="Formatting">
       {tex && (
+        <div className="seg small" role="group" aria-label="How the text shows">
+          <button className={visual ? '' : 'active'} aria-pressed={!visual} onMouseDown={keep} onClick={() => onVisual(false)} title="Show the LaTeX source">
+            Source
+          </button>
+          <button
+            className={visual ? 'active' : ''}
+            aria-pressed={visual}
+            onMouseDown={keep}
+            onClick={() => onVisual(true)}
+            title="Show the text as it will look"
+          >
+            Visual
+          </button>
+        </div>
+      )}
+      {phone && (
         <>
-          <div className="seg small" role="group" aria-label="Editor view">
-            <button className={visual ? '' : 'active'} aria-pressed={!visual} onMouseDown={keep} onClick={() => onVisual(false)} title="Show the LaTeX source">
-              Source
-            </button>
-            <button
-              className={visual ? 'active' : ''}
-              aria-pressed={visual}
-              onMouseDown={keep}
-              onClick={() => onVisual(true)}
-              title="Show the text with its formatting"
-            >
-              Visual
-            </button>
-          </div>
-          <span className="bar-sep hide-s" />
+          {tool(<Icon name="undo" />, 'Undo', onUndo)}
+          {tool(<Icon name="redo" />, 'Redo', onRedo)}
         </>
       )}
-      {tool(<Icon name="undo" />, 'Undo', onUndo, 'hide-s', 'Mod+Z')}
-      {tool(<Icon name="redo" />, 'Redo', onRedo, 'hide-s', 'Mod+Shift+Z')}
       {tex && (
         <>
-          <span className="bar-sep hide-s" />
-          <Menu
-            trigger={(open, isOpen) => (
-              <button className={`ghost small ${isOpen ? 'on' : ''}`} onClick={open} title="Heading" aria-haspopup="menu" aria-expanded={isOpen}>
-                Heading <Icon name="chevronDown" size={12} />
-              </button>
-            )}
-          >
-            {(close) =>
-              HEADINGS.map(([name, before]) => (
-                <button key={name} onClick={() => (close(), onWrap(before, '}'))}>
-                  {name}
-                </button>
-              ))
-            }
-          </Menu>
-          {tool(<b className="glyph">B</b>, 'Bold', () => onWrap('\\textbf{', '}'), '', 'Mod+B')}
-          {tool(<i className="glyph serif">I</i>, 'Italic', () => onWrap('\\textit{', '}'), '', 'Mod+I')}
-          {tool(<i className="glyph serif">x²</i>, 'Inline math', () => onWrap('$', '$'), 'hide-m')}
-          {tool(<Icon name="list" />, 'List', () => onWrap(LIST[0], LIST[1]), 'hide-m')}
-          <Menu
-            trigger={(open, isOpen) => (
-              <button
-                className={`ghost small ${isOpen ? 'on' : ''}`}
-                onClick={open}
-                title="Insert a figure, a table or an equation"
-                aria-haspopup="menu"
-                aria-expanded={isOpen}
-              >
-                Insert <Icon name="chevronDown" size={12} />
-              </button>
-            )}
-          >
-            {(close) => (
-              <>
-                <button onClick={() => (close(), onTable())}>
-                  <Icon name="table" /> Table
-                </button>
-                {INSERTS.map(([icon, name, before, after]) => (
-                  <button key={name} onClick={() => (close(), onWrap(before, after))}>
-                    <Icon name={icon} /> {name}
+          {visual && (
+            <>
+              {choices('Heading', 'Turn the selection into a heading', (close) =>
+                HEADINGS.map(([name, before]) => (
+                  <button key={name} onClick={() => (close(), onWrap(before, '}'))}>
+                    {name}
                   </button>
-                ))}
-              </>
-            )}
-          </Menu>
-          {tool(<Icon name="book" />, 'Cite', onReferences, 'hide-xs')}
-          {tool(<Icon name="sigma" />, 'Symbols', onPalette, palette ? 'on hide-xs' : 'hide-xs')}
-          {ai && tool(<Icon name="wand" />, 'Writing help', onAssist)}
+                )),
+              )}
+              {tool(<b className="glyph">B</b>, 'Bold', () => onWrap('\\textbf{', '}'), '', 'Mod+B')}
+              {tool(<i className="glyph serif">I</i>, 'Italic', () => onWrap('\\textit{', '}'), '', 'Mod+I')}
+            </>
+          )}
+          {choices('Insert', 'Insert a figure, a table or an equation', (close) => (
+            <>
+              <button onClick={() => (close(), onTable())}>
+                <Icon name="table" /> Table
+              </button>
+              {INSERTS.map(([icon, name, before, after]) => (
+                <button key={name} onClick={() => (close(), onWrap(before, after))}>
+                  <Icon name={icon} /> {name}
+                </button>
+              ))}
+            </>
+          ))}
+          {word('Cite', onReferences, 'hide-xs', 'Cite a paper')}
+          {word('Symbols', onPalette, `hide-s ${palette ? 'on' : ''}`, 'Math symbols')}
         </>
       )}
+      {word('Comment', onComment, 'hide-xs', `Comment on the selection (${keys('Mod+Shift+C')})`)}
       <span className="spacer" />
       {children}
     </div>

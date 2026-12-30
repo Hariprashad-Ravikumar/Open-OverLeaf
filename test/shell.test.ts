@@ -1,7 +1,7 @@
 /** What the editor screen decides without a page around it. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { modeKey, modeOf, modesFor, startMode } from '../client/src/editor/modes.js';
+import { modeKey, modeOf, modesFor, startMode, withMode } from '../client/src/editor/modes.js';
 import { groups, stack } from '../client/src/editor/notes/stack.js';
 import { changeName, clip, filterNotes, fromChanges, fromThreads, noteLabel, step, type Note } from '../client/src/editor/notes/model.js';
 import { headingAt, headingOnPage, outlineOf, titleParts, trailTo, type OutlineEntry } from '../client/src/editor/outline.js';
@@ -18,6 +18,8 @@ test('a project opens where it should', () => {
   assert.equal(startMode(null, 'submit', owner, false), 'write', 'a visit to Submit is not where someone lives');
   assert.equal(startMode(modeOf('/project/x?mode=history'), 'read', owner, false), 'history');
   assert.equal(modeOf('/project/x?mode=constructor'), null);
+  assert.equal(withMode('/project/x?thread=a%26b&mode=read', 'write'), '/project/x?thread=a%26b&mode=write');
+  assert.equal(withMode('/project/x', 'read'), '/project/x?mode=read');
   assert.equal(startMode(null, null, owner, true), 'read', 'on a phone');
   assert.equal(startMode(null, null, viewer, false), 'read');
   assert.equal(startMode(null, null, { role: 'reviewer', guest: false }, false), 'read');
@@ -79,7 +81,7 @@ test('comments and changes become notes with names for their buttons', () => {
   assert.equal(threads.length, 1);
   assert.equal(noteLabel(threads[0]), 'Remark by Ada Lovelace');
   assert.equal(threads[0].replies![0].user.name, 'Emmy');
-  const change = { ids: ['x', 'y'], kind: 'replace', from: 0, to: 3, user: 'u1', name: 'Ada', time: 5 } as const;
+  const change = { ids: ['x', 'y'], kind: 'replace' as const, from: 0, to: 3, user: 'u1', name: 'Ada', time: 5 };
   const [both] = fromChanges([{ ...change, inserted: 'new', deleted: 'old' }], 'main.tex', [ada]);
   assert.equal(both.id, 'x,y');
   assert.equal(changeName(both), "Ada's replacement");

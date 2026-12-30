@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, post } from '../api';
 import { askFirst, Icon, Spinner, toast, toastError } from '../components/ui';
 import { usePersisted } from './hooks';
+import { PanelHead } from './PanelHead';
 
 export interface SearchHit {
   file: string;
@@ -115,25 +116,19 @@ export function SearchPanel({ projectId, readOnly, suggesting, version, text, as
 
   return (
     <>
-      <div className="panel-head">
-        <h2>Search</h2>
-        <div className="panel-actions">
-          {!readOnly && (
-            <button
-              className={`icon-btn ${replacing ? 'on' : ''}`}
-              onClick={() => setReplacing(!replacing)}
-              title="Replace"
-              aria-label="Replace"
-              aria-pressed={replacing}
-            >
-              <Icon name="replace" />
-            </button>
-          )}
-          <button className="icon-btn" onClick={onClose} title="Close" aria-label="Close search">
-            <Icon name="close" />
+      <PanelHead title="Search" onBack={onClose}>
+        {!readOnly && (
+          <button
+            className={`icon-btn ${replacing ? 'on' : ''}`}
+            onClick={() => setReplacing(!replacing)}
+            title="Replace"
+            aria-label="Replace"
+            aria-pressed={replacing}
+          >
+            <Icon name="replace" />
           </button>
-        </div>
-      </div>
+        )}
+      </PanelHead>
       <div className="find-form">
         <div className="search small">
           <input

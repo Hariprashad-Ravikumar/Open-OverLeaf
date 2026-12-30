@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, keys } from '../components/ui';
 import { fileIcon } from './FileTree';
+import type { OutlineEntry } from './outline';
 
 export interface Command {
   id: string;
@@ -17,12 +18,12 @@ export interface Command {
 interface Props {
   commands: Command[];
   files: string[];
-  /** Headings of the open file. */
-  outline: { title: string; line: number }[];
+  /** Headings of the paper. */
+  outline: OutlineEntry[];
   /** Start with commands only. */
   only?: boolean;
   onFile: (path: string) => void;
-  onLine: (line: number) => void;
+  onLine: (line: number, file?: string) => void;
   onClose: () => void;
 }
 
@@ -93,13 +94,13 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
       if (q.trim())
         for (const o of outline)
           out.push({
-            key: `h:${o.line}`,
-            icon: 'outline',
-            label: o.title,
-            note: `line ${o.line}`,
+            key: `h:${o.file}:${o.line}:${o.kind}`,
+            icon: o.kind === 'figure' ? 'image' : o.kind === 'table' ? 'table' : 'outline',
+            label: o.title.replace(/\$/g, ''),
+            note: `${o.file}, line ${o.line}`,
             group: 'Headings',
             score: fit(q, o.title) * 0.9,
-            run: () => onLine(o.line),
+            run: () => onLine(o.line, o.file),
           });
     }
     const good = out.filter((h) => h.score >= (q.trim() ? 8 : 1));

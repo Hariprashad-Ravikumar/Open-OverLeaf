@@ -29,6 +29,14 @@ export function modeOf(loc: string): Mode | null {
   return isMode(m) ? m : null;
 }
 
+/** The same address in another mode. What else it holds stays. */
+export function withMode(loc: string, m: Mode): string {
+  const [path, query] = loc.split('?');
+  const q = new URLSearchParams(query);
+  q.set('mode', m);
+  return `${path}?${q}`;
+}
+
 /** Where a project opens: what the address says, then where this person was last, then what they are here for. */
 export function startMode(asked: Mode | null, last: unknown, who: Who, phone: boolean): Mode {
   if (asked) return asked;

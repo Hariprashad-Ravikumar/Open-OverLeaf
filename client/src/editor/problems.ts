@@ -1,4 +1,4 @@
-import type { LogEntry } from '../api';
+import type { CompileResult, LogEntry } from '../api';
 
 export interface Problems {
   errors: LogEntry[];
@@ -30,4 +30,20 @@ export function nextProblem({ errors, warnings }: Problems, file: string | null,
   };
   if (by > 0) return order.find((e) => after(e) > 0) ?? order[0];
   return order.findLast((e) => after(e) < 0) ?? order[order.length - 1];
+}
+
+/** The compile in a few words, for the bar over the pages. */
+export function compileSays(
+  c: { running: boolean; result: CompileResult | null; auto: boolean; stale: boolean },
+  seconds: number,
+): { text: string; kind: 'running' | 'error' | 'success' | 'due' | '' } {
+  if (c.running) return { kind: 'running', text: seconds > 1 ? `Compiling, ${seconds} s` : 'Compiling' };
+  const { result: r } = c;
+  if (!r) return { kind: '', text: 'Not compiled yet' };
+  const errors = r.entries.filter((e) => e.severity === 'error').length;
+  if (r.status === 'timeout') return { kind: 'error', text: 'Timed out' };
+  if (errors) return { kind: 'error', text: n(errors, 'error') };
+  if (r.status !== 'success') return { kind: 'error', text: 'Failed' };
+  if (!c.auto && c.stale) return { kind: 'due', text: 'Out of date' };
+  return { kind: 'success', text: r.part ? 'This chapter only' : r.draft ? 'Without pictures' : 'Up to date' };
 }

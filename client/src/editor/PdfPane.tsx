@@ -1,129 +1,160 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { plain, type CompileResult, type LogEntry } from '../api';
-import { useHere } from '../live';
-import { Icon, Menu, Spinner, keys } from '../components/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { plain, type LogEntry } from '../api';
+import { Icon, keys, Menu } from '../components/ui';
 import { LogPanel } from './LogPanel';
-import { PdfViewer, type PdfBox } from './PdfViewer';
+import { PdfViewer, type PdfBox, type PdfViewerHandle } from './PdfViewer';
+import { Present } from './page/Present';
+import type { Pdf } from './page/usePdf';
+import { compileSays, problemsOf } from './problems';
+import type { Compiling } from './shell/useCompile';
+import { useHere } from '../live';
+
+/** What the compile says, as a sentence. A long one says how long it has been. */
+export function useCompileText(c: Compiling): { text: string; kind: string } {
+  const { fetching } = useHere();
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    setSeconds(0);
+    if (!c.running) return;
+    const t = setInterval(() => setSeconds((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [c.running]);
+  if (fetching) return { kind: 'running', text: `Getting ${fetching}` };
+  return compileSays(c, seconds);
+}
+
+interface MenuProps {
+  projectId: string;
+  build: { build: string; mine: boolean } | null;
+  /** Whether the server can make a PDF with the remarks in it. */
+  withNotes: boolean;
+  close: () => void;
+  onPresent: () => void;
+}
+
+/** What can be done with the finished pages. The same in Write and in Read. */
+export function PagesMenu({ projectId, build, withNotes, close, onPresent }: MenuProps) {
+  const base = `/api/projects/${projectId}`;
+  return (
+    <>
+      <a href={`${base}/output.pdf?download=1`} onClick={close}>
+        <Icon name="download" /> Download the PDF
+      </a>
+      {withNotes && (
+        <a href={`${base}/notes.pdf`} onClick={close}>
+          <Icon name="comment" /> Download the PDF with the remarks
+        </a>
+      )}
+      {__BROWSER_EDITION__ ? (
+        <a href={`${base}/output.pdf?build=${build?.build}`} target="_blank" rel="noreferrer" onClick={close}>
+          <Icon name="external" /> Open in a new tab
+        </a>
+      ) : (
+        <a href={`/project/${projectId}?view=pages`} target="_blank" rel="noreferrer" onClick={close}>
+          <Icon name="external" /> Open in a tab that follows each compile
+        </a>
+      )}
+      <button onClick={() => (close(), onPresent())}>
+        <Icon name="monitor" /> Present full screen
+      </button>
+    </>
+  );
+}
 
 interface Props {
   projectId: string;
-  result: CompileResult | null;
-  running: boolean;
-  /** The PDF on screen; null until there is one. */
-  build: string | null;
-  part: boolean;
-  logs: boolean;
-  onLogs: (show: boolean) => void;
-  onCompile: () => void;
-  onStop: () => void;
-  /** The choices under the arrow next to Compile. */
-  options: (close: () => void) => ReactNode;
-  onClean: () => void;
+  compiling: Compiling;
   onJump: (file: string, line: number) => void;
   onExplain?: (e: LogEntry) => void;
   onBackward: (page: number, x: number, y: number) => void;
   highlight: { boxes: PdfBox[]; nonce: number } | null;
   dark: boolean;
+  withNotes: boolean;
   onFirstPage?: (canvas: HTMLCanvasElement) => void;
+  /** Goes up when a command asks for the full screen. */
+  present: number;
+  /** Goes at the far right: closing the page. */
+  children?: ReactNode;
 }
 
-const s = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-/** The PDF, the button that makes it and what TeX said about it. */
+/** The page beside the text, the button that makes it and what TeX said about it. */
 export function PdfPane(p: Props) {
-  const { result, running, logs } = p;
-  const { fetching } = useHere();
-  const errors = result?.entries.filter((e) => e.severity === 'error') ?? [];
-  const warnings = result?.entries.filter((e) => e.severity === 'warning').length ?? 0;
-  const [hidden, setHidden] = useState<string | null>(null);
-  // A long compile says how long it has been.
-  const [seconds, setSeconds] = useState(0);
+  const { compiling: c } = p;
+  const viewer = useRef<PdfViewerHandle>(null);
+  const [showing, setShowing] = useState<Pdf | null>(null);
+  const pdf = useRef<Pdf | null>(null);
   useEffect(() => {
-    setSeconds(0);
-    if (!running) return;
-    const t = setInterval(() => setSeconds((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, [running]);
-
-  const said = fetching
-    ? { kind: '', icon: 'download', text: `Getting ${fetching}` }
-    : !result
-      ? null
-      : result.status === 'timeout'
-        ? { kind: 'error', icon: 'alert', text: 'Timed out' }
-        : errors.length
-          ? { kind: 'error', icon: 'alert', text: s(errors.length, 'error') }
-          : result.status !== 'success'
-            ? { kind: 'error', icon: 'alert', text: 'Failed' }
-            : warnings
-              ? { kind: 'warning', icon: 'info', text: s(warnings, 'warning') }
-              : { kind: 'success', icon: 'check', text: result.part ? 'This chapter only' : 'Up to date' };
-  // "Up to date" is not true while the next one is on its way.
-  const status = running && said?.kind === 'success' ? null : said;
+    if (p.present && pdf.current) setShowing(pdf.current);
+  }, [p.present]);
+  const { errors } = problemsOf(c.result?.entries);
+  const [hidden, setHidden] = useState<string | null>(null);
+  const says = useCompileText(c);
   const first = errors[0];
+  const url = c.pdf && `/api/projects/${p.projectId}/output.pdf?build=${c.pdf.build}${c.pdf.mine ? '&part=1' : ''}`;
 
-  const lead = (
+  const end = (
     <>
+      <button
+        className={`compile-status ${says.kind} ${c.logs ? 'on' : ''}`}
+        onClick={() => c.setLogs(!c.logs)}
+        aria-pressed={c.logs}
+        title={c.logs ? 'Back to the pages' : 'What TeX reported'}
+      >
+        {says.text}
+        <span className="visually-hidden">. Show the log</span>
+      </button>
+      {/* The seconds of a long compile are not worth hearing one by one. */}
       <span role="status" className="visually-hidden">
-        {running || !status ? '' : result?.pdf === false ? `No PDF. ${status.text}` : status.text}
+        {c.running ? '' : c.result?.pdf === false ? `No PDF. ${says.text}` : says.text}
       </span>
-      <div className="compile-group">
+      <div className={`compile-group ${!c.auto && c.stale && !c.running ? 'due' : ''}`}>
         <button
-          className="primary compile-btn"
-          onClick={running ? p.onStop : p.onCompile}
-          title={running ? 'Stop compiling' : `Compile (${keys('Mod+Enter')})`}
+          className="small compile-btn"
+          onClick={c.running ? c.stop : () => void c.compile()}
+          title={c.running ? 'Stop compiling' : `Compile (${keys('Mod+Enter')})`}
         >
-          {running ? <Spinner size={13} /> : <Icon name="play" size={13} />}
-          {running ? (seconds >= 3 ? `Stop, ${seconds} s` : 'Compiling') : 'Compile'}
+          {c.running ? 'Stop' : 'Compile'}
         </button>
         <Menu
+          align="right"
           trigger={(open, isOpen) => (
-            <button className="primary compile-more" onClick={open} aria-label="Compile options" aria-haspopup="menu" aria-expanded={isOpen}>
+            <button className="small compile-more" onClick={open} aria-label="Compile options" aria-haspopup="menu" aria-expanded={isOpen}>
               <Icon name="chevronDown" size={14} />
             </button>
           )}
         >
-          {p.options}
+          {(close) => <CompileMenu c={c} close={close} />}
         </Menu>
       </div>
-      {status && (
-        <button
-          className={`ghost small compile-status ${status.kind} ${logs ? 'on' : ''}`}
-          onClick={() => p.onLogs(!logs)}
-          aria-pressed={logs}
-          title={logs ? 'Back to the PDF' : 'What TeX reported'}
-        >
-          <Icon name={status.icon} size={14} />
-          <span className="status-text">{status.text}</span>
-          {errors.length > 0 && <span className="visually-hidden">Show the log</span>}
-        </button>
-      )}
+      {p.children}
     </>
   );
 
   return (
-    <section className="pane pdf-pane" aria-label="PDF">
+    <section className="pane pdf-pane" aria-label="Pages" data-region="page">
       <PdfViewer
-        url={p.build ? `/api/projects/${p.projectId}/output.pdf?build=${p.build}${p.part ? '&part=1' : ''}` : null}
-        downloadUrl={`/api/projects/${p.projectId}/output.pdf?download=1`}
+        ref={viewer}
+        url={url}
         highlight={p.highlight}
         onBackward={p.onBackward}
         dark={p.dark}
-        lead={lead}
-        busy={running}
+        end={end}
+        more={(close, open) => <PagesMenu projectId={p.projectId} build={c.pdf} withNotes={p.withNotes} close={close} onPresent={() => setShowing(open)} />}
+        onPdf={(next) => (pdf.current = next)}
+        busy={c.running}
         onFirstPage={p.onFirstPage}
-        covered={logs}
+        covered={c.logs}
         cover={
-          logs ? (
+          c.logs ? (
             <LogPanel
               projectId={p.projectId}
-              result={result}
+              result={c.result}
               onExplain={p.onExplain}
               onJump={p.onJump}
-              onClearCache={p.onClean}
-              onClose={() => p.onLogs(false)}
+              onClearCache={c.clean}
+              onClose={() => c.setLogs(false)}
             />
-          ) : first && !running && hidden !== result!.buildId ? (
+          ) : first && !c.running && hidden !== c.result!.buildId ? (
             <div className="error-strip" role="alert">
               <Icon name="alert" size={16} />
               <div className="error-strip-text">
@@ -136,17 +167,43 @@ export function PdfPane(p: Props) {
                 </button>
               )}
               {errors.length > 1 && (
-                <button className="small ghost" onClick={() => p.onLogs(true)}>
+                <button className="small ghost" onClick={() => c.setLogs(true)}>
                   All {errors.length}
                 </button>
               )}
-              <button className="icon-btn" onClick={() => setHidden(result!.buildId)} aria-label="Hide this message">
+              <button className="icon-btn" onClick={() => setHidden(c.result!.buildId)} aria-label="Hide this message">
                 <Icon name="close" size={14} />
               </button>
             </div>
           ) : null
         }
       />
+      {showing && <Present pdf={showing} start={viewer.current?.current() ?? 1} onClose={(page) => (setShowing(null), viewer.current?.goTo(page))} />}
     </section>
+  );
+}
+
+function CompileMenu({ c, close }: { c: Compiling; close: () => void }) {
+  const box = (label: string, on: boolean, set: (on: boolean) => void, title?: string) => (
+    <label className="menu-check" title={title}>
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /> {label}
+    </label>
+  );
+  return (
+    <>
+      {box('Compile as I type', c.auto, c.setAuto)}
+      {box('Stop at the first error', c.stopOnError, c.setStopOnError)}
+      {box('Only the chapter I have open', c.only, c.setOnly, 'For documents split with \\include. Keeps page numbers, references and citations.')}
+      {box(
+        'Draft: skip pictures',
+        c.draft,
+        c.setDraft,
+        'Boxes stand in for the pictures, so a paper with many of them compiles faster. Others keep the full paper.',
+      )}
+      <hr />
+      <button onClick={() => (close(), void c.clean())}>
+        <Icon name="restore" /> Compile from scratch
+      </button>
+    </>
   );
 }

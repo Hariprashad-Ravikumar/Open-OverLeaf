@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import { Avatar, Icon, Logo, Menu, Spinner, keys } from '../components/ui';
+import { Avatar, Icon, isMac, Logo, Menu, Spinner, keys } from '../components/ui';
 import { Link } from '../router';
-
-export type View = 'split' | 'editor' | 'pdf';
+import { MODES, modeShortcut, type Mode } from './modes';
 
 export interface Presence {
   id: string;
@@ -16,94 +15,105 @@ interface Props {
   readOnly: boolean;
   connected: boolean;
   others: Presence[];
-  view: View;
+  modes: Mode[];
+  mode: Mode;
+  /** Open remarks and suggestions, shown beside Read. */
+  notes: number;
   phone: boolean;
-  history: boolean;
   /** The menu that opens from the project's name. */
   menu: (close: () => void) => ReactNode;
-  onView: (v: View) => void;
+  /** Whether the left column is there. Missing where a mode has none. */
+  column?: boolean;
+  onColumn: () => void;
+  onMode: (m: Mode) => void;
   onPalette: () => void;
-  onHistory: () => void;
   onShare?: () => void;
   onFollow: (p: Presence) => void;
 }
 
-const VIEWS: [View, string, string][] = [
-  ['editor', 'Editor only', 'edit'],
-  ['split', 'Editor and PDF', 'split'],
-  ['pdf', 'PDF only', 'pdf'],
-];
+const NAMES = Object.fromEntries(MODES) as Record<Mode, string>;
 
-export function TopBar({ name, readOnly, connected, others, view, phone, history, menu, onView, onPalette, onHistory, onShare, onFollow }: Props) {
+/** The one bar over every mode: the paper, what stage it is in, and who is here. */
+export function TopBar(p: Props) {
+  const { name, others, phone, mode } = p;
   return (
-    <header className="topbar">
-      <Link to="/" className="brand" title="All projects">
-        <Logo size={24} />
-        <span className="visually-hidden">All projects</span>
-      </Link>
-      <Menu
-        trigger={(open, isOpen) => (
-          <button className={`project-title ${isOpen ? 'on' : ''}`} onClick={open} title={name} aria-haspopup="menu" aria-expanded={isOpen}>
-            <span>{name}</span>
-            <Icon name="chevronDown" size={14} />
+    <header className="topbar" data-region="header">
+      <div className="topbar-start">
+        <Link to="/" className="brand" title="All projects">
+          <Logo size={24} />
+          <span className="visually-hidden">All projects</span>
+        </Link>
+        {!phone && p.column !== undefined && (
+          <button
+            className="icon-btn"
+            onClick={p.onColumn}
+            aria-pressed={p.column}
+            title={`${p.column ? 'Hide' : 'Show'} the contents and files (${isMac ? 'Ctrl+\\' : keys('Ctrl+\\')})`}
+            aria-label="Contents and files"
+          >
+            <Icon name="column" size={17} />
           </button>
         )}
-      >
-        {menu}
-      </Menu>
-      {readOnly && <span className="tag">View only</span>}
-      {!connected && (
-        <span className="conn down" role="status">
-          <Spinner size={11} /> Offline
-        </span>
+        <Menu
+          trigger={(open, isOpen) => (
+            <button className={`project-title ${isOpen ? 'on' : ''}`} onClick={open} title={name} aria-haspopup="menu" aria-expanded={isOpen}>
+              <span>{name}</span>
+              <Icon name="chevronDown" size={14} />
+            </button>
+          )}
+        >
+          {p.menu}
+        </Menu>
+        {p.readOnly && <span className="tag">View only</span>}
+        {!p.connected && (
+          <span className="conn down" role="status">
+            <Spinner size={11} /> Offline
+          </span>
+        )}
+      </div>
+      {!phone && (
+        <nav className="modes" aria-label="Stages of the paper">
+          {p.modes.map((m) => (
+            <button
+              key={m}
+              className={m === mode ? 'on' : ''}
+              aria-current={m === mode ? 'page' : undefined}
+              data-mode={m}
+              title={`${NAMES[m]} (${modeShortcut(m, isMac)})`}
+              onClick={() => p.onMode(m)}
+            >
+              {NAMES[m]}
+              {m === 'read' && p.notes > 0 && (
+                <>
+                  <span className="mode-count" aria-hidden>
+                    {p.notes > 99 ? '99+' : p.notes}
+                  </span>
+                  <span className="visually-hidden">
+                    , {p.notes} open {p.notes === 1 ? 'note' : 'notes'}
+                  </span>
+                </>
+              )}
+            </button>
+          ))}
+        </nav>
       )}
-      <button className="palette-btn" onClick={onPalette} aria-label="Files and commands">
-        <Icon name="search" size={14} />
-        <span>Files and commands</span>
-        <kbd>{keys('Mod+K')}</kbd>
-      </button>
       <div className="topbar-end">
+        <button className="palette-btn" onClick={p.onPalette} aria-label="Files and commands" title={`Files and commands (${keys('Mod+K')})`}>
+          <Icon name="search" size={14} />
+          <span>Files and commands</span>
+          <kbd>{keys('Mod+K')}</kbd>
+        </button>
         {others.length > 0 && (
           <div className="presence">
-            {others.slice(0, 4).map((p) => (
-              <button key={p.id} className="avatar-btn" onClick={() => onFollow(p)} title={p.file ? `${p.name} is in ${p.file}` : p.name}>
-                <Avatar name={p.name} color={p.color} size={26} />
+            {others.slice(0, 4).map((o) => (
+              <button key={o.id} className="avatar-btn" onClick={() => p.onFollow(o)} title={o.file ? `${o.name} is in ${o.file}` : o.name}>
+                <Avatar name={o.name} color={o.color} size={26} />
               </button>
             ))}
             {others.length > 4 && <span className="presence-more">+{others.length - 4}</span>}
           </div>
         )}
-        {!phone && (
-          <Menu
-            align="right"
-            trigger={(open, isOpen) => (
-              <button className={`icon-btn ${isOpen ? 'on' : ''}`} onClick={open} title="Layout" aria-label="Layout">
-                <Icon name={VIEWS.find((v) => v[0] === view)![2]} size={17} />
-              </button>
-            )}
-          >
-            {(close) =>
-              VIEWS.map(([id, label, icon]) => (
-                <button key={id} onClick={() => (close(), onView(id))} title={label} role="menuitemradio" aria-checked={view === id}>
-                  <Icon name={icon} /> {label}
-                  {view === id && (
-                    <span className="menu-note">
-                      <Icon name="check" size={14} />
-                    </span>
-                  )}
-                </button>
-              ))
-            }
-          </Menu>
-        )}
-        <button className={`ghost phone-hide ${history ? 'on' : ''}`} onClick={onHistory} title="Saved versions" aria-pressed={history}>
-          <Icon name="history" size={17} /> <span className="wide-only">History</span>
-        </button>
-        {onShare && (
-          <button className="primary phone-hide" onClick={onShare}>
-            <Icon name="share" size={15} /> Share
-          </button>
-        )}
+        {p.onShare && !phone && <button onClick={p.onShare}>Share</button>}
       </div>
     </header>
   );
