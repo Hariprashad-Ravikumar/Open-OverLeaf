@@ -77,7 +77,8 @@ const wordsOf = (s: string) => s.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)?.len
 // ---------------------------------------------------------------- one line at a time
 const NOUN = oneOf(PLURAL.keys());
 const NOUNS = oneOf(SINGULAR.keys());
-const V = oneOf(THIRD.keys());
+/** Without "see", because "(the distribution see Figure 2)" is an invitation. */
+const V = oneOf([...THIRD.keys()].filter((v) => v !== 'see'));
 const VS = oneOf(BASE.keys());
 /** Where a clause can start, with everything before it that has to be known. */
 const START = `(?<=^|[.!?:;,—–]["”’)]?\\s|(?<![\\p{L}])(?:that|because|since|while|whereas|although|though|but|where|when|hence|thus|so)\\s)`;
@@ -697,7 +698,7 @@ export const isVariant = (word: string) => FROM_US.has(word.toLowerCase()) || FR
 
 const PAIR_OF = new Map(EITHER.flatMap((p) => p.map((w) => [w, p] as const)));
 /** Words that are right on both sides of the ocean, in one of two ways. */
-export const isEither = (word: string) => PAIR_OF.has(word.toLowerCase());
+export const isEither = (word: string) => PAIR_OF.has(word.toLowerCase()) || PAIR_OF.has(word.toLowerCase().replace(/s$/, ''));
 const PAIRS = new Map(OPEN_PAIRS.map((p) => [p.replace('-', ''), p]));
 const REFS: [RegExp, string, Record<string, string>][] = [
   [/\b(Figures?|Figs?\.|figures?|figs?\.)(?=\s(?:Zed|\d))/gu, 'figure', { full: 'Figure', short: 'Fig.', small: 'figure', tiny: 'fig.' }],
@@ -771,6 +772,8 @@ const INSTITUTION =
  * and nothing in them is a word to look up.
  */
 export function isLabel(line: string): boolean {
+  // "Williams, B. K. 2001. Uncertainty, learning, and ..." in a list of references that was typed by hand.
+  if (/^(?:\p{Lu}[\p{L}'’-]+\s)?\p{Lu}[\p{L}'’-]+,\s?\p{Lu}\.[^]{0,250}?(?<!\d)(?:19|20)\d\d(?!\d)/u.test(line)) return true;
   const words = line.match(/\p{L}[\p{L}.'’-]*/gu) ?? [];
   if (words.length < 2 || /\b(?:is|are|was|were|be|been|has|have|had|we|it|this|that|which|can|may|will|if|than|when|does|do|not)\b/i.test(line)) return false;
   const capitals = words.filter((w) => /^\p{Lu}/u.test(w) || /^(?:and|of|for|the|de|la|van|von|der|den|di|al|et|jr|in)$/.test(w)).length / words.length;
@@ -849,7 +852,13 @@ export function scan(src: string, p: Prose): Scan {
       )
         add(`case ${w}`, word === w ? 'small' : 'capital', m.index, end, { small: w, capital: capital(w) });
       const [us, uk] = [FROM_US.get(w), FROM_UK.get(w)];
-      if (us && !us.only) add('ocean', 'us', m.index, end, { uk: likeIt(word, us.uk) });
+      // The "Trivedi Centre" and an "Institute for Behavioral Biology" are written the way they call themselves.
+      const name =
+        /^\p{Lu}\p{Ll}/u.test(word) &&
+        (/\p{Lu}\p{Ll}+\s$/u.test(text.slice(Math.max(0, m.index - 30), m.index)) || /^\s(?:(?:for|of)\s(?:the\s)?)?\p{Lu}/u.test(text.slice(end, end + 12)));
+      if (name) {
+        // Nothing to say about it.
+      } else if (us && !us.only) add('ocean', 'us', m.index, end, { uk: likeIt(word, us.uk) });
       else if (uk) add('ocean', 'uk', m.index, end, { us: likeIt(word, uk.us) }, !!uk.only);
       const ize = /^(\p{L}{3,})(i[sz])(e|es|ed|er|ers|ing|ation|ations)$/u.exec(w);
       if (
@@ -867,7 +876,8 @@ export function scan(src: string, p: Prose): Scan {
       add(`join ${w.replace(/s$/, '')}`, 'closed', m.index, end, { hyphen: PAIRS.has(w) ? likeIt(word, PAIRS.get(w)!) : '' });
     } else if (
       /^\p{L}{2,}-\p{L}{3,}$/u.test(w) &&
-      !/^(?:re-(?:form|cover|sign|creat|collect|sort|lease|present|mark|solv|serv|store|act|count|dress|pair|treat)|co-ops?$)/.test(w)
+      !/^(?:re-(?:form|cover|sign|creat|collect|sort|lease|present|mark|solv|serv|store|act|count|dress|pair|treat)|co-ops?$)/.test(w) &&
+      !w.endsWith('-like')
     ) {
       add(`join ${w.replace('-', '').replace(/s$/, '')}`, 'hyphen', m.index, end, { closed: likeIt(word, w.replace('-', '')) });
     }

@@ -8,9 +8,9 @@ import { fakeWorker, linter } from './harper.js';
 
 const MAIN = `\\documentclass{article}
 \\begin{document}
-The value was recieved here. It allow this, and the snervle is new.
+The value was recieved here. It allow this, and the calibraton is new.
 
-The snervle is old. Another snervle is not.
+The calibraton is old. Another calibraton is no calibration.
 \\input{other}
 \\end{document}
 `;
@@ -65,19 +65,20 @@ test('it is off until someone turns it on, and nothing is loaded before that', a
   assert.equal(workers.length, 0);
   page.click(page.$('[data-rail=writing]'));
   await page.until(() => page.byText('.writing-start', /It runs in this browser, so your text is not sent anywhere/), 'what it is');
+  assert.ok(!page.byText('.writing-start', /model/));
   await page.until(() => page.$('.panel-head h2') === page.w.document.activeElement, 'the focus on the heading');
   await page.press('.writing-start button', 'Turn on the writing checker');
   await page.until(() => marks(page).length >= 5, 'the marks');
   assert.equal(workers.length, 1);
-  assert.deepEqual(marks(page), ['recieved', 'allow', 'snervle', 'snervle', 'snervle']);
+  assert.deepEqual(marks(page), ['recieved', 'allow', 'calibraton', 'calibraton', 'calibraton']);
   assert.equal(page.$('.cm-content').getAttribute('spellcheck'), 'false', 'one line under a word is enough');
 });
 
 test('the list has them by kind, a word once, and one press goes there', async () => {
-  await page.until(() => row(page, /snervle/), 'the row');
+  await page.until(() => row(page, /calibraton/), 'the row');
   assert.deepEqual(page.$$('.writing-list section h3').map(page.text), ['Spelling 4', 'Grammar 1', 'My words']);
-  assert.equal(page.$$('.writing-row').filter((r) => /“snervle”/.test(r.textContent)).length, 1);
-  assert.equal(page.text(row(page, /“snervle”/).querySelector('.writing-acts button')), 'Add to my words', 'a word that stands there three times');
+  assert.equal(page.$$('.writing-row').filter((r) => /“calibraton”/.test(r.textContent)).length, 1);
+  assert.equal(page.text(row(page, /“calibraton”/).querySelector('.writing-acts button')), 'calibration, all 3', 'one press for three places');
   page.click(row(page, /takes “allows”/).querySelector('.writing-go'));
   await page.until(() => selected(page) === 'allow', 'the word');
 });
@@ -90,9 +91,9 @@ test('a fix is one edit that can be undone, and a word can be learned', async ()
   await page.key(page.w.__oolView.contentDOM, 'z', { ctrlKey: true, keyCode: 90 });
   await page.until(() => text(page).includes('recieved'), 'the undo');
   await page.until(() => marks(page).includes('recieved'), 'the mark to come back');
-  await act(page, /“snervle”/, /Add to my words/);
-  await page.until(() => !marks(page).includes('snervle'), 'the word to be known');
-  assert.deepEqual(JSON.parse(page.w.localStorage.getItem('ool.words')), ['snervle']);
+  await act(page, /“calibraton”/, /Add to my words/);
+  await page.until(() => !marks(page).includes('calibraton'), 'the word to be known');
+  assert.deepEqual(JSON.parse(page.w.localStorage.getItem('ool.words')), ['calibraton']);
   await act(page, /takes “allows”/, /Not a mistake/);
   await page.until(() => !marks(page).includes('allow'), 'the mark to be put away');
   await page.press('.writing-own button', 'Show it again');
@@ -106,7 +107,7 @@ test('the menu in the text has the choices of the card', async () => {
   await page.key(view.contentDOM, 'F10', { shiftKey: true, keyCode: 121 });
   const menu = await page.until(() => page.$('.text-menu'), 'the menu');
   const labels = [...menu.querySelectorAll('button')].map(page.text);
-  assert.ok(labels[0].startsWith('“recieved” is not in the dictionary.'), labels.join());
+  assert.ok(labels[0].startsWith('The checker doesn’t know “recieved”.'), labels.join());
   assert.equal(labels[1], 'received');
   assert.ok(labels.includes('Add to my words') && labels.includes('Not a mistake'), labels.join());
   assert.ok(!labels.includes('Rewrite this sentence'), 'without a model');
@@ -177,6 +178,11 @@ test('with a model, a whole sentence can be sent to it, and only when someone as
     const eve = await signedIn(other.base, 'eve');
     const at = `/api/projects/${(await eve.call('POST', '/api/projects', { name: 'Paper', template: 'blank' })).id}`;
     await eve.call('PUT', `${at}/upload?path=main.tex`, MAIN.replace('It allow this', 'In $x$ and $y$, it allow this~\\cite{a}'), true);
+    // Where a model is set up, the page says what goes to it, and where there is none it says nothing.
+    const first = await open(eve, false, other.base, at);
+    first.click(first.$('[data-rail=writing]'));
+    await first.until(() => first.byText('.writing-start', /that sentence goes to the model/), 'what is sent');
+    first.close();
     const hers = await open(eve, true, other.base, at);
     await hers.until(() => marks(hers).includes('allow'), 'the mark');
     const view = hers.w.__oolView;
@@ -185,7 +191,7 @@ test('with a model, a whole sentence can be sent to it, and only when someone as
     const menu = await hers.until(() => hers.$('.text-menu'), 'the menu');
     hers.click(button(menu, /^Rewrite this sentence$/));
     const sentence = await hers.until(() => hers.$('.modal .assist-text'), 'the window');
-    assert.equal(sentence.textContent, 'In $x$ and $y$, it allow this~\\cite{a}, and the snervle is new.');
+    assert.equal(sentence.textContent, 'In $x$ and $y$, it allow this~\\cite{a}, and the calibraton is new.');
     assert.equal(hers.$('#assist-ask').value, 'Make this sentence clearer. Keep every fact, number, command and citation.');
     hers.close();
   } finally {

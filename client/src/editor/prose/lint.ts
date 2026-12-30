@@ -234,6 +234,8 @@ export class Desk {
   private names = new Set<string>();
   private macros: Record<string, Macro> = {};
   private code = new Set<string>();
+  /** Words in capitals that are short for nothing. */
+  private labels = new Set<string>();
   private macroText = new Map<string, string>();
   private kept = new Map<string, Raw[]>();
   /** Words that Harper doesn't know, with what else could be meant. Those that are fine all the same have nothing. */
@@ -428,6 +430,10 @@ export class Desk {
     }
     // One file can change what is right in the others: which spelling most of the paper has, and what was explained before.
     const whole = this.whole();
+    for (const marks of whole.files.values())
+      for (const { rule, word } of marks)
+        if (rule === 'Unexplained' && word!.length > 3 && !this.labels.has(word!) && !(await this.ask(word!.toLowerCase())).some((r) => r.rule === SPELLING))
+          this.labels.add(word!);
     for (const [path, f] of this.order()) this.send(path, f, this.marks(path, f, whole));
     this.tell({ type: 'progress', done: 1 });
   }
@@ -500,9 +506,15 @@ export class Desk {
     if (/\p{L}$/u.test(line.slice(0, at)) || /^\p{L}/u.test(line.slice(at + word.length))) return null;
     if (w.length < 3 || /[\d.]/.test(w) || !/\p{Ll}/u.test(w.replace(/s$/, '')) || /\p{Ll}\p{Lu}/u.test(w) || NOT_WORDS.test(w)) return null;
     // A letter from another alphabet, or a capital and an accent: a word from another language, or a name.
-    if (/[^\p{Script=Latin}\p{P}]/u.test(w) || (/^\p{Lu}/u.test(w) && /[^A-Za-z'’-]/.test(w))) return null;
+    if (/[^\p{Script=Latin}\p{P}]|[æœ]/u.test(w) || (/^\p{Lu}/u.test(w) && /[^A-Za-z'’-]/.test(w))) return null;
     const fixes = this.words.get(low);
     if (!fixes?.length || this.names.has(low) || isVariant(w) || isEither(w)) return null;
+    // "Teleogryllus oceanicus", or "T. oceanicus" from then on.
+    if (
+      /(?:\p{Lu}\.|\p{Lu}\p{Ll}{2,}(?:us|a|um|is|es|ys|on|as|ops|yx|ix|ax))\s$/u.test(line.slice(0, at)) &&
+      /(?:us|um|is|ii?|ae?|es|e|ens|ans|oides|er|ax|ix)$/.test(w)
+    )
+      return null;
     // "Socio" in "socio-technical".
     if (line[at + word.length] === '-' && FIRST_HALF.test(w)) return null;
     // Which of "organise" and "organize" is right, another rule says.
@@ -557,7 +569,8 @@ export class Desk {
   /** Everything there is to say about a file, in the order of its source. */
   private marks(path: string, f: File, whole = this.whole()): PaperMark[] {
     const { prose } = f;
-    const all: (WritingMark & { theirs?: boolean })[] = [...(whole.files.get(path) ?? [])];
+    const labels = f.lines.filter((l) => l.label).map((l) => [l.at, l.at + l.text.length]);
+    const all: (WritingMark & { theirs?: boolean })[] = (whole.files.get(path) ?? []).filter((m) => !labels.some(([a, b]) => m.from >= a && m.to <= b));
     for (const line of f.lines) {
       if (line.label) continue;
       const at = (m: WritingMark, theirs = false) => all.push({ ...m, from: m.from + line.at, to: m.to + line.at, theirs });
@@ -610,6 +623,8 @@ export class Desk {
     const out: PaperMark[] = [];
     for (const m of all) {
       if (!sound(prose, m.from, m.to, m.near ?? 2)) continue;
+      // A label in capitals, like "the STATIC group", stands for the word that it is.
+      if (m.rule === 'Unexplained' && this.labels.has(m.word!)) continue;
       // Abstracts have no citations.
       if (m.rule === 'Claim' && f.abstract(prose.from[m.from])) continue;
       // \Option{size}\index{size} says a word twice in the source, and the reader sees it once.

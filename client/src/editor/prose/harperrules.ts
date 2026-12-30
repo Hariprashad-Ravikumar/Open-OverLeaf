@@ -22,7 +22,7 @@ interface HarperRule {
 const is = (now: string) => `It is “${now}”.`;
 const DETERMINER = /^\s(?:the|a|an|this|these|those|that|our|its|their|all|both|each|every|any|no)\s/;
 /** Things that are never several in English. Harper has more of them, and is wrong about "spacings" and "couplings". */
-const NEVER_MANY = /^(?:informations|equipments|softwares|hardwares|evidences|knowledges|feedbacks|literatures|advices|datas|furnitures|homeworks)$/i;
+const NEVER_MANY = /^(?:informations|equipments|softwares|hardwares|evidences|knowledges|literatures|advices|datas|furnitures|homeworks)$/i;
 /** Letters with a u or an o in front that isn't said as a vowel, and silent h. */
 const LIKE_YOU = /^(?:uni(?!n|m[^o])|eu|ewe|one(?!r)|once|us[aeiu]|ut[ei]|ubi|ur[aio]|uk|ufo)/i;
 const SILENT_H = /^(?:hour|honou?r|honest|heir)/i;
@@ -146,9 +146,9 @@ export const HARPER: Record<string, HarperRule> = {
     when: (f) =>
       // "Temperature effects the result" is wrong, and "cutoff effects grow" is not. "To effect a change" is right too.
       /^effects?$/i.test(f.text)
-        ? DETERMINER.test(f.after) &&
+        ? /^\s(?:the|a|an|this|these|those|our|its|their|all|both|each|every)\s/.test(f.after) &&
           !/^\s(?:a|an|the|this)\s(?:change|transition|transfer|conversion|cure)/.test(f.after) &&
-          !/\b(?:the|an|no|this|of|side)\s$/i.test(f.before)
+          !/\b(?:the|an|no|this|of|side|feedback|same|main|net|small|large|strong|weak|such|any)\s$/i.test(f.before)
         : /^affect$/.test(f.text) && /\b(?:no|little|little to no|side|an|in)\s$/i.test(f.before),
   },
   PhrasalVerbAsCompoundNoun: {

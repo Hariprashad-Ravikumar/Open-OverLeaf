@@ -33,6 +33,8 @@ interface Range {
  */
 const NOT_PROSE =
   /^(?:\w*(?:tabu|tblr|tabbing|nicearray|nicematrix|deluxetable|longtable)\w*|\w*(?:tikz|pgf|circuitikz)[\w-]*|(?:ps)?picture|psgraph|pspicture|(?:semilogx|semilogy|loglog|polar|ternary)?axis|groupplot|\w*(?:code|listing|verbatim|minted|console)\w*|array|forest|overpic|asy|asydef|xy|scope|prooftree|fmffile|feynman|sage(?:block|silent)|py(?:block|sub)|lua|alltt|program|highlighting|shaded|kframe|knitrout|s(?:input|output|chunk)|thebibliography|algorithmic|algpseudocode|keywords?|ieeekeywords|ccsxml|filecontents|otherlanguage|comment)\*?$/i;
+/** What stands in these is no LaTeX, so a "\\begin" in them begins nothing. */
+const AS_TYPED = /code|listing|verbatim|minted|console|alltt|comment|filecontents/i;
 /** In these only the caption is a sentence. */
 const CODE_FLOAT = /^(?:algorithm|algorithm2e|procedure|listing|lstfloat|codefloat|program)\*?$/;
 /** Names, addresses and settings. The text goes on behind them. */
@@ -125,6 +127,16 @@ export function notProse(src: string, macros: Record<string, Macro> = {}, code: 
     const at = s.indexOf(close, from);
     return at < 0 ? s.length : at + close.length;
   };
+  /** Behind the end of an environment. A table can have tables in its cells. */
+  const pastEnd = (env: string, from: number) => {
+    let inner = 0;
+    for (const m of s.slice(from).matchAll(/\\(begin|end)\s*\{([^{}]*)\}/g)) {
+      if (m[2] !== env) continue;
+      if (m[1] === 'begin') inner++;
+      else if (inner-- === 0) return from + m.index + m[0].length;
+    }
+    return past(`\\end{${env}}`, from);
+  };
   /** Behind `n` arguments in braces, and what stands in square brackets between them. */
   const pass = (p: number, n: number) => {
     for (;;) {
@@ -182,7 +194,7 @@ export function notProse(src: string, macros: Record<string, Macro> = {}, code: 
           from = close - 1;
         }
         add(from, shut, false);
-      } else if (math || NOT_PROSE.test(env) || code.has(env)) add(i, past(`\\end{${env}}`, p), math);
+      } else if (math || NOT_PROSE.test(env) || code.has(env)) add(i, AS_TYPED.test(env) ? past(`\\end{${env}}`, p) : pastEnd(env, p), math);
       else i = p;
     } else if (/^(verb|lstinline|mintinline)$/.test(name)) {
       let q = name === 'mintinline' ? pass(p, 1) : pass(p, 0);
