@@ -531,6 +531,10 @@ blockquote {
   height: 2px;
   background: var(--brand);
 }
+/* The row of the log can scroll sideways, and must not scroll up and down for one pixel. */
+.log-tabs [role='tab'][aria-selected='true']::after {
+  bottom: 0;
+}
 .log-list {
   gap: 0;
   padding: 16px 16px 32px;

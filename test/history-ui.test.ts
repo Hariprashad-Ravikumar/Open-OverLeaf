@@ -68,6 +68,14 @@ test('a version gets a name', async () => {
   assert.match(page.text(chosen()), /After the talk/);
 });
 
+test('the changes show on the page too', async (t) => {
+  if (!(await ada.call('GET', '/api/status')).tex.latexdiff) return t.skip('latexdiff is not installed');
+  await page.press('.history-bar .seg button', 'On the page');
+  await page.until(() => page.$('.history-pages'), 'the marked pages', 60_000);
+  await page.press('.history-bar .seg button', 'Text');
+  await page.until(() => page.$('.diff-line'), 'the text again');
+});
+
 test('any two versions are compared, and a file or all of them come back', async () => {
   await page.press('.history-item', /Sent to Emmy/);
   page.choose(page.$('.history-bar select'), 'now');

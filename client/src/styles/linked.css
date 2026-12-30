@@ -56,7 +56,7 @@
 .pick-list p {
   margin: 8px 12px;
 }
-.field-error {
+p.field-error {
   margin: -4px 0 12px;
   color: var(--red);
   font-size: 13px;

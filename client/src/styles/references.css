@@ -337,6 +337,9 @@ button.refs-main:hover b {
   .refs-window .refs-body {
     padding-inline: 16px;
   }
+  .refs-form textarea {
+    font-size: 16px;
+  }
 }
 @media (pointer: coarse) {
   .refs-tabs [role='tab'],
