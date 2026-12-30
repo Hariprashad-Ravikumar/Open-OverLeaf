@@ -137,7 +137,7 @@ test('several papers are tagged, archived and moved to the trash together', asyn
   page.click(box('Slides'));
   await page.press('.pick-bar button', 'Move to trash');
   const ask = await page.until(() => page.$('.modal'), 'the question');
-  assert.match(page.text(ask), /Move 1 paper to the trash and leave 1\?/);
+  assert.match(page.text(ask), /Move 1 project to the trash and leave 1\?/);
   await page.press('.modal button', 'Move and leave');
   await page.until(() => names().length === 2, 'both gone');
   await page.press('.dash-filters button', /^Trash/);
