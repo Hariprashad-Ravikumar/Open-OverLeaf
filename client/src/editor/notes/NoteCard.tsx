@@ -96,10 +96,16 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
   const drop = async (id: string) => {
     if (id !== note.id || !note.replies?.length || (await askFirst({ title: 'Delete the whole thread?', action: 'Delete', danger: true }))) tools.remove(id);
   };
+  const fresh = note.since && (
+    <span className="note-new" title="Came after you last said you had read the paper">
+      New
+    </span>
+  );
   const message = (m: { id: string; user: Note['user']; at: number; body?: string; names?: Record<string, string> }) => (
     <div key={m.id} className="note-message">
       <div className="note-head">
         <b>{m.user.name}</b> <span className="muted small">{timeAgo(m.at)}</span>
+        {m.id === note.id && fresh}
         {mayDrop(m.user.id) && (
           <button className="icon-btn tiny" onClick={() => void drop(m.id)} title="Delete" aria-label={`Delete what ${m.user.name} wrote`}>
             <Icon name="trash" size={13} />
@@ -135,6 +141,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
         <>
           <div className="note-head">
             <b>{note.user.name}</b> <span className="muted small">{timeAgo(note.at)}</span>
+            {fresh}
           </div>
           <ChangeText note={note} />
         </>

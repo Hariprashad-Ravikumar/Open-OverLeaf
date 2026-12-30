@@ -314,6 +314,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     const anchors = margin.current?.view.state.field(noteField).anchors ?? [];
     return anchors.filter((a) => a.kind !== 'draft').map((a) => a.id);
   };
+  /** The cursor went into the words of a note. Without room beside the text, only its mark opens it, or it would cover what someone types. */
+  const pickNote = (id: string | null) => {
+    if (!id || margin.current?.state.layout === 'wide') setActive(id);
+  };
   const showNote = (id: string) => {
     setActive(id, true);
     const view = margin.current?.view;
@@ -809,7 +813,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           draft={draft?.file === file ? draft.anchor : null}
           notes={marginOf}
           activeNote={active?.id ?? null}
-          onPickNote={setActive}
+          onPickNote={pickNote}
           writing={writing.host}
           onTable={writing.insertTable}
           onReferences={() => openPanel('refs')}
@@ -991,7 +995,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         )}
       </div>
 
-      {phone && (
+      {phone && !focus && (
         <PhoneBar
           items={[
             {

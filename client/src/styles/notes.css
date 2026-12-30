@@ -42,6 +42,11 @@
 .note-head .icon-btn:focus-visible {
   opacity: 1;
 }
+.note-new {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
 .note-message + .note-message {
   margin-top: 8px;
 }
