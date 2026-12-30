@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import type { Comment, LogEntry, ProjectInfo, Symbols, TreeEntry } from '../api';
 import { Icon, keys } from '../components/ui';
+import { NOT_FOR_GUESTS, runsOnHost } from '../../../shared/paths';
 import type { Change } from '../../../shared/tracking';
 import { CodeEditor, type CodeEditorHandle, type EditorPrefs } from './CodeEditor';
 import { FormatBar } from './FormatBar';
@@ -76,11 +77,18 @@ export function WritePane(p: Props) {
   const copied = p.links.at(file);
   const tex = isTexFile(file);
   const text = !!entry?.text;
+  const shut = !!file && project.me.guest === true && runsOnHost(file);
   return (
     <section className={`pane editor-pane ${visual && tex ? 'visual' : ''}`} aria-label="Text" data-region="text">
       {p.tabs.length > 1 && !p.bare && <Tabs tabs={p.tabs} current={file} errors={p.errors} onOpen={p.onOpen} onClose={p.onCloseTab} onMove={p.onMoveTab} />}
       {entry && copied && <LinkedBar link={copied} links={p.links} readOnly={p.locked || p.project.me.guest === true} />}
-      {text && !p.readOnly && !copied && !p.bare && (
+      {entry && shut && (
+        <div className="linked-bar" role="note">
+          <Icon name="alert" size={15} />
+          <span>{NOT_FOR_GUESTS}</span>
+        </div>
+      )}
+      {text && !p.readOnly && !copied && !shut && !p.bare && (
         <FormatBar
           tex={tex}
           visual={visual}
@@ -130,7 +138,7 @@ export function WritePane(p: Props) {
             ref={p.editorRef}
             projectId={project.id}
             path={file}
-            readOnly={p.readOnly || !!copied}
+            readOnly={p.readOnly || !!copied || shut}
             user={{ id: project.me.id, name: project.me.name, color: project.me.color }}
             tracking={p.tracking}
             onChanges={p.onChanges}

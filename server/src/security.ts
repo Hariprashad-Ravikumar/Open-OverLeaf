@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { BlockList, isIP, isIPv6 } from 'node:net';
 import path from 'node:path';
 
 export function newId(bytes = 12): string {
@@ -16,13 +17,38 @@ export class Limiter {
     private message = 'That was a lot in a short time. Wait a few minutes and try again.',
   ) {}
 
-  hit(key: string) {
+  /** `n` is what this one counts, where some are larger than others. */
+  hit(key: string, n = 1) {
     const now = Date.now();
     if (this.seen.size > 5000) for (const [k, s] of this.seen) if (s.until < now) this.seen.delete(k);
     let s = this.seen.get(key);
     if (!s || s.until < now) this.seen.set(key, (s = { count: 0, until: now + this.windowMs }));
-    if (++s.count > this.max) throw Object.assign(new Error(this.message), { status: 429 });
+    if ((s.count += n) > this.max) throw Object.assign(new Error(this.message), { status: 429 });
   }
+}
+
+/**
+ * Whose word about where a request comes from is taken: proxies on this machine, and those that the server's owner names,
+ * each as an address or a range such as 172.16.0.0/12.
+ */
+export function trusted(proxies: string[]): (address: string) => boolean {
+  const list = new BlockList();
+  list.addSubnet('127.0.0.0', 8);
+  list.addAddress('::1', 'ipv6');
+  for (const p of proxies) {
+    const [address, bits] = p.split('/');
+    const kind = isIPv6(address) ? 'ipv6' : 'ipv4';
+    try {
+      if (bits === undefined) list.addAddress(address, kind);
+      else list.addSubnet(address, Number(bits), kind);
+    } catch {
+      throw new Error(`OPEN_OVERLEAF_TRUST_PROXY takes addresses and ranges such as 172.16.0.0/12, and not "${p}".`);
+    }
+  }
+  return (address) => {
+    const a = address.replace(/^::ffff:(?=\d+\.)/i, '');
+    return isIP(a) > 0 && list.check(a, isIPv6(a) ? 'ipv6' : 'ipv4');
+  };
 }
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };

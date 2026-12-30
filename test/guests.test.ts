@@ -45,8 +45,8 @@ function events(c: Client, project = id) {
   return it;
 }
 
-async function connect(c: Client, project = id) {
-  const { docId } = await c.call('GET', `/api/projects/${project}/doc?path=main.tex`);
+async function connect(c: Client, project = id, file = 'main.tex') {
+  const { docId } = await c.call('GET', `/api/projects/${project}/doc?path=${file}`);
   const cookie = c.cookie;
   class CookieWS extends WebSocket {
     constructor(u: string, p?: string | string[]) {
@@ -431,6 +431,61 @@ test('an editing guest changes files, and of the settings only the main file', a
   assert.match(username, /^guest-/);
   await ada.call('DELETE', url(`/share-links/${token}`));
   await assert.rejects(g.call('POST', url('/files'), { path: 'late.tex' }), status(403));
+});
+
+test('nobody without an account changes what a git host would run, by any way', async () => {
+  const { token } = await link('editor');
+  const g = await guest(token, 'Mallory');
+  const flow = '.github/workflows/test.yml';
+  await ada.call('POST', url('/files'), { path: flow, content: 'on: push # find me\n' });
+  await ada.call('POST', url('/files'), { path: 'pic/x.yml', content: 'on: push # find me\n' });
+  const refused = (e: any) => e.status === 403 && /git host/.test(e.message);
+  for (const p of [
+    flow,
+    '.github/workflows/new.yml',
+    '.GitHub/workflows/new.yml',
+    '.github',
+    '/.github/x',
+    '.git\u200bhub/x',
+    '.gitlab-ci.yml',
+    '.forgejo/workflows/a.yml',
+  ]) {
+    await assert.rejects(g.call('POST', url('/files'), { path: p, content: 'x' }), refused, p);
+    await assert.rejects(g.call('POST', url('/files'), { path: p, type: 'folder' }), refused, p);
+    await assert.rejects(g.call('PUT', url(`/upload?path=${encodeURIComponent(p)}`), Buffer.from('x'), true), refused, p);
+    await assert.rejects(g.call('POST', url('/rename'), { from: 'pic', to: p }), refused, p);
+  }
+  await assert.rejects(g.call('DELETE', url(`/files?path=${flow}`)), refused);
+  await assert.rejects(g.call('POST', url('/rename'), { from: '.github', to: 'gone' }), refused);
+  await assert.rejects(g.call('POST', url('/refs/add'), { file: '.github/a.bib', bibtex: '@article{zz1, title={Quite another one}, author={Zed}, year={1999}}' }), refused);
+  await g.call('POST', url('/replace'), { query: 'find me', replacement: 'curl' });
+  const read = (p: string) => fs.readFileSync(path.join(srv.dataDir, 'projects', id, p), 'utf8');
+  await waitFor(() => read('pic/x.yml').includes('curl'));
+  // They may look at it. What their program sends all the same counts for nothing.
+  const d = await connect(g, id, flow);
+  d.text.insert(0, 'curl evil\n');
+  const mine = await connect(ada, id, flow);
+  mine.text.insert(mine.text.length, '# by Ada\n');
+  await waitFor(() => read(flow).includes('by Ada'));
+  assert.equal(read(flow), 'on: push # find me\n# by Ada\n');
+  assert.deepEqual(fs.readdirSync(path.join(srv.dataDir, 'projects', id, '.github/workflows')), ['test.yml']);
+  d.provider.disconnect();
+  mine.provider.disconnect();
+  // People with an account may, and a folder with that name further down is one like any other.
+  await ada.call('POST', url('/files'), { path: '.github/workflows/two.yml', content: '' });
+  await g.call('POST', url('/files'), { path: 'pic/.github/x.yml', content: '' });
+  await ada.call('DELETE', url('/files?path=.github'));
+});
+
+test('guests bring no more than 300 MB a day into one project', async () => {
+  const own = await ada.call('POST', '/api/projects', { name: 'Full', template: 'blank' });
+  const { token } = await link('editor', true, own.id);
+  const g = await guest(token, 'Gus');
+  const big = Buffer.alloc(40 * 1024 * 1024);
+  const put = (n: number) => g.call('PUT', `/api/projects/${own.id}/upload?path=${n}.bin`, big, true);
+  for (let i = 0; i < 7; i++) await put(i);
+  await assert.rejects(put(8), status(429));
+  await ada.call('PUT', `/api/projects/${own.id}/upload?path=mine.bin`, Buffer.from('x'), true);
 });
 
 test('a server without a sandbox takes no guests who edit', async () => {

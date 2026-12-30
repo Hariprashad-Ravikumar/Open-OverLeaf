@@ -17,7 +17,7 @@ import { diskTrouble } from './fsutil.js';
 import { detectTex } from './compile.js';
 import { EXPORTS, hasPandoc } from './convert.js';
 import { hasLatexdiff } from './marked.js';
-import { newId, verifyPassword, hashPassword } from './security.js';
+import { newId, trusted, verifyPassword, hashPassword } from './security.js';
 import { guestGate, onlyMainFile, People, requireAccount } from './people.js';
 import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
@@ -78,7 +78,7 @@ function str(v: unknown, field: string): string {
 export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  app.set('trust proxy', trusted(config.trustProxy));
 
   if (config.singleUser)
     app.use((req, res, next) => {

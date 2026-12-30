@@ -65,6 +65,12 @@ export function requireAccount(req: Request, res: Response, next: NextFunction) 
 /** Stops guests at everything that is not on the lists above, so a new address is closed to them until someone opens it. */
 export function guestGate(roleIn: (projectId: string, userId: string) => Role | null) {
   const talk = new Limiter(40, 60_000, 'That was a lot of messages. Wait a minute and try again.');
+  // In kilobytes, for all guests of a project together.
+  const pour = new Limiter(
+    300 * 1024,
+    24 * 60 * 60_000,
+    'Guests have added 300 MB to this project today, which is the most it takes. Go on tomorrow, or ask the owner to add the file.',
+  );
   const change = new Limiter(300, 60_000, 'That was a lot of changes. Wait a minute and try again.');
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user?.guest) return next();
@@ -76,6 +82,8 @@ export function guestGate(roleIn: (projectId: string, userId: string) => Role | 
       const edits = GUEST_EDITOR_MAY_IN_PROJECT.some((r) => r.test(what)) && roleIn(inProject[1], req.user.id) === 'editor';
       if (!edits) return needsAccount(res);
       change.hit(req.user.id);
+      // A sender who doesn't say how much is coming counts as one who brings much.
+      if (req.method !== 'DELETE') pour.hit(inProject[1], Math.ceil(Number(req.headers['content-length'] ?? 50 * 1024 * 1024) / 1024));
     }
     if (/^(POST|PATCH) \/(comments|chat|notes|finished)/.test(what)) talk.hit(req.user.id);
     next();

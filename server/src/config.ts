@@ -52,6 +52,8 @@ export interface Config {
   /** Passes on sealed changes between browsers that share a project of the browser edition, and how much it keeps in bytes. */
   relay: boolean;
   relayMax: number;
+  /** Proxies besides those on this machine that say where a visitor comes from. */
+  trustProxy: string[];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -89,5 +91,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',
     relay: bool(env.OPEN_OVERLEAF_RELAY, false),
     relayMax: int(env.OPEN_OVERLEAF_RELAY_MB, 2000) * 1024 * 1024,
+    trustProxy: list(env.OPEN_OVERLEAF_TRUST_PROXY),
   };
 }

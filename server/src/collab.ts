@@ -14,6 +14,7 @@ import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
+import { NOT_FOR_GUESTS, runsOnHost } from '../../shared/paths.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
 import { keep, verdict, type Kept } from '../../shared/outcome.js';
 import { isGuestName } from '../../shared/people.js';
@@ -633,7 +634,8 @@ export class DocManager {
   }
 
   /** Changes a file as this person, whether or not anyone has it open. Positions are in the text as `readText` gives it. */
-  edit(projectId: string, relPath: string, wanted: Edit[], user: TrackedUser, suggest: boolean) {
+  edit(projectId: string, relPath: string, wanted: Edit[], user: TrackedUser & { guest?: number | boolean }, suggest: boolean) {
+    if (user.guest && runsOnHost(relPath)) throw new HttpError(403, NOT_FOR_GUESTS);
     if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
     const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
     const doc = this.open(projectId, relPath);
@@ -790,6 +792,10 @@ export class DocManager {
     }
   }
 
+  /** Whether what somebody types in a file counts. */
+  private takes = (doc: SharedDoc, { user }: Conn) =>
+    (user.canWrite || user.canSuggest) && !this.hooks.locked(doc.projectId, doc.relPath) && !(user.guest && runsOnHost(doc.relPath));
+
   private handleMessage(doc: SharedDoc, conn: Conn, buf: Uint8Array) {
     const dec = decoding.createDecoder(buf);
     const type = decoding.readVarUint(dec);
@@ -803,7 +809,7 @@ export class DocManager {
         return;
       }
       // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
-      if (this.hooks.locked(doc.projectId, doc.relPath) || !(conn.user.canWrite || conn.user.canSuggest)) return;
+      if (!this.takes(doc, conn)) return;
       doc.turn(conn.user.id);
       decoding.readVarUint(dec);
       const update = decoding.readVarUint8Array(dec);
@@ -827,7 +833,7 @@ export class DocManager {
       conn.ws.send(encoding.toUint8Array(enc), { binary: true });
     } else if (type === MSG_STORED) {
       const n = decoding.readVarUint(dec);
-      const taken = (conn.user.canWrite || conn.user.canSuggest) && !this.hooks.locked(doc.projectId, doc.relPath);
+      const taken = this.takes(doc, conn);
       if (!conn.refused) doc.whenStored(conn.ws, taken ? n : 0);
     }
   }
