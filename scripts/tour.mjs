@@ -360,7 +360,7 @@ try {
   await p.shot('35-pages-alone');
   await emmy.read(id);
   await emmy.shot('36-read-reviewer');
-  await p.api('POST', `/api/projects/${id}/invites`, { role: 'viewer', guests: true }).then(
+  await p.api('POST', `/api/projects/${id}/share-links`, { role: 'viewer', guests: true }).then(
     async (link) => {
       const guest = await person('guest');
       await guest.go(`/join/${link.token}`);

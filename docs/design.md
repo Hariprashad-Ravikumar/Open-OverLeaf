@@ -55,6 +55,12 @@ Depth has two levels. Sheets have a hairline (`--shadow-pane`). Things that floa
 - Every control has a hover, a pressed, a focused and a disabled look. Every list has a look for loading, for empty and for failed, and the empty one says what to do.
 - Things you do all day don't move. Menus and windows may fade in within 150ms. People who ask for less motion get none.
 
+## The screen of a project
+
+One header, 48px high, lies over every stage. In Write the contents and files are at the left (232px), then the source, the notes beside their lines, and the page. Notes get a column when the source keeps 60 letters to a line, and are small marks otherwise. In Read the page is in the middle and the notes stand at the right. A phone shows one of these at a time, with a bar at the bottom.
+
+A note that is not open is one line high. The open one stands exactly beside its words and the others make room. The keys are the same everywhere: F6 moves between the parts of the screen, F8 goes to the next problem, F9 to the next note, and Escape goes back to the text.
+
 ## Words
 
 Short, plain, in sentence case. Say what happened and what to do next. "Remark" is a comment on the paper. "Suggestion" is an edit that waits for a decision. No exclamation marks.

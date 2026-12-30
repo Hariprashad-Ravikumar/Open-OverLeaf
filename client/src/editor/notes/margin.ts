@@ -72,7 +72,7 @@ export interface MarginState {
 
 /** The text keeps this many letters to a line before notes get room beside it. */
 export const KEEP = 60;
-const WIDE = [200, 300] as const;
+const WIDE = [160, 300] as const;
 const MARKS = 30;
 
 export function marginLayout(room: number): Pick<MarginState, 'layout' | 'width'> {

@@ -69,12 +69,14 @@ export function Contents({ outline, here, onOpen, empty }: Props) {
               {name}
               <MathTitle title={o.title} />
             </span>
-            <span className="toc-leader" aria-hidden />
             {o.page !== null && (
-              <span className="toc-page">
-                <span className="visually-hidden">page </span>
-                {o.page}
-              </span>
+              <>
+                <span className="toc-leader" aria-hidden />
+                <span className="toc-page">
+                  <span className="visually-hidden">page </span>
+                  {o.page}
+                </span>
+              </>
             )}
           </button>
         );

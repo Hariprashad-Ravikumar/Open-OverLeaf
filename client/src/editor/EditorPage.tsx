@@ -58,6 +58,8 @@ import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
 
 const SOLO = __BROWSER_EDITION__;
+/** On a laptop this leaves 60 letters to a line, notes beside them, and a page that can be read. */
+const SPLIT = 0.6;
 const COLUMN = { min: 200, max: 520, refs: 360 };
 
 export default function EditorPage({ projectId, session }: { projectId: string; session: Session }) {
@@ -88,7 +90,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [panel, setPanel] = useState<Panel | null>(null);
   // Before there were stages, this was a choice between three layouts.
   const [pageHidden, setPageHidden] = usePersisted('ool.pageHidden', localStorage.getItem('ool.view') === '"editor"');
-  const [split, setSplit] = usePersisted('ool.split', 0.5);
+  const [split, setSplit] = usePersisted('ool.split', SPLIT);
   const [focus, setFocus] = useState<null | 'text' | 'both'>(null);
   const [listing, setListing] = useState(false);
   const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'access'>(null);
@@ -101,7 +103,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [asked, setAsked] = useState(0);
 
   // ------------------------------------------------------------ how someone writes
-  const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 14, vim: false, wrap: true });
+  const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 13, vim: false, wrap: true });
   const [visual, setVisual] = usePersisted('ool.visual', false);
   const [symbolBar, setSymbolBar] = usePersisted('ool.palette', false);
   const [suggesting, setSuggesting] = usePersisted(`ool.suggesting.${projectId}`, false);
@@ -854,7 +856,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               dragger((x) => setSplit(Math.max(0.22, Math.min(0.78, (x - r.left) / r.width))))(e);
             }}
             onStep={(n) => setSplit((x) => Math.max(0.22, Math.min(0.78, x + n * 0.02)))}
-            onReset={() => setSplit(0.5)}
+            onReset={() => setSplit(SPLIT)}
           />
           <PdfPane
             projectId={projectId}
