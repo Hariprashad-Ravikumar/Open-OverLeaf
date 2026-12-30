@@ -158,7 +158,9 @@ function judge(a: Num, b: Num): Said {
     const sum = s.errors.reduce((n, e) => n.add(errSize(e)), Dec.zero);
     if (sum.sub(errSize(c.errors[0])).abs().lte(c.quantum)) return 'errors added without squares';
   }
-  if (verdict === 'different power of ten' && (a.powered || b.powered)) return errorsLike(c, s) || !c.errors.length ? 'rounded' : 'different uncertainty';
+  const explicit = (q: Quantity) => /10\^|10⁻/.test(q.text);
+  if (verdict === 'different power of ten' && c.value.sign === s.value.sign && ((a.powered && explicit(s)) || (b.powered && explicit(c))))
+    return errorsLike(c, s) || !c.errors.length ? 'rounded' : 'different uncertainty';
   // The unit may stand in the head of a column or in the sentence before.
   if (verdict === 'different power of ten' && !c.unit !== !s.unit) return none;
   if (verdict === none || verdict.startsWith('inside')) {
