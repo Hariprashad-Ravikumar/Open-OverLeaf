@@ -970,10 +970,23 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
-  /** The files that differ between a version and now. */
+  /** The files that differ between two versions, or between one and now. */
   P.get(
     '/history/changed',
-    h((req) => (read(req), core.changedSince(pid(req), String(req.query.from ?? '')))),
+    h((req) => (read(req), core.changedSince(pid(req), String(req.query.from ?? ''), String(req.query.to ?? 'WORKTREE')))),
+  );
+
+  P.get(
+    '/history/version.zip',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const sha = String(req.query.sha ?? '');
+      if (sha === 'WORKTREE') throw new HttpError(400, 'Bad version id');
+      const data = await core.zipVersion(project.id, sha);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-version.zip`);
+      res.end(Buffer.from(data));
+    }),
   );
 
   P.put(
@@ -991,7 +1004,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req, res) => {
       read(req);
       const data = await core.versionFile(pid(req), String(req.query.sha), String(req.query.path));
-      if (!data) throw new HttpError(404, 'Not in that version');
+      if (!data) throw new HttpError(404, 'That file does not exist in this version');
+      if (req.query.download === '1')
+        res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(path.basename(String(req.query.path))))}`);
       res.type('text/plain').send(data);
     }),
   );
@@ -1001,7 +1016,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req, res) => {
       read(req);
       const from = req.query.from ? String(req.query.from) : null;
-      res.type('text/plain').send(await core.diff(pid(req), from, String(req.query.to ?? 'WORKTREE'), String(req.query.path)));
+      res.type('text/plain').send(await core.diff(pid(req), from, String(req.query.to ?? 'WORKTREE'), String(req.query.path), req.query.whole === '1'));
     }),
   );
 

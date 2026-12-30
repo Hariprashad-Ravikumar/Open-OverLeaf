@@ -862,43 +862,56 @@ export class Workspace {
     return G.showFile(this.dir(projectId), sha, cleanRelPath(rel));
   }
 
-  async diff(projectId: string, from: string | null, to: string, rel: string) {
+  async diff(projectId: string, from: string | null, to: string, rel: string, whole = false) {
     const ok = (s: string) => /^[0-9a-f]{7,64}$/i.test(s);
     if ((from && !ok(from)) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
     await this.takeSnapshot(projectId);
-    return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel));
+    return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel), whole);
   }
 
-  async changedSince(projectId: string, from: string) {
-    if (!/^[0-9a-f]{40}$/.test(from)) throw new HttpError(400, 'Bad version id');
+  async changedSince(projectId: string, from: string, to = 'WORKTREE') {
+    const ok = (s: string) => /^[0-9a-f]{40}$/.test(s);
+    if (!ok(from) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
     this.docs.flushProject(projectId, true);
-    return G.changedSince(this.dir(projectId), from);
+    return G.changedBetween(this.dir(projectId), from, to).catch(() => {
+      throw new HttpError(400, 'There is no such version');
+    });
+  }
+
+  /** The files of one version, packed. */
+  async zipVersion(projectId: string, sha: string): Promise<Uint8Array> {
+    const files: Record<string, Uint8Array> = {};
+    for (const [rel, data] of await this.filesAt(projectId, sha)) files[rel] = data;
+    if (!Object.keys(files).length) files['README.txt'] = strToU8('Empty project');
+    return zipSync(files, { level: 6 });
+  }
+
+  /** The files of a version, or of now when `sha` is 'WORKTREE'. */
+  private async filesAt(projectId: string, sha: string, want: (rel: string) => boolean = () => true): Promise<Map<string, Buffer>> {
+    if (sha !== 'WORKTREE' && !/^[0-9a-f]{40}$/.test(sha)) throw new HttpError(400, 'Bad version id');
+    const dir = this.dir(projectId);
+    const files = new Map<string, Buffer>();
+    if (sha === 'WORKTREE') {
+      for (const e of walk(dir)) if (e.type === 'file' && want(e.path)) files.set(e.path, fs.readFileSync(path.join(dir, e.path)));
+      return files;
+    }
+    const names = await G.listTree(dir, sha).catch(() => {
+      throw new HttpError(400, 'There is no such version');
+    });
+    for (const rel of names.filter(want)) {
+      const data = await G.showFile(dir, sha, rel);
+      if (data) files.set(cleanRelPath(rel), data);
+    }
+    return files;
   }
 
   /** A PDF of the newer version with the changes since the older one marked. */
   async markedPdf(projectId: string, from: string, to: string): Promise<Buffer> {
-    const ok = (s: string) => /^[0-9a-f]{40}$/.test(s);
-    if (!ok(from) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
-    const dir = this.dir(projectId);
+    if (from === 'WORKTREE') throw new HttpError(400, 'Bad version id');
     const p = this.project(projectId);
     this.docs.flushProject(projectId, true);
-    const at = async (sha: string, want: (rel: string) => boolean) => {
-      const files = new Map<string, Buffer>();
-      if (sha === 'WORKTREE') {
-        for (const e of walk(dir)) if (e.type === 'file' && want(e.path)) files.set(e.path, fs.readFileSync(path.join(dir, e.path)));
-        return files;
-      }
-      const names = await G.listTree(dir, sha).catch(() => {
-        throw new HttpError(400, 'There is no such version');
-      });
-      for (const rel of names.filter(want)) {
-        const data = await G.showFile(dir, sha, rel);
-        if (data) files.set(cleanRelPath(rel), data);
-      }
-      return files;
-    };
-    const older = await at(from, (rel) => /\.(tex|ltx)$/i.test(rel));
-    const newer = await at(to, () => true);
+    const older = await this.filesAt(projectId, from, (rel) => /\.(tex|ltx)$/i.test(rel));
+    const newer = await this.filesAt(projectId, to);
     return this.compileSlot(() =>
       markedPdf(path.join(this.config.dataDir, 'builds', `${projectId}-marked-${newId(6)}`), older, newer, {
         mainFile: p.main_file,

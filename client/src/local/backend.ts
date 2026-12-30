@@ -662,17 +662,26 @@ export class Backend {
     return name ? ((await this.store.get<string | Uint8Array>(`blob/${id}/${name}`)) ?? null) : null;
   }
 
-  private async diff(p: Open, from: string | null, to: string, rel: string): Promise<string> {
+  /** What each file held in a version, by the name of its blob. */
+  private async filesAt(p: Open, sha: string): Promise<Record<string, string>> {
+    if (sha === 'WORKTREE') return Object.fromEntries([...p.files].map(([rel, f]) => [rel, blobName(f.data)]));
+    const v = await this.store.get<Version>(`version/${p.meta.id}/${sha}`);
+    if (!v) throw new HttpError(400, 'There is no such version');
+    return v.files;
+  }
+
+  private async diff(p: Open, from: string | null, to: string, rel: string, whole = false): Promise<string> {
     const id = p.meta.id;
+    const around = whole ? 1e6 : undefined;
     const at = async (sha: string | null) => {
       if (!sha) return null;
       if (sha === 'WORKTREE') return p.files.get(rel)?.data ?? null;
       return this.blob(id, (await this.store.get<Version>(`version/${id}/${sha}`))?.files[rel]);
     };
     const [a, b] = [await at(from), await at(to)];
-    if (isTextPath(rel)) return unifiedDiff(typeof a === 'string' || !a ? (a ?? '') : legacy(a), typeof b === 'string' || !b ? (b ?? '') : legacy(b));
+    if (isTextPath(rel)) return unifiedDiff(typeof a === 'string' || !a ? (a ?? '') : legacy(a), typeof b === 'string' || !b ? (b ?? '') : legacy(b), around);
     if (a instanceof Uint8Array || b instanceof Uint8Array) return a && b && blobName(a) === blobName(b) ? '' : 'Binary files differ\n';
-    return unifiedDiff(a ?? '', b ?? '');
+    return unifiedDiff(a ?? '', b ?? '', around);
   }
 
   private async restore(p: Open, sha: string, rel?: string) {
@@ -1367,10 +1376,11 @@ export class Backend {
         return s ? pdfToSource(s, Number(q.get('page')), Number(q.get('x')), Number(q.get('y'))) : null;
       }
       case 'GET /history/changed': {
-        const old = (await this.store.get<Version>(`version/${id}/${q.get('from')}`))?.files ?? {};
+        const old = await this.filesAt(p, q.get('from') ?? '');
+        const now = await this.filesAt(p, q.get('to') ?? 'WORKTREE');
         const out: { status: string; path: string }[] = [];
-        for (const [path, f] of p.files) if (old[path] !== blobName(f.data)) out.push({ status: old[path] ? 'M' : 'A', path });
-        for (const path of Object.keys(old)) if (!p.files.has(path)) out.push({ status: 'D', path });
+        for (const path of Object.keys(now)) if (old[path] !== now[path]) out.push({ status: old[path] ? 'M' : 'A', path });
+        for (const path of Object.keys(old)) if (!now[path]) out.push({ status: 'D', path });
         return out.sort((a, b) => (a.path < b.path ? -1 : 1));
       }
       case 'GET /history': {
@@ -1392,7 +1402,21 @@ export class Backend {
         return out;
       }
       case 'GET /history/diff':
-        return this.diff(p, q.get('from'), q.get('to') ?? 'WORKTREE', cleanRelPath(q.get('path')));
+        return this.diff(p, q.get('from'), q.get('to') ?? 'WORKTREE', cleanRelPath(q.get('path')), q.get('whole') === '1');
+      case 'GET /history/file': {
+        const rel = cleanRelPath(q.get('path'));
+        const data = await this.blob(id, (await this.filesAt(p, q.get('sha') ?? ''))[rel]);
+        if (data === null) throw new HttpError(404, 'That file does not exist in this version');
+        return new FileAnswer(bytes(data), 'application/octet-stream', rel.split('/').pop()!);
+      }
+      case 'GET /history/version.zip': {
+        const files: Record<string, Uint8Array> = {};
+        for (const [rel, name] of Object.entries(await this.filesAt(p, q.get('sha') ?? ''))) {
+          const data = await this.blob(id, name);
+          if (data !== null) files[rel] = bytes(data);
+        }
+        return new FileAnswer(zipSync(files, { level: 6 }), 'application/zip', `${safeName(p.meta.name)}-version.zip`);
+      }
       case 'POST /history/restore':
         await this.restore(p, str(json.sha, 'sha'), json.path ? cleanRelPath(json.path) : undefined);
         return { ok: true };
