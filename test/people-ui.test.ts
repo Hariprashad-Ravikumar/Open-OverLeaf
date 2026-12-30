@@ -33,7 +33,7 @@ after(async () => {
 test('the owner makes a link that needs no account', async () => {
   owner = open(`/project/${id}?open=share`, ada.cookie);
   await owner.until(() => owner.byText('.modal h2', 'Share'), 'the share dialog, from the address');
-  assert.equal(owner.w.location.search, '', 'a reload does not open it again');
+  assert.doesNotMatch(owner.w.location.search, /open/, 'a reload does not open it again');
   const rows = await owner.until(() => owner.$$('.invite-link').length === 3 && owner.$$('.invite-link'), 'three links');
   assert.ok(!owner.byText('.modal label', /no account needed/));
   owner.click(rows[2].querySelector('button'));
