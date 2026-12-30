@@ -432,7 +432,7 @@ export function* checkingCited({ of }: Numbers, library: Library, names: Names =
     const called = (k: string) => names.paper?.(k) ?? k;
     if (level !== 'fine') {
       // "Our 1.246(28) agrees with [4]": the number is this paper's own.
-      if (own.some((n) => agrees(judge(c, n)))) continue;
+      if (own.some((n) => !n.q.unit === !c.q.unit && agrees(judge(c, n)))) continue;
       if (!answer.other) {
         // Another paper of the same sentence may have it, and that one wasn't read.
         if (!measured(c) || keys.length < claim.cites.length) continue;
