@@ -174,9 +174,12 @@ function snapshotIndex(dir: string): string {
   return path.join(dir, '.git', 'ool-snapshot-index');
 }
 
+/** Everything in the folder but the files that `writeFileAtomic` is writing right now, which are gone a moment later. */
+export const EVERYTHING = ['--', '.', `:(exclude,glob)**/.${'[0-9a-f]'.repeat(16)}.tmp`];
+
 export async function writeWorktreeTree(dir: string): Promise<string> {
   const env = { GIT_INDEX_FILE: snapshotIndex(dir) };
-  await git(dir, ['add', '-A', '.'], { env });
+  await git(dir, ['add', '-A', ...EVERYTHING], { env });
   const r = await git(dir, ['write-tree'], { env });
   return r.stdout.trim();
 }
@@ -334,7 +337,7 @@ export async function status(dir: string): Promise<StatusEntry[]> {
 }
 
 export async function commitAll(dir: string, message: string, author: Author): Promise<string | null> {
-  await git(dir, ['add', '-A', '.']);
+  await git(dir, ['add', '-A', ...EVERYTHING]);
   const staged = await git(dir, ['diff', '--cached', '--quiet'], { check: false });
   const hasHead = !!(await headSha(dir));
   if (staged.code === 0 && hasHead) return null;

@@ -1605,7 +1605,7 @@ export class Workspace {
       if (!(await G.mergeInProgress(dir))) throw new HttpError(400, 'No merge in progress');
       const left = await G.conflictedFiles(dir);
       if (left.length) throw new HttpError(400, `Choose a version for: ${left.join(', ')}`);
-      await G.git(dir, ['add', '-A', '.']);
+      await G.git(dir, ['add', '-A', ...G.EVERYTHING]);
       await G.git(dir, ['commit', '-q', '--no-edit'], { author });
     });
     return this.sync(projectId, user, '', true);
