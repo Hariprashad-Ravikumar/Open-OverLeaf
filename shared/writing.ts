@@ -500,7 +500,7 @@ const RULES: Rule[] = [
     }),
   },
   {
-    re: /(?<=\p{Ll}{3}[.?!]\s)([a-z][\p{Ll}'’]+|a)(?=\s)/dgu,
+    re: /(?<=\p{Ll}{3}[.?]\s)([a-z][\p{Ll}'’]+|a)(?=\s)/dgu,
     say: (m, line) =>
       SHORT.test(line.slice(Math.max(0, m.index - 14), m.index - 2)) || /(?:^|\s)\p{Lu}\p{Ll}+[.]\s$/u.test(line.slice(Math.max(0, m.index - 14), m.index))
         ? null

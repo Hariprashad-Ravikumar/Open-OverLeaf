@@ -574,6 +574,8 @@ export class Desk {
     const out: PaperMark[] = [];
     for (const m of all) {
       if (!sound(prose, m.from, m.to, m.near ?? 2)) continue;
+      // \Option{size}\index{size} says a word twice in the source, and the reader sees it once.
+      if (m.rule === 'RepeatedWords' && !/\s/.test(f.text.slice(prose.from[m.from], prose.to[m.to - 1]))) continue;
       if (m.rule !== 'Long') {
         let free = true;
         for (let k = m.from; k < m.to && free; k++) free = !taken.has(k);

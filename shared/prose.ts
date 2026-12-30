@@ -29,7 +29,7 @@ interface Range {
 
 /** Nothing in these environments is a sentence. */
 const NOT_PROSE =
-  /^(tabular[xy]?|tabulary|longtable|tblr|longtblr|array|tikzpicture|tikzcd|pgfpicture|picture|axis|forest|verbatim|[BL]?Verbatim|SaveVerbatim|lstlisting|minted|alltt|thebibliography|algorithmic|algorithm2e|keywords?|IEEEkeywords|CCSXML|filecontents|otherlanguage|comment)\*?$/;
+  /^(tabular[xy]?|tabulary|longtable|tblr|longtblr|array|tikzpicture|tikzcd|pgfpicture|picture|axis|forest|verbatim|[BL]?Verbatim|SaveVerbatim|lstlisting|lstcode|minted|code|Code|pseudocode|alltt|thebibliography|algorithmic|algorithm2e|keywords?|IEEEkeywords|CCSXML|filecontents|otherlanguage|comment)\*?$/;
 /** Names, addresses and settings. The text goes on behind them. */
 const LEFT_OUT =
   /^(author|date|affiliation|affil|address|email|ead|inst|institute|institution|orcid|orcidlink|keywords|pacs|preprint|title(?:running)?short|(?:title|author)running|toctitle|tocauthor|IEEEauthorblock[NA]|bibitem|ccsdesc|acmConference|cortext|fntext|tnotetext|pgfplotsset|tikzset|foreignlanguage|markboth|markright|hypersetup|todo|listoftodos|newacronym|DeclareAcronym|acrodef|newglossaryentry|nomenclature|glsadd)$/;
