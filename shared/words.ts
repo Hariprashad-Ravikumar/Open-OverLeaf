@@ -26,15 +26,15 @@ export interface WordCount {
 }
 
 const list = (s: string) => new Set(s.split(' '));
-const FORMULAS = list('equation align gather multline eqnarray displaymath math alignat flalign subequations dmath');
+export const FORMULAS = list('equation align gather multline eqnarray displaymath math alignat flalign subequations dmath');
 /** Nothing in these is prose. */
-const SKIPPED = list(
+export const SKIPPED = list(
   'tabular tabularx tabulary longtable array tikzpicture pgfpicture picture axis verbatim Verbatim lstlisting minted comment alltt filecontents thebibliography algorithmic algorithm2e forest CCSXML',
 );
 /** Of these only the caption is read. */
-const FLOATS = list('figure table wrapfigure wraptable sidewaysfigure sidewaystable SCfigure algorithm listing');
+export const FLOATS = list('figure table wrapfigure wraptable sidewaysfigure sidewaystable SCfigure algorithm listing');
 /** Environments with arguments that are settings. */
-const SETTINGS: Record<string, number> = {
+export const SETTINGS: Record<string, number> = {
   minipage: 1,
   multicols: 1,
   letter: 1,
@@ -46,10 +46,10 @@ const SETTINGS: Record<string, number> = {
   columns: 0,
   column: 1,
 };
-const HEADERS = list('title subtitle part chapter section subsection subsubsection paragraph subparagraph addchap addsec frametitle framesubtitle');
+export const HEADERS = list('title subtitle part chapter section subsection subsubsection paragraph subparagraph addchap addsec frametitle framesubtitle');
 const CAPTIONS = list('caption captionof subcaption footnote footnotetext thanks sidenote marginpar');
 /** How many arguments of a command are names, sizes and the like. The rest of its arguments are text. */
-const NAMES: Record<string, number> = {};
+export const NAMES: Record<string, number> = {};
 for (const [n, names] of [
   [
     1,
@@ -66,7 +66,7 @@ for (const [n, names] of [
   [3, 'newenvironment renewenvironment multicolumn'],
 ] as [number, string][])
   for (const name of names.split(' ')) NAMES[name] = n;
-const LETTERS: Record<string, string> = { ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', aa: 'å', AA: 'Å', i: 'i', j: 'j' };
+export const LETTERS: Record<string, string> = { ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', aa: 'å', AA: 'Å', i: 'i', j: 'j' };
 
 const WORD =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{N}\p{M}])+(?:['’\-.,:@/](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{N}\p{M}])+)*/gu;

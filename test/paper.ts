@@ -51,9 +51,9 @@ export function wordsOf(pdf: string): Word[] {
 /** What someone gets who drags over the page from the nth time these words stand there: the text, a point in it, and what is around it. */
 export function drag(p: Paper, from: string, to = from, nth = 1) {
   let seen = 0;
-  const a = p.words.findIndex((w) => w.text.includes(from) && ++seen === nth);
+  const a = p.words.findIndex((w) => w.text.normalize('NFKC').includes(from) && ++seen === nth);
   if (a < 0) throw new Error(`${from} is not on the page ${nth} times`);
-  const b = from === to ? a : p.words.findIndex((w, i) => i >= a && w.text.includes(to));
+  const b = from === to ? a : p.words.findIndex((w, i) => i >= a && w.text.normalize('NFKC').includes(to));
   const text = (list: Word[]) => list.map((w) => w.text).join(' ');
   return {
     page: p.words[a].page,
