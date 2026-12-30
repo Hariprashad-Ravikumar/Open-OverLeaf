@@ -397,14 +397,17 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.post(
     '/api/projects/import-zip',
     requireUser,
-    h(async (req) => {
+    h(async (req, res) => {
       const refusal = tooLarge(req.originalUrl, Number(req.get('content-length')) || 0, limits);
       if (refusal) {
         // A browser reads the answer only after it has sent everything.
         await new Promise<void>((done) => void req.on('end', done).on('close', done).resume());
         throw new HttpError(413, refusal);
       }
-      const p = await core.importZip(req.user!, String(req.query.name ?? 'Imported project'), req);
+      const p = await core.importZip(req.user!, String(req.query.name ?? 'Imported project'), req).finally(() => {
+        // It stopped halfway, so nothing else can come over this connection.
+        if (!req.complete) res.setHeader('Connection', 'close');
+      });
       return { id: p.id, main: p.main_file, compiler: p.compiler };
     }),
   );
