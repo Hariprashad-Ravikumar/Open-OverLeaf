@@ -324,14 +324,20 @@ span.sheet.skeleton {
 .paper-top {
   position: relative;
   aspect-ratio: 1 / 1.08;
-  display: flex;
-  align-items: flex-end;
 }
-.project-card .sheet {
-  transition: transform 0.12s;
+/* Pages are cut at the bottom, and slides stand on the same line. */
+.paper-top .sheet {
+  position: absolute;
+  inset: auto 0 0;
 }
 .project-card .sheet:hover {
-  transform: translateY(-2px);
+  box-shadow: 0 0 0 1px var(--ink-3);
+}
+.project-card .sheet.more:hover {
+  box-shadow:
+    0 0 0 1px var(--ink-3),
+    4px 4px 0 -1px var(--surface),
+    4px 4px 0 0 var(--ink-3);
 }
 .project-card.picked .sheet {
   outline: 2px solid var(--accent);
@@ -660,10 +666,11 @@ span.sheet.skeleton {
   font-size: 13px;
 }
 .template-thumb {
-  height: 172px;
+  /* As the pictures are. Slides are lower and stand on the same line. */
+  aspect-ratio: 360 / 330;
+  min-height: 0;
   display: flex;
   align-items: flex-end;
-  overflow: hidden;
   padding: 1px;
 }
 .template-thumb img {

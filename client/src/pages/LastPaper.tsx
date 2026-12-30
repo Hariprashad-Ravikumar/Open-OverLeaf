@@ -14,7 +14,7 @@ export function LastPaper({ p }: { p: DeskPaper }) {
   const open = waits(p);
   return (
     <section className="last-paper" aria-label="The paper you were last in">
-      <Sheet p={p} />
+      <Sheet p={p} now />
       <div className="last-text">
         <p className="last-when">
           {p.visitedAt ? `Last open ${timeAgo(p.visitedAt)}` : `Last edited ${timeAgo(p.updatedAt)}`}

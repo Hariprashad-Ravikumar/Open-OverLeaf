@@ -53,11 +53,11 @@ const inPdf = (text) => page.waitForFunction((t) => document.querySelector('.pdf
 
 await step('the page opens with nothing set up', async () => {
   await page.goto(`http://localhost:${port}/editor/`);
-  await page.getByText('Start your first project').waitFor();
+  await page.getByText('Put your first paper on the desk').waitFor();
   await picture('welcome');
 });
 await step('a template becomes a PDF in the browser', async () => {
-  await page.locator('.starts button', { hasText: 'From a template' }).click();
+  await page.locator('.starts button', { hasText: 'Start from a template' }).click();
   await picture('templates');
   await page.locator('.modal button', { hasText: 'Research article' }).click();
   const name = page.locator('.modal input');

@@ -156,8 +156,20 @@ try {
   await p.shot('01-setup');
   await p.api('POST', '/api/setup', { username: 'ada', name: 'Ada Lovelace', email: 'ada@example.com', password: 'tour-password' });
   await p.go('/');
-  await p.waitForSelector('.welcome');
+  await p.waitForSelector('.first-desk');
   await p.shot('02-projects-empty');
+  for (const [name, look] of [
+    ['03-empty-dark', { theme: 'dark' }],
+    ['04-empty-tablet', { width: 820, height: 1100 }],
+    ['05-empty-phone', { width: 390, height: 800, phone: true }],
+  ]) {
+    cookies.ada = await p.context().storageState();
+    const q = await person('ada', look);
+    await q.go('/');
+    await q.waitForSelector('.first-desk');
+    await q.shot(name);
+    await q.context().close();
+  }
   cookies.ada = await p.context().storageState();
   const emmy = await person('emmy');
   await emmy.api('POST', '/api/signup', { username: 'emmy', name: 'Emmy Noether', email: 'emmy@example.com', password: 'tour-password' });
@@ -305,23 +317,35 @@ try {
   await p.esc();
   await p.click('button[aria-label="List"]');
   await p.shot('52-projects-list');
-  await p.fill('input[aria-label="Search projects"]', 'zzz');
+  await p.check('input[aria-label="Select Doctoral thesis"]');
+  await p.check('input[aria-label="Select Pendulum paper"]');
+  await p.shot('52-projects-selected');
+  await p.click('.pick-bar button:has-text("Clear")');
+  await p.fill('input[aria-label="Search papers"]', 'zzz');
   await p.shot('53-projects-none');
-  await p.fill('input[aria-label="Search projects"]', '');
-  await p.click('button[aria-label="Cards"]');
-  await p.click('.dash-side button.primary');
+  await p.fill('input[aria-label="Search papers"]', '');
+  await p.click('button[aria-label="Pages"]');
+  await p.click('.dash-filters button:has-text("Archived")');
+  await p.shot('53-projects-archive-empty');
+  await p.click('.new-btn');
   await p.shot('54-new-menu');
   await p.click('.menu button:has-text("template")');
   await p.waitForSelector('.template-card');
   await p.waitForLoadState('networkidle');
   await p.shot('55-templates');
+  await p.click('.template-card:has-text("Poster")');
+  await p.shot('55-template-name');
   await p.esc();
-  await p.click('.dash-side button.primary');
+  await p.click('.new-btn');
   await p.click('.menu button:has-text("GitHub")');
   await p.shot('56-import');
   await p.esc();
+  await p.click('.new-btn');
+  await p.click('.menu button:has-text("Overleaf")');
+  await p.shot('56-move-in');
+  await p.esc();
   await p.go('/account');
-  await p.waitForSelector('.card');
+  await p.waitForSelector('.part');
   await p.shot('57-account');
 
   p = await person('ada', { theme: 'dark' });
@@ -355,11 +379,20 @@ try {
   await p.go('/');
   await p.waitForSelector('.project-card img');
   await p.shot('71-tablet-projects');
+  await p.go('/account');
+  await p.waitForSelector('.part');
+  await p.shot('72-tablet-account');
 
   p = await person('ada', { width: 390, height: 800, phone: true });
   await p.go('/');
   await p.waitForSelector('.project-card img');
   await p.shot('80-phone-projects');
+  await p.click('button[aria-label="List"]');
+  await p.shot('80-phone-projects-list');
+  await p.click('button[aria-label="Pages"]');
+  await p.go('/account');
+  await p.waitForSelector('.part');
+  await p.shot('80-phone-account');
   await p.open(id);
   await p.shot('81-phone-text');
   await p.click('.phone-bar [data-rail=pdf]');
@@ -384,6 +417,24 @@ try {
   await out.shot('90-sign-in');
   await out.go('/signup');
   await out.shot('91-sign-up');
+  await out.go('/join/no-such-link');
+  await out.waitForSelector('.auth-card h1');
+  await out.shot('92-link-did-not-work');
+  const { token } = await p.api('POST', `/api/projects/${id}/share-links`, { role: 'reviewer', guests: true });
+  for (const [name, look] of [
+    ['93-guest-name', {}],
+    ['94-guest-name-dark-phone', { theme: 'dark', width: 390, height: 800, phone: true }],
+  ]) {
+    const g = await person('nobody', look);
+    await g.go(`/join/${token}`);
+    await g.waitForSelector('.auth-card input');
+    await g.shot(name);
+    if (look.phone) continue;
+    await g.api('POST', `/api/join/${token}/guest`, { name: 'David' });
+    await g.go('/');
+    await g.waitForSelector('.guest-projects');
+    await g.shot('95-guest-papers');
+  }
 } catch (e) {
   problems.push(String(e.stack ?? e));
 } finally {
