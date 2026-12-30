@@ -102,7 +102,7 @@ test('one person without a server selects words, rewrites a paragraph and takes 
 
   await call('POST', `${p}/compile`, {});
   const md = await call<FileAnswer>('GET', `${p}/notes.md`);
-  assert.match(String(md.data), /3 remarks|2 remarks and 1 suggestion/);
+  assert.match(String(md.data), /2 comments and 1 suggestion/);
   const pdf = await call<FileAnswer>('GET', `${p}/notes.pdf`);
   const doc = await getDocument({ data: new Uint8Array(pdf.data as Uint8Array), verbosity: 0 }).promise;
   assert.equal(doc.numPages, 2);

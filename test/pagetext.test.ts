@@ -170,6 +170,6 @@ test('what a piece of source is on the page, and the words beside a hole', () =>
   assert.equal(readable(f, 0, src.indexOf('field') + 5), 'The energy density of a field');
   assert.equal(readable(f, 0, src.indexOf('\n')), 'The energy density of a field [7].');
   assert.equal(readable(f, src.indexOf('Note'), src.indexOf('Note') + 5), 'Note.');
-  assert.equal(wordsAt(f, src.indexOf('of a')), 'density of');
-  assert.equal(wordsAt(f, src.length), 'Next one.');
+  assert.deepEqual(wordsAt(f, src.indexOf('of a')), { words: 'density of', before: 7 });
+  assert.deepEqual(wordsAt(f, src.length), { words: 'Next one.', before: 7 });
 });

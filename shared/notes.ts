@@ -63,6 +63,8 @@ export interface Note {
   boxes: PdfBox[];
   /** What to look for in the text of the page, to mark these words and no others. */
   words: string;
+  /** Set when something was taken out between `words`: how many of their letters and digits stand before that spot. */
+  gap?: number;
   /** The text here has changed, and no longer has the words that the comment is about. They are what `quote` says. */
   moved?: boolean;
   /** Came after the person who asks last said they had read the paper. */
@@ -173,7 +175,7 @@ export class Paper {
   private now = new Map<string, Read>();
   private then = new Map<string, Read>();
   private maps = new Map<string, Moves>();
-  private places = new Map<string, { of: Read | null; build: string | null; boxes: PdfBox[]; words: string; quote: string }>();
+  private places = new Map<string, { of: Read | null; build: string | null; boxes: PdfBox[]; words: string; gap?: number; quote: string }>();
 
   constructor(
     private read: (rel: string) => string | null,
@@ -272,11 +274,13 @@ export class Paper {
   }
 
   /** What to look for on the page to mark a passage. Of a hole it is the words beside it. */
-  words(file: string, from: number, to: number): string {
+  words(file: string, from: number, to: number): { words: string; gap?: number } {
     const flow = this.flow(file)?.flow;
-    if (!flow) return '';
+    if (!flow) return { words: '' };
     const own = to > from ? readable(flow, from, to) : '';
-    return (foldText(own).length > 2 ? own : wordsAt(flow, from) || own).slice(0, 3000);
+    if (foldText(own).length > 2) return { words: own.slice(0, 3000) };
+    const { words, before } = wordsAt(flow, from);
+    return { words: (words || own).slice(0, 3000), ...(to === from && words && { gap: before }) };
   }
 
   /** Boxes and words of a passage, remembered for as long as nothing in the file or the PDF changes. */
@@ -287,10 +291,10 @@ export class Paper {
     if (!p || p.of !== read || p.build !== (this.build?.id ?? null)) {
       if (this.places.size > 5000) this.places.clear();
       const quote = read && to > from ? readable(read.flow, from, to) : '';
-      this.places.set(key, (p = { of: read, build: this.build?.id ?? null, boxes: this.boxes(file, from, to), words: this.words(file, from, to), quote }));
+      this.places.set(key, (p = { of: read, build: this.build?.id ?? null, boxes: this.boxes(file, from, to), ...this.words(file, from, to), quote }));
     }
     const line = read?.lines.at(from) ?? 1;
-    return { line, column: from - (read?.lines.start(line) ?? 0) + 1, boxes: p.boxes, words: p.words, quote: p.quote };
+    return { line, column: from - (read?.lines.start(line) ?? 0) + 1, boxes: p.boxes, words: p.words, gap: p.gap, quote: p.quote };
   }
 
   /** A passage as it is typed. */
@@ -534,7 +538,15 @@ export function* placing(input: ToPlace): Generator<void, Placed[]> {
         note: {
           ...{ id: c.ids.join(), kind: 'suggestion', file, line: p.line, column: p.column },
           ...{ user: { id: c.user, name: c.name, color: input.color(c.user) }, at: c.time, quote: p.quote || p.words, resolved: false },
-          ...{ inserted: c.inserted, deleted: c.deleted, ids: c.ids, boxes: p.boxes, words: p.words, ...fresh([{ by: c.user, at: c.time }]) },
+          ...{
+            inserted: c.inserted,
+            deleted: c.deleted,
+            ids: c.ids,
+            boxes: p.boxes,
+            words: p.words,
+            ...(p.gap !== undefined && { gap: p.gap }),
+            ...fresh([{ by: c.user, at: c.time }]),
+          },
         },
       });
     }

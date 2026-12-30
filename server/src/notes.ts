@@ -32,6 +32,7 @@ import { annotate, type AnnotateInput } from './notespdf.js';
 import { KeyedMutex } from './mutex.js';
 import { newId } from './security.js';
 import { colorFor } from './events.js';
+import { inTurns, pause } from './turns.js';
 import { cleanRelPath, isTextPath } from './paths.js';
 import type { Workspace } from './service.js';
 
@@ -46,21 +47,6 @@ interface Held {
   gz: Buffer | null;
   used: number;
   loading: Promise<void> | null;
-}
-
-/** Lets everybody who waits for an answer have it. */
-const pause = () => new Promise((go) => setImmediate(go));
-
-/** Does something long in turns of 20 ms, so that everybody else is answered in between. */
-async function inTurns<T>(steps: Generator<void, T>): Promise<T> {
-  for (let since = performance.now(); ;) {
-    const r = steps.next();
-    if (r.done) return r.value;
-    if (performance.now() - since > 20) {
-      await pause();
-      since = performance.now();
-    }
-  }
 }
 
 const version = (text: string) => crypto.createHash('sha1').update(text).digest('hex').slice(0, 16);

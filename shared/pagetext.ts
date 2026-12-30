@@ -968,8 +968,8 @@ export function readable(flow: Flow, from: number, to: number): string {
   return u ? tidy(flow.text.slice(u[0], u[1])) : '';
 }
 
-/** The words next to a place where something was taken out. */
-export function wordsAt(flow: Flow, pos: number): string {
+/** The words next to a place where something was taken out, and how many of their letters stand before it. */
+export function wordsAt(flow: Flow, pos: number): { words: string; before: number } {
   const { most } = waysOf(flow);
   let i = firstWhere(most.length, (k) => most[k] >= pos);
   while (i < most.length && (flow.from[i] < pos || flow.text[i] === '\n')) i++;
@@ -983,7 +983,7 @@ export function wordsAt(flow: Flow, pos: number): string {
     while (b < line[1] && flow.text[b] === ' ') b++;
     while (b < line[1] && flow.text[b] !== ' ') b++;
   }
-  return tidy(flow.text.slice(a, b));
+  return { words: tidy(flow.text.slice(a, b)), before: foldText(flow.text.slice(a, i)).length };
 }
 
 // ---------------------------------------------------------------- places the way the PDF knows them

@@ -7,7 +7,7 @@ import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
 import { anchorAt, readAnchor } from '../../../shared/anchor';
-import { annotatedTex, markWords, notesMarkdown, turned, type PageShape, type PageWord } from '../../../shared/notelist';
+import { annotatedTex, markNote, notesMarkdown, turned, type PageShape, type PageWord } from '../../../shared/notelist';
 import { kept, lineAt, notesOf, Paper, placeOld, pointed, type NotesAnswer, type Placed } from '../../../shared/notes';
 import { filesInOrder, joinAux } from '../../../shared/outline';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
@@ -1110,16 +1110,25 @@ export class Backend {
     const marked = notes.map(({ note, guess }) => {
       const [boxes, near] = [note.boxes, guess].map((list) => list.map((b) => turned(b, seen?.shapes[b.page - 1])));
       const pages = new Set(boxes.map((b) => b.page));
-      return { note, quads: boxes.length ? markWords(seen?.words.filter((w) => pages.has(w.page)) ?? [], boxes, note.words, near) : [] };
+      return markNote(note, seen?.words.filter((w) => pages.has(w.page)) ?? [], boxes, near);
     });
     const pages = seen?.shapes.length || p.build!.result.pages || Math.max(1, ...(paper.build?.sync?.pages.keys() ?? []));
-    const text = annotatedTex({ name: p.meta.name, pdf: 'paper.pdf', pages, a4: (seen?.shapes[0]?.height ?? 842) > 800, marked, outline, at: Date.now() });
+    const text = annotatedTex({
+      name: p.meta.name,
+      pdf: 'paper.pdf',
+      pages,
+      width: seen?.shapes[0]?.width ?? 595,
+      a4: (seen?.shapes[0]?.height ?? 842) > 800,
+      marked,
+      outline,
+      at: Date.now(),
+    });
     const files: Files = new Map([
       ['paper.pdf', pdf],
       ['remarks.tex', strToU8(text)],
     ]);
     const made = await this.compiler.compile({ files, main: 'remarks.tex', aux: new Map() });
-    if (!made.pdf) throw new HttpError(400, 'The PDF with the remarks could not be made. Save the remarks as Markdown instead.');
+    if (!made.pdf) throw new HttpError(400, 'The PDF with the notes could not be made. Save the notes as Markdown instead.');
     return made.pdf;
   }
 
