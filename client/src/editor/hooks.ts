@@ -41,6 +41,18 @@ export function useMedia(query: string): boolean {
 
 export const usePhone = () => useMedia('(max-width: 720px)');
 
+/** The arrow keys in a row or a column of tabs. */
+export function tabKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('[role=tab]')];
+  const at = tabs.indexOf(document.activeElement as HTMLElement);
+  const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (at < 0 || to === undefined) return;
+  e.preventDefault();
+  const next = tabs[(to + tabs.length) % tabs.length];
+  next.focus();
+  next.click();
+}
+
 /** Drags a divider with the mouse, a pen or a finger. Arrow keys move it too. */
 export function dragger(onMove: (x: number) => void) {
   return (e: React.PointerEvent) => {

@@ -238,7 +238,7 @@ try {
   await p.shot('18-chat');
   await p.click('[data-rail=refs]');
   await p.shot('19-references');
-  for (const [i, t] of ['Your library', 'Find papers', 'Check', 'Zotero and links'].entries()) {
+  for (const [i, t] of ['Library', 'Find', 'Check', 'Zotero'].entries()) {
     await p.click(`.refs-tabs button:has-text("${t}")`);
     await p.shot(`19-references-${i + 2}`);
   }
@@ -266,11 +266,13 @@ try {
   await p.click('.menu button:has-text("Check before")');
   await p.waitForSelector('.finding', { timeout: 60_000 });
   await p.shot('26-submit');
-  await p.esc();
+  await p.click('.submit-parts button:has-text("Reply")');
+  await p.waitForSelector('.paste-letter textarea');
+  await p.shot('26-submit-reply');
+  await p.click('[data-rail=files]');
   await p.click('.compile-more');
   await p.shot('27-compile-menu');
   await p.esc();
-  await p.click('[data-rail=files]');
   await p.click('button[aria-label="Find in the PDF"]');
   await p.fill('.pdf-find input', 'swing');
   await p.shot('28-pdf-find');

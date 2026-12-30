@@ -15,7 +15,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--ink-2);
@@ -27,22 +27,20 @@
   overflow-wrap: anywhere;
 }
 .add-from .seg {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .pick-list {
   max-height: 220px;
   overflow: auto;
-  margin: 8px 0 14px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-m);
+  margin: 8px 0 16px;
+  border-block: 1px solid var(--line);
 }
 .pick-list button {
   width: 100%;
   justify-content: flex-start;
   border: none;
   background: none;
-  font-weight: 400;
+  font-weight: 450;
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -56,10 +54,10 @@
   color: var(--accent-ink);
 }
 .pick-list p {
-  margin: 8px 10px;
+  margin: 8px 12px;
 }
-.field-error {
-  margin: -6px 0 12px;
+p.field-error {
+  margin: -4px 0 12px;
   color: var(--red);
   font-size: 13px;
 }

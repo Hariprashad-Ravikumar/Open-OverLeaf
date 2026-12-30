@@ -121,7 +121,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 **Keeping your work**
 
-- Open-OverLeaf saves a version every few minutes while people edit. Name the ones that matter, compare any version with now, and restore one file or the whole project.
+- Open-OverLeaf saves a version every few minutes while people edit. Name the ones that matter, compare any two with the changed words marked, in the text or on the page, and bring back one file or the whole project.
 - Compare two versions as a PDF, with removed text struck and new text underlined (made with latexdiff)
 - If the connection drops, keep typing. Your edits merge when it comes back, as long as the tab stays open.
 - Download the source as a .zip or the PDF, and upload a .zip to start a project
@@ -247,7 +247,7 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 ### Writing with a co-author
 
 - **On the same Open-OverLeaf server:** share the project. You edit together live.
-- **Without an account:** under Share, make a view or suggest link and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account, or gets one from the admin if sign-up is closed, and keeps their comments.
+- **Without an account:** under Share, make a link to read or to suggest and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account, or gets one from the admin if sign-up is closed, and keeps their comments.
 - **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
 - **On different servers:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
 

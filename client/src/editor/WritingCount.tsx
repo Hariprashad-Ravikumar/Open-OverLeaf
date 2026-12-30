@@ -156,7 +156,9 @@ function WordCountDialog({ projectId, goal, canEdit, onSaved, counts, onClose }:
   return (
     <Modal title="Word count" onClose={onClose}>
       {!total ? (
-        <Spinner />
+        <p className="muted" role="status">
+          <Spinner /> Counting the words
+        </p>
       ) : (
         <>
           <div className="count-scroll">

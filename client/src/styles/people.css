@@ -198,27 +198,3 @@
 .narrow > .waiting {
   margin-bottom: 32px;
 }
-
-/* The share dialog. */
-.requests {
-  background: var(--accent-soft);
-  border-radius: 10px;
-  padding: 4px 12px;
-  margin: 12px 0;
-}
-.requests .member-row + .member-row {
-  border-color: var(--accent-line);
-}
-.invite-link + .invite-link {
-  border-top: 1px solid var(--line);
-  padding-top: 4px;
-}
-.invite-link label.check {
-  margin: 0 0 10px 100px;
-  color: var(--ink-2);
-}
-@media (max-width: 560px) {
-  .invite-link label.check {
-    margin-left: 0;
-  }
-}

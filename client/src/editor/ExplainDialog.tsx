@@ -32,28 +32,36 @@ export function ExplainDialog({
   const code = text && /```(?:latex|tex)?\s*\n([\s\S]*?)\n?```/.exec(text)?.[1];
   const words = text?.replace(/```[\s\S]*?```/g, '').trim();
   return (
-    <Modal title={`${entry.file}, line ${entry.line}`} onClose={onClose} wide>
+    <Modal
+      title={`${entry.file}, line ${entry.line}`}
+      onClose={onClose}
+      wide
+      footer={
+        code && (
+          <>
+            <span className="modal-says muted small">It goes in as a suggestion that you can still reject.</span>
+            <button className="primary" onClick={() => onApply(code)}>
+              Suggest this fix
+            </button>
+          </>
+        )
+      }
+    >
       <p>
         <b>{entry.message}</b>
       </p>
-      {!text && !error && (
-        <p className="muted">
+      {text === null && !error && (
+        <p className="muted" role="status">
           <Spinner /> Asking the model
         </p>
       )}
-      {error && <div className="banner warn inline">{error}</div>}
-      {words && <p className="explain">{words}</p>}
-      {code && (
-        <>
-          <pre className="raw-log assist-text">{code}</pre>
-          <div className="row end">
-            <span className="muted small">Goes in as a suggestion you can still reject.</span>
-            <button className="primary" onClick={() => onApply(code)}>
-              <Icon name="check" /> Suggest this fix
-            </button>
-          </div>
-        </>
+      {error && (
+        <div className="banner error inline" role="alert">
+          <Icon name="alert" /> {error}
+        </div>
       )}
+      {words && <p className="explain">{words}</p>}
+      {code && <pre className="raw-log assist-text">{code}</pre>}
     </Modal>
   );
 }

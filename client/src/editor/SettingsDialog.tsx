@@ -3,6 +3,7 @@ import { patch, type ProjectInfo, type TreeEntry } from '../api';
 import { keys, Modal, setTheme, toastError, useTheme, type Theme, isMac } from '../components/ui';
 import { AbbreviationSettings } from './AbbreviationSettings';
 import type { EditorPrefs } from './CodeEditor';
+import { tabKeys } from './hooks';
 
 export type SettingsTab = 'project' | 'editor' | 'words' | 'keys';
 
@@ -18,6 +19,24 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
 }
+
+/** What is the same for everyone stands apart from what each person sets for themselves. */
+const TABS: { who: string; note: string; tabs: [SettingsTab, string][] }[] = [
+  {
+    who: __BROWSER_EDITION__ ? 'For one project' : 'For everyone',
+    note: __BROWSER_EDITION__ ? 'These belong to this project.' : 'These are the same for everyone in the project.',
+    tabs: [['project', 'This project']],
+  },
+  {
+    who: 'Only for you',
+    note: 'These are yours and stay in this browser.',
+    tabs: [
+      ['editor', 'Editor'],
+      ['words', 'Your shortcuts'],
+      ['keys', 'Keyboard'],
+    ],
+  },
+];
 
 const SHORTCUTS: [string, [string, string][]][] = [
   [
@@ -71,21 +90,34 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
   };
   return (
     <Modal title="Settings" onClose={onClose} wide className="settings">
-      <div className="settings-tabs" role="tablist" aria-label="Settings">
-        {(
-          [
-            ['project', 'This project'],
-            ['editor', 'Editor'],
-            ['words', 'Your shortcuts'],
-            ['keys', 'Keyboard'],
-          ] as [SettingsTab, string][]
-        ).map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-            {label}
-          </button>
+      <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings" onKeyDown={tabKeys}>
+        {TABS.map((g) => (
+          <div key={g.who} role="presentation">
+            <span className="settings-who">{g.who}</span>
+            {g.tabs.map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                id={`settings-${id}`}
+                autoFocus={start === id}
+                aria-selected={tab === id}
+                aria-controls="settings-body"
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         ))}
       </div>
-      <div className="settings-body">
+      <div className="settings-body" role="tabpanel" id="settings-body" aria-labelledby={`settings-${tab}`}>
+        {(tab === 'project' || tab === 'editor') && (
+          <p className="muted">
+            {TABS.find((g) => g.tabs.some(([id]) => id === tab))!.note}
+            {tab === 'project' && readOnly && ' Someone who can edit the project can change them.'}
+          </p>
+        )}
         {tab === 'project' && (
           <>
             <Setting label="Main document" note="The file that TeX starts from.">
@@ -119,6 +151,7 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
         )}
         {tab === 'editor' && (
           <>
+            <h3>Look</h3>
             <Setting label="Theme">
               <div className="seg small" role="group" aria-label="Theme">
                 {(
@@ -143,11 +176,12 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
                 ))}
               </select>
             </Setting>
-            <Setting label="Compile as I type">
-              <Switch on={autoCompile} label="Compile as I type" onChange={onAutoCompile} />
-            </Setting>
             <Setting label="Wrap long lines">
               <Switch on={prefs.wrap} label="Wrap long lines" onChange={(wrap) => setPrefs({ ...prefs, wrap })} />
+            </Setting>
+            <h3>While you write</h3>
+            <Setting label="Compile as I type">
+              <Switch on={autoCompile} label="Compile as I type" onChange={onAutoCompile} />
             </Setting>
             <Setting label="Show the formula I am writing">
               <Switch on={prefs.formulas !== false} label="Show the formula I am writing" onChange={(formulas) => setPrefs({ ...prefs, formulas })} />
@@ -161,7 +195,6 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
             <Setting label="Vim keys">
               <Switch on={prefs.vim} label="Vim keys" onChange={(vim) => setPrefs({ ...prefs, vim })} />
             </Setting>
-            <p className="muted small">These settings stay in this browser.</p>
           </>
         )}
         {tab === 'words' && <AbbreviationSettings list={prefs.abbreviations ?? []} onChange={(abbreviations) => setPrefs({ ...prefs, abbreviations })} />}

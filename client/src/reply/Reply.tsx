@@ -11,7 +11,6 @@ interface Props {
   version: number;
   readOnly: boolean;
   onOpen: (file: string, line?: number) => void;
-  onClose: () => void;
 }
 
 const STATE: Record<PointState, { label: string; icon: string }> = {
@@ -24,7 +23,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 const place = (l: PointLink) => `${l.file}${l.line ? `, line ${l.line}` : ''}`;
 
 /** Every point of a decision letter with its answer, and the response letter that comes out of them. */
-export function Reply({ projectId, version, readOnly, onOpen, onClose }: Props) {
+export function Reply({ projectId, version, readOnly, onOpen }: Props) {
   const desk = useMemo(() => new ReplyDesk((method, path, body) => api(method, `/api/projects/${projectId}${path}`, body)), [projectId]);
   useSyncExternalStore(desk.watch, () => desk.version);
   useEffect(() => void desk.load(), [desk, version]);
@@ -85,47 +84,43 @@ export function Reply({ projectId, version, readOnly, onOpen, onClose }: Props) 
 
   if (!points)
     return (
-      <div className="reply-view">
-        <section className="pane reply-main">
-          <div className="empty">
-            {desk.problem ? (
-              <>
-                <Icon name="alert" size={30} />
-                <b>The points could not be read</b>
-                <p>{desk.problem}</p>
-                <button onClick={() => void desk.load()}>Try again</button>
-              </>
-            ) : (
-              <Spinner size={22} />
-            )}
+      <div className="submit-sheet">
+        {desk.problem ? (
+          <div className="empty" role="alert">
+            <Icon name="alert" size={28} />
+            <b>The points could not be read</b>
+            <p>{desk.problem}</p>
+            <button onClick={() => void desk.load()}>Try again</button>
           </div>
-        </section>
+        ) : (
+          <div className="empty" role="status">
+            <Spinner size={22} />
+            <b>Reading the points</b>
+          </div>
+        )}
       </div>
     );
 
   if (!points.length)
     return (
-      <div className="reply-view">
-        <section className="pane reply-main" aria-label="Reply to reviewers">
-          <div className="panel-head">
-            <h2>Reply to reviewers</h2>
-            <button className="icon-btn" onClick={onClose} title="Back to the editor" aria-label="Close the reply">
-              <Icon name="close" />
-            </button>
+      <section className="submit-sheet" aria-label="Reply to reviewers">
+        {readOnly ? (
+          <div className="empty">
+            <Icon name="chat" size={28} />
+            <b>There are no points yet</b>
+            <p>When someone who can edit this project pastes the decision letter, its points show up here.</p>
           </div>
-          {readOnly ? (
-            <div className="empty">
-              <Icon name="chat" size={30} />
-              <b>There are no points yet</b>
-              <p>When someone who can edit this project pastes the decision letter, its points show up here.</p>
-            </div>
-          ) : (
-            <div className="reply-start">
-              <PasteLetter onUse={(list) => desk.add(list)} />
-            </div>
-          )}
-        </section>
-      </div>
+        ) : (
+          <div className="reply-start">
+            <h1>Answer the reviewers</h1>
+            <p className="muted">
+              Paste the letter from the journal. Each remark in it becomes a point that you and your co-authors answer, and the answers become the letter you
+              send back.
+            </p>
+            <PasteLetter onUse={(list) => desk.add(list)} />
+          </div>
+        )}
+      </section>
     );
 
   const p = progress(points);
@@ -133,13 +128,7 @@ export function Reply({ projectId, version, readOnly, onOpen, onClose }: Props) 
   const shown = reviewers.map((r) => ({ ...r, points: open ? r.points.filter((x) => !isAnswered(x)) : r.points })).filter((r) => r.points.length);
   return (
     <div className="reply-view">
-      <aside className="pane reply-list" aria-label="Points">
-        <div className="panel-head">
-          <h2>Reply to reviewers</h2>
-          <button className="icon-btn" onClick={onClose} title="Back to the editor" aria-label="Close the reply">
-            <Icon name="close" />
-          </button>
-        </div>
+      <aside className="reply-list" aria-label="Points">
         <div className="reply-progress">
           <span role="status">{p.done === p.all ? `All ${p.all} points are settled` : `${p.done} of ${count(p.all, 'point')} settled`}</span>
           <div className="reply-bar" role="progressbar" aria-label="Points settled" aria-valuemin={0} aria-valuemax={p.all} aria-valuenow={p.done}>
@@ -167,7 +156,7 @@ export function Reply({ projectId, version, readOnly, onOpen, onClose }: Props) 
           ))}
         </nav>
       </aside>
-      <section className="pane reply-main" aria-label="Answers">
+      <section className="reply-main" aria-label="Answers">
         <div className="reply-tools">
           <div className="seg small" role="group" aria-label="Which points to show">
             <button className={open ? '' : 'active'} aria-pressed={!open} onClick={() => setOpen(false)}>
@@ -236,14 +225,14 @@ export function Reply({ projectId, version, readOnly, onOpen, onClose }: Props) 
         <div className="reply-scroll">
           {shown.length === 0 && (
             <div className="empty">
-              <Icon name="check" size={30} />
+              <Icon name="check" size={28} />
               <b>Every point is settled</b>
               <p>Write the letter when you are ready.</p>
             </div>
           )}
           {shown.map((r) => (
             <section key={r.name} aria-label={r.name}>
-              <h3 className="reply-who">{r.name}</h3>
+              <h2 className="reply-who">{r.name}</h2>
               {r.points.map((x) => (
                 <PointCard
                   key={x.id}
@@ -315,7 +304,7 @@ function PasteLetter({ onUse }: { onUse: (points: NewPoint[]) => Promise<unknown
             <div className="paste-list">
               {reviewers.map((r) => (
                 <div key={r.name}>
-                  <h4>{r.name}</h4>
+                  <h3>{r.name}</h3>
                   <ol>
                     {r.points.map((p) => (
                       <li key={p.id}>
@@ -421,7 +410,7 @@ function PointCard({ point, first, desk, readOnly, projectId, onOpen }: CardProp
   return (
     <article className={`point ${point.state}`} id={`point-${point.id}`} tabIndex={-1} aria-label={`${point.reviewer}, ${name}`}>
       <header>
-        <h4>{name}</h4>
+        <h3>{name}</h3>
         <span className="muted small point-saved" role="status">
           {draft !== null || desk.saving.has(point.id) ? 'Saving' : point.by ? `Saved, last by ${point.by}` : ''}
         </span>

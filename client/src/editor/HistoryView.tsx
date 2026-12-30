@@ -1,306 +1,388 @@
-import { useEffect, useMemo, useState } from 'react';
-import { api, get, post, saveFile, timeAgo, type HistoryEntry } from '../api';
-import { askFirst, askText, Icon, Spinner, toast, toastError } from '../components/ui';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { api, get, post, saveFile, type HistoryEntry } from '../api';
+import { askFirst, askText, Icon, Menu, Spinner, toast, toastError } from '../components/ui';
+import { PageDiff, TextDiff, markedUrl } from './VersionDiff';
+import { about, byDay, chosen, clock, moment, nameOf, pairOf } from './versions';
 
 interface Props {
   projectId: string;
   readOnly: boolean;
-  /** Whether latexdiff is there to make a PDF of the changes. */
+  /** Whether latexdiff is there to mark the changes on the page. */
   marked: boolean;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
-function dayLabel(ms: number) {
-  const d = new Date(ms);
-  const today = new Date();
-  const y = new Date(Date.now() - 86400_000);
-  if (d.toDateString() === today.toDateString()) return 'Today';
-  if (d.toDateString() === y.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric',
-  });
-}
+type Files = HistoryEntry['files'];
+const STATUS: Record<string, string> = { A: 'new', D: 'deleted' };
+const KEPT = 'The paper as it is now is kept in History first, so nothing is lost.';
 
-const STATUS: Record<string, string> = { A: 'added', M: 'edited', D: 'deleted' };
-
+/** Every version of the paper, and what changed between any two of them. */
 export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
+  const url = `/api/projects/${projectId}/history`;
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [sel, setSel] = useState<HistoryEntry | null>(null);
-  const [file, setFile] = useState<string | null>(null);
-  const [mode, setMode] = useState<'change' | 'now'>('change');
-  const [diff, setDiff] = useState<string | null>(null);
-  const [making, setMaking] = useState(false);
-
+  const [error, setError] = useState('');
   const [limit, setLimit] = useState(200);
-  /** Files that differ between the chosen version and now. */
-  const [since, setSince] = useState<HistoryEntry['files'] | null>(null);
+  const [sha, setSha] = useState('');
+  /** What the version is compared with: "before", "now" or the id of another one. */
+  const [other, setOther] = useState('before');
+  const [named, setNamed] = useState(false);
+  const [query, setQuery] = useState('');
+  const [view, setView] = useState<'text' | 'page'>('text');
+  /** A phone shows the list or a version. */
+  const [reading, setReading] = useState(false);
 
-  const load = () =>
-    get<HistoryEntry[]>(`/api/projects/${projectId}/history?limit=${limit}`)
-      .then((h) => {
-        setEntries(h);
-        if (!sel && h[0]) {
-          setSel(h[0]);
-          setFile(h[0].files[0]?.path ?? null);
-        }
-      })
-      .catch(toastError);
-
-  useEffect(() => {
-    load();
-  }, [limit]);
-
-  useEffect(() => {
-    if (mode !== 'now' || !sel) return setSince(null);
-    let off = false;
-    get<HistoryEntry['files']>(`/api/projects/${projectId}/history/changed?from=${sel.sha}`)
-      .then((list) => {
-        if (off) return;
-        setSince(list);
-        setFile((f) => (list.some((x) => x.path === f) ? f : (list[0]?.path ?? null)));
-      })
-      .catch(toastError);
-    return () => void (off = true);
-  }, [mode, sel?.sha]);
-  const files = mode === 'now' ? since : sel?.files;
-  const choose = (next: typeof mode) => {
-    setMode(next);
-    if (next === 'change' && sel) setFile((f) => sel.files.find((x) => x.path === f)?.path ?? sel.files[0]?.path ?? null);
-  };
-
-  useEffect(() => {
-    if (!sel || !file) return setDiff(null);
-    setDiff(null);
-    const url =
-      mode === 'change'
-        ? `/api/projects/${projectId}/history/diff?${sel.parent ? `from=${sel.parent}&` : ''}to=${sel.sha}&path=${encodeURIComponent(file)}`
-        : `/api/projects/${projectId}/history/diff?from=${sel.sha}&to=WORKTREE&path=${encodeURIComponent(file)}`;
-    get<string>(url).then(setDiff).catch(toastError);
-  }, [sel?.sha, file, mode]);
-
-  const groups = useMemo(() => {
-    const g: [string, HistoryEntry[]][] = [];
-    for (const e of entries ?? []) {
-      const label = dayLabel(e.time);
-      if (!g.length || g[g.length - 1][0] !== label) g.push([label, []]);
-      g[g.length - 1][1].push(e);
-    }
-    return g;
-  }, [entries]);
-
-  const markedPdf = async () => {
-    if (!sel) return;
-    setMaking(true);
+  const load = async (then?: (list: HistoryEntry[]) => void) => {
     try {
-      const [from, to] = mode === 'now' ? [sel.sha, 'WORKTREE'] : [sel.parent, sel.sha];
-      const name = await saveFile(`/api/projects/${projectId}/history/marked.pdf?from=${from}&to=${to}`);
-      toast(`Saved ${name}`, 'success');
+      const list = await get<HistoryEntry[]>(`${url}?limit=${limit}`);
+      setEntries(list);
+      setError('');
+      then?.(list);
     } catch (e) {
-      toastError(e);
-    } finally {
-      setMaking(false);
+      setError((e as Error).message);
     }
   };
+  useEffect(() => void load(), [projectId, limit]);
 
-  const restore = async (whole: boolean) => {
-    if (!sel) return;
-    const what = whole ? 'the whole project' : file;
+  const sel = entries?.find((e) => e.sha === sha) ?? entries?.[0];
+  const newest = entries?.[0];
+  const shown = useMemo(() => chosen(entries ?? [], named, query), [entries, named, query]);
+  const pair = sel && pairOf(sel, other, entries!);
+  const pick = (e: HistoryEntry) => {
+    setSha(e.sha);
+    if (e.sha === other || (other === 'now' && e === newest)) setOther('before');
+  };
+
+  const rename = async () => {
+    const name = await askText({
+      title: 'Name this version',
+      body: 'A named version stands out in the list and is easy to find later. Leave it empty for no name.',
+      label: 'Name',
+      value: sel!.name ?? '',
+      placeholder: 'Sent to the journal',
+      action: 'Save the name',
+    });
+    if (name === null) return;
+    await api('PUT', `${url}/name`, { sha: sel!.sha, name }).then(() => load(), toastError);
+  };
+  /** Brings back a whole version, or one file of it. */
+  const goBack = async (from: HistoryEntry, path?: string) => {
+    const file = path?.split('/').pop();
     const ok = await askFirst({
-      title: `Restore ${what}?`,
-      body: `It goes back to how it was ${timeAgo(sel.time)}. The current state is saved in the history first, so you can undo this.`,
-      action: 'Restore',
+      title: path ? `Bring back ${file}?` : 'Go back to this version?',
+      body: path
+        ? `${path} becomes what it was in the version "${nameOf(from)}". The other files stay as they are. ${KEPT}`
+        : `All files become what they were in the version "${nameOf(from)}". Files that were added since then leave the project. ${KEPT}`,
+      action: path ? 'Bring this file back' : 'Go back to this version',
     });
     if (!ok) return;
     try {
-      await post(`/api/projects/${projectId}/history/restore`, { sha: sel.sha, path: whole ? undefined : file });
-      toast('Restored', 'success');
-      load();
+      await post(`${url}/restore`, { sha: from.sha, path });
+      toast(path ? `${file} is back` : `The paper is back at "${nameOf(from)}"`, 'success');
+      setOther('before');
+      await load((list) => setSha(list[0].sha));
     } catch (e) {
       toastError(e);
     }
   };
 
   return (
-    <div className="history-view">
-      <aside className="pane history-list" aria-label="Versions">
-        <div className="panel-head">
-          <h2>History</h2>
-          <button className="icon-btn" onClick={onClose} title="Back to the editor" aria-label="Close history">
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="history-scroll">
-          {!entries && (
-            <div className="center-pad">
-              <Spinner />
-            </div>
-          )}
-          {entries?.length === 0 && (
-            <div className="empty small-empty">
-              <Icon name="history" size={26} />
-              <p>No versions yet. One is saved every few minutes while people edit, and all of them are kept.</p>
-            </div>
-          )}
-          {groups.map(([label, list]) => (
-            <div key={label}>
-              <div className="history-day">{label}</div>
-              {list.map((e) => (
-                <button
-                  key={e.sha}
-                  className={`history-item ${sel?.sha === e.sha ? 'active' : ''}`}
-                  aria-pressed={sel?.sha === e.sha}
-                  onClick={() => {
-                    setSel(e);
-                    setFile(e.files.find((f) => f.path === file)?.path ?? e.files[0]?.path ?? null);
-                  }}
-                >
-                  <div className="history-item-top">
-                    <span className="time">{new Date(e.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-                    {e.kind === 'commit' && <span className="tag kind">commit</span>}
-                  </div>
-                  {e.name && <div className="version-name">{e.name}</div>}
-                  {e.kind === 'commit' && <div className="history-msg">{e.message}</div>}
-                  <div className="muted small">
-                    {e.author}, {e.files.length === 1 ? e.files[0].path.split('/').pop() : `${e.files.length} files`}
-                  </div>
-                </button>
-              ))}
-            </div>
-          ))}
-          {entries && entries.length >= limit && (
-            <button className="ghost small" onClick={() => setLimit(limit * 5)}>
-              Show older versions
+    <div className={`history ${reading ? 'reading' : ''}`}>
+      <aside className="history-side" aria-label="Versions">
+        <div className="history-find">
+          {onClose && (
+            <button className="ghost small history-close" onClick={onClose}>
+              <Icon name="arrowLeft" size={14} /> Back to the paper
             </button>
           )}
+          <div className="search">
+            <Icon name="search" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Person, name or file" aria-label="Search the versions" />
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={named} onChange={(e) => setNamed(e.target.checked)} /> Named only
+          </label>
         </div>
+        <Timeline
+          shown={shown}
+          all={entries}
+          error={error}
+          named={named}
+          sel={sel?.sha}
+          other={other}
+          onPick={pick}
+          onRead={() => setReading(true)}
+          onRetry={() => void load()}
+          older={entries && entries.length >= limit ? () => setLimit(limit * 5) : undefined}
+        />
       </aside>
-      <section className="pane history-detail" aria-label="What changed">
-        {sel ? (
+      <section className="history-main" aria-label="What changed">
+        {sel && pair && (
           <>
-            <div className="history-toolbar">
-              <div className="seg small">
-                <button className={mode === 'change' ? 'active' : ''} aria-pressed={mode === 'change'} onClick={() => choose('change')}>
-                  Changes in this version
-                </button>
-                <button className={mode === 'now' ? 'active' : ''} aria-pressed={mode === 'now'} onClick={() => choose('now')}>
-                  Compared with now
-                </button>
+            <header className="history-head">
+              <button className="ghost small history-back" onClick={() => setReading(false)}>
+                <Icon name="arrowLeft" size={14} /> All versions
+              </button>
+              <div className="history-what">
+                <h2>{nameOf(sel)}</h2>
+                <p className="muted small">
+                  {sel.name && `${moment(sel)}. `}
+                  {about(sel).who}, {about(sel).what}
+                  {sel === newest && '. This is the paper as it is now.'}
+                </p>
               </div>
-              <div className="spacer" />
-              {marked && (mode === 'now' || sel.parent) && (
-                <button className="small" onClick={markedPdf} disabled={making} title="A PDF with what went out struck and what came in underlined">
-                  {making ? <Spinner size={13} /> : <Icon name="pdf" size={14} />} PDF with changes marked
-                </button>
-              )}
-              {!readOnly && (
-                <>
-                  <button
-                    className="small"
-                    onClick={async () => {
-                      const name = await askText({
-                        title: 'Name this version',
-                        body: 'A named version is easy to find later. Leave this empty for no name.',
-                        label: 'Name',
-                        value: sel.name ?? '',
-                        placeholder: 'Sent to the journal',
-                        action: 'Save',
-                      });
-                      if (name === null) return;
-                      await api('PUT', `/api/projects/${projectId}/history/name`, { sha: sel.sha, name }).catch(toastError);
-                      setSel({ ...sel, name: name.trim() || null });
-                      load();
-                    }}
-                  >
-                    <Icon name="edit" size={14} /> {sel.name ? 'Rename' : 'Name it'}
-                  </button>
-                  {file && (
-                    <button className="small" onClick={() => restore(false)}>
-                      <Icon name="restore" size={14} /> Restore this file
+              <div className="history-acts">
+                {!readOnly && <button onClick={() => void rename()}>{sel.name ? 'Change the name' : 'Name this version'}</button>}
+                <Menu
+                  align="right"
+                  trigger={(open, on) => (
+                    <button onClick={open} aria-haspopup="menu" aria-expanded={on}>
+                      Download <Icon name="chevronDown" size={13} />
                     </button>
                   )}
-                  <button className="small" onClick={() => restore(true)}>
-                    <Icon name="history" size={14} /> Restore whole project
-                  </button>
-                </>
-              )}
-            </div>
-            <div className="history-files">
-              {files?.map((f) => (
-                <button
-                  key={f.path}
-                  className={`chip ${f.path === file ? 'active' : ''}`}
-                  aria-pressed={f.path === file}
-                  title={STATUS[f.status] ?? 'edited'}
-                  onClick={() => setFile(f.path)}
                 >
-                  <span className={`dot ${STATUS[f.status] ?? 'edited'}`} />
-                  {f.path}
-                  <span className="visually-hidden">, {STATUS[f.status] ?? 'edited'}</span>
-                </button>
-              ))}
-              {files?.length === 0 && (
-                <span className="muted small">{mode === 'now' ? 'Nothing has changed since then.' : 'No file changes in this entry.'}</span>
+                  {(close) => (
+                    <>
+                      <button onClick={() => (close(), void save(`${url}/version.zip?sha=${sel.sha}`))}>
+                        <Icon name="download" /> This version (.zip)
+                      </button>
+                      {marked && pair.from && (
+                        <button onClick={() => (close(), void save(markedUrl(projectId, pair)))}>
+                          <Icon name="pdf" /> PDF with the changes marked
+                        </button>
+                      )}
+                    </>
+                  )}
+                </Menu>
+                {!readOnly && sel !== newest && (
+                  <button className="primary" onClick={() => void goBack(sel)}>
+                    Go back to this version
+                  </button>
+                )}
+              </div>
+            </header>
+            <div className="history-bar">
+              <label className="inline">
+                Compared with
+                <select value={other} onChange={(e) => setOther(e.target.value)}>
+                  <option value="before">the version before it</option>
+                  {sel !== newest && <option value="now">the paper as it is now</option>}
+                  <Choices label="Named versions" list={entries!.filter((e) => e.name && e !== sel)} />
+                  <Choices label="Other versions" list={entries!.filter((e) => !e.name && e !== sel)} />
+                </select>
+              </label>
+              <span className="spacer" />
+              {marked && (
+                <div className="seg small" role="group" aria-label="How to show the changes">
+                  <button className={view === 'text' ? 'active' : ''} aria-pressed={view === 'text'} onClick={() => setView('text')}>
+                    Text
+                  </button>
+                  <button className={view === 'page' ? 'active' : ''} aria-pressed={view === 'page'} onClick={() => setView('page')}>
+                    On the page
+                  </button>
+                </div>
               )}
             </div>
-            {file && <DiffView text={diff} />}
+            {view === 'page' && marked ? (
+              <PageDiff projectId={projectId} pair={pair} />
+            ) : (
+              <Changes
+                projectId={projectId}
+                pair={pair}
+                known={other === 'before' ? sel.files : undefined}
+                bringBack={(f) => {
+                  if (readOnly) return undefined;
+                  // A file that is gone comes from the older of the two, and any other one from the version on screen.
+                  const from = f.status === 'D' ? entries!.find((e) => e.sha === pair.from) : sel;
+                  const isThere = f.status === 'D' || pair.to === sel.sha || f.status !== 'A';
+                  return from && from !== newest && isThere ? () => void goBack(from, f.path) : undefined;
+                }}
+              />
+            )}
           </>
-        ) : (
-          <div className="empty">
-            <Icon name="diff" size={34} />
-            <b>Pick a version to see what changed</b>
-          </div>
         )}
       </section>
     </div>
   );
 }
 
-function DiffView({ text }: { text: string | null }) {
-  if (text === null)
-    return (
-      <div className="diff">
-        <Spinner />
-      </div>
-    );
-  if (!text.trim()) return <div className="diff muted pad">No differences in this file.</div>;
-  if (/^Binary files/m.test(text)) return <div className="diff muted pad">This is not a text file, so there are no lines to compare.</div>;
-  const lines = text.split('\n');
-  let oldNo = 0;
-  let newNo = 0;
-  const rows: React.ReactNode[] = [];
-  let started = false;
-  lines.forEach((l, i) => {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(l);
-    if (hunk) {
-      started = true;
-      oldNo = Number(hunk[1]);
-      newNo = Number(hunk[2]);
-      if (oldNo <= 1 && newNo <= 1) return;
-      rows.push(
-        <div key={i} className="diff-hunk">
-          {hunk[3].trim() || '...'}
-        </div>,
-      );
-      return;
-    }
-    if (!started || l.startsWith('\\ No newline')) return;
-    if (l.startsWith('+')) rows.push(<DiffLine key={i} kind="add" a="" b={String(newNo++)} text={l.slice(1)} />);
-    else if (l.startsWith('-')) rows.push(<DiffLine key={i} kind="del" a={String(oldNo++)} b="" text={l.slice(1)} />);
-    else if (l.startsWith(' ')) rows.push(<DiffLine key={i} kind="ctx" a={String(oldNo++)} b={String(newNo++)} text={l.slice(1)} />);
-  });
-  return <div className="diff">{rows}</div>;
+const save = (url: string) => saveFile(url).then((name) => toast(`Saved ${name}`, 'success'), toastError);
+
+function Choices({ label, list }: { label: string; list: HistoryEntry[] }) {
+  if (!list.length) return null;
+  return (
+    <optgroup label={label}>
+      {list.map((e) => (
+        <option key={e.sha} value={e.sha}>
+          {e.name ? `${e.name} (${moment(e)})` : `${moment(e)}, ${about(e).who}`}
+        </option>
+      ))}
+    </optgroup>
+  );
 }
 
-function DiffLine({ kind, a, b, text }: { kind: string; a: string; b: string; text: string }) {
+interface TimelineProps {
+  shown: HistoryEntry[];
+  all: HistoryEntry[] | null;
+  error: string;
+  named: boolean;
+  sel: string | undefined;
+  other: string;
+  onPick: (e: HistoryEntry) => void;
+  /** Someone pressed a version, and did not only pass it with the arrow keys. */
+  onRead: () => void;
+  onRetry: () => void;
+  older?: () => void;
+}
+
+/** The versions by day. The arrow keys go from one to the next. */
+function Timeline({ shown, all, error, named, sel, other, onPick, onRead, onRetry, older }: TimelineProps) {
+  const list = useRef<HTMLDivElement>(null);
+  const at = shown.findIndex((e) => e.sha === sel);
+  const onKey = (e: KeyboardEvent) => {
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: shown.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = shown[Math.max(0, Math.min(shown.length - 1, to))];
+    if (!next) return;
+    onPick(next);
+    list.current?.querySelector<HTMLElement>(`[data-sha="${next.sha}"]`)?.focus();
+  };
+  if (error)
+    return (
+      <div className="empty small-empty" role="alert">
+        <Icon name="alert" size={26} />
+        <b>The versions could not be read</b>
+        <p>{error}</p>
+        <button onClick={onRetry}>Try again</button>
+      </div>
+    );
+  if (!all)
+    return (
+      <p className="history-wait muted" role="status">
+        <Spinner /> Reading the versions
+      </p>
+    );
+  if (!all.length)
+    return (
+      <div className="empty small-empty">
+        <Icon name="history" size={26} />
+        <b>No versions yet</b>
+        <p>One is kept every few minutes while people write, and none is ever thrown away.</p>
+      </div>
+    );
   return (
-    <div className={`diff-line ${kind}`}>
-      <span className="ln">{a}</span>
-      <span className="ln">{b}</span>
-      <span className="sign">{kind === 'add' ? '+' : kind === 'del' ? '-' : ' '}</span>
-      <code>{text || ' '}</code>
+    <div className="history-scroll">
+      {!shown.length && (
+        <div className="empty small-empty">
+          <b>{named && !all.some((e) => e.name) ? 'No version has a name yet' : 'No version matches'}</b>
+          <p>{named && !all.some((e) => e.name) ? 'Open a version and press "Name this version".' : 'Try fewer words, or show older versions.'}</p>
+        </div>
+      )}
+      <div role="listbox" aria-label="Versions" ref={list} onKeyDown={onKey}>
+        {byDay(shown).map(([day, entries]) => (
+          <div key={day} role="group" aria-label={day}>
+            <div className="history-day" aria-hidden>
+              {day}
+            </div>
+            {entries.map((e) => {
+              const { who, what } = about(e);
+              return (
+                <button
+                  key={e.sha}
+                  data-sha={e.sha}
+                  role="option"
+                  className="history-item"
+                  aria-selected={e.sha === sel}
+                  tabIndex={e.sha === sel || (at < 0 && e === shown[0]) ? 0 : -1}
+                  onClick={() => (onPick(e), onRead())}
+                >
+                  {e.name && <span className="version-name">{e.name}</span>}
+                  <span className="history-line" title={`${who}, ${what}`}>
+                    <span className="time">{clock(e.time)}</span>
+                    {who}, {what}
+                  </span>
+                  {e.kind === 'commit' && <span className="kind">Git</span>}
+                  {e.sha === other && <span className="kind">compared</span>}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {older && (
+        <button className="ghost small history-older" onClick={older}>
+          Show older
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface ChangesProps {
+  projectId: string;
+  pair: { from: string | null; to: string };
+  /** The files, when the list of versions has them already. */
+  known?: Files;
+  /** What to do to bring a file back, when there is something to bring back. */
+  bringBack: (f: Files[number]) => (() => void) | undefined;
+}
+
+/** The files that changed and the text of one of them. */
+function Changes({ projectId, pair, known, bringBack }: ChangesProps) {
+  const [found, setFound] = useState<Files | null>(null);
+  const [path, setPath] = useState('');
+  useEffect(() => {
+    if (known) return;
+    let off = false;
+    setFound(null);
+    get<Files>(`/api/projects/${projectId}/history/changed?from=${pair.from}&to=${pair.to}`).then(
+      (l) => off || setFound(l),
+      (e) => off || (setFound([]), toastError(e)),
+    );
+    return () => void (off = true);
+  }, [projectId, pair.from, pair.to, !known]);
+  const files = known ?? found;
+  if (!files)
+    return (
+      <p className="history-wait muted" role="status">
+        <Spinner /> Comparing
+      </p>
+    );
+  const file = files.find((f) => f.path === path) ?? files.find((f) => /\.tex$/i.test(f.path)) ?? files[0];
+  if (!file)
+    return (
+      <div className="empty">
+        <Icon name="check" size={28} />
+        <b>Nothing changed</b>
+        <p>All files are the same in both versions.</p>
+      </div>
+    );
+  const back = bringBack(file);
+  return (
+    <div className="history-changes">
+      {files.length > 1 && (
+        <nav className="history-files" aria-label="Files that changed">
+          {files.map((f) => (
+            <button key={f.path} aria-current={f === file} title={f.path} onClick={() => setPath(f.path)}>
+              <span>{f.path}</span>
+              {STATUS[f.status] && <em>{STATUS[f.status]}</em>}
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className="history-file">
+        <div className="history-file-head">
+          <h3>{file.path}</h3>
+          {STATUS[file.status] && <span className="muted small">{STATUS[file.status]}</span>}
+          <span className="spacer" />
+          {back && (
+            <button className="small" onClick={back}>
+              Bring this file back
+            </button>
+          )}
+        </div>
+        <TextDiff projectId={projectId} pair={pair} path={file.path} status={file.status} />
+      </div>
     </div>
   );
 }

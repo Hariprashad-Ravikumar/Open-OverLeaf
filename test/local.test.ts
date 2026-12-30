@@ -138,6 +138,13 @@ test('history keeps every version, shows what changed and brings one back', asyn
   assert.equal(now.parent, first.sha);
   const diff = await s.call('GET', `${p}/history/diff?from=${first.sha}&to=${now.sha}&path=main.tex`);
   assert.equal(diff, '@@ -1,1 +1,2 @@\n+New first line\n \\label{a}\\input{ch/one}\n');
+  assert.match(await s.call('GET', `${p}/history/diff?from=${first.sha}&to=${now.sha}&path=main.tex&whole=1`), /^@@ .*\n\+New first line\n/);
+  assert.deepEqual(await s.call('GET', `${p}/history/changed?from=${first.sha}&to=${now.sha}`), [{ status: 'M', path: 'main.tex' }]);
+  await assert.rejects(s.call('GET', `${p}/history/changed?from=${first.sha}&to=nothing`), /no such version/);
+  const was = await s.call('GET', `${p}/history/file?sha=${first.sha}&path=main.tex`);
+  assert.equal(strFromU8(was.data), '\\label{a}\\input{ch/one}\n');
+  const zip = unzipSync((await s.call('GET', `${p}/history/version.zip?sha=${first.sha}`)).data);
+  assert.equal(strFromU8(zip['main.tex']), '\\label{a}\\input{ch/one}\n');
   await s.call('PUT', `${p}/history/name`, { sha: first.sha, name: 'Draft' });
   await s.call('DELETE', `${p}/files?path=ch`);
   await s.call('POST', `${p}/history/restore`, { sha: first.sha });
