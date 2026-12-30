@@ -72,7 +72,7 @@ class Reader {
   constructor(
     private toks: Token[],
     private macros: Macros,
-    private left = { steps: MOST },
+    private left = { steps: MOST, depth: 0 },
   ) {}
 
   private is(kind: string, val: string) {
@@ -136,6 +136,15 @@ class Reader {
   }
 
   private one(): string {
+    // Nobody nests braces this deep, and the stack has an end.
+    if (this.left.depth > 400) return (this.i++, '');
+    this.left.depth++;
+    const text = this.next();
+    this.left.depth--;
+    return text;
+  }
+
+  private next(): string {
     this.left.steps--;
     const [kind, val] = this.toks[this.i++];
     if (kind === 'ws') return ' ';
@@ -334,10 +343,13 @@ function unitText(toks: Token[]): string {
 }
 
 /** LaTeX as one line of text. */
-export function numbersText(src: string, macros: Macros = {}): string {
+export function numbersText(src: string, macros: Macros = {}, budget = { steps: MOST }): string {
   const clean = src.replace(/%\n/g, '').replace(/\\(?:penalty\s*-?\d*|[hvm]skip\s*-?[\d.]+\s*(?:pt|em|ex|mu|cm)(?:\s*plus\s*[\d.]+\w+)?)/g, ' ');
-  return new Reader(tokens(clean), macros)
-    .run()
+  // One sentence gets a share, and all of a paper have one budget, so that macros that hold each other end somewhere.
+  const left = { steps: Math.min(MOST, budget.steps), depth: 0 };
+  const text = new Reader(tokens(clean), macros, left).run();
+  budget.steps -= Math.min(MOST, budget.steps) - Math.max(0, left.steps);
+  return text
     .replace(/\s+/g, ' ')
     .replace(/([(⟨])\s+/g, '$1')
     .replace(/\s+([),.;⟩])(?!\d)/g, '$1')

@@ -2,6 +2,7 @@
 import { closeOf, mask } from '../latex.js';
 import { resolveInput } from '../project.js';
 import { citationsIn } from '../refcheck.js';
+import { finish } from '../pagetext.js';
 import { macrosIn, numbersText, type Macros } from './onetext.js';
 import { matchAt } from './quantities.js';
 import { readAnyUnit } from './units.js';
@@ -47,13 +48,21 @@ const STRUCTURE =
   /\n[ \t]*\n\s*|\\(?:(begin|end)\s*\{([^{}\n]{1,60})\}|(input|include|subfile)\s*\{([^{}\n]{1,300})\}|(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)|(caption(?:of\s*\{\w+\})?\*?|tablecaption|footnote|footnotetext|abstract)\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)|(title|subtitle|author|authorrunning|titlerunning|affil|affiliation|address|email|date|institute|thanks|preprint|keywords|pacs|markboth|orcid|collaboration|bibliography|addcontentsline|setlength|newcommand|renewcommand|providecommand)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)|(startdata)|(appendix|par|item|maketitle|tableofcontents|listof[a-z]+|bibitem|printbibliography)(?![A-Za-z]))/g;
 
 const bareEnv = (name: string) => name.replace(/\*$/, '');
-/** Just past the \end that closes the environment whose body starts at `at`, and where its body ends. */
-function endOf(src: string, name: string, at: number): [body: number, past: number] {
-  const re = new RegExp(`\\\\(begin|end)\\s*\\{${name.replace(/[*]/g, '\\*')}\\}`, 'g');
-  re.lastIndex = at;
-  let depth = 1;
-  for (let m = re.exec(src); m; m = re.exec(src)) if (!(depth += m[1] === 'begin' ? 1 : -1)) return [m.index, m.index + m[0].length];
-  return [src.length, src.length];
+/** For each \\begin, by the place just behind it: where the body of its environment ends, and where its \\end does. */
+type Ends = Map<number, [body: number, past: number]>;
+/** Looks for all of them at once. Going to the end of a broken file for each \\begin would take forever. */
+function endsIn(src: string): Ends {
+  const out: Ends = new Map();
+  const open = new Map<string, number[]>();
+  for (const m of src.matchAll(/\\(begin|end)\s{0,20}\{([^{}\n]{1,60})\}/g)) {
+    const past = m.index + m[0].length;
+    if (m[1] === 'begin') open.set(m[2], [...(open.get(m[2]) ?? []).slice(-50), past]);
+    else {
+      const at = open.get(m[2])?.pop();
+      if (at !== undefined) out.set(at, [m.index, past]);
+    }
+  }
+  return out;
 }
 
 const ABBREV =
@@ -62,7 +71,7 @@ const TRAILING = /(?:\s*~?\\[A-Za-z]*cite[A-Za-z]*\*?(?:\[[^\]]{0,300}\])*\{[^{}
 const STARTS = /(?:\p{Lu}|[($[“"«`]|\\(?![,;:!. ]|[A-Za-z]*cite|ref|eqref))/uy;
 
 /** Where the sentences of a stretch of source begin and end. A full stop inside braces or a formula ends none. */
-export function sentenceSpans(src: string, from: number, to: number): [number, number][] {
+export function sentenceSpans(src: string, from: number, to: number, ends = endsIn(src)): [number, number][] {
   const out: [number, number][] = [];
   let start = from;
   let depth = 0;
@@ -92,7 +101,7 @@ export function sentenceSpans(src: string, from: number, to: number): [number, n
       const next = src[i + 1];
       const env = next === 'b' ? /^\\begin\s*\{([^{}\n]{1,60})\}/.exec(src.slice(i, i + 80)) : null;
       if (env && MATH.test(env[1])) {
-        const [body, past] = endOf(src, env[1], i + env[0].length);
+        const [body, past] = ends.get(i + env[0].length) ?? [i, i + env[0].length];
         shown(i, body, Math.min(past, to));
         i = Math.max(i, past - 1);
       } else if (next === '(' || next === '[') [math, formula, i] = [true, i, i + 1];
@@ -138,7 +147,7 @@ const RULES =
   /^(?:\s|\\(?:hline|toprule|midrule|bottomrule|endhead|endfirsthead|endfoot|endlastfoot|nobreak)(?:\[[^\]]*\])?(?![A-Za-z])|\\(?:cline|cmidrule|addlinespace|rowcolor|noalign|specialrule)(?:\[[^\]]*\]|\([^)]*\)|\{[^{}]*\})*)+/;
 
 /** The rows of a table as stretches of source, each cut into cells. */
-function rowsOf(src: string, from: number, to: number): [number, number][][] {
+function rowsOf(src: string, from: number, to: number, ends: Ends): [number, number][][] {
   const rows: [number, number][][] = [];
   let row: [number, number][] = [];
   let start = from;
@@ -152,7 +161,7 @@ function rowsOf(src: string, from: number, to: number): [number, number][][] {
     else if (c === '\\') {
       const newline = src[i + 1] === '\\' ? 2 : src.startsWith('\\tabularnewline', i) ? 15 : 0;
       const env = newline ? null : /^\\begin\s*\{([^{}\n]{1,60})\}/.exec(src.slice(i, i + 80));
-      if (env) i = endOf(src, env[1], i + env[0].length)[1] - 1;
+      if (env) i = (ends.get(i + env[0].length)?.[1] ?? i + env[0].length) - 1;
       else if (newline && !depth) {
         const after = /^\*?(?:\s*\[[^\]]{0,40}\])?/.exec(src.slice(i + newline, i + newline + 60))![0].length;
         cell(i, i + newline + after);
@@ -202,15 +211,15 @@ interface Row {
   text: string;
 }
 /** One line for each row of a table. Every cell repeats the head of its column, because `0.1184(10)` alone says nothing. */
-function tableRows(src: string, from: number, to: number, macros: Macros): Row[] {
+function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex: string) => string): Row[] {
   const grid: Cell[][] = [];
   const spill = new Map<number, { left: number; cell: Cell }>();
-  for (const cells of rowsOf(src, from, to)) {
+  for (const cells of rowsOf(src, from, to, ends)) {
     const row: Cell[] = [];
     for (const [a, b] of cells) {
       const skip = RULES.exec(src.slice(a, b))?.[0].length ?? 0;
       const raw = src.slice(a + skip, b);
-      const cell = { from: a + skip, to: b, text: /\\caption/.test(raw) ? '' : numbersText(raw, macros) };
+      const cell = { from: a + skip, to: b, text: /\\caption/.test(raw) ? '' : read(raw) };
       const wide = Number(/^\s*\\multicolumn\s*\{\s*(\d{1,2})\s*\}/.exec(raw)?.[1] ?? 1);
       const tall = Number(/\\multirow\s*(?:\[\w\])?\{\s*(\d{1,2})\s*\}/.exec(raw)?.[1] ?? 1);
       for (let k = 0; k < wide; k++) {
@@ -241,13 +250,23 @@ function tableRows(src: string, from: number, to: number, macros: Macros): Row[]
 
 // ---------------------------------------------------------------- the paper
 
-/** The paper's own files, in the order in which TeX reads them. The main document comes first. */
-export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.map((f) => f.src))): Claim[] {
+export interface ReadOptions {
+  macros?: Macros;
+  /** Leave out who is cited, for a paper that is only looked up. */
+  noCites?: boolean;
+}
+/** A sentence or a cell longer than this is a file that is no paper. */
+const LONGEST = 12_000;
+
+/** The claims of a paper, in the order in which TeX reads its files. The main document comes first. It stops now and then, so that a page can breathe. */
+export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.map((f) => f.src)), noCites }: ReadOptions = {}): Generator<void, Claim[]> {
   const out: Claim[] = [];
   if (!files.length) return out;
   const texts = new Map(files.map((f) => [f.path, f]));
   const main = files[0].path;
   const seen = new Set<string>();
+  const budget = { steps: 1_000_000 + 20 * files.reduce((n, f) => n + f.src.length, 0) };
+  const read = (tex: string) => numbersText(tex.slice(0, LONGEST), macros, budget);
   let part = 0;
   /** Where the text stands now. A chapter in a file of its own goes on where the main document was. */
   let where: 'abstract' | 'conclusion' | 'text' = 'text';
@@ -255,11 +274,14 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
   let open = false;
   let float: { caption: string; label?: string } | null = null;
 
-  const visit = (path: string) => {
+  const visit = function* (path: string): Generator<void, void> {
     if (seen.has(path) || seen.size > 500) return;
     seen.add(path);
     const src = mask(texts.get(path)!.src);
-    const cited = citationsIn(path, texts.get(path)!.src).flat();
+    const cited = noCites ? [] : citationsIn(path, texts.get(path)!.src).flat();
+    const ends = endsIn(src);
+    /** Broken braces are looked for a few times and then no more. */
+    let failed = 0;
     const citesIn = (from: number, to: number) => [...new Set(cited.filter((c) => c.from >= from && c.to <= to).map((c) => c.key))];
     const add = (from: number, to: number, place: Where, text: string, lead = 0) =>
       text &&
@@ -278,15 +300,16 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
     const paragraph = (from: number, to: number, place: Where = where) => {
       if (!/\S/.test(src.slice(from, to))) return;
       part++;
-      for (const [a, b] of sentenceSpans(src, from, to)) {
-        const text = numbersText(src.slice(a, b), macros);
+      for (const [a, b] of sentenceSpans(src, from, to, ends)) {
+        const text = read(src.slice(a, b));
         // Beside its caption, a float holds settings, pictures and sometimes a note.
         if (!float || place === 'caption' || /(?:\p{L}{2,}[^\p{L}]+){4}/u.test(text)) add(a, b, place, text);
       }
     };
     /** The text of the braces at `at`, as [start, end] without them, and where it goes on. */
     const braces = (at: number): [number, number, number] => {
-      const past = closeOf(src, at, 200_000);
+      const past = failed < 50 ? closeOf(src, at, 100_000) : -1;
+      if (past < 0) failed++;
       return past < 0 ? [at + 1, at + 1, at + 1] : [at + 1, past - 1, past];
     };
     const table = (from: number, to: number) => {
@@ -294,12 +317,12 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
       const own = /\\caption\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/.exec(src.slice(from, to));
       if (own) {
         const [a, b] = braces(from + own.index + own[0].length);
-        float = { caption: numbersText(src.slice(a, b), macros), label: float?.label ?? /\\label\s*\{([^{}]{1,200})\}/.exec(src.slice(from, to))?.[1] };
+        float = { caption: read(src.slice(a, b)), label: float?.label ?? /\\label\s*\{([^{}]{1,200})\}/.exec(src.slice(from, to))?.[1] };
         paragraph(a, b, 'caption');
       }
       part++;
       const lead = float?.caption ? `${clip(float.caption, 420)} ` : '';
-      for (const row of tableRows(src, from, to, macros)) {
+      for (const row of tableRows(src, from, to, ends, read)) {
         let [a, b] = [row.from, row.to];
         while (a < b && /\s/.test(src[a])) a++;
         while (b > a && /\s/.test(src[b - 1])) b--;
@@ -321,7 +344,9 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
     let start = at;
     const flush = (end: number, next: number) => (paragraph(start, end), (start = at = next));
     const back: { env: string; undo: () => void }[] = [];
+    let turns = 0;
     while (at < to) {
+      if (!(++turns % 40)) yield;
       const m = matchFrom(src, at);
       if (!m || m.index >= to) break;
       const [all, side, env, input, name, heading, holder, aside, data, single] = m;
@@ -332,10 +357,10 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
         if (k >= 0) for (const b of back.splice(k).reverse()) b.undo();
       } else if (side) {
         const bare = bareEnv(env);
-        if (MATH.test(env)) at = endOf(src, env, past)[1];
-        else if (SKIP.test(env)) flush(m.index, endOf(src, env, past)[1]);
+        if (MATH.test(env)) at = ends.get(past)?.[1] ?? past;
+        else if (SKIP.test(env)) flush(m.index, ends.get(past)?.[1] ?? past);
         else if (TABLE.test(env)) {
-          const [body, over] = endOf(src, env, past);
+          const [body, over] = ends.get(past) ?? [past, past];
           flush(m.index, over);
           let a = past;
           const groups = /^(tabular[xy]|tabulary|xltabular)$/.test(bare) || env === 'tabular*' ? 2 : 1;
@@ -351,13 +376,13 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
             const was = where;
             where = 'abstract';
             back.push({ env, undo: () => void (where = was) });
-          } else if (FLOAT.test(env)) {
+          } else if (FLOAT.test(env) && back.length < 20) {
             const was = float;
-            const body = src.slice(past, endOf(src, env, past)[0]);
+            const body = src.slice(past, Math.min(ends.get(past)?.[0] ?? past, past + 300_000));
             const cap = /\\(?:caption|tablecaption)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/.exec(body);
             const [a, b] = cap ? braces(past + cap.index + cap[0].length) : [0, 0];
             float = {
-              caption: cap ? numbersText(src.slice(a, b), macros) : (was?.caption ?? ''),
+              caption: cap ? read(src.slice(a, b)) : (was?.caption ?? ''),
               label: /\\label\s*\{([^{}]{1,200})\}/.exec(body)?.[1] ?? was?.label,
             };
             back.push({ env, undo: () => void (float = was) });
@@ -366,7 +391,7 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
       } else if (input) {
         flush(m.index, past);
         const next = resolveInput(main, name.trim(), (p) => texts.has(p));
-        if (next) visit(next);
+        if (next) yield* visit(next);
       } else if (heading) {
         const [a, b, over] = braces(past);
         flush(m.index, over);
@@ -412,11 +437,11 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
         ? src
             .slice(first[0], first[1])
             .split('&')
-            .map((h) => numbersText(h, macros))
+            .map((h) => read(h))
         : [];
       const lead = float?.caption ? `${clip(float.caption, 420)} ` : '';
-      for (const cells of rowsOf(src, from, end)) {
-        const texts = cells.map(([a, b]) => numbersText(src.slice(a, b), macros));
+      for (const cells of rowsOf(src, from, end, ends)) {
+        const texts = cells.map(([a, b]) => read(src.slice(a, b)));
         const text = texts
           .map((t, i) => t && (heads[i] ? `${heads[i]}: ${withUnit(t, heads[i], texts[0])}` : t))
           .filter(Boolean)
@@ -425,7 +450,7 @@ export function claimsOf(files: SourceFile[], macros: Macros = macrosIn(files.ma
       }
     }
   };
-  visit(main);
+  yield* visit(main);
   return out;
 }
 
@@ -434,20 +459,25 @@ function matchFrom(src: string, at: number) {
   return STRUCTURE.exec(src);
 }
 
+export const claimsOf = (files: SourceFile[], options?: ReadOptions): Claim[] => finish(readingClaims(files, options));
+
 /** A stretch of a cited paper to look a number up in. */
 export interface Passage {
   id: string;
   text: string;
   kind: 'text' | 'table' | 'caption';
 }
+/** More than a long thesis has. */
+const MOST_PASSAGES = 6000;
 /** The paragraphs, captions and table rows of a paper from its source. */
-export function passagesOf(files: SourceFile[]): Passage[] {
+export function* readingPassages(files: SourceFile[]): Generator<void, Passage[]> {
   const out: (Passage & { part: number })[] = [];
-  for (const c of claimsOf(files)) {
+  for (const c of yield* readingClaims(files, { noCites: true })) {
     const kind = c.where === 'table' || c.where === 'caption' ? c.where : 'text';
     const last = out.at(-1);
     if (kind !== 'table' && last?.part === c.part && last.text.length < 2500) last.text += ` ${c.text}`;
-    else out.push({ id: `p${out.length + 1}`, text: c.text.slice(0, 6000), kind, part: c.part });
+    else if (out.length < MOST_PASSAGES) out.push({ id: `p${out.length + 1}`, text: c.text.slice(0, 4000), kind, part: c.part });
   }
   return out.map(({ part: _, ...p }) => p);
 }
+export const passagesOf = (files: SourceFile[]): Passage[] => finish(readingPassages(files));

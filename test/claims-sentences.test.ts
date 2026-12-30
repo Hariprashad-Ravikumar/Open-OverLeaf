@@ -65,15 +65,16 @@ test('units of any field are read', () => {
 });
 
 test('sentences end where they end', () => {
-  const list = one(
+  const all = one(
     r`We follow Smith et al. \cite{a} and Eq. (3), e.g. for $x = 1.5$. \emph{A second. With braces.} The third is about Fig.~\ref{f}.~\cite{b,c} Now
 \begin{equation}\label{e} g_A = 1.2(3) . \end{equation}
 A new one\footnote{A note with 7~GeV. Two.} goes on, i.e.\ here
 \[ x = 2 \]
 where it ends without a stop`,
   );
+  const list = all.filter((c) => !/note|Two/.test(c.text));
   assert.deepEqual(
-    list.filter((c) => !/note|Two/.test(c.text)).map((c) => c.text),
+    list.map((c) => c.text),
     [
       'We follow Smith et al. and Eq. (3), e.g. for x = 1.5.',
       'A second. With braces.',
@@ -158,6 +159,31 @@ Four. \begin{table}\caption{Cap.}\begin{tabular}{cc}a & b \\ 1 & 2\\ 3 & 4\end{t
     list.map((p) => `${p.kind}: ${p.text}`),
     ['text: One. Two.', 'text: Three.', 'text: Four.', 'caption: Cap.', 'table: Cap. a: 1; b: 2.', 'table: Cap. a: 3; b: 4.'],
   );
+});
+
+test('a file that is broken on purpose does not keep the reader busy', () => {
+  const start = performance.now();
+  for (const piece of [
+    r`\begin{table}`,
+    r`\begin{tabular}{c}`,
+    r`\title{`,
+    r`\caption{`,
+    r`{`,
+    r`$`,
+    r`\begin{table}\begin{figure}`,
+    r`\footnote{a. `,
+    r`a & `,
+    r`\x{`,
+    'A. ',
+    r`\[ `,
+    r`\section{`,
+  ]) {
+    const src = r`\newcommand{\x}[1]{\y{#1}\y{#1}\y{#1}}\newcommand{\y}[1]{\z{#1}\z{#1}}\newcommand{\z}[1]{#1#1 1.2(3)}` + piece.repeat(200_000 / piece.length);
+    const from = performance.now();
+    passagesOf([{ path: 'a.tex', src }]);
+    assert.ok(performance.now() - from < 8000, `${piece}: ${performance.now() - from}`);
+  }
+  console.log(`# broken files: ${Math.round(performance.now() - start)} ms`);
 });
 
 /** A thesis of about 200 pages, with a number in every third sentence and 60 tables. */

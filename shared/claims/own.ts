@@ -2,6 +2,7 @@
  * Compares the numbers of a paper with each other, and with the papers it cites. It says what differs. It can't
  * tell which of two numbers is right, or whether a sentence is.
  */
+import { finish } from '../pagetext.js';
 import { Dec } from './decimal.js';
 import { readText, type Reading } from './gate.js';
 import { clashes, Lexicon, sayConcept, type Concept } from './lexicon.js';
@@ -388,12 +389,6 @@ export function* checkingOwn({ of }: Numbers, names: Names = {}): Generator<void
   return out;
 }
 
-const finish = <T>(steps: Generator<void, T>): T => {
-  for (;;) {
-    const next = steps.next();
-    if (next.done) return next.value;
-  }
-};
 export const checkOwn = (claims: Claim[], names?: Names): Found[] => finish(checkingOwn(finish(readNumbers(claims)), names));
 
 // ---------------------------------------------------------------- against the papers that are cited
