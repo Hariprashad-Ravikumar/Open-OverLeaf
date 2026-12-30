@@ -24,6 +24,8 @@ export interface Box {
   outer: Box | null;
   /** Holds a column or something else with lines of its own. */
   holds: boolean;
+  /** The line at the top or the bottom that every page has. TeX counts it as whatever line it was reading when the page was full. */
+  margin: boolean;
   /** What TeX noted inside it, four numbers each: how far right, the line, the file, and the width when it is a space between words. */
   marks: number[];
 }
@@ -86,7 +88,7 @@ export function* reading(text: string, root = '/work'): Generator<void, Sync> {
       const size = (s?: string) => Number(s === '=' ? 0 : (s ?? 0)) * unit * BP;
       if (c === '(') {
         const at = { page: number, h, v: (v * unit + offset.y) * BP };
-        const box: Box = { ...at, width: size(m[5]), height: size(m[6]), depth: size(m[7]), outer: inside, holds: false, marks: [] };
+        const box: Box = { ...at, width: size(m[5]), height: size(m[6]), depth: size(m[7]), outer: inside, holds: false, margin: false, marks: [] };
         page.push(box);
         open.push(box);
       } else if (c === '[') {
@@ -100,7 +102,30 @@ export function* reading(text: string, root = '/work'): Generator<void, Sync> {
       }
     }
   }
+  markMargins(pages);
   return { files, pages, lines: new Map() };
+}
+
+/** Finds the headers and footers: at the same height on every page, away from the text, and in a header later lines than below it. */
+function markMargins(pages: Sync['pages']) {
+  const ends = [...pages.values()].map((boxes) => {
+    const own = boxes.filter((b) => b.marks.length);
+    let [top, bottom] = [Infinity, -Infinity];
+    for (const b of own) [top, bottom] = [Math.min(top, b.v), Math.max(bottom, b.v)];
+    return { own, top, bottom };
+  });
+  const [first, last] = [Math.min(...ends.map((e) => e.top)), Math.max(...ends.map((e) => e.bottom))];
+  const lines = (b: Box) => b.marks.filter((_, i) => i % MARK === 1);
+  for (const { own, top, bottom } of ends) {
+    const rest = own.filter((b) => b.v > top + 1);
+    if (Math.abs(top - first) < 1 && rest.every((b) => b.v > top + 16)) {
+      const header = own.filter((b) => b.v <= top + 1);
+      const at = Math.max(...header.flatMap(lines));
+      const same = rest.filter((b) => b.marks[2] === header[0].marks[2]);
+      if (same.some((b) => lines(b).some((l) => l < at)) && same.every((b) => lines(b).every((l) => l <= at))) for (const b of header) b.margin = true;
+    }
+    if (Math.abs(bottom - last) < 1 && own.every((b) => b.v > bottom - 1 || b.v < bottom - 20)) for (const b of own) if (b.v > bottom - 1) b.margin = true;
+  }
 }
 
 export function parseSync(text: string, root?: string): Sync {
@@ -122,7 +147,7 @@ function linesOf(sync: Sync, file: string): Map<number, Box[]> {
   if (ids.size)
     for (const boxes of sync.pages.values())
       for (const b of boxes) {
-        if (b.width <= 0) continue;
+        if (b.width <= 0 || b.margin) continue;
         for (let i = 0; i < b.marks.length; i += MARK) {
           if (!ids.has(b.marks[i + 2])) continue;
           const list = lines.get(b.marks[i + 1]);

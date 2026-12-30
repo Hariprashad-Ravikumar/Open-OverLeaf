@@ -50,3 +50,26 @@ for (const engine of ['pdflatex', 'xelatex', 'lualatex'])
       assert.ok(guess[0].h + guess[0].width < b.x && guess[0].h + guess[0].width > b.x - 45, `${guess[0].h + guess[0].width} for ${b.x}`);
     }
   });
+
+test('the lines at the top and the bottom of a page belong to no passage', async () => {
+  const body = Array.from(
+    { length: 90 },
+    (_, i) => `Paragraph ${i} of the text says something that is a little longer than one line of the page, so that it takes two.\n`,
+  ).join('\n');
+  for (const style of ['headings', 'plain']) {
+    const src = `\\documentclass{report}\n\\pagestyle{${style}}\n\\begin{document}\n\\chapter{One}\n${body}\n\\chapter{Two}\nEnd.\n\\end{document}\n`;
+    const p = await paper({ 'main.tex': src });
+    const pages = new Map(p.words.filter((w, i) => /^\d+$/.test(w.text) && p.words[i - 1]?.text === 'Paragraph').map((w) => [w.text, w]));
+    assert.ok(p.sync.pages.size >= 4);
+    for (const [n, w] of pages) {
+      const line = src.split('\n').findIndex((l) => l.startsWith(`Paragraph ${n} `)) + 1;
+      const boxes = passageToPdf(p.sync, 'main.tex', { line, part: 0, words: 20 }, { line, part: 1, words: 20 });
+      assert.ok(boxes.length === 2 && Math.abs(boxes[0].v - w.y) < 8, `${style} ${n}: ${JSON.stringify(boxes)} for ${w.page}, ${w.y}`);
+    }
+    assert.deepEqual(
+      new Set(sourceToPdf(p.sync, 'main.tex', src.split('\n').indexOf('\\chapter{Two}') + 1).map((b) => b.page)),
+      new Set([p.sync.pages.size]),
+      style,
+    );
+  }
+});
