@@ -1,0 +1,206 @@
+/* People: what waits for someone, mentions, invitations and guests. */
+.waiting {
+  background: var(--surface);
+  border-radius: var(--r-l);
+  box-shadow: var(--shadow-pane);
+  padding: 12px 8px 8px;
+  margin-bottom: 20px;
+}
+.waiting header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px 4px 10px;
+}
+.waiting header h2 {
+  margin: 0;
+  font-size: 14px;
+  border-radius: 3px;
+}
+.waiting header button {
+  margin-left: auto;
+}
+.waiting ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.waiting li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+  border-radius: var(--r-m);
+}
+.waiting li:hover {
+  background: var(--hover);
+}
+.waiting-open,
+.waiting-open:hover:not(:disabled) {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 11px;
+  border: none;
+  background: none;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+}
+.waiting-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.waiting-what b {
+  font-weight: 600;
+}
+.waiting li:not(.seen) .avatar {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}
+.waiting li.seen .waiting-what > span:first-child {
+  color: var(--ink-2);
+}
+.waiting-text {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.waiting-answer {
+  display: flex;
+  gap: 6px;
+}
+.waiting-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px 10px;
+  color: var(--ink-2);
+}
+.waiting-more {
+  margin: 2px 0 0 4px;
+}
+@media (max-width: 560px) {
+  .waiting li {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .waiting-open {
+    flex-basis: calc(100% - 44px);
+  }
+  .waiting-answer {
+    order: 1;
+    width: 100%;
+    padding: 0 4px 8px 47px;
+  }
+}
+
+.mention {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 500;
+}
+.mention.me {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.mention-list {
+  position: fixed;
+  z-index: 160;
+  list-style: none;
+  margin: 0;
+  padding: 5px;
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: var(--shadow-pop);
+}
+.mention-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.mention-list li > span:not(.avatar) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-list li[aria-selected='true'],
+.mention-list li:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.comment-thread.asked {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.invited-to {
+  overflow-wrap: anywhere;
+}
+.join-error {
+  display: flex;
+  gap: 8px;
+  color: var(--red);
+}
+.guest-projects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.guest-projects li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+}
+.guest-projects li + li {
+  border-top: 1px solid var(--line);
+}
+.guest-projects a {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.guest-projects .icon {
+  color: var(--ink-3);
+  flex-shrink: 0;
+}
+
+/* The share dialog. */
+.requests {
+  background: var(--accent-soft);
+  border-radius: 10px;
+  padding: 4px 12px;
+  margin: 12px 0;
+}
+.requests .member-row + .member-row {
+  border-color: var(--accent-line);
+}
+.invite-link + .invite-link {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.invite-link label.check {
+  margin: 0 0 10px 100px;
+  color: var(--ink-2);
+}
+@media (max-width: 560px) {
+  .invite-link label.check {
+    margin-left: 0;
+  }
+}

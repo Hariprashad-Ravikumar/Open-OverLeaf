@@ -1,10 +1,14 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { del, post, timeAgo, type Comment } from '../api';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { del, post, timeAgo, type Comment, type Member } from '../api';
+import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../components/Mentions';
 import { askFirst, Icon, toastError } from '../components/ui';
 
 interface Props {
   projectId: string;
   comments: Comment[];
+  members: Member[];
+  /** A thread that a link leads to. */
+  asked: string | null;
   currentFile: string | null;
   draft: { file: string; anchor: string; quote: string } | null;
   meId: string;
@@ -25,6 +29,8 @@ interface Props {
 export function CommentsPanel({
   projectId,
   comments,
+  members,
+  asked,
   currentFile,
   draft,
   meId,
@@ -41,7 +47,7 @@ export function CommentsPanel({
 }: Props) {
   const [showResolved, setShowResolved] = useState(false);
   const [allFiles, setAllFiles] = useState(false);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(NO_DRAFT);
 
   const threads = useMemo(() => {
     const byThread = new Map<string, Comment[]>();
@@ -54,6 +60,15 @@ export function CommentsPanel({
       .sort((a, b) => b[b.length - 1].createdAt - a[a.length - 1].createdAt);
   }, [comments, currentFile, allFiles, showResolved]);
 
+  // It may be in another file than the open one until that opens.
+  const found = !!asked && threads.some((t) => t[0].threadId === asked);
+  useEffect(() => {
+    if (!found) return;
+    const card = document.getElementById(`thread-${asked}`);
+    card?.scrollIntoView({ block: 'center' });
+    card?.focus();
+  }, [found, asked]);
+
   const send = async (body: string, extra: Record<string, unknown>) => {
     try {
       await post(`/api/projects/${projectId}/comments`, { body, ...extra });
@@ -62,6 +77,12 @@ export function CommentsPanel({
       toastError(e);
       return false;
     }
+  };
+
+  const sendDraft = async () => {
+    if (!draft || !(await send(messageOf(text, members), draft))) return;
+    setText(NO_DRAFT);
+    onCancelDraft();
   };
 
   return (
@@ -97,35 +118,23 @@ export function CommentsPanel({
         {draft && (
           <div className="comment-thread draft">
             <blockquote>{draft.quote}</blockquote>
-            <textarea
+            <MentionBox
               autoFocus
               rows={3}
               value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Add a comment"
-              onKeyDown={async (e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
-                  if (await send(text, draft)) {
-                    setText('');
-                    onCancelDraft();
-                  }
-                }
-              }}
+              onChange={setText}
+              people={members}
+              meId={meId}
+              label="Your comment"
+              placeholder={members.length > 1 ? 'Add a comment, @ to mention' : 'Add a comment'}
+              sendOn="mod-enter"
+              onSend={sendDraft}
             />
             <div className="row end">
               <button className="ghost small" onClick={onCancelDraft}>
                 Cancel
               </button>
-              <button
-                className="primary small"
-                disabled={!text.trim()}
-                onClick={async () => {
-                  if (await send(text, draft)) {
-                    setText('');
-                    onCancelDraft();
-                  }
-                }}
-              >
+              <button className="primary small" disabled={!text.text.trim()} onClick={sendDraft}>
                 Comment
               </button>
             </div>
@@ -145,6 +154,8 @@ export function CommentsPanel({
             <Thread
               key={t[0].threadId}
               thread={t}
+              members={members}
+              asked={t[0].threadId === asked}
               projectId={projectId}
               meId={meId}
               canResolve={canResolve}
@@ -162,6 +173,8 @@ export function CommentsPanel({
 
 function Thread({
   thread,
+  members,
+  asked,
   projectId,
   meId,
   canResolve,
@@ -171,6 +184,8 @@ function Thread({
   onFocus,
 }: {
   thread: Comment[];
+  members: Member[];
+  asked: boolean;
   projectId: string;
   meId: string;
   canResolve: boolean;
@@ -179,10 +194,10 @@ function Thread({
   send: (b: string, e: Record<string, unknown>) => Promise<boolean>;
   onFocus: () => void;
 }) {
-  const [reply, setReply] = useState('');
+  const [reply, setReply] = useState(NO_DRAFT);
   const root = thread[0];
   return (
-    <div className={`comment-thread ${root.resolved ? 'resolved' : ''}`}>
+    <div className={`comment-thread ${root.resolved ? 'resolved' : ''} ${asked ? 'asked' : ''}`} id={`thread-${root.threadId}`} tabIndex={-1}>
       <button className="quote-btn" onClick={onFocus} title="Show in the editor">
         {showFile && <span className="muted small">{root.file}</span>}
         <blockquote>{root.quote || '(text)'}</blockquote>
@@ -205,17 +220,20 @@ function Thread({
               </button>
             )}
           </div>
-          <div className="comment-body">{c.body}</div>
+          <MessageText body={c.body} names={c.names} people={members} meId={meId} />
         </div>
       ))}
       <div className="row">
-        <input
-          className="small"
+        <MentionBox
           value={reply}
-          onChange={(e) => setReply(e.target.value)}
+          onChange={setReply}
+          people={members}
+          meId={meId}
+          label={`Reply to ${root.userName}`}
           placeholder="Reply"
-          onKeyDown={async (e) => {
-            if (e.key === 'Enter' && reply.trim() && (await send(reply, { threadId: root.threadId }))) setReply('');
+          sendOn="enter"
+          onSend={async () => {
+            if (await send(messageOf(reply, members), { threadId: root.threadId })) setReply(NO_DRAFT);
           }}
         />
         {canResolve && (

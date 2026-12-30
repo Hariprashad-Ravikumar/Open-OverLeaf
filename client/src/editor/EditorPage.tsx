@@ -17,6 +17,7 @@ import {
 } from '../api';
 import { live, useFile, useHere, type EventLink } from '../live';
 import { navigate } from '../router';
+import { heardWaiting } from '../components/WaitingList';
 import { Icon, Modal, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
 import { AssistDialog } from './AssistDialog';
@@ -42,6 +43,7 @@ import { SyncDialog } from './SyncDialog';
 import { Tabs } from './Tabs';
 import { TopBar, type Presence, type View } from './TopBar';
 import { dragger, usePersisted, usePhone } from './hooks';
+import { usePlace } from './place';
 import { parseOutline } from './latex';
 import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
@@ -93,6 +95,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const panelRef = useRef(panel);
   panelRef.current = panel;
   const [comments, setComments] = useState<Comment[]>([]);
+  const [askedThread, setAskedThread] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ file: string; anchor: string; quote: string } | null>(null);
   const [cursor, setCursor] = useState({ line: 1, column: 0 });
   const [connected, setConnected] = useState(true);
@@ -115,6 +118,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const isReviewer = project?.role === 'reviewer';
   /** Reviewers can type, but only as suggestions; everything else that changes the project is closed to them. */
   const locked = readOnly || isReviewer;
+  /** Guests have no projects of their own, no GitHub and no tokens, so what needs those is left out. */
+  const guest = !!project?.me.guest;
   const mustSuggest = isReviewer || !!project?.trackAll;
   const tracking = !readOnly && (mustSuggest || suggesting);
   const meRef = useRef<string | undefined>(undefined);
@@ -240,6 +245,9 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           case 'chat':
             setChatVersion((v) => v + 1);
             if (panelRef.current !== 'chat' && ev.from !== meRef.current) setUnread((n) => n + 1);
+            break;
+          case 'waiting':
+            heardWaiting(ev.item);
             break;
           case 'notice':
             toast(ev.text, 'info', 9000);
@@ -467,6 +475,24 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     }
   };
 
+  const showThread = (c: Comment) =>
+    inText((ed) => {
+      const r = ed.resolveAnchor(c.anchor);
+      if (r) ed.selectRange(r.from, r.to);
+    }, c.file);
+
+  usePlace(loaded, async (p) => {
+    if (p.open === 'share') return setDialog('share');
+    if (p.open === 'chat') return openPanel('chat');
+    const thread = p.thread && (await get<Comment[]>(`/api/projects/${projectId}/comments`).catch(() => [])).find((c) => c.id === p.thread);
+    if (thread) {
+      setAskedThread(thread.threadId);
+      showThread(thread);
+    } else if (p.file && tree.some((e) => e.path === p.file)) goTo(p.file);
+    setReviewTab(p.open === 'suggestions' ? 'changes' : 'comments');
+    openPanel('review');
+  });
+
   const startComment = () => {
     const a = editor.current?.commentAnchor();
     if (!a || !file) return toast('Select some text first, then add a comment.');
@@ -658,7 +684,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     { id: 'github', icon: syncBusy ? 'sync' : 'github', label: 'GitHub sync', count: toSync, busy: syncBusy, onClick: () => setDialog('sync') },
   ];
   // Without a server there is nobody else to talk to and nothing to sync with.
-  const railTop = SOLO ? railItems.filter((i) => i.id !== 'chat' && i.id !== 'github') : railItems;
+  const railTop = SOLO || guest ? railItems.filter((i) => i.id !== 'github' && (guest || i.id !== 'chat')) : railItems;
   const railBottom: RailItem[] = [
     { id: 'keys', icon: 'keyboard', label: 'Keyboard shortcuts', onClick: () => setSettings('keys') },
     { id: 'settings', icon: 'settings', label: 'Settings', onClick: () => setSettings('project') },
@@ -771,7 +797,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     { id: 'home', group: 'Settings', icon: 'arrowLeft', label: 'All projects', run: () => navigate('/') },
   ];
 
-  const commandList = SOLO ? allCommands.filter((c) => !['chat', 'share', 'sync', 'clone'].includes(c.id)) : allCommands;
+  const closed = SOLO ? ['chat', 'share', 'sync', 'clone'] : guest ? ['sync', 'clone'] : [];
+  const commandList = allCommands.filter((c) => !closed.includes(c.id));
 
   const sidePanel = panel && (
     <aside
@@ -831,6 +858,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         <CommentsPanel
           projectId={projectId}
           comments={comments}
+          members={members}
+          asked={askedThread}
           currentFile={file}
           draft={draft}
           meId={project.me.id}
@@ -861,15 +890,10 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           }
           onCancelDraft={() => setDraft(null)}
           onClose={() => setPanel(null)}
-          onFocusThread={(c) =>
-            inText((ed) => {
-              const r = ed.resolveAnchor(c.anchor);
-              if (r) ed.selectRange(r.from, r.to);
-            }, c.file)
-          }
+          onFocusThread={showThread}
         />
       )}
-      {panel === 'chat' && <ChatPanel projectId={projectId} version={chatVersion} meId={project.me.id} onClose={() => setPanel(null)} />}
+      {panel === 'chat' && <ChatPanel projectId={projectId} version={chatVersion} members={members} meId={project.me.id} onClose={() => setPanel(null)} />}
     </aside>
   );
 
@@ -933,7 +957,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       <div className="editor-main">
         {file && fileEntry?.text ? (
           <CodeEditor
-            key={file}
+            // Someone whose rights changed starts again from the server's copy.
+            key={`${file} ${readOnly}`}
             ref={editor}
             projectId={projectId}
             path={file}
@@ -1024,9 +1049,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                 <Icon name="edit" /> Rename
               </button>
             )}
-            <button onClick={() => (close(), copyProject())}>
-              <Icon name="copy" /> Make a copy
-            </button>
+            {!guest && (
+              <button onClick={() => (close(), copyProject())}>
+                <Icon name="copy" /> Make a copy
+              </button>
+            )}
             {phone && (
               <>
                 {!SOLO && (
@@ -1045,7 +1072,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                 <button onClick={() => (close(), setDialog('refs'))}>
                   <Icon name="book" /> References
                 </button>
-                {!SOLO && (
+                {!SOLO && !guest && (
                   <button onClick={() => (close(), setDialog('sync'))}>
                     <Icon name="github" /> GitHub sync
                   </button>
@@ -1066,7 +1093,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                 <Icon name="file" /> Download as Word (.docx)
               </button>
             )}
-            {!SOLO && (
+            {!SOLO && !guest && (
               <button onClick={() => (close(), setDialog('access'))}>
                 <Icon name="terminal" /> Work in your own tools
               </button>
@@ -1226,9 +1253,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           onStatus={setSync}
         />
       )}
-      {dialog === 'share' && (
-        <ShareDialog projectId={projectId} isOwner={project.role === 'owner'} members={members} meId={project.me.id} onClose={() => setDialog(null)} />
-      )}
+      {dialog === 'share' && <ShareDialog project={project} members={members} onClose={() => setDialog(null)} onSaved={loadProject} />}
       {dialog === 'refs' && (
         <ReferencesDialog
           projectId={projectId}

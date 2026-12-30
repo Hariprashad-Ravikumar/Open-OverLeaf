@@ -60,6 +60,8 @@ export interface User {
   name: string;
   email: string;
   isAdmin: boolean;
+  /** Came through a link and has no account. */
+  guest?: boolean;
   githubLogin: string | null;
   hasGithubToken: boolean;
 }
@@ -69,6 +71,8 @@ export interface Status {
   needsSetup: boolean;
   singleUser: boolean;
   allowSignup: boolean;
+  /** Whether links may let people in without an account. */
+  guests?: boolean;
   signedIn: boolean;
   sandboxed: boolean;
   tex: { latexmk: boolean; synctex: boolean; latexdiff?: boolean; pandoc?: boolean; engines: Record<string, boolean>; version: string | null };
@@ -90,6 +94,7 @@ export interface Member {
   name: string;
   role: Role;
   color: string;
+  guest: boolean;
 }
 
 export interface ProjectInfo {
@@ -99,6 +104,10 @@ export interface ProjectInfo {
   mainFile: string;
   compiler: string;
   trackAll: boolean;
+  /** Whether this server lets the owner make links that need no account. */
+  guestLinks: boolean;
+  /** The role this person has asked the owner for. */
+  asked: 'editor' | 'reviewer' | null;
   ai: boolean;
   folderSync: { available: boolean; folder: string | null };
   remote: string | null;
@@ -182,6 +191,8 @@ export interface Comment {
   resolved: number;
   userId: string;
   userName: string;
+  /** Names of the people the text mentions, by id. */
+  names?: Record<string, string>;
 }
 
 export interface Symbols {

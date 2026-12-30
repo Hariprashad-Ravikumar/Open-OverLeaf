@@ -378,3 +378,14 @@ test('a full browser still lets go of a file', async () => {
   await s.call('DELETE', `${p}/files?path=big.png`);
   assert.ok(!(await s.call('GET', `${p}/tree`)).some((e: { path: string }) => e.path === 'big.png'));
 });
+
+test('a project goes into the archive and comes back, and stays there after a reload', async () => {
+  const s = await start();
+  const p = await make(s);
+  assert.equal((await s.call('GET', '/api/projects'))[0].archived, false);
+  assert.deepEqual(await s.call('PUT', `${p}/archive`, { archived: true }), { archived: true });
+  const again = await start(s.store);
+  assert.equal((await again.call('GET', '/api/projects'))[0].archived, true);
+  await again.call('PUT', `${p}/archive`, { archived: false });
+  assert.equal((await again.call('GET', '/api/projects'))[0].archived, false);
+});

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { get, post, timeAgo } from '../api';
+import { get, post, timeAgo, type Member } from '../api';
+import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../components/Mentions';
 import { Avatar, Icon, toastError } from '../components/ui';
 
 export interface ChatMessage {
@@ -9,11 +10,24 @@ export interface ChatMessage {
   userId: string;
   userName: string;
   color: string;
+  names?: Record<string, string>;
 }
 
-export function ChatPanel({ projectId, version, meId, onClose }: { projectId: string; version: number; meId: string; onClose: () => void }) {
+export function ChatPanel({
+  projectId,
+  version,
+  members,
+  meId,
+  onClose,
+}: {
+  projectId: string;
+  version: number;
+  members: Member[];
+  meId: string;
+  onClose: () => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [text, setText] = useState('');
+  const [draft, setDraft] = useState(NO_DRAFT);
   const list = useRef<HTMLDivElement>(null);
 
   const load = () => get<ChatMessage[]>(`/api/projects/${projectId}/chat`).then(setMessages).catch(toastError);
@@ -23,14 +37,14 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
   }, [messages.length]);
 
   const send = async () => {
-    const body = text.trim();
+    const body = messageOf(draft, members);
     if (!body) return;
-    setText('');
+    setDraft(NO_DRAFT);
     try {
       await post(`/api/projects/${projectId}/chat`, { body });
       await load();
     } catch (e) {
-      setText(body);
+      setDraft(draft);
       toastError(e);
     }
   };
@@ -59,26 +73,24 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
                   <Avatar name={m.userName} color={m.color} size={20} /> <b>{m.userName}</b> <span className="muted small">{timeAgo(m.createdAt)}</span>
                 </div>
               )}
-              <div className="comment-body">{m.body}</div>
+              <MessageText body={m.body} names={m.names} people={members} meId={meId} />
             </div>
           );
         })}
       </div>
       <div className="chat-input">
-        <textarea
+        <MentionBox
           rows={2}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Write a message"
-          aria-label="Message to everyone in the project"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
+          value={draft}
+          onChange={setDraft}
+          people={members}
+          meId={meId}
+          placeholder="Write a message, @ to mention"
+          label="Message to everyone in the project"
+          sendOn="enter"
+          onSend={send}
         />
-        <button className="icon-btn" onClick={send} disabled={!text.trim()} title="Send" aria-label="Send">
+        <button className="icon-btn" onClick={send} disabled={!draft.text.trim()} title="Send" aria-label="Send">
           <Icon name="send" />
         </button>
       </div>

@@ -70,6 +70,9 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - The PDF shows the text as it would read with the suggestions accepted
 - Comments anchored to text that stay attached while the text around them changes, with replies and resolve
 - Project chat
+- Type @ in a comment, a reply or the chat to name someone. Mentions, replies, new suggestions and requests wait on that person's projects page until they are dealt with.
+- Links that need no account, if the owner turns that on for a link: a supervisor opens it, types a name, and can read and comment, or suggest too. Their name always shows as "Emmy (guest)".
+- Viewers and reviewers can ask for more access, and the owner answers with one press. The owner can also hand the project to someone else.
 
 ![Tracked changes from a reviewer, with accept and reject buttons, beside the compiled paper](docs/screenshots/review.png)
 
@@ -241,6 +244,7 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 ### Writing with a co-author
 
 - **On the same Open-OverLeaf server:** share the project. You edit together live.
+- **Without an account:** under Share, make a view or suggest link and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account and keeps their comments.
 - **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
 - **On different servers:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
 
@@ -292,6 +296,7 @@ Set these as environment variables (or the matching `bin/open-overleaf.js` flags
 | `OPEN_OVERLEAF_DATA_DIR`                                                 | `~/.open-overleaf` | Projects, history, database and keys (`--data`)                                    |
 | `OPEN_OVERLEAF_SINGLE_USER`                                              | `false`            | No sign-in, one local account (`--single-user`)                                    |
 | `OPEN_OVERLEAF_ALLOW_SIGNUP`                                             | `false`            | Let anyone who reaches the server create an account; the admin can change it later |
+| `OPEN_OVERLEAF_GUESTS`                                                   | `true`             | `0` turns off links that need no account; the admin can also do that in the app    |
 | `OPEN_OVERLEAF_COMPILE_TIMEOUT`                                          | `240`              | Seconds before a compile is stopped                                                |
 | `OPEN_OVERLEAF_MAX_UPLOAD_MB`                                            | `50`               | Largest file upload                                                                |
 | `OPEN_OVERLEAF_SNAPSHOT_MINUTES`                                         | `5`                | How often history saves a version while people edit                                |
@@ -313,10 +318,11 @@ Open-OverLeaf is built for people who trust each other enough to share a server,
 - Without the sandbox (macOS and Windows without Docker, or a kernel older than 5.13), a server with several accounts refuses LuaLaTeX, because Lua code can open any file. pdfLaTeX and XeLaTeX run in TeX's paranoid file mode.
 - Documents compile with shell escape off and project `latexmkrc` files ignored, so a document can't run programs. The server's settings and keys are kept out of its environment.
 - The server checks every edit against the person's role, so a viewer can't write and a reviewer can only suggest.
+- Guests come in only through a link whose owner allowed it. They reach that one project, never as editors, and get no projects of their own, git access, tokens or AI help. If documents may run programs (shell escape), guests can only view.
 - Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
 - Every state-changing request needs a custom header, which blocks cross-site request forgery. Websockets check the page origin, and a content security policy blocks outside scripts.
 - .bib addresses can't point at the server itself or its network unless you allow it.
-- Passwords are hashed with scrypt, access tokens with SHA-256, and login attempts are rate limited. GitHub tokens, Zotero keys and the AI key are encrypted.
+- Passwords are hashed with scrypt, access tokens with SHA-256, and login attempts, sign-ups and new guests are rate limited. GitHub tokens, Zotero keys and the AI key are encrypted.
 
 Version 0.1.0 had none of the compile sandbox: a LuaLaTeX document could read any file the server could. If you share a server, update to 0.2.0 or newer.
 
@@ -344,7 +350,7 @@ Data layout under `OPEN_OVERLEAF_DATA_DIR`:
 - `projects/<id>/` the project's files; also a normal git working tree
 - `state/<id>/ydocs/` saved Yjs state for each open text file
 - `builds/<id>/` compile output, outside the project so it never gets committed
-- `ool.db` accounts, membership, share links, comments, chat, access tokens
+- `ool.db` accounts, membership, share links, comments, chat, access tokens, what waits for each person
 - `secret.key` the key that encrypts stored tokens and keys
 
 ## Contributing

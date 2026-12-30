@@ -54,6 +54,7 @@ interface Meta {
   updatedAt: number;
   trashed: boolean;
   tags: string[];
+  archived?: boolean;
   /** When the picture of the first page was made. */
   thumb: number | null;
 }
@@ -794,6 +795,7 @@ export class Backend {
             online: 0,
             thumb: p.thumb,
             tags: p.tags,
+            archived: !!p.archived,
           }));
       case 'POST /api/projects': {
         const t = this.templates.find((x) => x.id === (json.template ?? 'blank'));
@@ -867,6 +869,11 @@ export class Backend {
   ): Promise<unknown> {
     if (method === 'DELETE' && !rest) return (await this.remove(id), { ok: true });
     if (method === 'POST' && rest === '/trash') return (await this.setMeta(id, { trashed: !!json.trashed }), { ok: true });
+    if (method === 'PUT' && rest === '/archive') {
+      const archived = json.archived === true;
+      await this.setMeta(id, { archived });
+      return { archived };
+    }
     if (method === 'PUT' && rest === '/tags') {
       const tags = [...new Set((Array.isArray(json.tags) ? json.tags : []).map((t) => String(t).replace(/\s+/g, ' ').trim().slice(0, 40)))]
         .filter(Boolean)
@@ -908,12 +915,14 @@ export class Backend {
           mainFile: p.meta.main,
           compiler: p.meta.compiler,
           trackAll: p.meta.trackAll,
+          guestLinks: false,
+          asked: null,
           ai: false,
           folderSync: { available: false, folder: null },
           remote: null,
           branch: null,
           tree: this.tree(p),
-          members: [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR }],
+          members: [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR, guest: false }],
           me: this.me(),
           lastCompile: p.build ? { status: p.build.result.status, buildId: p.build.result.buildId, pdf: p.build.result.pdf } : null,
         };
@@ -945,7 +954,7 @@ export class Backend {
       case 'GET /tree':
         return this.tree(p);
       case 'GET /members':
-        return [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR }];
+        return [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR, guest: false }];
       case 'POST /files': {
         const rel = cleanRelPath(json.path);
         if (this.exists(p, rel)) throw new HttpError(409, 'A file or folder with that name already exists');

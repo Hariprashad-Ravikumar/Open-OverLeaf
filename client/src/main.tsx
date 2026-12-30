@@ -7,6 +7,7 @@ import { Questions, Spinner, Toasts } from './components/ui';
 import { AuthPage } from './pages/Auth';
 import { Dashboard } from './pages/Dashboard';
 import { AccountPage } from './pages/Account';
+import { GuestPage } from './pages/Guest';
 import { JoinPage } from './pages/Join';
 import { ThisBrowserPage } from './pages/ThisBrowser';
 
@@ -42,11 +43,13 @@ function App() {
 
   const path = loc.split('?')[0];
   const isAuthPage = path === '/login' || path === '/signup' || path === '/setup';
-  if (!session.user && !isAuthPage) {
+  const invited = /^\/join\/([\w-]+)$/.exec(path);
+  if (!session.user && !isAuthPage && !(invited && !session.status.needsSetup)) {
     queueMicrotask(() => navigate(session.status.needsSetup ? '/setup' : `/login?next=${encodeURIComponent(loc)}`, true));
     return null;
   }
-  if (session.user && isAuthPage) {
+  // A guest may still sign in to an account.
+  if (session.user && !session.user.guest && isAuthPage) {
     const next = new URLSearchParams(loc.split('?')[1] ?? '').get('next');
     queueMicrotask(() => navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', true));
     return null;
@@ -67,7 +70,8 @@ function App() {
         <EditorPage key={m[1]} projectId={m[1]} session={session} />
       </Suspense>
     );
-  else if ((m = /^\/join\/([\w-]+)$/.exec(path))) page = <JoinPage token={m[1]} />;
+  else if (invited) page = <JoinPage key={invited[1]} token={invited[1]} session={session} />;
+  else if (session.user?.guest) page = <GuestPage session={session} />;
   else if (path === '/account') page = __BROWSER_EDITION__ ? <ThisBrowserPage session={session} /> : <AccountPage session={session} />;
   else page = <Dashboard session={session} />;
 

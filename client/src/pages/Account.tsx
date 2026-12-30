@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, del, get, patch, post, timeAgo, type User } from '../api';
 import { askFirst, askText, copyText, Icon, Spinner, toast, toastError } from '../components/ui';
 import { AppHeader } from './Dashboard';
+import { GiveAccountDialog } from './Guest';
 import type { Session } from '../main';
 
 export function AccountPage({ session }: { session: Session }) {
@@ -313,7 +314,13 @@ function AiSection() {
 function AdminSection({ session }: { session: Session }) {
   const [users, setUsers] = useState<(User & { createdAt: number })[]>([]);
   const [form, setForm] = useState({ username: '', name: '', password: '' });
-  const [signup, setSignup] = useState(session.status.allowSignup);
+  const [allow, setAllow] = useState({ allowSignup: session.status.allowSignup, guests: !!session.status.guests });
+  const [giving, setGiving] = useState<User | null>(null);
+  const save = (change: Partial<typeof allow>) =>
+    patch<typeof allow>('/api/admin/settings', change).then((now) => {
+      setAllow(now);
+      if (change.guests && !now.guests) toast('OPEN_OVERLEAF_GUESTS=0 is set where the server runs, so this stays off.', 'error', 8000);
+    }, toastError);
   const load = () => get('/api/admin/users').then(setUsers).catch(toastError);
   useEffect(() => {
     load();
@@ -322,33 +329,36 @@ function AdminSection({ session }: { session: Session }) {
     <section className="card">
       <h2>People on this server</h2>
       <label className="check">
-        <input
-          type="checkbox"
-          checked={signup}
-          onChange={async (e) => {
-            const r = await patch<{ allowSignup: boolean }>('/api/admin/settings', { allowSignup: e.target.checked });
-            setSignup(r.allowSignup);
-          }}
-        />
+        <input type="checkbox" checked={allow.allowSignup} onChange={(e) => save({ allowSignup: e.target.checked })} />
         Anyone who can reach this server may create an account
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={allow.guests} onChange={(e) => save({ guests: e.target.checked })} />
+        Owners may make links that need no account. Guests can read, comment and suggest in that one project. Turning this off ends their access.
       </label>
       <table className="simple-table">
         <tbody>
           {users.map((u) => (
             <tr key={u.id}>
               <td>
-                <b>{u.name}</b> <span className="muted">@{u.username}</span> {u.isAdmin && <span className="tag">admin</span>}
+                <b>{u.name}</b> {!u.guest && <span className="muted">@{u.username}</span>} {u.isAdmin && <span className="tag">admin</span>}
               </td>
               <td className="row-actions">
+                {u.guest && (
+                  <button className="small" onClick={() => setGiving(u)}>
+                    Give an account
+                  </button>
+                )}{' '}
                 {u.id !== session.user!.id && (
                   <button
                     className="icon-btn danger"
-                    title="Delete account"
+                    title={u.guest ? 'Remove guest' : 'Delete account'}
+                    aria-label={u.guest ? `Remove ${u.name}` : `Delete ${u.name}'s account`}
                     onClick={async () => {
                       const ok = await askFirst({
-                        title: `Delete ${u.name}'s account?`,
-                        body: 'Every project they own is deleted too.',
-                        action: 'Delete account',
+                        title: u.guest ? `Remove ${u.name}?` : `Delete ${u.name}'s account?`,
+                        body: u.guest ? 'Their comments and chat messages are deleted too.' : 'Every project they own is deleted too.',
+                        action: u.guest ? 'Remove guest' : 'Delete account',
                         danger: true,
                       });
                       if (!ok) return;
@@ -364,6 +374,9 @@ function AdminSection({ session }: { session: Session }) {
           ))}
         </tbody>
       </table>
+      {giving && (
+        <GiveAccountDialog guest={giving} onClose={() => setGiving(null)} onDone={() => (setGiving(null), toast('Account made', 'success'), load())} />
+      )}
       <h3>Add an account</h3>
       <div className="grid3">
         <input placeholder="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />

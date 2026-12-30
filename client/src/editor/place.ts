@@ -1,0 +1,31 @@
+import { useEffect, useRef } from 'react';
+import { navigate, useLocation } from '../router';
+
+/** Where in a project a link leads: a file, a comment thread in it, or something to open beside it. */
+export interface Place {
+  file: string | null;
+  thread: string | null;
+  open: 'chat' | 'suggestions' | 'share' | null;
+}
+
+export function readPlace(loc: string): Place | null {
+  const [path, query] = loc.split('?');
+  if (!query || !path.startsWith('/project/')) return null;
+  const q = new URLSearchParams(query);
+  const open = q.get('open');
+  const place: Place = { file: q.get('file'), thread: q.get('thread'), open: open === 'chat' || open === 'suggestions' || open === 'share' ? open : null };
+  return place.file || place.thread || place.open ? place : null;
+}
+
+/** Goes to the place in the address once the project is there. The address is plain again afterwards, so a reload stays put. */
+export function usePlace(ready: boolean, go: (p: Place) => void) {
+  const loc = useLocation();
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    const place = ready ? readPlace(loc) : null;
+    if (!place) return;
+    navigate(loc.split('?')[0], true);
+    goRef.current(place);
+  }, [ready, loc]);
+}

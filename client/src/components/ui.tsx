@@ -73,6 +73,7 @@ const paths: Record<string, string> = {
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01',
   arrowDown: 'M12 5v14M6 13l6 6 6-6',
+  box: 'M3 5h18v4H3zM5 9v10h14V9M10 13h4',
 };
 
 export function Icon({ name, size = 16, className, title }: { name: keyof typeof paths | string; size?: number; className?: string; title?: string }) {

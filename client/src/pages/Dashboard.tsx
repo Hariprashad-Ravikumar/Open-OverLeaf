@@ -3,6 +3,7 @@ import { api, get, post, del, timeAgo } from '../api';
 import { useFile, useHere } from '../live';
 import { Link, navigate } from '../router';
 import { askFirst, askText, Avatar, Icon, Logo, Menu, Modal, Spinner, toast, toastError, useTheme } from '../components/ui';
+import { WaitingList } from '../components/WaitingList';
 import { usePersisted } from '../editor/hooks';
 import type { Session } from '../main';
 
@@ -14,6 +15,8 @@ interface ProjectRow {
   updatedAt: number;
   createdAt: number;
   trashed: boolean;
+  /** Out of the main list, for this person only. */
+  archived?: boolean;
   remote: string | null;
   online: number;
   /** When the picture of the first page was made, or null without one. */
@@ -27,13 +30,14 @@ interface Template {
   description: string;
 }
 
-type Filter = 'all' | 'mine' | 'shared' | 'trash';
+type Filter = 'all' | 'mine' | 'shared' | 'archived' | 'trash';
 type Sort = 'edited' | 'name' | 'created';
 
 const FILTERS: [Filter, string, string][] = [
   ['all', 'All projects', 'files'],
   ['mine', 'Your projects', 'user'],
   ['shared', 'Shared with you', 'share'],
+  ['archived', 'Archived', 'box'],
   ['trash', 'Trash', 'trash'],
 ];
 
@@ -70,11 +74,21 @@ export function AppHeader({ session }: { session: Session }) {
         {(close) => (
           <>
             <button onClick={() => (close(), navigate('/account'))}>
-              <Icon name="settings" /> {__BROWSER_EDITION__ ? 'Your name and backup' : 'Account and GitHub'}
+              <Icon name="settings" /> {__BROWSER_EDITION__ ? 'Your name and backup' : user.guest ? 'Your name, and making an account' : 'Account and GitHub'}
             </button>
             {!session.status.singleUser && (
               <button
                 onClick={async () => {
+                  close();
+                  // Without a password there is no way back in as the same person.
+                  const ok =
+                    !user.guest ||
+                    (await askFirst({
+                      title: 'Sign out as a guest?',
+                      body: 'You can use the link again, but as a new guest. To keep your comments as yours, make an account first.',
+                      action: 'Sign out',
+                    }));
+                  if (!ok) return;
                   await post('/api/logout');
                   location.href = '/login';
                 }}
@@ -118,8 +132,13 @@ export function Dashboard({ session }: { session: Session }) {
     document.title = 'Projects · Open-OverLeaf';
   }, []);
 
-  const live = useMemo(() => (projects ?? []).filter((p) => !p.trashed), [projects]);
-  const inFilter = (p: ProjectRow, f: Filter) => (f === 'trash' ? p.trashed : !p.trashed && (f === 'all' || (f === 'mine') === (p.role === 'owner')));
+  const live = useMemo(() => (projects ?? []).filter((p) => !p.trashed && !p.archived), [projects]);
+  const inFilter = (p: ProjectRow, f: Filter) =>
+    f === 'trash' || p.trashed
+      ? f === 'trash' && p.trashed
+      : f === 'archived' || p.archived
+        ? f === 'archived' && !!p.archived
+        : f === 'all' || (f === 'mine') === (p.role === 'owner');
   const tags = useMemo(() => {
     const n = new Map<string, number>();
     for (const p of live) for (const t of p.tags ?? []) n.set(t, (n.get(t) ?? 0) + 1);
@@ -282,6 +301,7 @@ export function Dashboard({ session }: { session: Session }) {
           )}
         </aside>
         <section className="dash-main">
+          {!__BROWSER_EDITION__ && <WaitingList quiet onAnswered={load} />}
           <div className="dash-top">
             <h1>{tag ?? FILTERS.find((f) => f[0] === filter)![1]}</h1>
             {(projects?.length ?? 0) > 0 && (
@@ -347,6 +367,7 @@ export function Dashboard({ session }: { session: Session }) {
             <div className="empty">
               <Icon name={filter === 'trash' ? 'trash' : query ? 'search' : 'files'} size={34} />
               <b>{filter === 'trash' && !query ? 'The trash is empty' : query ? `Nothing matches “${query}”` : 'No projects here yet'}</b>
+              {filter === 'archived' && !query && <p>Archive a project from its menu to take it out of your main list. Nobody else notices.</p>}
               {filter === 'shared' && !query && <p>When someone shares a project with you on this server, it shows up here.</p>}
               {query && <button onClick={() => setQuery('')}>Clear the search</button>}
             </div>
@@ -483,6 +504,7 @@ function ProjectMenu({ p, reload, onTags }: { p: ProjectRow; reload: () => void;
       toastError(e);
     }
   };
+  const archive = (archived: boolean) => () => api('PUT', `/api/projects/${p.id}/archive`, { archived });
   const trash = (trashed: boolean) => () => post(`/api/projects/${p.id}/trash`, { trashed });
   return (
     <Menu
@@ -521,6 +543,14 @@ function ProjectMenu({ p, reload, onTags }: { p: ProjectRow; reload: () => void;
           <>
             <button onClick={() => (close(), onTags())}>
               <Icon name="tag" /> Tags
+            </button>
+            <button
+              onClick={() => (
+                close(),
+                act(archive(!p.archived), p.archived ? 'Back in your projects' : 'Archived for you', p.archived ? undefined : archive(false))
+              )}
+            >
+              <Icon name={p.archived ? 'restore' : 'box'} /> {p.archived ? 'Take out of the archive' : 'Archive'}
             </button>
             {p.role !== 'viewer' && p.role !== 'reviewer' && (
               <button
