@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 // ---------------------------------------------------------------- icons
@@ -126,6 +126,7 @@ export function Modal({
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const heading = useId();
   const close = useRef(onClose);
   close.current = onClose;
   // A field with autoFocus takes the focus before the effect below runs.
@@ -157,16 +158,9 @@ export function Modal({
   }, []);
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div
-        className={`modal ${wide ? 'wide' : ''} ${className}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label={typeof title === 'string' ? title : undefined}
-        ref={ref}
-        tabIndex={-1}
-      >
+      <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-labelledby={heading} ref={ref} tabIndex={-1}>
         <header>
-          <h2>{title}</h2>
+          <h2 id={heading}>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>
@@ -400,7 +394,11 @@ export function Menu({
             if (refocus) ref.current?.querySelector('button')?.focus();
           }}
         >
-          {children(() => setAt(null))}
+          {children(() => {
+            // A dialog that opens from here gives the focus back to this button later.
+            ref.current?.querySelector('button')?.focus();
+            setAt(null);
+          })}
         </Popup>
       )}
     </div>
@@ -454,10 +452,23 @@ export function useTheme(): [string, () => void, Theme] {
 }
 
 export function copyText(text: string) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast('Copied', 'success', 1800),
-    () => toast('Could not copy', 'error'),
-  );
+  const failed = () => toast('Could not copy. Select the text and copy it yourself.', 'error');
+  const done = () => toast('Copied', 'success', 1800);
+  if (navigator.clipboard) return void navigator.clipboard.writeText(text).then(done, failed);
+  // Browsers only have a clipboard for pages on localhost or https, and many servers at home are neither.
+  const box = document.createElement('textarea');
+  box.value = text;
+  box.style.cssText = 'position:fixed;opacity:0';
+  // Inside an open dialog, or its focus rules would take the selection away.
+  (document.querySelector('.modal') ?? document.body).append(box);
+  const before = document.activeElement as HTMLElement | null;
+  box.focus();
+  box.select();
+  const ok = document.execCommand?.('copy');
+  box.remove();
+  before?.focus?.();
+  if (ok) done();
+  else failed();
 }
 
 /** ⌘ on a Mac, Ctrl elsewhere. */

@@ -340,3 +340,20 @@ test('nothing goes inside a file', async () => {
   const s = await start();
   await assert.rejects(s.call('POST', `${await make(s)}/files`, { path: 'main.tex/x.tex' }), /is a file/);
 });
+
+test('a dropped backup brings every project back, and "compared with now" lists every file that changed', async () => {
+  const s = await start();
+  const p = await make(s);
+  await make(s);
+  const zip = (await s.call<FileAnswer>('GET', '/api/backup.zip')).data as Uint8Array;
+  const other = await start();
+  assert.deepEqual(await other.call('POST', '/api/projects/import-zip?name=backup', zip), { id: null, count: 2 });
+  assert.equal((await other.call('GET', '/api/projects')).length, 2);
+  const [first] = await s.call('GET', `${p}/history`);
+  await typeIn(s, p, 'ch/one.tex', 'New. ');
+  await s.call('DELETE', `${p}/files?path=main.tex`);
+  assert.deepEqual(await s.call('GET', `${p}/history/changed?from=${first.sha}`), [
+    { status: 'M', path: 'ch/one.tex' },
+    { status: 'D', path: 'main.tex' },
+  ]);
+});

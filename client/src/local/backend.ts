@@ -733,6 +733,7 @@ export class Backend {
       used: built.read,
       bbl,
       latex: latexDate(built.log),
+      undecided: ((await this.handle('GET', `/api/projects/${p.meta.id}/changes`)) as { count: number }[]).reduce((n, c) => n + c.count, 0),
     });
     const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
@@ -795,7 +796,7 @@ export class Backend {
       }
       case 'POST /api/projects/import-zip':
         if (!(body instanceof Uint8Array)) throw new HttpError(400, 'Send the zip file as the request body');
-        return { id: (await this.fromZip(q.get('name') ?? 'Imported project', body)).id };
+        return this.fromBackup(q.get('name') ?? 'Imported project', body);
       case 'GET /api/backup.zip':
         return new FileAnswer(await this.backup(), 'application/zip', `open-overleaf-${new Date().toISOString().slice(0, 10)}.zip`);
     }
@@ -817,6 +818,26 @@ export class Backend {
     }
     if (!Object.keys(out).length) throw new HttpError(400, 'There are no projects to back up');
     return zipSync(out, { level: 0 });
+  }
+
+  /** A zip that holds one project, or a backup that holds one zip for each project. */
+  private async fromBackup(name: string, zip: Uint8Array): Promise<{ id: string | null; count: number }> {
+    const inside: string[] = [];
+    try {
+      unzipSync(zip, { filter: (f) => (/(^|\/)(__MACOSX|\.DS_Store)|\/$/.test(f.name) || inside.push(f.name), false) });
+    } catch {
+      // The next step says what is wrong with it.
+    }
+    if (!inside.length || !inside.every((f) => /\.zip$/i.test(f))) return { id: (await this.fromZip(name, zip)).id, count: 1 };
+    for (const [f, data] of Object.entries(unzipSync(zip, { filter: (f) => inside.includes(f.name) })))
+      await this.fromZip(
+        f
+          .split('/')
+          .pop()!
+          .replace(/\.zip$/i, ''),
+        data,
+      );
+    return { id: null, count: inside.length };
   }
 
   private zip(p: Open): Uint8Array {
@@ -927,6 +948,7 @@ export class Backend {
         const rel = cleanRelPath(q.get('path'));
         if (!p.files.has(rel) && this.exists(p, rel)) throw new HttpError(409, 'A folder with that name exists');
         const data = body instanceof Uint8Array ? body : new Uint8Array();
+        if (q.get('keep')) await this.snapshot(p, `Before replacing ${rel}`);
         await this.put(p, rel, isTextPath(rel) ? asText(data) : data);
         this.emit(id, { type: 'tree' });
         return { path: rel };
@@ -1079,11 +1101,18 @@ export class Backend {
         const s = await this.syncOf(p, part);
         return s ? pdfToSource(s, Number(q.get('page')), Number(q.get('x')), Number(q.get('y'))) : null;
       }
+      case 'GET /history/changed': {
+        const old = (await this.store.get<Version>(`version/${id}/${q.get('from')}`))?.files ?? {};
+        const out: { status: string; path: string }[] = [];
+        for (const [path, f] of p.files) if (old[path] !== blobName(f.data)) out.push({ status: old[path] ? 'M' : 'A', path });
+        for (const path of Object.keys(old)) if (!p.files.has(path)) out.push({ status: 'D', path });
+        return out.sort((a, b) => (a.path < b.path ? -1 : 1));
+      }
       case 'GET /history': {
         if (p.edited) await this.snapshot(p, 'Edits');
         const out: HistoryEntry[] = (await this.versions(id))
           .reverse()
-          .slice(0, 300)
+          .slice(0, Number(q.get('limit')) || 200)
           .map((v) => ({
             sha: v.sha,
             kind: 'snapshot',

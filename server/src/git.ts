@@ -243,6 +243,13 @@ export async function listTree(dir: string, sha: string): Promise<string[]> {
   return r.stdout.split('\0').filter(Boolean);
 }
 
+/** Which files differ between a version and the files as they are now. */
+export async function changedSince(dir: string, from: string): Promise<{ status: string; path: string }[]> {
+  const r = await git(dir, ['diff', '--no-renames', '--name-status', '-z', from, await writeWorktreeTree(dir)]);
+  const parts = r.stdout.split('\0').filter(Boolean);
+  return Array.from({ length: parts.length / 2 }, (_, i) => ({ status: parts[2 * i], path: parts[2 * i + 1] }));
+}
+
 /** Unified diff of one file between two versions; `to` may be 'WORKTREE'. */
 export async function diffFile(dir: string, from: string | null, to: string, rel: string): Promise<string> {
   const toTree = to === 'WORKTREE' ? await writeWorktreeTree(dir) : to;

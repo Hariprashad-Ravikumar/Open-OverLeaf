@@ -140,3 +140,15 @@ test('a replacement nobody could look through is refused before anything changes
   await assert.rejects(ada.call('POST', `${p}/replace`, { query: 'zq', replacement: 'x', suggest: true }), /2500 suggestions/);
   assert.equal((await ada.call('POST', `${p}/search`, { query: 'zq' })).total, 2500);
 });
+
+test('an old version is compared with every file that changed since', async () => {
+  const p = `/api/projects/${id}`;
+  const [now] = (await ada.call('GET', `${p}/history`)) as { sha: string }[];
+  await ada.call('PUT', `${p}/upload?path=added.tex`, 'new', true);
+  await ada.call('PUT', `${p}/upload?path=many.txt&keep=1`, 'other', true);
+  assert.deepEqual(await ada.call('GET', `${p}/history/changed?from=${now.sha}`), [
+    { status: 'A', path: 'added.tex' },
+    { status: 'M', path: 'many.txt' },
+  ]);
+  assert.match(((await ada.call('GET', `${p}/history`)) as { message: string }[])[1].message, /^Before replacing many/);
+});

@@ -55,11 +55,21 @@ interface Props {
   dirtyPaths?: Set<string>;
 }
 
-export async function uploadFiles(projectId: string, folder: string, files: FileList | File[]) {
+export async function uploadFiles(projectId: string, folder: string, files: FileList | File[], tree: TreeEntry[]) {
   const list = [...files];
+  const place = (f: File) => (folder ? folder + '/' : '') + ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name);
+  const there = list.map(place).filter((p) => tree.some((e) => e.type === 'file' && e.path === p));
+  if (there.length) {
+    const ok = await askFirst({
+      title: there.length === 1 ? `Replace ${there[0]}?` : `Replace ${there.length} files?`,
+      body: `${there.length === 1 ? 'A file with that name is' : `Files with these names are`} already in the project. The version before this is kept in History.`,
+      action: 'Replace',
+    });
+    if (!ok) return;
+  }
   for (const f of list) {
-    const rel = (folder ? folder + '/' : '') + ((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name);
-    await api('PUT', `/api/projects/${projectId}/upload?path=${encodeURIComponent(rel)}`, f, { raw: true });
+    const rel = place(f);
+    await api('PUT', `/api/projects/${projectId}/upload?path=${encodeURIComponent(rel)}${rel === there[0] ? '&keep=1' : ''}`, f, { raw: true });
   }
   toast(list.length === 1 ? `Uploaded ${list[0].name}` : `Uploaded ${list.length} files`, 'success');
 }
@@ -222,7 +232,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
     if (moved) return move(moved, folder);
     if (e.dataTransfer.files.length) {
       try {
-        await uploadFiles(projectId, folder, e.dataTransfer.files);
+        await uploadFiles(projectId, folder, e.dataTransfer.files, tree);
       } catch (err) {
         toastError(err);
       }
@@ -387,7 +397,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
         onChange={async (e) => {
           if (e.target.files?.length) {
             try {
-              await uploadFiles(projectId, uploadFolder.current, e.target.files);
+              await uploadFiles(projectId, uploadFolder.current, e.target.files, tree);
             } catch (err) {
               toastError(err);
             }

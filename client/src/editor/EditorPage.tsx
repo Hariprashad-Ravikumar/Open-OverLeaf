@@ -84,6 +84,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [asked, setAsked] = useState(0);
   const [reviewTab, setReviewTab] = useState<'changes' | 'comments'>('changes');
   const [changes, setChanges] = useState<Change[]>([]);
   const [suggesting, setSuggesting] = usePersisted(`ool.suggesting.${projectId}`, false);
@@ -374,6 +375,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       } else if (e.shiftKey && key === 'f') {
         e.preventDefault();
         openPanelRef.current('search');
+        setAsked((n) => n + 1);
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -408,7 +410,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   };
 
   /** Does something in the text. A file that was closed, or hidden behind the PDF, needs a moment to open. */
-  const inText = (act: (ed: CodeEditorHandle) => void, path = file) => {
+  const inText = (act: (ed: CodeEditorHandle) => void, path: string | null | undefined = file) => {
     showText();
     if (!path) return;
     setFile(path);
@@ -478,23 +480,27 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     if (ed) setAssist({ text: ed.selection(), ...ed.selectionRange() });
   };
 
-  const explainError = (entry: LogEntry) => {
-    goTo(entry.file!, entry.line!);
-    setTimeout(
-      () => {
-        const r = editor.current?.lineRange(entry.line! - 8, entry.line! + 8);
-        if (r) setExplain({ entry, ...r });
-      },
-      entry.file === file ? 0 : 900,
-    );
-  };
+  const explainError = (entry: LogEntry) =>
+    inText((ed) => {
+      ed.gotoLine(entry.line!);
+      const r = ed.lineRange(entry.line! - 8, entry.line! + 8);
+      if (r) setExplain({ entry, ...r });
+    }, entry.file!);
 
   const cite = (key: string) => {
     setDialog(null);
-    const style = /\\usepackage(\[[^\]]*\])?\{[^}]*biblatex/.test(text) ? '\\autocite' : '\\cite';
-    // Inside a \\cite{...} only the key is needed.
-    setTimeout(() => editor.current?.insert(`${style}{${key}}`), 0);
+    // From a .bib file or a picture, the main document is where a citation can go.
+    inText((ed) => ed.cite(key), isTex ? file : project?.mainFile);
   };
+
+  // Suggestions in the other files count too.
+  const [elsewhere, setElsewhere] = useState(0);
+  useEffect(() => {
+    get<{ path: string; count: number }[]>(`/api/projects/${projectId}/changes`).then(
+      (list) => setElsewhere(list.reduce((n, c) => (c.path === file ? n : n + c.count), 0)),
+      () => {},
+    );
+  }, [projectId, file, treeVersion, changes.length]);
 
   const reviewSuggestion = () => {
     setReviewTab('changes');
@@ -562,6 +568,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     const cut = Math.min(page.width, Math.max((right - left + 2 * pad) / scale, page.width * 0.55));
     const x = Math.max(0, Math.min((left + right) / 2 / scale - cut / 2, page.width - cut));
     const y = Math.max(0, (top - pad) / scale);
+    // A slide is wider than it is tall, and the picture ends where the slide does.
+    if ((cut * c.height) / c.width > page.height - y) c.height = Math.round(((page.height - y) * c.width) / cut);
     white();
     ctx.drawImage(page, x, y, cut, (cut * c.height) / c.width, 0, 0, c.width, c.height);
     c.toBlob((b) => b && void api('PUT', `/api/projects/${projectId}/thumb`, b, { raw: true }).catch(() => {}), 'image/webp', 0.82);
@@ -622,7 +630,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
   const showEditor = view !== 'pdf';
   const showPdf = view !== 'editor';
-  const waiting = openThreads + changes.length;
+  const suggested = changes.length + elsewhere;
+  const waiting = openThreads + suggested;
   const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
   const zipUrl = `/api/projects/${projectId}/download.zip`;
   const pdfUrl = `/api/projects/${projectId}/output.pdf?download=1`;
@@ -634,10 +643,17 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
   const togglePanel = (p: Panel) => (panel === p && !showHistory ? setPanel(null) : openPanel(p));
   const railItems: RailItem[] = [
-    { id: 'files', icon: 'files', label: 'Files', on: panel === 'files', onClick: () => togglePanel('files') },
-    { id: 'search', icon: 'search', label: 'Search', on: panel === 'search', shortcut: 'Mod+Shift+F', onClick: () => togglePanel('search') },
-    { id: 'review', icon: 'comment', label: 'Suggestions and comments', on: panel === 'review', count: waiting, onClick: () => togglePanel('review') },
-    { id: 'chat', icon: 'chat', label: 'Chat', on: panel === 'chat', count: unread, onClick: () => togglePanel('chat') },
+    { id: 'files', icon: 'files', label: 'Files', on: !showHistory && panel === 'files', onClick: () => togglePanel('files') },
+    { id: 'search', icon: 'search', label: 'Search', on: !showHistory && panel === 'search', shortcut: 'Mod+Shift+F', onClick: () => togglePanel('search') },
+    {
+      id: 'review',
+      icon: 'comment',
+      label: 'Suggestions and comments',
+      on: !showHistory && panel === 'review',
+      count: waiting,
+      onClick: () => togglePanel('review'),
+    },
+    { id: 'chat', icon: 'chat', label: 'Chat', on: !showHistory && panel === 'chat', count: unread, onClick: () => togglePanel('chat') },
     { id: 'refs', icon: 'book', label: 'References', onClick: () => setDialog('refs') },
     { id: 'github', icon: syncBusy ? 'sync' : 'github', label: 'GitHub sync', count: toSync, busy: syncBusy, onClick: () => setDialog('sync') },
   ];
@@ -667,7 +683,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       label: 'Search the whole project',
       shortcut: 'Mod+Shift+F',
       words: 'find replace',
-      run: () => openPanel('search'),
+      run: () => (openPanel('search'), setAsked((n) => n + 1)),
     },
     { id: 'files', group: 'Commands', icon: 'files', label: 'Show files and outline', run: () => openPanel('files') },
     { id: 'review', group: 'Commands', icon: 'comment', label: 'Show suggestions and comments', words: 'track changes review', run: () => openPanel('review') },
@@ -685,7 +701,14 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     { id: 'words', group: 'Commands', icon: 'list', label: 'Count words', run: () => setDialog('words') },
     { id: 'share', group: 'Commands', icon: 'share', label: 'Share the project', words: 'invite people members', run: () => setDialog('share') },
     { id: 'sync', group: 'Commands', icon: 'github', label: 'Sync with GitHub', words: 'git push pull commit', run: () => setDialog('sync') },
-    { id: 'clone', group: 'Commands', icon: 'terminal', label: 'Work in your own tools', words: 'git clone folder sync token', run: () => setDialog('access') },
+    {
+      id: 'clone',
+      group: 'Commands',
+      icon: 'terminal',
+      label: 'Work in your own tools',
+      words: 'git clone folder sync token ai assistant mcp claude',
+      run: () => setDialog('access'),
+    },
     { id: 'zip', group: 'Commands', icon: 'download', label: 'Download the source (.zip)', run: () => download(zipUrl) },
     ...(pdfBuild ? [{ id: 'pdf', group: 'Commands', icon: 'download', label: 'Download the PDF', run: () => download(pdfUrl) }] : []),
     ...(session.status.tex.pandoc
@@ -719,6 +742,19 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             run: () => setVisual(!visual),
           },
           ...INSERTS.map(([icon, name, a, b]) => ({ id: `i-${name}`, group: 'Insert', icon, label: name, run: () => inText((ed) => ed.wrap(a, b)) })),
+          { id: 'comment', group: 'Commands', icon: 'comment', label: 'Comment on the selection', shortcut: 'Mod+Shift+C', run: startComment },
+          ...(locked || project.trackAll
+            ? []
+            : [
+                {
+                  id: 'mode',
+                  group: 'Commands',
+                  icon: 'edit',
+                  label: tracking ? 'Edit directly' : 'Suggest instead of editing',
+                  words: 'track changes suggesting editing mode',
+                  run: () => setSuggesting(!tracking),
+                },
+              ]),
           { id: 'i-symbol', group: 'Insert', icon: 'sigma', label: 'Symbol', words: 'greek math', run: () => setSymbolBar(true) },
         ]
       : []),
@@ -769,7 +805,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                     key={i}
                     className={`outline-item lvl${o.level} ${trail[trail.length - 1] === o ? 'here' : ''}`}
                     aria-current={trail[trail.length - 1] === o ? 'location' : undefined}
-                    onClick={() => inText((ed) => ed.gotoLine(o.line, false))}
+                    onClick={() => inText((ed) => ed.gotoLine(o.line))}
                   >
                     {o.title}
                   </button>
@@ -786,6 +822,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           suggesting={tracking}
           version={treeVersion}
           text={text}
+          asked={asked}
           onOpen={openHit}
           onClose={() => setPanel(null)}
         />
@@ -801,7 +838,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           isOwner={project.role === 'owner'}
           tab={reviewTab}
           onTab={setReviewTab}
-          suggestionCount={changes.length}
+          suggestionCount={suggested}
           commentCount={openThreads}
           suggestions={
             <ChangesList
@@ -813,7 +850,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               canDecide={!locked}
               readOnly={readOnly}
               version={comments.length}
-              onSettle={(ids, accept) => inText((ed) => ed.settle(ids, accept))}
+              onSettle={(ids, accept) => {
+                // On a phone the list covers the text and stays, so that the next one can be decided too.
+                if (editor.current) editor.current.settle(ids, accept);
+                else inText((ed) => ed.settle(ids, accept));
+              }}
               onFocus={(c) => inText((ed) => ed.selectRange(c.from, c.to))}
               onOpenFile={(p) => goTo(p)}
             />
@@ -933,7 +974,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         <footer className="editor-foot">
           <nav className="trail" aria-label="Where you are">
             {trail.map((o) => (
-              <button key={o.line} onClick={() => editor.current?.gotoLine(o.line, false)}>
+              <button key={o.line} onClick={() => editor.current?.gotoLine(o.line)}>
                 {o.title}
               </button>
             ))}
@@ -948,7 +989,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           <span className="hide-xs">
             Line {cursor.line}, column {cursor.column + 1}
           </span>
-          {showPdf && isTex && (
+          {showPdf && isTex && pdfBuild && (
             <button className="foot-btn" onClick={forwardSearch} title="Show this line in the PDF">
               Show in PDF <Icon name="arrowRight" size={12} />
             </button>
@@ -1154,7 +1195,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           outline={outline}
           only={commands === 'only'}
           onFile={(p) => goTo(p)}
-          onLine={(l) => inText((ed) => ed.gotoLine(l, false))}
+          onLine={(l) => inText((ed) => ed.gotoLine(l))}
           onClose={() => setCommands(null)}
         />
       )}

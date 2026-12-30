@@ -794,6 +794,12 @@ export class Workspace {
     return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel));
   }
 
+  async changedSince(projectId: string, from: string) {
+    if (!/^[0-9a-f]{40}$/.test(from)) throw new HttpError(400, 'Bad version id');
+    this.docs.flushProject(projectId, true);
+    return G.changedSince(this.dir(projectId), from);
+  }
+
   /** A PDF of the newer version with the changes since the older one marked. */
   async markedPdf(projectId: string, from: string, to: string): Promise<Buffer> {
     const ok = (s: string) => /^[0-9a-f]{40}$/.test(s);
@@ -1084,7 +1090,8 @@ export class Workspace {
     const p = this.project(projectId);
     const dir = this.dir(projectId);
     const list = walk(dir).filter((e) => e.type === 'file');
-    const stamp = JSON.stringify([p.main_file, p.compiler, ...list.map((e) => [e.path, e.size, e.mtime])]);
+    const undecided = this.docs.pendingChanges(projectId).reduce((n, c) => n + c.count, 0);
+    const stamp = JSON.stringify([p.main_file, p.compiler, undecided, ...list.map((e) => [e.path, e.size, e.mtime])]);
     const known = this.submissions.get(projectId);
     if (known?.stamp === stamp) return known;
     const buildDir = path.join(this.config.dataDir, 'builds', `${projectId}-check`);
@@ -1112,6 +1119,7 @@ export class Workspace {
         files: list.map((e) => ({ path: e.path, size: e.size, text: isTextPath(e.path) ? (this.docs.readText(projectId, e.path) ?? undefined) : undefined })),
         used: filesRead(dir, buildDir, p.main_file),
         bbl,
+        undecided,
         latex: latexDate(readHead(path.join(buildDir, `${outputBase(p.main_file)}.log`))),
       });
       const mainDir = path.posix.dirname(p.main_file);

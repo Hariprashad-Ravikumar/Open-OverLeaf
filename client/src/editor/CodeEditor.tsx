@@ -51,7 +51,7 @@ export interface EditorPrefs {
 export interface CodeEditorHandle {
   /** The file that is ready to work with, or null while it is still opening. */
   opened(): string | null;
-  gotoLine(line: number, select?: boolean): void;
+  gotoLine(line: number): void;
   selectRange(from: number, to: number): void;
   /** Selects part of a line. False while the file is still opening. */
   selectSpan(line: number, column: number, length: number): boolean;
@@ -60,7 +60,8 @@ export interface CodeEditorHandle {
   resolveAnchor(anchor: string): { from: number; to: number } | null;
   text(): string;
   focus(): void;
-  insert(text: string): void;
+  /** Cites a paper at the cursor. Inside a \\cite{...} only the key goes in. */
+  cite(key: string): void;
   /** Puts a symbol at the cursor, inside $ $ when the cursor is not in math. */
   insertMath(tex: string): void;
   /** Puts LaTeX around the selection, or a snippet at the cursor. `|` marks where the selection or cursor goes. */
@@ -286,12 +287,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
 
   useImperativeHandle(ref, () => ({
     opened: () => (viewRef.current ? props.path : null),
-    gotoLine(line, select = true) {
+    gotoLine(line) {
       const view = viewRef.current;
       if (!view) return;
       const l = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)));
       view.dispatch({
-        selection: select ? EditorSelection.range(l.from, l.to) : EditorSelection.cursor(l.from),
+        selection: EditorSelection.cursor(l.from),
         effects: EditorView.scrollIntoView(l.from, { y: 'center' }),
       });
       view.focus();
@@ -325,10 +326,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     },
     text: () => viewRef.current?.state.doc.toString() ?? '',
     focus: () => viewRef.current?.focus(),
-    insert(text) {
+    cite(key) {
       const view = viewRef.current;
       if (!view) return;
-      view.dispatch(view.state.replaceSelection(text));
+      const { head } = view.state.selection.main;
+      const before = view.state.sliceDoc(Math.max(0, head - 2000), head);
+      const open = /\\[A-Za-z]*cite[A-Za-z]*\*?(?:\[[^\]]*\])*\{([^{}]*)$/.exec(before);
+      const style = /\\usepackage(\[[^\]]*\])?\{[^}]*biblatex/.test(view.state.doc.toString()) ? '\\autocite' : '\\cite';
+      const insert = open ? `${/[^,\s]\s*$/.test(open[1]) ? ',' : ''}${key}` : `${style}{${key}}`;
+      view.dispatch({ changes: { from: head, insert }, selection: { anchor: head + insert.length }, scrollIntoView: true, userEvent: 'input' });
       view.focus();
     },
     insertMath(tex) {
@@ -546,6 +552,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       ];
       view = new EditorView({ state: EditorState.create({ doc: ytext.toString(), extensions }), parent: host.current! });
       viewRef.current = view;
+      // The first measurement can come before the fonts, and the line numbers would then drift away from their lines.
+      const measured = view;
+      const measure = () =>
+        viewRef.current === measured &&
+        measured.dispatch({ effects: c.font.reconfigure(EditorView.theme({ '&': { fontSize: `${propsRef.current.prefs.fontSize}px` } })) });
+      setTimeout(measure, 150);
+      void document.fonts?.ready.then(() => setTimeout(measure, 0));
       // Lets the automated UI tests drive the editor; unused in normal use.
       if ((window as unknown as { __oolTest?: boolean }).__oolTest) (window as unknown as { __oolView?: EditorView }).__oolView = view;
       setLoading(false);

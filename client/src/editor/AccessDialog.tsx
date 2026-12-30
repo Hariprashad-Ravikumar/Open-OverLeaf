@@ -4,7 +4,22 @@ import { Icon, Modal, copyText, toastError } from '../components/ui';
 
 /** Ways to work on the project outside the browser: plain git, a folder on disk, and an AI assistant. */
 export function AccessDialog({ project, onClose, onSaved }: { project: ProjectInfo; onClose: () => void; onSaved: () => void }) {
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setToken] = useState<{ text: string; use: 'git' | 'assistant' } | null>(null);
+  const make = (use: 'git' | 'assistant') =>
+    post<{ token: string }>('/api/me/tokens', { name: `${use}, ${project.name}`.slice(0, 60) }).then((r) => setToken({ text: r.token, use }), toastError);
+  const shown = token && (
+    <div className="banner ok inline">
+      <div>
+        {token.use === 'git' ? 'Your access token, shown once. Use it as the password when git asks.' : 'The access token for your assistant, shown once.'}
+        <div className="row">
+          <code className="token">{token.text}</code>
+          <button className="icon-btn" title="Copy" aria-label="Copy the token" onClick={() => copyText(token.text)}>
+            <Icon name="copy" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
   const url = `${location.origin}/git/${project.id}`;
   const canPush = project.role === 'owner' || project.role === 'editor';
   const folder = project.folderSync;
@@ -21,35 +36,21 @@ export function AccessDialog({ project, onClose, onSaved }: { project: ProjectIn
           <Icon name="copy" />
         </button>
       </div>
-      {token ? (
-        <div className="banner ok inline">
-          <div>
-            Your access token, shown once. Use it as the password when git asks.
-            <div className="row">
-              <code className="token">{token}</code>
-              <button className="icon-btn" title="Copy" onClick={() => copyText(token)}>
-                <Icon name="copy" />
-              </button>
-            </div>
-          </div>
-        </div>
+      {token?.use === 'git' ? (
+        shown
       ) : (
         <div className="row">
           <span className="muted small">
             Git asks for a password: use an access token, with <b>{project.me.username}</b> as the username.
           </span>
           <div className="spacer" />
-          <button
-            onClick={() => post<{ token: string }>('/api/me/tokens', { name: `git, ${project.name}`.slice(0, 60) }).then((r) => setToken(r.token), toastError)}
-          >
-            Make a token
-          </button>
+          <button onClick={() => make('git')}>Make a token</button>
         </div>
       )}
       <h3>AI assistants</h3>
       <p className="muted small">
-        An assistant that speaks MCP can read your projects, compile them, comment and suggest edits. It never changes the text by itself: you accept or reject
-        each suggestion. Give it this address, and an access token as the Bearer token.
+        An assistant that speaks MCP can read your projects, compile them, comment and suggest edits. Its edits arrive as suggestions that you accept or reject.
+        Give it this address, and an access token as the Bearer token.
       </p>
       <div className="row">
         <input readOnly value={`${location.origin}/mcp`} onFocus={(e) => e.target.select()} aria-label="Address for assistants" className="mono" />
@@ -57,6 +58,15 @@ export function AccessDialog({ project, onClose, onSaved }: { project: ProjectIn
           <Icon name="copy" />
         </button>
       </div>
+      {token?.use === 'assistant' ? (
+        shown
+      ) : (
+        <div className="row">
+          <span className="muted small">The token also opens your projects over git, so give it only to an assistant you trust.</span>
+          <div className="spacer" />
+          <button onClick={() => make('assistant')}>Make a token</button>
+        </div>
+      )}
       <h3>Folder sync</h3>
       {folder.available ? (
         <>

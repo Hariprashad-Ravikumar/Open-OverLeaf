@@ -157,7 +157,7 @@ test('typing reaches the server and errors show in the logs with a jump link', a
   click($('.compile-status'));
   const entry = await until(() => byText('.log-entry.error', /Undefined control sequence/), 'error entry');
   const jump = entry.querySelector('.log-entry-head button.link');
-  assert.match(jump.textContent, /^main\.tex:\d+$/);
+  assert.match(jump.textContent, /^main\.tex, line \d+$/);
   click(jump);
   await sleep(100);
   const line = view.state.doc.lineAt(view.state.selection.main.head);
@@ -316,6 +316,31 @@ test('what someone types without a connection survives a look at another file', 
   await until(() => /@/.test(w.__oolView.state.doc.toString().slice(0, 200)), 'references.bib');
   click(byText('.tree-name', 'main.tex'));
   await until(() => /typed on a train/.test(w.__oolView.state.doc.toString()), 'the text typed offline');
+});
+
+test('a citation goes where it can, and Copy works without a clipboard', async () => {
+  const view = () => w.__oolView;
+  const at = view().state.doc.toString().indexOf('\\end{document}');
+  view().dispatch({ changes: { from: at, insert: '\\cite{knuth1984}\n' }, selection: { anchor: at + 15 } });
+  for (const file of ['main.tex', 'references.bib']) {
+    click(await until(() => byText('.tree-name', file), file));
+    await until(() => w.__oolView && /documentclass/.test(view().state.doc.toString()) === (file === 'main.tex'), file);
+    if (file === 'references.bib') await sleep(50);
+    await rail('refs');
+    click(await until(() => $('.ref-list button'), 'a reference'));
+    await until(() => /documentclass/.test(view().state.doc.toString()), 'the text');
+    await sleep(100);
+  }
+  assert.match(view().state.doc.toString(), /\\cite\{knuth1984(,\w+){2}\}/);
+  let copied = '';
+  w.document.execCommand = () => ((copied = w.document.activeElement.value), true);
+  click($('.project-title'));
+  await press('.menu button', /Work in your own/);
+  click(await until(() => $('.modal [aria-label="Copy the address for assistants"]'), 'the copy button'));
+  assert.match(copied, /\/mcp$/);
+  click($('.modal header .icon-btn'));
+  await until(() => !$('.modal'), 'the dialog to close');
+  assert.equal(w.document.activeElement, $('.project-title'));
 });
 
 test('share links and word count work', async () => {

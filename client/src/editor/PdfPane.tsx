@@ -45,7 +45,7 @@ export function PdfPane(p: Props) {
     return () => clearInterval(t);
   }, [running]);
 
-  const status = fetching
+  const said = fetching
     ? { kind: '', icon: 'download', text: `Getting ${fetching}` }
     : !result
       ? null
@@ -58,10 +58,15 @@ export function PdfPane(p: Props) {
             : warnings
               ? { kind: 'warning', icon: 'info', text: s(warnings, 'warning') }
               : { kind: 'success', icon: 'check', text: result.part ? 'This chapter only' : 'Up to date' };
+  // "Up to date" is not true while the next one is on its way.
+  const status = running && said?.kind === 'success' ? null : said;
   const first = errors[0];
 
   const lead = (
     <>
+      <span role="status" className="visually-hidden">
+        {running || !status ? '' : result?.pdf === false ? `No PDF. ${status.text}` : status.text}
+      </span>
       <div className="compile-group">
         <button
           className="primary compile-btn"

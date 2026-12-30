@@ -20,6 +20,8 @@ export interface SubmissionInput {
   /** Project files that TeX read during the compile. */
   used: string[];
   bbl: string | null;
+  /** Suggestions nobody has accepted or rejected yet. */
+  undecided?: number;
   /** The date of the LaTeX that built it, such as 2025-11-01. */
   latex?: string;
 }
@@ -149,6 +151,14 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
       input.status === 'error' || input.status === 'timeout' ? 'It does not compile from scratch' : `It compiles with ${s(errors.length, 'error')}`,
       errors[0]?.message ?? 'arXiv builds the paper from your source, so it has to compile without errors.',
       { places: errors.filter((e) => e.file && e.line).map((e) => ({ file: e.file!, line: e.line! })) },
+    );
+
+  if (input.undecided)
+    add(
+      arxiv,
+      'advice',
+      `${s(input.undecided, 'suggestion is', 'suggestions are')} not decided`,
+      'The PDF and the package read as if all of them were accepted. Decide about them first.',
     );
 
   const odd = inside.filter((p) => !/^[\w+\-.,=/]+$/.test(p));

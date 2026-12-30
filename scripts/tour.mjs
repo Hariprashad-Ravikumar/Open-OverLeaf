@@ -87,6 +87,14 @@ function audit() {
     const big = parseFloat(s.fontSize) >= 24 || (parseFloat(s.fontSize) >= 18.6 && Number(s.fontWeight) >= 700);
     if (ratio < (big ? 3 : 4.5)) low.add(`contrast ${ratio.toFixed(2)}: .${el.className || el.tagName} "${el.textContent.trim().slice(0, 30)}"`);
   }
+  // Line numbers stand beside their lines.
+  const content = document.querySelector('.cm-content');
+  if (content && seen(content)) {
+    const lines = [...content.querySelectorAll(':scope > .cm-line')].map((l) => l.getBoundingClientRect().top);
+    const numbers = [...document.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter((g) => getComputedStyle(g).visibility !== 'hidden');
+    const off = numbers.filter((g) => !lines.some((t) => Math.abs(t - g.getBoundingClientRect().top) < 6)).length;
+    if (off > 1) out.add(`${off} line numbers stand beside no line`);
+  }
   return [...out, ...low];
 }
 

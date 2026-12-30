@@ -34,8 +34,12 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
   const [diff, setDiff] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
 
+  const [limit, setLimit] = useState(200);
+  /** Files that differ between the chosen version and now. */
+  const [since, setSince] = useState<HistoryEntry['files'] | null>(null);
+
   const load = () =>
-    get<HistoryEntry[]>(`/api/projects/${projectId}/history`)
+    get<HistoryEntry[]>(`/api/projects/${projectId}/history?limit=${limit}`)
       .then((h) => {
         setEntries(h);
         if (!sel && h[0]) {
@@ -47,7 +51,25 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
 
   useEffect(() => {
     load();
-  }, []);
+  }, [limit]);
+
+  useEffect(() => {
+    if (mode !== 'now' || !sel) return setSince(null);
+    let off = false;
+    get<HistoryEntry['files']>(`/api/projects/${projectId}/history/changed?from=${sel.sha}`)
+      .then((list) => {
+        if (off) return;
+        setSince(list);
+        setFile((f) => (list.some((x) => x.path === f) ? f : (list[0]?.path ?? null)));
+      })
+      .catch(toastError);
+    return () => void (off = true);
+  }, [mode, sel?.sha]);
+  const files = mode === 'now' ? since : sel?.files;
+  const choose = (next: typeof mode) => {
+    setMode(next);
+    if (next === 'change' && sel) setFile((f) => sel.files.find((x) => x.path === f)?.path ?? sel.files[0]?.path ?? null);
+  };
 
   useEffect(() => {
     if (!sel || !file) return setDiff(null);
@@ -129,6 +151,7 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
                 <button
                   key={e.sha}
                   className={`history-item ${sel?.sha === e.sha ? 'active' : ''}`}
+                  aria-pressed={sel?.sha === e.sha}
                   onClick={() => {
                     setSel(e);
                     setFile(e.files.find((f) => f.path === file)?.path ?? e.files[0]?.path ?? null);
@@ -147,6 +170,11 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
               ))}
             </div>
           ))}
+          {entries && entries.length >= limit && (
+            <button className="ghost small" onClick={() => setLimit(limit * 5)}>
+              Show older versions
+            </button>
+          )}
         </div>
       </aside>
       <section className="pane history-detail" aria-label="What changed">
@@ -154,10 +182,10 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
           <>
             <div className="history-toolbar">
               <div className="seg small">
-                <button className={mode === 'change' ? 'active' : ''} onClick={() => setMode('change')}>
+                <button className={mode === 'change' ? 'active' : ''} aria-pressed={mode === 'change'} onClick={() => choose('change')}>
                   Changes in this version
                 </button>
-                <button className={mode === 'now' ? 'active' : ''} onClick={() => setMode('now')}>
+                <button className={mode === 'now' ? 'active' : ''} aria-pressed={mode === 'now'} onClick={() => choose('now')}>
                   Compared with now
                 </button>
               </div>
@@ -200,13 +228,22 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
               )}
             </div>
             <div className="history-files">
-              {sel.files.map((f) => (
-                <button key={f.path} className={`chip ${f.path === file ? 'active' : ''}`} onClick={() => setFile(f.path)}>
+              {files?.map((f) => (
+                <button
+                  key={f.path}
+                  className={`chip ${f.path === file ? 'active' : ''}`}
+                  aria-pressed={f.path === file}
+                  title={STATUS[f.status] ?? 'edited'}
+                  onClick={() => setFile(f.path)}
+                >
                   <span className={`dot ${STATUS[f.status] ?? 'edited'}`} />
                   {f.path}
+                  <span className="visually-hidden">, {STATUS[f.status] ?? 'edited'}</span>
                 </button>
               ))}
-              {sel.files.length === 0 && <span className="muted small">No file changes in this entry.</span>}
+              {files?.length === 0 && (
+                <span className="muted small">{mode === 'now' ? 'Nothing has changed since then.' : 'No file changes in this entry.'}</span>
+              )}
             </div>
             {file && <DiffView text={diff} />}
           </>
@@ -241,6 +278,7 @@ function DiffView({ text }: { text: string | null }) {
       started = true;
       oldNo = Number(hunk[1]);
       newNo = Number(hunk[2]);
+      if (oldNo <= 1 && newNo <= 1) return;
       rows.push(
         <div key={i} className="diff-hunk">
           {hunk[3].trim() || '...'}

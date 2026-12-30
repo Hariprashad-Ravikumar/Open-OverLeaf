@@ -3,10 +3,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   min-height: 42px;
   padding: 0 8px 0 14px;
   flex-shrink: 0;
+}
+.panel-head > .icon-btn {
+  flex-shrink: 0;
+}
+.side-pane {
+  container: side / inline-size;
+}
+@container side (max-width: 250px) {
+  .review-tabs .count {
+    display: none;
+  }
 }
 .panel-head h2 {
   margin: 0;
@@ -144,7 +155,7 @@
   padding: 4px 8px;
   min-height: 28px;
   font-size: 13px;
-  font-weight: 450;
+  font-weight: 400;
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -156,7 +167,7 @@
 }
 .outline-item.here {
   color: var(--accent-ink);
-  font-weight: 580;
+  font-weight: 600;
 }
 .outline-item.lvl1 {
   padding-left: 8px;
@@ -224,7 +235,7 @@
   min-height: 28px;
   padding: 3px 8px 3px 5px;
   font-size: 13px;
-  font-weight: 580;
+  font-weight: 600;
   position: sticky;
   top: 0;
 }
@@ -274,12 +285,15 @@ mark {
   display: flex;
   gap: 2px;
   margin-left: -8px;
+  flex: 1;
+  min-width: 0;
 }
 .review-tabs button {
   border: none;
   background: none;
   min-height: 28px;
-  padding: 3px 8px;
+  padding: 3px 6px;
+  gap: 4px;
   font-size: 13px;
   color: var(--ink-2);
   border-radius: var(--r-s);

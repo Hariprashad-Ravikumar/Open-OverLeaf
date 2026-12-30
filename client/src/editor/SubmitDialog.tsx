@@ -19,6 +19,7 @@ export function SubmitDialog({ projectId, onOpen, onClose }: Props) {
     get<SubmissionReport>(`/api/projects/${projectId}/submission`).then(setReport, (e) => setError((e as Error).message));
   }, [projectId]);
   const problems = report ? report.arxiv.filter((f) => f.level === 'problem').length : 0;
+  const advice = report ? [...report.arxiv, ...report.access].filter((f) => f.level === 'advice').length : 0;
   const query = [comments && 'comments=1', all && 'all=1'].filter(Boolean).join('&');
   return (
     <Modal
@@ -65,7 +66,9 @@ export function SubmitDialog({ projectId, onOpen, onClose }: Props) {
       {report && (
         <>
           <p className="muted">
-            {problems ? `${problems} thing${problems === 1 ? '' : 's'} to fix before arXiv will take it.` : 'No problems found. arXiv may still find others.'}
+            {problems
+              ? `${problems} thing${problems === 1 ? '' : 's'} to fix before arXiv will take it.`
+              : `Nothing here should stop arXiv.${advice ? ` ${advice} thing${advice === 1 ? ' is' : 's are'} worth a look.` : ''}`}
           </p>
           <Findings title="arXiv and journals" list={report.arxiv} onOpen={onOpen} />
           <Findings title="Readers who use a screen reader" list={report.access} onOpen={onOpen} />
@@ -74,6 +77,10 @@ export function SubmitDialog({ projectId, onOpen, onClose }: Props) {
     </Modal>
   );
 }
+
+/** Sets the LaTeX inside a sentence as code. */
+const withCode = (text: string) =>
+  text.split(/(\\[A-Za-z]+(?:\[[^\]]*\])?(?:\{(?:[^{}]|\{[^}]*\})*\})*)/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 
 const ICON = { problem: 'alert', advice: 'info', ok: 'check' };
 
@@ -86,7 +93,7 @@ function Findings({ title, list, onOpen }: { title: string; list: Finding[]; onO
           <Icon name={ICON[f.level]} size={17} title={{ problem: 'Fix this', advice: 'Worth a look', ok: 'Fine' }[f.level]} />
           <div>
             <b>{f.title}</b>
-            {f.level !== 'ok' && <p>{f.detail}</p>}
+            {f.level !== 'ok' && <p>{withCode(f.detail)}</p>}
             {f.names && (
               <p>
                 {f.names.map((n) => (

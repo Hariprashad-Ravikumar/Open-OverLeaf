@@ -22,7 +22,8 @@
 .settings-tabs button:hover:not(:disabled) {
   background: var(--hover);
 }
-.settings-tabs button.active {
+.settings-tabs button.active,
+.settings-tabs button.active:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
@@ -44,9 +45,10 @@
   padding-top: 2px;
 }
 .setting-label {
-  font-weight: 560;
+  font-weight: 500;
 }
 .setting-control {
+  display: flex;
   flex-shrink: 0;
   max-width: 55%;
 }
@@ -111,7 +113,7 @@
 .big-num {
   font-size: 24px;
   line-height: 1.2;
-  font-weight: 640;
+  font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -126,7 +128,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 580;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .change-list,
@@ -170,7 +172,7 @@
   border: none;
   background: none;
   justify-content: flex-start;
-  font-weight: 450;
+  font-weight: 400;
 }
 .repo-list button:hover:not(:disabled) {
   background: var(--hover);
@@ -201,7 +203,7 @@
 .link-label {
   width: 92px;
   flex-shrink: 0;
-  font-weight: 520;
+  font-weight: 500;
 }
 .token {
   overflow-wrap: anywhere;
@@ -234,7 +236,7 @@
   display: block;
 }
 .ref-list b {
-  font-weight: 580;
+  font-weight: 600;
 }
 .ref-list code {
   color: var(--accent-ink);
@@ -300,7 +302,7 @@ details summary {
   color: var(--green);
 }
 .finding b {
-  font-weight: 580;
+  font-weight: 600;
 }
 .finding p {
   margin: 2px 0 0;
@@ -332,7 +334,7 @@ a.button {
   border-radius: var(--r-m);
   background: var(--accent);
   color: var(--on-accent);
-  font-weight: 580;
+  font-weight: 600;
   white-space: nowrap;
 }
 a.button:hover {

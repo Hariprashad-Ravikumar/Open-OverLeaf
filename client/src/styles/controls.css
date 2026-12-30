@@ -16,7 +16,7 @@ button {
   border-radius: var(--r-m);
   padding: 5px 12px;
   font-size: 13.5px;
-  font-weight: 520;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -39,7 +39,7 @@ button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-  font-weight: 580;
+  font-weight: 600;
 }
 button.primary:hover:not(:disabled) {
   background: var(--accent-hover);
@@ -204,10 +204,13 @@ label {
   flex-direction: column;
   gap: 5px;
   margin-bottom: 14px;
-  font-weight: 560;
+  font-weight: 500;
   font-size: 13px;
 }
-label .muted {
+label .muted,
+label input,
+label select,
+label textarea {
   font-weight: 400;
 }
 label.check,
@@ -215,7 +218,7 @@ label.check,
   flex-direction: row;
   align-items: flex-start;
   gap: 9px;
-  font-weight: 450;
+  font-weight: 400;
   margin-bottom: 8px;
   cursor: pointer;
 }
@@ -263,7 +266,7 @@ label.inline {
   background: var(--surface-2);
   color: var(--ink-2);
   box-shadow: inset 0 0 0 1px var(--line);
-  font-weight: 520;
+  font-weight: 500;
   white-space: nowrap;
 }
 .tag.live {
@@ -283,7 +286,7 @@ label.inline {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 640;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .count.error {
@@ -318,13 +321,15 @@ label.inline {
   color: var(--ink);
   background: transparent;
 }
-.seg button.active {
+.seg button.active,
+.seg button.active:hover:not(:disabled) {
   background: var(--surface);
   color: var(--ink);
-  font-weight: 580;
+  font-weight: 600;
   box-shadow: 0 1px 2px rgba(20, 26, 46, 0.14);
 }
-[data-theme='dark'] .seg button.active {
+[data-theme='dark'] .seg button.active,
+[data-theme='dark'] .seg button.active:hover:not(:disabled) {
   background: #323846;
 }
 .seg.small {
@@ -355,7 +360,7 @@ label.inline {
   justify-content: center;
   border-radius: 50%;
   color: #fff;
-  font-weight: 620;
+  font-weight: 600;
   flex-shrink: 0;
   user-select: none;
 }
@@ -470,7 +475,7 @@ label.inline {
   display: flex;
   gap: 10px;
   font-size: 13.5px;
-  font-weight: 450;
+  font-weight: 400;
   margin: 0;
   flex-shrink: 0;
 }
@@ -664,7 +669,7 @@ label.inline {
 .empty b {
   color: var(--ink);
   font-size: 15px;
-  font-weight: 620;
+  font-weight: 600;
 }
 .empty p {
   margin: 0;
@@ -679,4 +684,19 @@ label.inline {
   50% {
     opacity: 0.45;
   }
+}
+
+/* A button that follows a field in a row is as tall as the field. */
+.row > input ~ button:not(.small, .icon-btn, .switch),
+.row > select ~ button:not(.small, .icon-btn, .switch) {
+  align-self: stretch;
+}
+.modal-body > :first-child > p:first-child {
+  margin-top: 0;
+}
+.empty > button {
+  margin-top: 10px;
+}
+.finding code {
+  font-size: 0.94em;
 }

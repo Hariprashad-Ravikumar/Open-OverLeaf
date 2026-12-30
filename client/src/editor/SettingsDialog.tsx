@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { patch, type ProjectInfo, type TreeEntry } from '../api';
-import { keys, Modal, setTheme, toastError, useTheme, type Theme } from '../components/ui';
+import { keys, Modal, setTheme, toastError, useTheme, type Theme, isMac } from '../components/ui';
 import type { EditorPrefs } from './CodeEditor';
 
 export type SettingsTab = 'project' | 'editor' | 'keys';
@@ -37,6 +37,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Mod+Shift+C', 'Comment on the selection'],
       ['Ctrl+Space', 'Complete a command'],
       ['Alt+Up', 'Move the line up'],
+      [isMac ? 'Shift+Alt+M' : 'Ctrl+M', 'Let Tab leave the text, or go back to indenting'],
     ],
   ],
   ['In the PDF', [['Double-click', 'Go to that place in the source']]],

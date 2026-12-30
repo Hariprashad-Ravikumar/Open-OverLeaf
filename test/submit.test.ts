@@ -69,6 +69,11 @@ test('the check names what arXiv turns papers away for', () => {
   assert.equal(r.unused.join(), 'old.tex');
 });
 
+test('suggestions nobody decided about are named', () => {
+  const r = checkSubmission({ mainFile: 'main.tex', compiler: 'pdflatex', status: 'success', entries: [], files: [], used: [], bbl: null, undecided: 2 });
+  assert.match(r.arxiv[0].title, /^2 suggestions are not decided/);
+});
+
 test('a clean paper passes, and the accessibility list says where to add what', () => {
   const r = checkSubmission({
     mainFile: 'main.tex',

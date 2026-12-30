@@ -135,7 +135,10 @@ export function CommentsPanel({
           {threads.length === 0 && !draft && (
             <div className="empty small-empty">
               <Icon name="comment" size={26} />
-              <p>No comments {allFiles ? 'in this project' : 'in this file'}. Select some text and press Comment to start one.</p>
+              <p>
+                No comments {allFiles ? 'in this project' : 'in this file'}.{' '}
+                {!allFiles && commentCount > 0 ? `There are ${commentCount} in other files.` : 'Select some text and press Comment to start one.'}
+              </p>
             </div>
           )}
           {threads.map((t) => (

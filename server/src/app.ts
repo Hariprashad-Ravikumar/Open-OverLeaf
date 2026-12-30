@@ -502,9 +502,10 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.put(
     '/upload',
     raw,
-    h((req) => {
+    h(async (req) => {
       write(req);
       const rel = cleanRelPath(req.query.path);
+      if (req.query.keep) await core.takeSnapshot(pid(req), `Before replacing ${rel}`);
       core.upload(pid(req), req.user!, rel, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
       return { path: rel };
     }),
@@ -794,6 +795,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.get(
     '/history',
     h(async (req) => (read(req), core.history(pid(req), Math.min(20_000, Math.max(1, Number(req.query.limit) || 200))))),
+  );
+
+  /** The files that differ between a version and now. */
+  P.get(
+    '/history/changed',
+    h((req) => (read(req), core.changedSince(pid(req), String(req.query.from ?? '')))),
   );
 
   P.put(

@@ -98,7 +98,7 @@ await step('the project is there after a reload', async () => {
 });
 await step('the history has a version to go back to', async () => {
   await page.locator('.topbar button', { hasText: 'History' }).click();
-  await page.locator('.diff-hunk').first().waitFor();
+  await page.locator('.diff-line').first().waitFor();
   await picture('history');
   await page.locator('.topbar button', { hasText: 'History' }).click();
 });

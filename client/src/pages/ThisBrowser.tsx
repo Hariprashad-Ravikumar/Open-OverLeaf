@@ -65,7 +65,8 @@ export function ThisBrowserPage({ session }: { session: Session }) {
             <span className="muted small">{backed ? `Last backup: ${timeAgo(backed)}` : 'No backup yet'}</span>
           </div>
           <p className="muted small">
-            Unzip the backup to get one .zip for each project. Drop one on the projects page to bring it back, here or on an Open-OverLeaf server.
+            It holds the files of every project, without their history, comments and undecided suggestions. Drop it on the projects page to bring them back. An
+            Open-OverLeaf server takes the .zip files inside it one by one.
             {used?.usage ? ` This site uses ${size(used.usage)} of the ${size(used.quota ?? 0)} this browser allows it, LaTeX packages included.` : ''}
           </p>
         </section>

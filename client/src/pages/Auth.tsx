@@ -65,12 +65,12 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
         </button>
         {mode === 'login' && session.status.allowSignup && (
           <p className="muted center">
-            New here? <Link to="/signup">Create an account</Link>
+            New here? <Link to={`/signup${location.search}`}>Create an account</Link>
           </p>
         )}
         {mode === 'signup' && (
           <p className="muted center">
-            Have an account? <Link to="/login">Sign in</Link>
+            Have an account? <Link to={`/login${location.search}`}>Sign in</Link>
           </p>
         )}
       </form>

@@ -11,6 +11,7 @@
   grid-auto-flow: column;
   align-items: center;
   gap: 6px;
+  position: relative;
   height: 48px;
   padding: 0 var(--gap);
   flex-shrink: 0;
@@ -33,14 +34,14 @@
   border-color: transparent;
   background: transparent;
   font-size: 14.5px;
-  font-weight: 620;
+  font-weight: 600;
   min-width: 0;
   padding: 5px 8px;
 }
 .project-title span {
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 34vw;
+  max-width: 26vw;
 }
 .project-title .icon {
   color: var(--ink-3);
@@ -60,7 +61,7 @@
   gap: 6px;
   color: var(--amber);
   font-size: 12.5px;
-  font-weight: 560;
+  font-weight: 500;
 }
 .palette-btn {
   grid-column: 5;
@@ -69,7 +70,7 @@
   width: min(320px, 100%);
   justify-content: flex-start;
   color: var(--ink-3);
-  font-weight: 450;
+  font-weight: 400;
   background: var(--surface);
   border-color: var(--line);
   padding: 4px 6px 4px 10px;
@@ -83,6 +84,15 @@
 .palette-btn:hover:not(:disabled) {
   background: var(--surface);
   color: var(--ink);
+}
+/* In the middle of the window, whatever stands beside it. */
+@media (min-width: 1081px) {
+  .palette-btn {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 320px;
+  }
 }
 .topbar-end {
   grid-column: 6;
@@ -146,7 +156,8 @@
   border-color: transparent;
   color: var(--ink);
 }
-.rail-btn.on {
+.rail-btn.on,
+.rail-btn.on:hover:not(:disabled) {
   background: var(--surface);
   color: var(--accent-ink);
   box-shadow: var(--shadow-pane);
@@ -249,12 +260,12 @@
   min-width: 0;
   padding: 0 2px 0 12px;
   font-size: 13px;
-  font-weight: 480;
+  font-weight: 500;
   border-radius: 0;
   gap: 7px;
 }
 .tab.active .tab-name {
-  font-weight: 560;
+  font-weight: 500;
 }
 .tab-name:hover:not(:disabled) {
   background: none;
@@ -321,7 +332,7 @@
   flex-shrink: 0;
 }
 .format-bar button.ghost {
-  font-weight: 480;
+  font-weight: 500;
   gap: 3px;
   padding: 3px 7px;
 }
@@ -350,16 +361,21 @@
   min-height: 28px;
   padding: 3px 26px 3px 10px;
   font-size: 12.5px;
-  font-weight: 540;
-  border-color: transparent;
-  background-color: transparent;
+  font-weight: 500;
+  border-color: var(--line);
+  background-color: var(--surface);
   margin-left: 2px;
+  field-sizing: content;
+  /* The bar can scroll sideways. How edits are made stays in sight. */
+  position: sticky;
+  right: 0;
 }
 .mode-select:hover:not(:disabled) {
-  background-color: var(--hover);
-  border-color: transparent;
+  background-color: var(--surface-2);
+  border-color: var(--line-strong);
 }
-.mode-select.suggesting {
+.mode-select.suggesting,
+.mode-select.suggesting:hover:not(:disabled) {
   background-color: var(--green-soft);
   color: var(--green);
 }
@@ -429,9 +445,9 @@
   width: 14px;
 }
 .cm-editor .cm-gutter-lint .cm-gutterElement {
-  padding: 0;
+  padding: 7px 0 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
 }
 .cm-editor .cm-lint-marker {
   width: 9px;
@@ -457,8 +473,8 @@
   text-decoration: underline wavy var(--red-solid) 1.2px !important;
   text-underline-offset: 4px;
 }
-.cm-line-error {
-  background: var(--red-soft);
+.cm-editor .cm-line.cm-line-error {
+  background: color-mix(in srgb, var(--red-solid) 9%, transparent);
 }
 .cm-inline-error {
   display: inline-block;
@@ -553,7 +569,7 @@
   align-items: center;
   gap: 5px;
   font-size: 12.5px;
-  font-weight: 450;
+  font-weight: 400;
   padding: 0 4px;
 }
 .cm-editor .cm-panel.cm-search [name='close'] {
@@ -639,7 +655,7 @@
   padding: 2px 0;
   min-height: 0;
   font-size: 12px;
-  font-weight: 450;
+  font-weight: 400;
   color: var(--ink-3);
   border-radius: 3px;
   gap: 5px;
@@ -707,7 +723,7 @@
   min-height: 26px;
   padding: 2px 8px;
   font-size: 12.5px;
-  font-weight: 480;
+  font-weight: 500;
   color: var(--ink-2);
   border-radius: var(--r-s);
 }
@@ -761,7 +777,7 @@
 }
 .compile-btn {
   border-radius: var(--r-m) 0 0 var(--r-m);
-  min-width: 96px;
+  min-width: 110px;
   padding-inline: 11px;
 }
 .compile-more {
@@ -774,7 +790,8 @@ button.compile-more {
 .compile-status {
   gap: 5px;
 }
-button.compile-status.error {
+button.compile-status.error,
+button.compile-status.error:hover:not(:disabled) {
   color: var(--red);
   font-weight: 600;
 }
@@ -810,7 +827,7 @@ button.zoom-label {
   font-variant-numeric: tabular-nums;
   padding: 3px 3px;
   min-width: 42px;
-  font-weight: 480;
+  font-weight: 500;
 }
 .pdf-stage {
   flex: 1;
@@ -948,7 +965,7 @@ button.zoom-label {
   overflow-wrap: anywhere;
 }
 .error-strip-text b {
-  font-weight: 620;
+  font-weight: 600;
 }
 .error-strip-text span {
   color: var(--ink-2);
@@ -1160,7 +1177,7 @@ button.zoom-label {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-weight: 560;
+  font-weight: 500;
 }
 .history-item-top .time {
   font-variant-numeric: tabular-nums;
@@ -1201,7 +1218,7 @@ button.zoom-label {
   min-height: 26px;
   padding: 2px 10px;
   font-size: 12.5px;
-  font-weight: 480;
+  font-weight: 500;
   border-color: var(--line);
   border-radius: 13px;
 }
@@ -1355,4 +1372,19 @@ button.zoom-label {
   padding: 26px 14px;
   text-align: center;
   color: var(--ink-2);
+}
+
+/* A co-author's name shows while they move, then steps aside for the text above. */
+.cm-editor .cm-ySelectionInfo {
+  opacity: 1;
+  animation: name-out 0.2s 2.5s forwards;
+}
+.cm-editor .cm-ySelectionCaret:hover > .cm-ySelectionInfo {
+  animation: none;
+  opacity: 1;
+}
+@keyframes name-out {
+  to {
+    opacity: 0;
+  }
 }

@@ -149,8 +149,11 @@ export function Dashboard({ session }: { session: Session }) {
     setUploading(file.name);
     try {
       const url = zip ? `import-zip?name=${encodeURIComponent(file.name.replace(/\.zip$/i, ''))}` : `import-document?name=${encodeURIComponent(file.name)}`;
-      const { id } = await api<{ id: string }>('POST', `/api/projects/${url}`, file, { raw: true });
-      navigate(`/project/${id}`);
+      const { id, count } = await api<{ id: string | null; count?: number }>('POST', `/api/projects/${url}`, file, { raw: true });
+      if (id) return navigate(`/project/${id}`);
+      setUploading(null);
+      toast(`Brought back ${count} project${count === 1 ? '' : 's'}`, 'success');
+      load();
     } catch (e) {
       toastError(e);
       setUploading(null);
@@ -437,7 +440,7 @@ function Kept({ some }: { some: boolean }) {
     <div className="banner info">
       <Icon name="info" /> Your projects are kept in this browser and nowhere else. Back up what you can't lose.
       <button className="small" onClick={() => (setRead(true), navigate('/account'))}>
-        Backup
+        Back up
       </button>
       <button className="small ghost" onClick={() => setRead(true)}>
         Got it

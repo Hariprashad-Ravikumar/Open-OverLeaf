@@ -59,17 +59,17 @@ export function fit(query: string, text: string): number {
 }
 
 export function Palette({ commands, files, outline, only, onFile, onLine, onClose }: Props) {
-  const [query, setQuery] = useState(only ? '>' : '');
+  const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const before = useRef(document.activeElement as HTMLElement | null);
 
   const hits = useMemo(() => {
-    const commandsOnly = query.startsWith('>');
+    const commandsOnly = only || query.startsWith('>');
     const line = /^:(\d+)$/.exec(query);
     if (line)
       return [{ key: 'line', icon: 'arrowRight', label: `Go to line ${line[1]}`, group: 'Go to', score: 1, run: () => onLine(Number(line[1])) }] as Hit[];
-    const q = commandsOnly ? query.slice(1) : query;
+    const q = query.replace(/^>/, '');
     const out: Hit[] = commands.map((c) => ({
       key: c.id,
       icon: c.icon,
@@ -123,12 +123,13 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
   };
 
   return createPortal(
-    <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`modal-backdrop palette-backdrop ${only ? 'menu-like' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="palette" role="dialog" aria-modal="true" aria-label="Files and commands">
         <div className="palette-input">
           <Icon name="search" size={18} />
           <input
-            autoFocus
+            // On a phone this is a menu first, and the keyboard would cover half of it.
+            autoFocus={!only}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Open a file, find a heading or run a command"
@@ -149,7 +150,13 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
               }
             }}
           />
-          <kbd>esc</kbd>
+          {only ? (
+            <button className="icon-btn" onClick={onClose} aria-label="Close">
+              <Icon name="close" />
+            </button>
+          ) : (
+            <kbd>esc</kbd>
+          )}
         </div>
         <div className="palette-list" id="palette-list" role="listbox" ref={list}>
           {hits.map((h, i) => (

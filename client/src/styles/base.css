@@ -43,13 +43,13 @@ h1 {
   font-size: 22px;
   line-height: 1.25;
   margin: 0 0 16px;
-  font-weight: 640;
+  font-weight: 600;
   letter-spacing: -0.015em;
 }
 h2 {
   font-size: 15px;
   margin: 0 0 10px;
-  font-weight: 630;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -58,7 +58,7 @@ h3 {
   font-size: 13px;
   color: var(--ink);
   margin: 22px 0 8px;
-  font-weight: 630;
+  font-weight: 600;
 }
 h3:first-child {
   margin-top: 0;

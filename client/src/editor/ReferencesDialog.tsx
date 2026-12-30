@@ -38,15 +38,15 @@ export function ReferencesDialog({ projectId, symbols, bibFiles, readOnly, onCit
   return (
     <Modal title="References" onClose={onClose} wide>
       <div className="seg ref-tabs">
-        <button className={tab === 'search' ? 'active' : ''} onClick={() => setTab('search')}>
+        <button className={tab === 'search' ? 'active' : ''} aria-pressed={tab === 'search'} onClick={() => setTab('search')}>
           Search and cite
         </button>
         {!readOnly && !__BROWSER_EDITION__ && (
           <>
-            <button className={tab === 'add' ? 'active' : ''} onClick={() => setTab('add')}>
+            <button className={tab === 'add' ? 'active' : ''} aria-pressed={tab === 'add'} onClick={() => setTab('add')}>
               Add by DOI or arXiv
             </button>
-            <button className={tab === 'link' ? 'active' : ''} onClick={() => setTab('link')}>
+            <button className={tab === 'link' ? 'active' : ''} aria-pressed={tab === 'link'} onClick={() => setTab('link')}>
               Zotero and other libraries
             </button>
           </>

@@ -61,10 +61,16 @@ export function FormatBar({ tex, visual, palette, ai, onVisual, onWrap, onPalett
       {tex && (
         <>
           <div className="seg small" role="group" aria-label="Editor view">
-            <button className={visual ? '' : 'active'} aria-pressed={!visual} onClick={() => onVisual(false)} title="Show the LaTeX source">
+            <button className={visual ? '' : 'active'} aria-pressed={!visual} onMouseDown={keep} onClick={() => onVisual(false)} title="Show the LaTeX source">
               Source
             </button>
-            <button className={visual ? 'active' : ''} aria-pressed={visual} onClick={() => onVisual(true)} title="Show the text with its formatting">
+            <button
+              className={visual ? 'active' : ''}
+              aria-pressed={visual}
+              onMouseDown={keep}
+              onClick={() => onVisual(true)}
+              title="Show the text with its formatting"
+            >
               Visual
             </button>
           </div>

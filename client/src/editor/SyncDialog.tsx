@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from '../router';
 import { del, get, post, timeAgo, type SyncStatus, type SyncSummary } from '../api';
 import { askFirst, Icon, Modal, Spinner, toast, toastError } from '../components/ui';
 
@@ -240,15 +241,15 @@ function LinkForm({
 
   return (
     <div className="link-form">
-      <p>
+      <p className="muted">
         Link this project to a git repository. Each co-author can then work in their own Open-OverLeaf, or in any editor with plain git, and you all meet in the
         repository. Open-OverLeaf commits under your name, pulls their commits and merges them.
       </p>
       <div className="seg">
-        <button className={mode === 'new' ? 'active' : ''} onClick={() => setMode('new')}>
+        <button className={mode === 'new' ? 'active' : ''} aria-pressed={mode === 'new'} onClick={() => setMode('new')}>
           Create a new GitHub repository
         </button>
-        <button className={mode === 'existing' ? 'active' : ''} onClick={() => setMode('existing')}>
+        <button className={mode === 'existing' ? 'active' : ''} aria-pressed={mode === 'existing'} onClick={() => setMode('existing')}>
           Use an existing repository
         </button>
       </div>
@@ -302,7 +303,8 @@ function LinkForm({
           )}
           {!hasToken && (
             <p className="muted small">
-              Public repositories can be pulled without a token. To push, or to use private repositories, add a GitHub token in your account settings.
+              Public repositories can be pulled without a token. To push, or to use private repositories, add a GitHub token in{' '}
+              <Link to="/account">your account settings</Link>.
             </p>
           )}
           <p className="muted small">
