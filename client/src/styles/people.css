@@ -194,3 +194,37 @@
 .narrow > .waiting {
   margin-bottom: 32px;
 }
+
+/* A link to another device, and who may open a link to the project. */
+.device-link .qr {
+  display: block;
+  width: 180px;
+  height: 180px;
+  margin: 12px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+}
+.link-who {
+  margin: 0 0 12px;
+}
+.link-who fieldset {
+  margin: 0 0 8px;
+  padding: 0;
+  border: none;
+}
+.link-who legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+.link-who label > span,
+.link-who label > span > span {
+  display: block;
+}
+.link-for {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}

@@ -4,6 +4,7 @@ import { pictureOf, sendPicture } from '../firstpage';
 import { useHere } from '../live';
 import { navigate, useLocation } from '../router';
 import { heardWaiting } from '../components/WaitingList';
+import { DeviceDialog } from '../pages/Device';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
 import { AssistDialog } from './AssistDialog';
@@ -93,7 +94,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [split, setSplit] = usePersisted('ool.split', SPLIT);
   const [focus, setFocus] = useState<null | 'text' | 'both'>(null);
   const [listing, setListing] = useState(false);
-  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'access'>(null);
+  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'access' | 'device'>(null);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [commands, setCommands] = useState<null | 'all' | 'only'>(null);
   const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
@@ -922,6 +923,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               onShare={SOLO ? undefined : () => setDialog('share')}
               onSync={SOLO || guest ? undefined : () => setDialog('sync')}
               onAccess={SOLO || guest ? undefined : () => setDialog('access')}
+              onDevice={guest ? () => setDialog('device') : undefined}
               onWord={session.status.tex.pandoc ? () => void exportAs('docx') : undefined}
               onPanel={openPanel}
               onWords={() => setDialog('words')}
@@ -1100,6 +1102,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       )}
       {dialog === 'share' && <ShareDialog project={project} members={members} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
+      {dialog === 'device' && <DeviceDialog onClose={() => setDialog(null)} />}
       {links.dialog}
       {dialog === 'words' && (
         <WordCountWindow

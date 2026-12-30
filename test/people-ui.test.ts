@@ -35,13 +35,21 @@ test('the owner makes a link that needs no account', async () => {
   await owner.until(() => owner.byText('.modal h2', 'Share'), 'the share dialog, from the address');
   assert.doesNotMatch(owner.w.location.search, /open/, 'a reload does not open it again');
   const rows = await owner.until(() => owner.$$('.invite-link').length === 3 && owner.$$('.invite-link'), 'three links');
-  assert.ok(!owner.byText('.modal label', /no account needed/));
+  // The text takes the focus when it has opened, which is a moment after the window here.
+  await owner.until(() => owner.$('.cm-content'), 'the text');
   owner.click(rows[2].querySelector('button'));
-  const box = await owner.until(() => owner.byText('.modal label', /no account needed/)?.querySelector('input'), 'the choice for guests');
-  assert.equal(box.checked, false, 'off unless chosen');
-  owner.click(box);
-  await owner.until(() => owner.byText('.modal label', /no account needed/).querySelector('input').checked, 'the choice to be saved');
-  assert.equal(owner.$$('.modal label.check').length, 1, 'there is no such choice for people who edit');
+  const choices = await owner.until(() => owner.$$('.link-who input[type=radio]').length === 2 && owner.$$('.link-who input[type=radio]'), 'who will open it');
+  assert.equal(owner.w.document.activeElement.outerHTML.slice(0, 200), choices[0].outerHTML, 'the question has the focus');
+  assert.ok(choices[0].checked && /Anyone, with just a name/.test(choices[0].closest('label').textContent), 'a reader needs no account');
+  assert.ok(!owner.$('.invite-link input[readonly]'), 'there is no link before the answer');
+  await owner.press('.link-who button', 'Make the link');
+  await owner.until(() => owner.$('.invite-link input[readonly]'), 'the link');
+  assert.equal(owner.field(/^Who can open it/).value, 'anyone');
+  owner.click(owner.$$('.invite-link')[0].querySelector('button'));
+  await owner.until(() => owner.$$('.invite-link input[readonly]').length === 2, 'a link to edit, made at once');
+  assert.equal(owner.$$('.link-for').length, 1, 'there is no such choice for people who edit');
+  owner.click(owner.$$('.invite-link')[0].querySelector('button'));
+  await owner.until(() => owner.$$('.invite-link input[readonly]').length === 1, 'the link to edit is off again');
   token = owner.$('.invite-link input[readonly]').value.split('/').pop();
   owner.click(owner.$('.modal header .icon-btn'));
 });
@@ -69,6 +77,54 @@ test('someone who has never been here is in the project after typing a name', as
   assert.ok(!guest.byText('.menu button', /Make a copy|own tools/));
   await guest.key(guest.w.document.body, 'Escape');
   await owner.until(() => owner.$('.presence [title*="Emmy (guest)"]'), 'the guest beside the owner');
+});
+
+test('a guest goes on as the same person on another device', async () => {
+  guest.click(guest.$('.project-title'));
+  await guest.press('.menu button', 'Use another device as the same person');
+  await guest.press('.modal button', 'Make a link for another device');
+  const link = (await guest.until(() => guest.field('Your link for another device'), 'the link')).value;
+  assert.match(link, /\/same\/[\w-]{20,}$/);
+  assert.ok(guest.$('.modal svg.qr path').getAttribute('d').length > 500, 'the code for a camera');
+  guest.click(guest.$('.modal header .icon-btn'));
+  const tablet = open(new URL(link).pathname);
+  await tablet.until(() => tablet.byText('h1', 'Go on as Emmy'), 'whose link it is');
+  tablet.$('form').dispatchEvent(new tablet.w.Event('submit', { bubbles: true, cancelable: true }));
+  await tablet.until(() => tablet.w.location.pathname === `/project/${id}` && tablet.$('.read-pane'), 'the paper');
+  assert.equal((await client(srv.base, tablet.cookie).call('GET', '/api/me')).user.id, (await emmy.call('GET', '/api/me')).user.id);
+  tablet.close();
+  const late = open(new URL(link).pathname);
+  await late.until(() => late.byText('.auth-lead', /used already/), 'the reason');
+  late.close();
+});
+
+test('a link for people with an account says so on the page where they sign in', async () => {
+  const link = await ada.call('POST', `/api/projects/${id}/share-links`, { role: 'editor' });
+  const p = open(`/join/${link.token}`);
+  await p.until(() => p.byText('h1', 'Sign in'), 'the page to sign in');
+  assert.match(p.text(p.$('.auth-lead')), /for people with an account on this server.*Ask whoever sent the link for one that needs only a name/);
+  assert.doesNotMatch(p.w.document.body.textContent, /Shared paper/, 'a stranger learns nothing about the project');
+  p.close();
+  await ada.call('DELETE', `/api/projects/${id}/share-links/${link.token}`);
+});
+
+test('the owner sees two guests of one name and makes them one', async () => {
+  const other = client(srv.base);
+  await other.call('POST', `/api/join/${token}/guest`, { name: 'Emmy' });
+  await owner.press('.topbar button', /^\s*Share$/);
+  const rows = await owner.until(() => {
+    const all = owner.$$('.member-row').filter((r) => /Emmy \(guest\)/.test(r.textContent));
+    return all.length === 2 && all;
+  }, 'both');
+  assert.match(owner.text(rows[1]), /There are two with this name/);
+  const ids = (await ada.call<any[]>('GET', `/api/projects/${id}/members`)).filter((m) => m.guest).map((m) => m.id);
+  const mine = (await emmy.call('GET', '/api/me')).user.id;
+  owner.click(rows[ids.findIndex((x) => x !== mine)].querySelector('[aria-label^="More for"]'));
+  await owner.press('.menu button', 'Same person as the other one');
+  await owner.press('.modal.confirm button', 'Yes, make them one person');
+  await owner.until(() => owner.$$('.member-row').filter((r) => /Emmy \(guest\)/.test(r.textContent)).length === 1, 'one of them');
+  assert.equal((await other.call('GET', '/api/me')).user.id, mine);
+  owner.click(owner.$('.modal header .icon-btn'));
 });
 
 test('typing @ offers people, and a mention shows as a chip for both', async () => {
@@ -120,7 +176,7 @@ test('a mention in a comment leads to its thread', async () => {
     quote: 'x',
   });
   owner.w.dispatchEvent(new owner.w.Event('ool:waiting'));
-  const line = await owner.until(() => owner.byText('.waiting-open', /mentioned you in a comment on main\.tex/), 'the mention');
+  const line = await owner.until(() => owner.byText('.waiting-open', /mentioned you in a comment on “x”/), 'the mention');
   assert.match(line.textContent, /Is this right, @ADA\?/);
   owner.click(line);
   const thread = await owner.until(() => owner.$('.cm-notes .note-card.active'), 'the remark beside the text');

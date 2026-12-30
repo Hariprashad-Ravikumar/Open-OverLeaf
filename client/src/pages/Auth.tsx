@@ -22,6 +22,8 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
   const isNew = mode !== 'login';
   const say = SAY[mode];
+  /** An invitation led here. It says nothing about the project, since anybody can open a link. */
+  const invited = /^\/join\//.test(new URLSearchParams(location.search).get('next') ?? '');
   useEffect(() => {
     document.title = `${say.title} · Open-OverLeaf`;
     setError(null);
@@ -41,7 +43,18 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
   };
 
   return (
-    <TitlePage title={say.title} lead={say.lead} error={error} onSubmit={() => void submit()}>
+    <TitlePage
+      title={say.title}
+      lead={
+        invited && !isNew
+          ? `The link you opened is for people with an account on this server. Sign in and the project opens.${
+              session.status.allowSignup ? '' : ' No account here? Ask whoever sent the link for one that needs only a name.'
+            }`
+          : say.lead
+      }
+      error={error}
+      onSubmit={() => void submit()}
+    >
       <label>
         Username
         <input autoComplete="username" value={form.username} onChange={set('username')} required autoFocus />
@@ -75,6 +88,7 @@ export function AuthPage({ mode, session }: { mode: 'login' | 'signup' | 'setup'
       {mode === 'login' && session.status.allowSignup && (
         <p className="auth-other">
           New here? <Link to={`/signup${location.search}`}>Create an account</Link>
+          {invited && ', or ask whoever sent the link for one that needs only a name.'}
         </p>
       )}
       {mode === 'signup' && (

@@ -9,6 +9,7 @@ import { Dashboard } from './pages/Dashboard';
 import { AccountPage } from './pages/Account';
 import { GuestPage } from './pages/Guest';
 import { JoinPage } from './pages/Join';
+import { SamePage } from './pages/Device';
 import { ThisBrowserPage } from './pages/ThisBrowser';
 
 const EditorPage = lazy(() => import('./editor/EditorPage'));
@@ -44,7 +45,8 @@ function App() {
   const path = loc.split('?')[0];
   const isAuthPage = path === '/login' || path === '/signup' || path === '/setup';
   const invited = /^\/join\/([\w-]+)$/.exec(path);
-  if (!session.user && !isAuthPage && !(invited && !session.status.needsSetup)) {
+  const same = /^\/same\/([\w-]+)$/.exec(path);
+  if (!session.user && !isAuthPage && !((invited || same) && !session.status.needsSetup)) {
     queueMicrotask(() => navigate(session.status.needsSetup ? '/setup' : `/login?next=${encodeURIComponent(loc)}`, true));
     return null;
   }
@@ -71,6 +73,7 @@ function App() {
       </Suspense>
     );
   else if (invited) page = <JoinPage key={invited[1]} token={invited[1]} session={session} />;
+  else if (same) page = <SamePage key={same[1]} token={same[1]} session={session} />;
   else if (session.user?.guest) page = <GuestPage session={session} />;
   else if (path === '/account') page = __BROWSER_EDITION__ ? <ThisBrowserPage session={session} /> : <AccountPage session={session} />;
   else page = <Dashboard session={session} />;

@@ -57,6 +57,7 @@ test('sharing says who can get in first, and what each way in lets someone do', 
   const read = page.byText('.invite-link', /To read/);
   assert.match(page.text(read), /Whoever opens it can read the paper and leave comments/);
   page.click(read.querySelector('button'));
+  await page.press('.link-who button', 'Make the link');
   await page.until(() => /\/join\//.test(page.field('Link to read')?.value ?? ''), 'the address');
   page.click(page.byText('.invite-link', /To read/).querySelector('button'));
   await page.until(() => !page.field('Link to read'), 'the link to be off');

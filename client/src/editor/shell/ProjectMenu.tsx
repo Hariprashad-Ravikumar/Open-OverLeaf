@@ -13,6 +13,8 @@ interface Props {
   onShare?: () => void;
   onSync?: () => void;
   onAccess?: () => void;
+  /** For people without an account, who can't sign in elsewhere. */
+  onDevice?: () => void;
   onWord?: () => void;
   onPanel: (p: Panel) => void;
   onWords: () => void;
@@ -62,6 +64,7 @@ export function ProjectMenu(p: Props) {
       {item('file', 'Download as Word (.docx)', p.onWord)}
       {item('terminal', 'Work in your own tools', p.onAccess)}
       <hr />
+      {item('user', 'Use another device as the same person', p.onDevice)}
       {item('list', 'Word count', p.onWords)}
       {item('settings', 'Settings', p.onSettings)}
     </>
