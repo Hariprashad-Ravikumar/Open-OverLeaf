@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { dayOf, sayOutcome, type Decided, type Outcome } from '../../../../shared/outcome';
+import { asTyped } from '../../../../shared/typed';
 import type { WaitingItem } from '../../../../shared/waiting';
 import { ApiError, get, post, timeAgo } from '../../api';
 import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../../components/Mentions';
@@ -275,13 +276,13 @@ export function OutcomeLine({
                 {d.deleted && (
                   <del>
                     <span className="visually-hidden">Take out: </span>
-                    {clip(d.deleted, 80)}
+                    {clip(asTyped(d.deleted), 80)}
                   </del>
                 )}{' '}
                 {d.inserted && (
                   <ins>
                     <span className="visually-hidden">Put in: </span>
-                    {clip(d.inserted, 80)}
+                    {clip(asTyped(d.inserted), 80)}
                   </ins>
                 )}
               </span>{' '}
@@ -289,7 +290,11 @@ export function OutcomeLine({
                 {d.by}, {timeAgo(d.at)}
               </span>{' '}
               {wordsOf(d).length > 3 && (
-                <button className="link small" aria-label={`Show “${clip(wordsOf(d), 40)}” on the page`} onClick={() => void find(projectId, d, onShow)}>
+                <button
+                  className="link small"
+                  aria-label={`Show “${clip(asTyped(wordsOf(d)), 40)}” on the page`}
+                  onClick={() => void find(projectId, d, onShow)}
+                >
                   Show it
                 </button>
               )}

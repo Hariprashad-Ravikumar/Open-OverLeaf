@@ -217,7 +217,20 @@ test('adding an entry avoids duplicates and key clashes', async () => {
 });
 
 test('addresses on private networks are refused by default, also after a redirect', async () => {
-  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1', '0.0.0.0'])
+  for (const ip of [
+    '127.0.0.1',
+    '10.1.2.3',
+    '192.168.1.1',
+    '169.254.169.254',
+    '100.64.0.1',
+    '::1',
+    'fd00::1',
+    '::ffff:127.0.0.1',
+    '0.0.0.0',
+    '2002:7f00:1::',
+    '64:ff9b:1::a01:203',
+    '::10.1.2.3',
+  ])
     assert.ok(isPrivateAddress(ip), ip);
   for (const ip of ['1.1.1.1', '140.82.112.3', '2606:4700::1111']) assert.ok(!isPrivateAddress(ip), ip);
   for (const u of [base, 'http://localhost/', 'http://[::1]/', 'http://2130706433/', 'http://0x7f.1/'])

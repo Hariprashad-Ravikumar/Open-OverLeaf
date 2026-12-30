@@ -431,3 +431,71 @@ test('portraits of the authors go with their biographies', () => {
   const { drop } = blindCopy(new Map([['main.tex', text]]), 'main.tex', ['main.tex', 'figs/plot.pdf', 'photos/ada.jpg']);
   assert.deepEqual(drop, ['photos/ada.jpg']);
 });
+
+test('names in commands that the paper made for them are found, and go out of the copy', () => {
+  const both = (files: Record<string, string>) => {
+    const texts = new Map(Object.entries(files));
+    const used = [...texts.keys()];
+    const report = checkBlind({ mainFile: 'main.tex', files: used.map((path) => ({ path, text: files[path] })), used });
+    return { ...report, copy: [...blindCopy(texts, 'main.tex', used).files.values()].join('\n') };
+  };
+  const cases: [string, string[], Record<string, string>?][] = [
+    ['\\newcommand{\\myauthor}{Maria Keller}\\author{\\myauthor}', ['Maria Keller']],
+    ['\\def\\myauthor{Maria Keller \\and Jonas Lindqvist}\n\\author{\\myauthor}', ['Maria Keller', 'Jonas Lindqvist']],
+    ['\\providecommand\\who{Maria Keller}\n\\renewcommand*{\\who}{Jonas Lindqvist}\n\\author{\\who}', ['Jonas Lindqvist', 'Maria Keller']],
+    ['\\newcommand{\\first}{Maria}\n\\newcommand{\\last}{Keller}\n\\newcommand{\\me}{\\first~\\last}\n\\author{\\me}', ['Maria Keller']],
+    [
+      '\\newcommand{\\person}[2]{\\textbf{#1}$^{#2}$}\\author{\\person{Maria Keller}{1} \\and \\person{Jonas Lindqvist}{2}}',
+      ['Maria Keller', 'Jonas Lindqvist'],
+    ],
+    ['\\newif\\ifcamera\\ifcamera\\newcommand{\\who}{Maria Keller}\\else\\newcommand{\\who}{Anonymous}\\fi\\author{\\who}', ['Maria Keller']],
+    ['\\newcommand{\\a}{Maria Keller}\\let\\b=\\a\\author{\\b}', ['Maria Keller']],
+    ['\\input{names}\\author{\\myauthor}', ['Maria Keller'], { 'names.tex': '\\newcommand{\\myauthor}{Maria Keller}\n' }],
+    ['\\usepackage{names}\\author{\\myauthor}', ['Maria Keller'], { 'names.sty': '\\newcommand{\\myauthor}{Maria Keller}\n' }],
+    ['\\newcommand{\\here}{Universität Heidelberg}\\author{Maria Keller}\\affiliation{\\here}', ['Maria Keller']],
+  ];
+  for (const [pre, names, more] of cases) {
+    const r = both({ 'main.tex': doc(pre), ...more });
+    assert.deepEqual(r.names, names, pre);
+    assert.ok(!/Maria|Keller|Jonas|Lindqvist|Heidelberg/.test(r.copy), r.copy);
+    assert.ok(
+      r.findings.every((f) => f.handled),
+      JSON.stringify(r.findings),
+    );
+  }
+
+  // What the text needs for something else stays.
+  const r = both({
+    'main.tex': doc(
+      '\\newcommand{\\mark}[1]{$^{#1}$ too}\\newcommand{\\method}{FastNet}\\newcommand{\\me}{Maria Keller}\\author{\\me\\mark{1}\\thanks{\\method}}',
+      'We call it \\method. By \\me. \\mark{2}',
+    ),
+  });
+  assert.match(r.copy, /\\newcommand\{\\mark\}\[1\]\{\$\^\{#1\}\$ too\}\\newcommand\{\\method\}\{FastNet\}\\newcommand\{\\me\}\{Anonymous authors\}/);
+  assert.match(r.copy, /We call it \\method\. By \\me\./);
+});
+
+test('a command in the author block that nothing explains is left to the person, and not called done', () => {
+  for (const block of [
+    '\\author{\\myauthor}',
+    '\\author{Maria Keller \\and \\myauthor{}}',
+    '\\author{\\myauthor{keller}}',
+    '\\author{Maria Keller}\\affiliation{\\myauthor}',
+  ]) {
+    const text = doc(block);
+    const r = checkBlind({ mainFile: 'main.tex', files: [{ path: 'main.tex', text }], used: ['main.tex'] });
+    const open = r.findings.filter((f) => !f.handled);
+    assert.deepEqual(
+      open.map((f) => [f.title, f.names]),
+      [['A command in the author block could not be read', ['\\myauthor']]],
+      block,
+    );
+    assert.equal(open[0].level, 'problem');
+  }
+  // Ways to set the names are no names.
+  for (const block of ['\\author{\\large Maria Keller \\\\ \\small MIT \\hfill}', '\\author{\\textsc{Maria Keller}\\samethanks}'])
+    assert.ok(
+      checkBlind({ mainFile: 'main.tex', files: [{ path: 'main.tex', text: doc(block) }], used: ['main.tex'] }).findings.every((f) => f.handled),
+      block,
+    );
+});
