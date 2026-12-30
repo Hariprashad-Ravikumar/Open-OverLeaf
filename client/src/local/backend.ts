@@ -21,7 +21,7 @@ import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../../s
 import { fullReport, packFiles } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
-import { applyPlain, applyTracked, hasInsertions, listChanges, wordEdits } from '../../../shared/tracking';
+import { applyPlain, applyTracked, hasInsertions, listChanges, wordEdits, textBefore } from '../../../shared/tracking';
 import { zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
@@ -1097,6 +1097,21 @@ export class Backend {
     throw new HttpError(404, 'This part needs an Open-OverLeaf server');
   }
 
+  /** The PDF of the paper without the suggestions that nobody decided about. */
+  private async cleanPdf(p: Open): Promise<Uint8Array> {
+    const waiting = (await this.handle('GET', `/api/projects/${p.meta.id}/changes`)) as { path: string }[];
+    if (!waiting.length) {
+      if (!p.build?.pdf) throw new HttpError(404, 'No PDF yet. Compile first.');
+      return p.build.pdf;
+    }
+    const files: Files = new Map([...p.files].map(([rel, f]) => [rel, bytes(f.data)]));
+    for (const { path } of waiting) files.set(path, strToU8(textBefore(await this.doc(p.meta.id, path))));
+    const made = await this.compiler.compile({ files, main: p.meta.main, aux: p.build?.aux ?? new Map() });
+    if (made.pdf) return made.pdf;
+    const why = parseTexLog(made.log, '/work').find((e) => e.severity === 'error')?.message ?? '';
+    throw new HttpError(400, `Without the undecided suggestions the paper does not compile. ${why}`.trim());
+  }
+
   /** The finished PDF with the notes as highlights. TeX makes it, as on a server. */
   private async notesPdf(p: Open, paper: Paper): Promise<Uint8Array> {
     const pdf = p.build?.pdf;
@@ -1658,6 +1673,7 @@ export class Backend {
         if (p.build) p.build.aux = new Map();
         return { ok: true };
       case 'GET /output.pdf': {
+        if (q.get('clean') === '1') return new FileAnswer(await this.cleanPdf(p), 'application/pdf', `${safeName(p.meta.name)}-without-suggestions.pdf`);
         const pdf = (part ? p.part : p.build)?.pdf;
         if (!pdf) throw new HttpError(404, 'No PDF yet. Compile first.');
         return new FileAnswer(pdf, 'application/pdf', `${safeName(p.meta.name)}.pdf`);

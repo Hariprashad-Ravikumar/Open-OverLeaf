@@ -17,7 +17,7 @@ import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../sha
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
 import { GUIDE, guideNotes } from '../../shared/example.js';
-import { listChanges } from '../../shared/tracking.js';
+import { listChanges, textBefore } from '../../shared/tracking.js';
 import { colorFor, EventHub } from './events.js';
 import { Waiting } from './waiting.js';
 import { Facts } from './facts.js';
@@ -885,6 +885,55 @@ export class Workspace {
     entry.running = this.during(projectId, run).finally(() => this.compiles.delete(key));
     this.compiles.set(key, entry);
     return entry.running;
+  }
+
+  private cleaning = new Map<string, Promise<Buffer>>();
+  /** The PDF of the paper without the suggestions that nobody decided about. The usual one has them in it. */
+  cleanPdf(projectId: string): Promise<Buffer> {
+    const running = this.cleaning.get(projectId);
+    if (running) return running;
+    const mine = this.during(projectId, (life) => this.withoutSuggestions(projectId, life)).finally(() => this.cleaning.delete(projectId));
+    this.cleaning.set(projectId, mine);
+    return mine;
+  }
+
+  private async withoutSuggestions(projectId: string, life: AbortSignal): Promise<Buffer> {
+    const waiting = this.docs.pendingChanges(projectId);
+    if (!waiting.length) {
+      const file = this.pdfPath(projectId);
+      if (!fs.existsSync(file)) throw new HttpError(404, 'No PDF yet. Compile first.');
+      return fs.promises.readFile(file);
+    }
+    const p = this.project(projectId);
+    const dir = this.dir(projectId);
+    const work = path.join(this.config.dataDir, 'builds', `${projectId}-clean-${newId(6)}`);
+    const [src, buildDir] = [path.join(work, 'src'), path.join(work, 'out')];
+    try {
+      this.docs.flushProject(projectId, true);
+      await fs.promises.cp(dir, src, {
+        recursive: true,
+        filter: (f) => path.basename(f) !== '.git' && !fs.lstatSync(f, { throwIfNoEntry: false })?.isSymbolicLink(),
+      });
+      for (const { path: rel } of waiting) writeFileAtomic(resolveInside(src, rel), textBefore(this.docs.open(projectId, rel).ydoc));
+      const opts = {
+        projectDir: src,
+        buildDir,
+        mainFile: p.main_file,
+        engine: p.compiler as Engine,
+        timeoutSec: this.config.compileTimeout,
+        shellEscape: false,
+        once: true,
+        allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+      };
+      const r = await this.compileSlot(() => compile(opts, life), projectId);
+      if (!r.pdf) {
+        const why = r.entries.find((e) => e.severity === 'error')?.message ?? '';
+        throw new HttpError(400, `Without the undecided suggestions the paper does not compile. ${why}`.trim());
+      }
+      return await fs.promises.readFile(path.join(servedDir(buildDir), `${outputBase(p.main_file)}.pdf`));
+    } finally {
+      rmrf(work);
+    }
   }
 
   private partDir(projectId: string, userId: string) {

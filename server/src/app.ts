@@ -986,14 +986,23 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   P.get(
     '/output.pdf',
-    h((req, res) => {
+    h(async (req, res) => {
       const { project } = read(req);
+      const how = req.query.download ? 'attachment' : 'inline';
+      if (req.query.clean === '1') {
+        const data = await core.cleanPdf(project.id);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Disposition', `${how}; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-without-suggestions.pdf`);
+        res.end(data);
+        return;
+      }
       const file = core.pdfPath(project.id, partUser(req));
       if (!fs.existsSync(file)) throw new HttpError(404, 'No PDF yet. Compile first.');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Cache-Control', 'no-store');
       const name = `${safeName(project.name)}.pdf`;
-      res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
+      res.setHeader('Content-Disposition', `${how}; filename*=UTF-8''${encodeURIComponent(name)}`);
       res.sendFile(file, sendOptions);
     }),
   );

@@ -100,6 +100,12 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   await assert.rejects(call('POST', `${p}/paragraph`, { ...a, old: a.text, text: 'Thanks.' }), (e: any) => e.status === 409);
   assert.equal((await call('POST', `${p}/paragraph`, { ...z, old: z.text, text: 'Thanks, B.' })).line, 7);
 
+  const clean = await call<FileAnswer>('GET', `${p}/output.pdf?clean=1`);
+  fs.writeFileSync(path.join(tex.dir, 'clean.pdf'), clean.data as Uint8Array);
+  assert.ok(
+    wordsOf(path.join(tex.dir, 'clean.pdf')).some((w) => w.text === 'tiny.'),
+    'without the suggestion',
+  );
   await call('POST', `${p}/compile`, {});
   const md = await call<FileAnswer>('GET', `${p}/notes.md`);
   assert.match(String(md.data), /2 comments and 1 suggestion/);
