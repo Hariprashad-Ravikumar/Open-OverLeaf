@@ -168,7 +168,7 @@ export function proseOf(src: string, macros: Record<string, Macro> = macrosIn([s
     if ((c === ' ' || c === '\n') && (last === undefined || last === '\n')) return;
     if (c === ' ' && last === ' ') return;
     // "work \cite{a}." reads as "work." for the checker.
-    if (last === ' ' && (c === '\n' || PAUSE.has(c))) drop();
+    if (last === ' ' && (c === '\n' || (PAUSE.has(c) && to[to.length - 1] !== a))) drop();
     text.push(c);
     from.push(a);
     to.push(b);
