@@ -27,7 +27,7 @@ import { placeMap } from './textdiff.js';
 import type { Change } from './tracking.js';
 import { closeOf } from './latex.js';
 
-/** Remarks and suggested changes, wherever they show: beside the source, on the page, in the PDF and in a list. */
+/** Comments and suggested changes, wherever they show: beside the source, on the page, in the PDF and in a list. */
 export interface NoteUser {
   id: string;
   name: string;
@@ -41,10 +41,10 @@ export interface NoteReply {
   names?: Record<string, string>;
 }
 export interface Note {
-  /** The thread of a remark, or the ids of a suggestion joined by commas. */
+  /** The thread of a comment, or the ids of a suggestion joined by commas. */
   id: string;
   kind: 'comment' | 'suggestion';
-  /** Null for a remark on the whole paper. */
+  /** Null for a comment on the whole paper. */
   file: string | null;
   line: number | null;
   column: number | null;

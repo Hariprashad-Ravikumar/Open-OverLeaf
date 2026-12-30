@@ -9,7 +9,7 @@ import type { OutlineEntry } from '../../shared/outline.js';
 import type { PdfBox } from '../../shared/synctex.js';
 import { compile, servedDir, type Engine } from './compile.js';
 import { writeFileAtomic } from './fsutil.js';
-import { inTurns } from './turns.js';
+import { inTurns, pause } from './turns.js';
 import { pageShapes, pageWords } from './pdfinfo.js';
 
 export interface AnnotateInput {
@@ -38,6 +38,7 @@ export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, 
   const shapes = await pageShapes(src, 'paper.pdf', signal);
   const on = input.notes.flatMap((n) => n.note.boxes.map((b) => b.page));
   const words = on.length ? await pageWords(src, 'paper.pdf', Math.min(...on), Math.max(...on), signal) : [];
+  await pause();
   const byPage = grouped(words, (w) => w.page);
   const marking = function* () {
     const marked: Marked[] = [];
@@ -78,7 +79,10 @@ export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, 
       base.list = { pdf: 'list.pdf', pages: list.pages };
     }
   }
-  const done = await run('notes', annotatedTex(base), 'pdflatex');
+  await pause();
+  const text = annotatedTex(base);
+  await pause();
+  const done = await run('notes', text, 'pdflatex');
   if (!done.file) throw new HttpError(400, `The PDF with the notes could not be made. ${done.error ?? 'TeX gave no reason.'}`);
   return fs.readFileSync(done.file);
 }

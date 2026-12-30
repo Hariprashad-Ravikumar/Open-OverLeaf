@@ -123,7 +123,7 @@ export function filesRead(projectDir: string, buildDir: string, mainFile: string
 /** Where finished PDFs are kept for viewers, so nobody downloads one that TeX is still writing. */
 export const servedDir = (buildDir: string) => path.join(buildDir, 'served');
 
-/** What a finished PDF was made from. It lets remarks find their words after the source has moved on. */
+/** What a finished PDF was made from. It lets comments find their words after the source has moved on. */
 export interface Made {
   id: string;
   texts: Record<string, string>;

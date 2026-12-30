@@ -69,7 +69,7 @@ test('one person without a server selects words, rewrites a paragraph and takes 
   const whole = await call('POST', `${p}/notes`, { body: 'All fine' });
   assert.equal(whole.note.file, null);
   assert.equal((await call('GET', `${p}/notes`)).build, buildId);
-  await assert.rejects(call('POST', `${p}/notes`, { body: '' }), /Write a remark/);
+  await assert.rejects(call('POST', `${p}/notes`, { body: '' }), /Write a comment/);
   await assert.rejects(call('POST', `${p}/comments`, { body: 'x', file: 'main.tex' }), /anchor/);
   await call('POST', `${p}/comments`, { threadId: note.id, body: 'This one.' });
   assert.deepEqual(

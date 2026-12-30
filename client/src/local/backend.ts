@@ -986,7 +986,7 @@ export class Backend {
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
   }
 
-  // ---------------------------------------------------------------- remarks and changes on the page
+  // ---------------------------------------------------------------- comments and changes on the page
   private async paper(p: Open): Promise<Paper> {
     p.paper ??= new Paper(
       (rel) => (isTextPath(rel) ? this.text(p, rel) : null),
@@ -1044,7 +1044,7 @@ export class Backend {
         return { build: paper.build?.id ?? null, notes: notes.map((n) => n.note) } satisfies NotesAnswer;
       }
       case 'POST /notes': {
-        if (!String(json.body ?? '').trim()) throw new HttpError(400, 'Write a remark first');
+        if (!String(json.body ?? '').trim()) throw new HttpError(400, 'Write a comment first');
         const at = pointed(json);
         const found = at && paper.find(at);
         if (!found && at?.file !== undefined) throw new HttpError(404, `There is no ${at.file} in this project`);
@@ -1140,9 +1140,9 @@ export class Backend {
     });
     const files: Files = new Map([
       ['paper.pdf', pdf],
-      ['remarks.tex', strToU8(text)],
+      ['notes.tex', strToU8(text)],
     ]);
-    const made = await this.compiler.compile({ files, main: 'remarks.tex', aux: new Map() });
+    const made = await this.compiler.compile({ files, main: 'notes.tex', aux: new Map() });
     if (!made.pdf) throw new HttpError(400, 'The PDF with the notes could not be made. Save the notes as Markdown instead.');
     return made.pdf;
   }

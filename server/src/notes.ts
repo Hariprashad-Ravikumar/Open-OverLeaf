@@ -50,7 +50,7 @@ interface Held {
 }
 
 const version = (text: string) => crypto.createHash('sha1').update(text).digest('hex').slice(0, 16);
-/** Remarks and suggested changes on the page: where each one is in the PDF, and where a place in the PDF is in the source. */
+/** Comments and suggested changes on the page: where each one is in the PDF, and where a place in the PDF is in the source. */
 export class Notes {
   private held = new Map<string, Held>();
 
@@ -225,9 +225,9 @@ export class Notes {
     return made && last?.pdf && started(last.buildId) > started(made) ? last.buildId : (made ?? null);
   }
 
-  // ---------------------------------------------------------------- a new remark
+  // ---------------------------------------------------------------- a new comment
   async add(id: string, user: UserRow, body: Record<string, unknown>): Promise<{ note: Note; exact: boolean; part?: true }> {
-    if (!String(body.body ?? '').trim()) throw new HttpError(400, 'Write a remark first');
+    if (!String(body.body ?? '').trim()) throw new HttpError(400, 'Write a comment first');
     const at = pointed(body);
     return this.turns.get(id).run(async () => {
       const paper = await this.toFind(id, at);
@@ -305,7 +305,7 @@ export class Notes {
       (unseen?.count ?? 0) +
       n +
       this.changes(id, this.changed(id)).reduce((sum, c) => sum + c.list.filter((x) => x.user === user.id && x.time > last).length, 0);
-    // What they say about the whole paper stands with the other remarks, so that it can be answered.
+    // What they say about the whole paper stands with the other comments, so that it can be answered.
     if (body) this.core.addComment(id, user, { body }, true);
     const at = Date.now();
     this.db
@@ -367,7 +367,7 @@ export class Notes {
     });
   }
 
-  /** The finished PDF with every open remark and suggestion as a highlight, and a list of them behind the last page. */
+  /** The finished PDF with every open comment and suggestion marked, and a list of them behind the last page. */
   async pdf(id: string): Promise<Buffer> {
     const file = this.core.pdfPath(id);
     if (!fs.existsSync(file)) throw new HttpError(404, 'There is no PDF yet. Compile first.');
