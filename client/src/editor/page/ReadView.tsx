@@ -169,7 +169,8 @@ export function ReadView(p: Props) {
     if (p.settled && width) showSettled(true);
   }, [p.settled, !!width]);
 
-  const print = (withNotes: boolean) => void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}`);
+  const print = (withNotes: boolean) =>
+    void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}${c.pdf?.mine ? '&part=1' : ''}`);
   const printNow = useRef<(() => void) | null>(null);
   printNow.current = c.pdf ? () => print(false) : null;
   useEffect(() => {
@@ -395,7 +396,8 @@ export function ReadView(p: Props) {
         above={
           <>
             <p className="print-hint">To print every page of the paper, use Print in the menu above the pages.</p>
-            {outcome && <OutcomeLine projectId={projectId} outcome={outcome} open={resolved} onOpen={showSettled} />}
+            {/* Whoever writes here sees it happen, unless they come to look. */}
+            {outcome && (outcome.since || !mayEdit || resolved) && <OutcomeLine projectId={projectId} outcome={outcome} open={resolved} onOpen={showSettled} />}
             {hint && mayComment && (
               <p className="read-hint">
                 Select words, or click a figure, to leave a comment.

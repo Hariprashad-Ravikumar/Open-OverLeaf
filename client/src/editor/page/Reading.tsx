@@ -23,8 +23,8 @@ export function useReaders(projectId: string, version: unknown): { readers: Read
   const [readers, setReaders] = useState<Reader[] | null>(null);
   const reload = useCallback(
     () =>
-      void get<Reader[]>(`/api/projects/${projectId}/finished`).then(
-        (l) => setReaders(Array.isArray(l) ? [...l].sort((a, b) => b.at - a.at) : []),
+      void get<Reader[] | { readers?: Reader[] }>(`/api/projects/${projectId}/finished`).then(
+        (l) => setReaders([...(Array.isArray(l) ? l : (l?.readers ?? []))].sort((a, b) => b.at - a.at)),
         (e) => e instanceof ApiError && e.status === 404 && setReaders(null),
       ),
     [projectId],

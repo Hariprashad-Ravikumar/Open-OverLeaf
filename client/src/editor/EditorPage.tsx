@@ -632,7 +632,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       },
       words: () => setDialog('words'),
       share: () => setDialog('share'),
-      print: (withNotes) => void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}`),
+      print: (withNotes) => void printPdf(withNotes ? `${base}/notes.pdf?inline=1` : `${base}/output.pdf?build=${c.pdf?.build}${c.pdf?.mine ? '&part=1' : ''}`),
       device: guest ? () => setDialog('device') : undefined,
       sync: () => setDialog('sync'),
       access: () => setDialog('access'),
