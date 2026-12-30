@@ -255,3 +255,26 @@ test('a file that is deleted or renamed takes no other remark with it', async ()
   const left = await notes(ada, '?all=1');
   assert.ok(left.some((n) => n.file === 'ch/three.tex' && n.line === null && n.boxes.length === 0));
 });
+
+test('a paper in a folder, and a compile that makes no pages, leave the places where they were', async () => {
+  const { id: other } = await ada.call('POST', '/api/projects', { name: 'Folder', template: 'blank' });
+  const at = (p: string) => `/api/projects/${other}${p}`;
+  const save = (file: string, text: string) => ada.call('PUT', at(`/upload?path=${encodeURIComponent(file)}`), Buffer.from(text), true);
+  const text = '\\documentclass{report}\n\\begin{document}\n\\include{chapters/one}\n\\end{document}\n';
+  await save('paper/main.tex', text);
+  await save('paper/chapters/one.tex', '\\chapter{One}\nSome words that somebody selects.\n');
+  await ada.call('PATCH', at(''), { mainFile: 'paper/main.tex' });
+  assert.equal((await ada.call('POST', at('/compile'), {})).pdf, true);
+  const words = wordsOf(path.join(srv.dataDir, 'builds', other, 'served', 'main.pdf'));
+  const { note, exact } = await ada.call('POST', at('/notes'), { ...dragged(words, 'somebody'), body: 'Who?' });
+  assert.deepEqual([exact, note.file, note.line, note.boxes.length], [true, 'paper/chapters/one.tex', 2, 1]);
+  assert.deepEqual(
+    (await ada.call<any[]>('GET', at('/outline'))).map((o) => [o.number, o.title, o.page]),
+    [['1', 'One', 1]],
+  );
+  await save('paper/main.tex', '\\documentclass{nothing}\n');
+  const broken = await ada.call('POST', at('/compile'), { stopOnError: true });
+  assert.deepEqual([broken.status === 'success', broken.pdf], [false, true]);
+  const now = await ada.call<NotesAnswer>('GET', at('/notes'));
+  assert.deepEqual([now.build, now.notes[0].boxes], [broken.buildId, note.boxes]);
+});

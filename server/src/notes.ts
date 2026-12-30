@@ -180,7 +180,14 @@ export class Notes {
   async list(id: string, user: UserRow, all = false): Promise<NotesAnswer> {
     const paper = await this.paper(id);
     const last = this.db.prepare('SELECT at FROM finished WHERE project_id = ? AND user_id = ?').get(id, user.id) as { at: number } | undefined;
-    return { build: paper.build?.id ?? null, notes: this.notesIn(id, paper, this.messages(id, all), this.changes(id), last?.at ?? null).map((n) => n.note) };
+    return { build: this.shown(id, paper), notes: this.notesIn(id, paper, this.messages(id, all), this.changes(id), last?.at ?? null).map((n) => n.note) };
+  }
+
+  /** The compile whose PDF people see. One that made no pages left the PDF before it in place. */
+  private shown(id: string, paper: Paper): string | null {
+    const [made, last] = [paper.build?.id, this.core.lastResult(id)];
+    const started = (b: string) => parseInt(b.split('-')[0], 36);
+    return made && last?.pdf && started(last.buildId) > started(made) ? last.buildId : (made ?? null);
   }
 
   // ---------------------------------------------------------------- a new remark

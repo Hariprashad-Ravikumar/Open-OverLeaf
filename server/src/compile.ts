@@ -295,6 +295,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
 
   const pdfPath = path.join(outDir, `${base}.pdf`);
+  const pdfBefore = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
   const texOpts = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', opts.shellEscape ? '-shell-escape' : '-no-shell-escape'];
   if (opts.stopOnError) texOpts.push('-halt-on-error');
   let output = '';
@@ -394,7 +395,8 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     });
   }
 
-  if (pdf) serve(outDir, base, made(buildId));
+  // A run that made no pages leaves the PDF of an older source.
+  if (pdf) serve(outDir, base, pdfNow !== pdfBefore || !ran ? made(buildId) : undefined);
   rmrf(tmp);
   if (status === 'success' && ran && !only && !opts.once && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
     // In the background, so the person already has their PDF.

@@ -168,10 +168,10 @@ const pdfDate = (at: number) => `(D:${new Date(at).toISOString().replace(/\D/g, 
 const COLORS = { comment: '1 0.84 0.3', add: '0.55 0.87 0.55', drop: '1 0.62 0.58' };
 
 /** All that a note says, for the little window beside its highlight. */
-function told(n: Note): string {
+function told(n: Note, most: number): string {
   const parts = [n.kind === 'suggestion' ? change(n).join('\n') : said(n)];
   for (const r of n.replies ?? []) parts.push(`${r.user.name}, ${day(r.at)}:\n${said(r)}`);
-  return clip(parts.join('\n\n'), 30_000);
+  return clip(parts.join('\n\n'), most);
 }
 
 export interface Marked {
@@ -194,17 +194,17 @@ export interface PdfInput {
 
 const bp = (n: number) => n.toFixed(2);
 
-function annotation(m: Marked, quads: Quad[], again: boolean): string {
+function annotation(m: Marked, quads: Quad[], again: boolean, most: number): string {
   const n = m.note;
   const [x0, y0] = [Math.min(...quads.map((q) => q.x0)), Math.min(...quads.map((q) => q.y0))];
   const [x1, y1] = [Math.max(...quads.map((q) => q.x1)), Math.max(...quads.map((q) => q.y1))];
   const points = quads.map((q) => `${bp(q.x0)} \\up{${bp(q.y0)}} ${bp(q.x1)} \\up{${bp(q.y0)}} ${bp(q.x0)} \\up{${bp(q.y1)}} ${bp(q.x1)} \\up{${bp(q.y1)}}`);
   const color = n.kind === 'comment' ? COLORS.comment : n.inserted ? COLORS.add : COLORS.drop;
-  return `\\note{${bp(x0)}}{${bp(y0)}}{${bp(x1 - x0)}}{${bp(y1 - y0)}}{/Subtype /Highlight /QuadPoints [${points.join('\n')}] /C [${color}]${about(n, again)}}`;
+  return `\\note{${bp(x0)}}{${bp(y0)}}{${bp(x1 - x0)}}{${bp(y1 - y0)}}{/Subtype /Highlight /QuadPoints [${points.join('\n')}] /C [${color}]${about(n, most, again)}}`;
 }
-const about = (n: Note, again = false) =>
+const about = (n: Note, most: number, again = false) =>
   ` /F 4 /T ${pdfString(n.user.name)} /Subj (${n.kind === 'comment' ? 'Remark' : 'Suggestion'}) /CreationDate ${pdfDate(n.at)} /M ${pdfDate(n.at)}
-/Contents ${pdfString(again ? 'Goes on from the page before.' : told(n))}`;
+/Contents ${pdfString(again ? 'Goes on from the page before.' : told(n, most))}`;
 
 /** The outline of the paper as bookmarks, since a page that is put into another document leaves them behind. */
 function bookmarks(outline: OutlineEntry[], pages: number): string[] {
@@ -270,6 +270,8 @@ export function annotatedTex(input: PdfInput): string {
   const onPage = new Map<number, string[]>();
   const put = (page: number, s: string) => onPage.set(page, [...(onPage.get(page) ?? []), s]);
   let papers = 0;
+  // TeX holds a whole page in its memory, so the more notes there are, the less each can say there. The list has the rest.
+  const most = Math.min(30_000, Math.max(1500, Math.round(600_000 / Math.max(1, input.marked.length))));
   for (const m of input.marked) {
     const pages = [...new Set(m.quads.map((q) => q.page))].filter((p) => p >= 1 && p <= input.pages);
     pages.forEach((p, i) => {
@@ -279,12 +281,13 @@ export function annotatedTex(input: PdfInput): string {
           m,
           m.quads.filter((q) => q.page === p),
           i > 0,
+          most,
         ),
       );
     });
     // A remark on the whole paper is a small note in the corner of the first page.
     if (m.note.file === null)
-      put(1, `\\note{${bp(12 + 26 * papers++)}}{12.00}{20.00}{20.00}{/Subtype /Text /Name /Comment /C [${COLORS.comment}]${about(m.note)}}`);
+      put(1, `\\note{${bp(12 + 26 * papers++)}}{12.00}{20.00}{20.00}{/Subtype /Text /Name /Comment /C [${COLORS.comment}]${about(m.note, most)}}`);
   }
   const pages = Array.from({ length: input.pages }, (_, i) => `\\sheet{${input.pdf}}{${i + 1}}{${(onPage.get(i + 1) ?? []).join('\n')}}`);
   const list = input.list
