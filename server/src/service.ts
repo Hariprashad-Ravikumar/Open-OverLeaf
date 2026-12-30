@@ -9,6 +9,7 @@ import type { DB, ProjectRow, Role, UserRow } from './db.js';
 import { checkSubmission, latexDate, stripComments, type SubmissionReport } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
+import { readGoal } from '../../shared/words.js';
 import { MAX_HITS, placeHits, type SearchHit, type SearchQuery } from '../../shared/search.js';
 import { finder } from './search.js';
 import { DocManager } from './collab.js';
@@ -385,7 +386,11 @@ export class Workspace {
     rmrf(this.buildDir(projectId));
   }
 
-  updateSettings(projectId: string, patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean }) {
+  updateSettings(
+    projectId: string,
+    patch: { name?: string; mainFile?: string; compiler?: string; autoSync?: boolean; trackAll?: boolean; wordGoal?: unknown },
+  ) {
+    const goal = patch.wordGoal === undefined ? undefined : readGoal(patch.wordGoal);
     if (patch.name !== undefined) {
       const name = String(patch.name).trim().slice(0, 150);
       if (!name) throw new HttpError(400, 'Name cannot be empty');
@@ -398,6 +403,8 @@ export class Workspace {
     }
     if (patch.autoSync !== undefined) this.db.prepare('UPDATE projects SET auto_sync = ? WHERE id = ?').run(patch.autoSync ? 1 : 0, projectId);
     if (patch.trackAll !== undefined) this.db.prepare('UPDATE projects SET track_all = ? WHERE id = ?').run(patch.trackAll ? 1 : 0, projectId);
+    if (goal !== undefined)
+      this.db.prepare('UPDATE projects SET word_goal = ?, word_goal_kind = ? WHERE id = ?').run(goal?.words ?? null, goal?.kind ?? null, projectId);
     this.events.emit(projectId, { type: 'settings' });
   }
 

@@ -1,4 +1,5 @@
 import type { symbolsOf } from '../../shared/project';
+import type { WordGoal } from '../../shared/words';
 
 export class ApiError extends Error {
   constructor(
@@ -99,6 +100,7 @@ export interface ProjectInfo {
   mainFile: string;
   compiler: string;
   trackAll: boolean;
+  wordGoal: WordGoal | null;
   ai: boolean;
   folderSync: { available: boolean; folder: string | null };
   remote: string | null;

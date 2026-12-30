@@ -8,6 +8,7 @@ import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery
 import { checkSubmission, latexDate, stripComments } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
+import { readGoal, type WordGoal } from '../../../shared/words';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
 import type { Store } from './store';
 import { parseSync, pdfToSource, sourceToPdf, type Sync } from './synctex';
@@ -50,6 +51,7 @@ interface Meta {
   main: string;
   compiler: string;
   trackAll: boolean;
+  wordGoal?: WordGoal | null;
   createdAt: number;
   updatedAt: number;
   trashed: boolean;
@@ -908,6 +910,7 @@ export class Backend {
           mainFile: p.meta.main,
           compiler: p.meta.compiler,
           trackAll: p.meta.trackAll,
+          wordGoal: p.meta.wordGoal ?? null,
           ai: false,
           folderSync: { available: false, folder: null },
           remote: null,
@@ -928,6 +931,7 @@ export class Backend {
         if (json.mainFile !== undefined) patch.main = cleanRelPath(json.mainFile);
         if (json.compiler !== undefined) patch.compiler = String(json.compiler);
         if (json.trackAll !== undefined) patch.trackAll = !!json.trackAll;
+        if (json.wordGoal !== undefined) patch.wordGoal = readGoal(json.wordGoal);
         await this.setMeta(id, patch);
         this.emit(id, { type: 'settings' });
         return { ok: true };

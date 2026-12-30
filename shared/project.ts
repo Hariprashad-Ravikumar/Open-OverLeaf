@@ -2,6 +2,7 @@ import { HttpError } from './errors.js';
 import { bibItem, parseBib, toCitation, type Citation } from './bibtex.js';
 import { closeOf, lineCounter, macrosOf, mask } from './latex.js';
 import { cleanRelPath } from './paths.js';
+import { countWords, type WordCount } from './words.js';
 
 /** What can be read out of a project's files, wherever they are kept. `read` answers null for a file that is not there. */
 type Read = (rel: string) => string | null;
@@ -280,54 +281,23 @@ export function symbolsOf(list: { path: string; size: number }[], read: Read, au
   };
 }
 
-/** Rough word count that follows \\input and \\include. */
-export function wordCountOf(mainFile: string, read: Read): { words: number; headers: number; math: number; files: string[] } {
-  const seen = new Set<string>();
-  const sum = { words: 0, headers: 0, math: 0 };
+/** The words of the main document and of every file it brings in. */
+export function wordCountOf(mainFile: string, read: Read): WordCount & { files: string[]; each: Record<string, WordCount> } {
+  const each: Record<string, WordCount> = {};
+  const sum: WordCount = { words: 0, headers: 0, captions: 0, math: 0 };
   const visit = (rel: string) => {
-    if (seen.has(rel) || seen.size > 200) return;
+    if (Object.hasOwn(each, rel) || Object.keys(each).length > 200) return;
     const text = read(rel);
     if (text === null) return;
-    seen.add(rel);
-    const body = rel === mainFile && text.includes('\\begin{document}') ? text.slice(text.indexOf('\\begin{document}')) : text;
-    const r = countWords(body);
-    sum.words += r.words;
-    sum.headers += r.headers;
-    sum.math += r.math;
-    for (const m of body.matchAll(/\\(?:input|include|subfile)\{([^}]+)\}/g)) {
+    each[rel] = countWords(text);
+    for (const k of ['words', 'headers', 'captions', 'math'] as const) sum[k] += each[rel][k];
+    for (const m of mask(text).matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g)) {
       const target = resolveInput(mainFile, m[1].trim(), (p) => read(p) !== null);
       if (target) visit(target);
     }
   };
   visit(mainFile);
-  return { ...sum, files: [...seen] };
-}
-
-/** Word counter for LaTeX source; it ignores commands, comments and math. */
-export function countWords(src: string): { words: number; headers: number; math: number } {
-  let text = src.replace(/(^|[^\\])%.*$/gm, '$1');
-  text = text.replace(/\\end\{document\}[\s\S]*$/, '');
-  let math = 0;
-  const mathRe =
-    /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$[^$]*\$|\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}[\s\S]*?\\end\{\1\*?\}/g;
-  text = text.replace(mathRe, () => {
-    math++;
-    return ' ';
-  });
-  let headers = 0;
-  text = text.replace(/\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\{([^}]*)\}/g, (_m, _c, title: string) => {
-    headers += title.split(/\s+/).filter(Boolean).length;
-    return ' ';
-  });
-  text = text
-    .replace(
-      /\\(begin|end|label|ref|eqref|cite\w*|includegraphics|input|include|usepackage|documentclass|bibliography\w*|url|href)\*?(\[[^\]]*\])?\{[^}]*\}/g,
-      ' ',
-    )
-    .replace(/\\[a-zA-Z@]+\*?/g, ' ')
-    .replace(/[{}[\]~\\&]/g, ' ');
-  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
-  return { words, headers, math };
+  return { ...sum, files: Object.keys(each), each };
 }
 
 function escapeTex(s: string): string {

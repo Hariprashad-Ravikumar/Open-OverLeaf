@@ -425,6 +425,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         mainFile: project.main_file,
         compiler: project.compiler,
         trackAll: !!project.track_all,
+        wordGoal: project.word_goal ? { words: project.word_goal, kind: project.word_goal_kind === 'limit' ? 'limit' : 'goal' } : null,
         remote: project.remote_url,
         ai: assistant.publicSettings().enabled,
         folderSync: { available: !!config.syncDir, folder: project.sync_folder },

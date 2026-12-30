@@ -33,6 +33,9 @@ export interface ProjectRow {
   track_all: number;
   /** Folder under the server's sync folder, when folder sync is on. */
   sync_folder: string | null;
+  /** How many words the paper should have, or may have at most. */
+  word_goal: number | null;
+  word_goal_kind: string | null;
 }
 
 const SCHEMA = `
@@ -155,6 +158,8 @@ export function openDb(dataDir: string): DB {
 const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['projects', 'track_all', 'INTEGER NOT NULL DEFAULT 0'],
   ['projects', 'sync_folder', 'TEXT'],
+  ['projects', 'word_goal', 'INTEGER'],
+  ['projects', 'word_goal_kind', 'TEXT'],
 ];
 
 function migrate(db: DB) {
