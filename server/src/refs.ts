@@ -1,4 +1,4 @@
-import { parseBib, plain, shortAuthors, type BibEntry } from '../../shared/bibtex.js';
+import { niceKey, parseBib, plain, shortAuthors, tidy } from '../../shared/bibtex.js';
 import type { Config } from './config.js';
 import type { DB, UserRow } from './db.js';
 import { fetchPublic } from './net.js';
@@ -198,23 +198,4 @@ export class References {
     }
     return `${parts.filter(Boolean).join('\n\n')}\n`;
   }
-}
-
-function niceKey(e: BibEntry): string {
-  const ascii = (s: string) => s.normalize('NFD').replace(/[^A-Za-z0-9]/g, '');
-  const first = (e.fields.author ?? '').split(/\s+and\s+/i)[0];
-  const last = ascii(first.includes(',') ? plain(first.split(',')[0]) : (plain(first).split(' ').pop() ?? ''));
-  const word = ascii(
-    plain(e.fields.title)
-      .split(' ')
-      .find((w) => w.length > 3 && !/^(with|from|that|this|some|about|under|over|into|the)$/i.test(w)) ?? '',
-  );
-  return (last.toLowerCase() + (e.fields.year ?? '') + word.toLowerCase()).slice(0, 60) || e.key;
-}
-
-function tidy(e: BibEntry, key: string): string {
-  const rows = Object.entries(e.fields)
-    .filter(([k, v]) => v && (k !== 'url' || !e.fields.doi))
-    .map(([k, v]) => `  ${k} = {${v.replace(/\s+/g, ' ').trim()}}`);
-  return `@${e.type}{${key},\n${rows.join(',\n')}\n}`;
 }
