@@ -95,8 +95,11 @@ function audit() {
     const numbers = [...document.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter(
       (g) => seen(g) && g.getBoundingClientRect().top > box.top && g.getBoundingClientRect().bottom < box.bottom,
     );
-    const off = numbers.filter((g) => !lines.some((t) => Math.abs(t - g.getBoundingClientRect().top) < 6)).length;
-    if (off > 1) out.push(`${off} line numbers stand beside no line`);
+    const off = numbers.filter((g) => !lines.some((t) => Math.abs(t - g.getBoundingClientRect().top) < 6));
+    if (off.length > 1)
+      out.push(
+        `line numbers ${off.map((g) => `${g.textContent} at ${Math.round(g.getBoundingClientRect().top)}`)} stand beside no line (${lines.map(Math.round)})`,
+      );
   }
   return [...out, ...low];
 }

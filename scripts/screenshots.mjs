@@ -73,7 +73,7 @@ await ada.select('\\section{Model}', true, 'top');
 await ada.shot('editor');
 await ada.getByText('Visual', { exact: true }).click();
 await ada.locator('.v-math-block .katex').first().waitFor();
-await ada.select(' We measure', true);
+await ada.select('\n\\end{abstract}', true);
 await ada.evaluate(() => (window.__oolView.scrollDOM.scrollTop = 0));
 await ada.shot('visual');
 await ada.getByText('Source', { exact: true }).click();
