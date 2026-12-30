@@ -327,7 +327,7 @@ test('a citation goes where it can, and Copy works without a clipboard', async (
     await until(() => w.__oolView && /documentclass/.test(view().state.doc.toString()) === (file === 'main.tex'), file);
     if (file === 'references.bib') await sleep(50);
     await rail('refs');
-    click(await until(() => $('.ref-list button'), 'a reference'));
+    click(await until(() => $('.refs-list .refs-main'), 'a reference'));
     await until(() => /documentclass/.test(view().state.doc.toString()), 'the text');
     await sleep(100);
   }
@@ -341,6 +341,62 @@ test('a citation goes where it can, and Copy works without a clipboard', async (
   click($('.modal header .icon-btn'));
   await until(() => !$('.modal'), 'the dialog to close');
   assert.equal(w.document.activeElement, $('.project-title'));
+});
+
+test('references: paste, check, fix, keep in the library, and cite from there', async () => {
+  const view = () => w.__oolView;
+  const tab = (name: string) => press('.refs-tabs button', name);
+  click(await until(() => byText('.tree-name', 'main.tex'), 'main.tex'));
+  await until(() => /documentclass/.test(view().state.doc.toString()), 'the text');
+  await rail('refs');
+  await press('.refs button', /Paste BibTeX/);
+  type(await until(() => $('.refs textarea'), 'the field'), '@article{lonely, title={A Lonely Paper on QCD}, author={LONE, Ann}, journal={J}, year=2001}');
+  await press('.refs-form button', 'Add to references');
+  await until(() => byText('.toast', /Added lonely to references\.bib/), 'the note');
+  const row = await until(() => $$('.refs-row').find((r) => /Lonely Paper/.test(r.textContent)), 'the new entry');
+  click(row.querySelector('[aria-label^="More for"]'));
+  await press('.menu button', /Save to your library/);
+  await until(() => byText('.toast', 'Saved to your library'), 'the library note');
+
+  await tab('Check');
+  const finding = (kind: RegExp) => $$('.refs-group').find((g) => kind.test(g.querySelector('h3').textContent));
+  await until(() => finding(/Never cited/), 'the check');
+  assert.ok(byText('.refs-online button', /Look these up online/));
+  const name = await until(() => finding(/Author names/), 'the name');
+  assert.match(name.textContent, /in capitals: LONE, Ann/);
+  click(name.querySelector('p + button'));
+  await until(() => !finding(/Author names/), 'the name to be right');
+  const unused = [...finding(/Never cited/).querySelectorAll('.refs-finding')].find((f: any) => /lonely/.test(f.textContent)) as any;
+  click(unused.querySelector('p + button'));
+  await until(() => byText('.toast', /Changed references\.bib/), 'the change');
+  await until(() => !/lonely/.test($('.refs-body').textContent), 'the entry to go');
+
+  // The arrow keys move between the tabs.
+  const tabs = $('.refs-tabs');
+  tabs.querySelector('[aria-selected=true]').focus();
+  w.document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  assert.equal(w.document.activeElement.textContent, 'In this paper');
+  await until(() => w.document.activeElement.getAttribute('aria-selected') === 'true', 'the first tab');
+  await tab('Zotero and links');
+  await until(() => byText('.refs b', 'No library is linked'), 'the empty list');
+  await tab('Your library');
+  await until(() => byText('.refs-row b', /A Lonely Paper on QCD/), 'the library');
+  click($('.modal header .icon-btn'));
+  await until(() => !$('.modal'), 'the window to close');
+
+  // Typing in \cite{} offers the library too, and picking the entry puts it in the project.
+  const at = view().state.doc.toString().indexOf('\\end{document}');
+  view().focus();
+  view().dispatch({ changes: { from: at, insert: '\\cite{lonel}\n' }, selection: { anchor: at + 11 }, userEvent: 'input.type' });
+  const option = await until(() => byText('.cm-tooltip-autocomplete li', /lonely.*from your library/), 'the offer');
+  await sleep(100);
+  option.dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  await until(() => /\\cite\{lonely\}/.test(view().state.doc.toString()), 'the citation');
+  await until(() => byText('.toast', /Added lonely to references\.bib/), 'the note');
+  await rail('refs');
+  await until(() => $$('.refs-row').find((r) => /Lonely Paper/.test(r.textContent)), 'the entry in the paper');
+  click($('.modal header .icon-btn'));
+  await until(() => !$('.modal'), 'the window to close');
 });
 
 test('share links and word count work', async () => {

@@ -319,6 +319,15 @@ export interface SymbolSource {
   get(): Symbols | null;
 }
 
+/** What is being typed inside a \\cite{...}, or null elsewhere. */
+export function citeArgument(ctx: CompletionContext): { query: string; from: number } | null {
+  const line = ctx.state.doc.lineAt(ctx.pos);
+  const typed = /\\[A-Za-z]*cite[A-Za-z]*\*?(?:\[[^\]]*\])*\{([^{}]*)$/i.exec(line.text.slice(0, ctx.pos - line.from))?.[1];
+  if (typed === undefined) return null;
+  const query = typed.slice(typed.lastIndexOf(',') + 1).trimStart();
+  return { query, from: ctx.pos - query.length };
+}
+
 /** Autocomplete for commands, environments, labels, citations, files and packages. */
 export function latexCompletions(symbols: SymbolSource) {
   return (ctx: CompletionContext): CompletionResult | null => {

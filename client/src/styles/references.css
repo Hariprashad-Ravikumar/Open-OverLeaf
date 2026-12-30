@@ -1,0 +1,350 @@
+/* The references: a window or a side panel, from 300 px wide. */
+.refs {
+  container: refs / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.modal.refs-window .modal-body {
+  display: flex;
+  flex-direction: column;
+  height: min(68vh, 660px);
+  overflow: hidden;
+  padding: 0;
+}
+.refs-window .refs {
+  flex: 1;
+}
+.refs-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 2px 12px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.refs-tabs button {
+  min-height: 30px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.refs-tabs button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.refs-tabs button[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.refs-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px 20px;
+}
+.refs-window .refs-tabs {
+  padding-inline: 16px;
+}
+.refs-window .refs-body {
+  padding-inline: 20px;
+}
+.refs-body > p {
+  margin: 10px 0;
+}
+.refs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 30px;
+  margin: 8px 0;
+}
+.refs-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.refs .refs-to {
+  margin: 8px 0;
+}
+.refs-to select {
+  width: auto;
+  flex: 0 1 auto;
+}
+
+/* ------------------------------------------------------------------ lists of papers */
+.refs ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.refs-row {
+  padding: 2px 0;
+}
+.refs-row + .refs-row {
+  border-top: 1px solid var(--line);
+}
+.refs-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.refs-line .menu-wrap {
+  margin-top: 6px;
+}
+.refs-main {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+button.refs-main {
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+}
+button.refs-main:hover {
+  background: var(--hover);
+}
+button.refs-main:focus-visible {
+  outline-offset: -2px;
+}
+.refs-main b,
+.refs-main > span {
+  display: block;
+}
+.refs-main b {
+  font-weight: 600;
+}
+.refs code {
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+.refs-gone {
+  background: var(--red-soft);
+  color: var(--red);
+  box-shadow: none;
+}
+.refs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 10px;
+}
+
+/* ------------------------------------------------------------------ forms */
+.refs-form {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+}
+.refs-form.plain {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.refs-form label:first-child {
+  margin-bottom: 8px;
+}
+.refs-form textarea {
+  font-size: 12.5px;
+}
+.refs-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.refs-find > input {
+  flex: 1 1 130px;
+  width: auto;
+}
+.refs label.button-like {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+  cursor: pointer;
+}
+.refs label.button-like:hover {
+  background: var(--hover);
+}
+.refs label.button-like:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.refs-one {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+}
+.refs-one .refs-actions {
+  padding: 0;
+}
+.refs-code {
+  max-height: 200px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.refs-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.refs-source > div:not(.spacer) {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.refs-source > .spacer {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ the check */
+.refs-sum {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.refs-sum b,
+.refs-sum b + span {
+  display: block;
+}
+.refs-online {
+  margin: 10px 0 14px;
+  padding: 12px;
+  border-radius: var(--r-l);
+  background: var(--surface-2);
+}
+.refs-online p {
+  margin: 0 0 10px;
+}
+.refs-online .refs-bar {
+  margin: 6px 0 0;
+}
+.refs-online progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.refs-group {
+  border-top: 1px solid var(--line);
+  padding: 4px 0;
+}
+.refs-group summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  border-radius: var(--r-s);
+  cursor: pointer;
+  list-style: none;
+}
+.refs-group summary::-webkit-details-marker {
+  display: none;
+}
+.refs-group summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 2px;
+  border-right: 1.7px solid var(--ink-3);
+  border-bottom: 1.7px solid var(--ink-3);
+  transform: rotate(-45deg);
+}
+.refs-group[open] summary::before {
+  transform: rotate(45deg);
+}
+.refs-group summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.refs-group summary h3 {
+  margin: 0;
+}
+.refs-all {
+  margin: 2px 0 6px;
+}
+.refs-finding {
+  display: flex;
+  gap: 9px;
+  padding: 9px 0;
+}
+.refs-finding + .refs-finding {
+  border-top: 1px solid var(--line);
+}
+.refs-finding > .icon {
+  margin-top: 2px;
+  color: var(--ink-3);
+}
+.refs-finding.problem > .icon {
+  color: var(--red);
+}
+.refs-finding.advice > .icon {
+  color: var(--amber);
+}
+.refs-finding > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.refs-finding p {
+  margin: 3px 0 0;
+}
+.refs-finding p + button {
+  margin-top: 7px;
+  white-space: normal;
+  text-align: left;
+}
+.refs-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+@container refs (max-width: 420px) {
+  .refs-tabs {
+    padding: 2px 8px 6px;
+  }
+  .refs-tabs button {
+    padding: 3px 8px;
+    font-size: 12.5px;
+  }
+  .refs-body {
+    padding: 10px 10px 18px;
+  }
+}
+@media (pointer: coarse) {
+  .refs-tabs button,
+  .refs-group summary {
+    min-height: 40px;
+  }
+}

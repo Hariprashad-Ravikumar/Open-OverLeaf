@@ -29,6 +29,7 @@ import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
 import { vim } from '@replit/codemirror-vim';
 import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from './latex';
+import { libraryCompletions } from './library';
 import { mathPreview } from './mathpreview';
 import { pasteTools } from './paste';
 import { collab, REVIEW_ORIGIN } from './tracked';
@@ -489,7 +490,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         syntaxHighlighting(highlight),
         bracketMatching(),
         closeBrackets(),
-        autocompletion({ override: [latexCompletions(p.symbols)], activateOnTyping: true, icons: false }),
+        autocompletion({
+          override: [
+            latexCompletions(p.symbols),
+            ...(p.readOnly ? [] : [libraryCompletions({ projectId: p.projectId, symbols: p.symbols, suggesting: () => propsRef.current.tracking })]),
+          ],
+          activateOnTyping: true,
+          icons: false,
+        }),
         rectangularSelection(),
         crosshairCursor(),
         highlightActiveLine(),
