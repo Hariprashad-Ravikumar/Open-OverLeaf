@@ -25,13 +25,22 @@ import { defaultKeymap, indentWithTab, toggleComment } from '@codemirror/command
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import { lintGutter, type Diagnostic } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
 import { vim } from '@replit/codemirror-vim';
 import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from './latex';
+import type { Abbreviation } from './abbreviations';
+import { textMenu } from './contextmenu';
+import { abbreviations } from './expand';
+import type { WritingHost } from './host';
+import { lookupTools } from './lookupview';
+import { inMath } from './mathat';
 import { mathPreview } from './mathpreview';
 import { pasteTools } from './paste';
+import { allMacros } from './tablehost';
 import { collab, REVIEW_ORIGIN } from './tracked';
+import { replaceDiagnostics, typingChecks } from './typingchecks';
+import { openText } from './opentext';
 import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
 import { api, get, plain, type Comment, type LogEntry } from '../api';
 import { live, type DocLink } from '../live';
@@ -46,6 +55,9 @@ export interface EditorPrefs {
   wrap: boolean;
   /** Draw the formula under the cursor. On unless someone turned it off. */
   formulas?: boolean;
+  /** Point out mistakes while someone types. On unless someone turned it off. */
+  check?: boolean;
+  abbreviations?: Abbreviation[];
 }
 
 export interface CodeEditorHandle {
@@ -59,6 +71,9 @@ export interface CodeEditorHandle {
   commentAnchor(): { anchor: string; quote: string } | null;
   resolveAnchor(anchor: string): { from: number; to: number } | null;
   text(): string;
+  /** The editor itself, for tools that work on the text in their own way. */
+  view(): EditorView | null;
+  undoManager(): Y.UndoManager | undefined;
   focus(): void;
   /** Cites a paper at the cursor. Inside a \\cite{...} only the key goes in. */
   cite(key: string): void;
@@ -95,6 +110,7 @@ interface Props {
   comments: Comment[];
   onCompile: () => void;
   onComment: () => void;
+  writing: WritingHost;
   /** Missing when no model is set up. */
   onAssist?: () => void;
   onCursor: (line: number, column: number) => void;
@@ -140,15 +156,6 @@ const baseTheme = EditorView.theme({
   '.cm-struck': { color: 'color-mix(in srgb, var(--who) 65%, var(--ink-2))', textDecorationColor: 'var(--who)', textDecorationThickness: '1.5px' },
   '.cm-comment-mark': { backgroundColor: 'var(--comment-bg)', borderBottom: '2px solid var(--comment-line)' },
 });
-
-/** Whether the text up to the cursor leaves a formula open. */
-function inMath(before: string): boolean {
-  const text = before.slice(before.search(/\n\s*\n[^]*$/) + 1).replace(/\\[\\$%]/g, '');
-  const env = /\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}(?![^]*\\end\{\1)/.test(before);
-  const last = Math.max(text.lastIndexOf('\\('), text.lastIndexOf('\\['));
-  const open = last >= 0 && last > Math.max(text.lastIndexOf('\\)'), text.lastIndexOf('\\]'));
-  return env || open || (text.match(/\$/g) ?? []).length % 2 === 1;
-}
 
 function firstText(doc: string, from: number): number {
   const m = /\n[ \t]*(?=[^\s\\%])/.exec(doc.slice(from));
@@ -281,6 +288,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     wrap: new Compartment(),
     visual: new Compartment(),
     preview: new Compartment(),
+    checks: new Compartment(),
   });
   const [loading, setLoading] = useState(true);
   const [reopen, setReopen] = useState(0);
@@ -325,6 +333,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       return y ? decodeAnchor(y.ydoc, anchor) : null;
     },
     text: () => viewRef.current?.state.doc.toString() ?? '',
+    view: () => viewRef.current,
+    undoManager: () => yref.current?.undo,
     focus: () => viewRef.current?.focus(),
     cite(key) {
       const view = viewRef.current;
@@ -475,8 +485,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       yref.current!.undo = undoManager;
       const c = compartments.current;
       const p = propsRef.current;
+      const isTex = /\.(tex|ltx|tikz)$/i.test(p.path);
       const extensions: Extension[] = [
         c.vim.of(p.prefs.vim ? vim() : []),
+        !isTex
+          ? []
+          : abbreviations(
+              () => propsRef.current.prefs.abbreviations ?? [],
+              () => undoManager.stopCapturing(),
+            ),
         lintGutter(),
         lineNumbers(),
         highlightActiveLineGutter(),
@@ -528,8 +545,18 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         }),
         c.visual.of([]),
         c.preview.of([]),
+        c.checks.of([]),
+        isTex || /\.bib$/i.test(p.path)
+          ? lookupTools(
+              () => propsRef.current.writing,
+              p.path,
+              (doc) => allMacros(doc, propsRef.current.symbols.get()),
+            )
+          : [],
+        textMenu(() => propsRef.current.writing),
+        openText(p.path, (u) => propsRef.current.writing.changed(u)),
         // A table in a .csv file should stay as it is.
-        !/\.(tex|ltx|tikz)$/i.test(p.path)
+        !isTex
           ? []
           : pasteTools({
               files: () => propsRef.current.files(),
@@ -637,7 +664,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       const start = s.doc.toString().indexOf('\\begin{document}');
       view.dispatch({
         effects: c.reconfigure(
-          visualMode({ projectId: props.projectId, files: () => propsRef.current.files(), symbols: () => propsRef.current.symbols.get() }),
+          visualMode({
+            projectId: props.projectId,
+            files: () => propsRef.current.files(),
+            symbols: () => propsRef.current.symbols.get(),
+            undo: () => yref.current?.undo,
+            say: (text) => toast(text),
+            rename: (kind, name, to) => propsRef.current.writing.rename({ kind, name }, to),
+          }),
         ),
         // The cursor starts in the first line of text, below the folded setup.
         ...(start >= 0 && s.selection.main.head < start + 16 ? { selection: { anchor: firstText(s.doc.toString(), start + 16) } } : {}),
@@ -654,6 +688,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     const on = props.prefs.formulas !== false && !props.visual && !props.readOnly;
     viewRef.current?.dispatch({ effects: compartments.current.preview.reconfigure(on ? mathPreview() : []) });
   }, [props.prefs.formulas, props.visual, props.readOnly, loading]);
+
+  useEffect(() => {
+    const on = props.prefs.check !== false && /\.(tex|ltx)$/i.test(props.path);
+    viewRef.current?.dispatch({ effects: compartments.current.checks.reconfigure(on ? typingChecks(() => propsRef.current.writing, props.path) : []) });
+  }, [props.prefs.check, props.path, loading]);
 
   // Compile errors and warnings for this file, shown in the gutter.
   useEffect(() => {
@@ -674,7 +713,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         source: 'LaTeX',
       });
     }
-    view.dispatch(setDiagnostics(view.state, diags));
+    view.dispatch(replaceDiagnostics(view.state, false, diags));
     // One note per line: the first error on it is the one that matters.
     const notes = new Map<number, string>();
     for (const e of props.entries)

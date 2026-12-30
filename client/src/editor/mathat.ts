@@ -54,3 +54,12 @@ export function mathAt(doc: string, pos: number): { from: number; to: number; te
   }
   return null;
 }
+
+/** Whether the text up to the cursor leaves a formula open. */
+export function inMath(before: string): boolean {
+  const text = before.slice(before.search(/\n\s*\n[^]*$/) + 1).replace(/\\[\\$%]/g, '');
+  const env = /\\begin\{(equation|align|gather|multline|eqnarray|displaymath|math)\*?\}(?![^]*\\end\{\1)/.test(before);
+  const last = Math.max(text.lastIndexOf('\\('), text.lastIndexOf('\\['));
+  const open = last >= 0 && last > Math.max(text.lastIndexOf('\\)'), text.lastIndexOf('\\]'));
+  return env || open || (text.match(/\$/g) ?? []).length % 2 === 1;
+}

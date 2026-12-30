@@ -41,6 +41,8 @@ import { SymbolPalette } from './SymbolPalette';
 import { SyncDialog } from './SyncDialog';
 import { Tabs } from './Tabs';
 import { TopBar, type Presence, type View } from './TopBar';
+import { WordCountWindow, WritingCount } from './WritingCount';
+import { useWriting } from './WritingTools';
 import { dragger, usePersisted, usePhone } from './hooks';
 import { parseOutline } from './latex';
 import type { Change } from '../../../shared/tracking';
@@ -610,6 +612,22 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     return out;
   }, [outline, cursor.line]);
 
+  const writing = useWriting({
+    projectId,
+    file,
+    isTex,
+    readOnly,
+    suggesting: tracking,
+    visual,
+    editor,
+    symbols: symbolsRef,
+    loadSymbols,
+    inText,
+    onComment: startComment,
+    onShowInPdf: pdfBuild ? forwardSearch : undefined,
+    onRewrite: project?.ai ? startAssist : undefined,
+  });
+
   if (loadError)
     return (
       <div className="center-page">
@@ -758,6 +776,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           { id: 'i-symbol', group: 'Insert', icon: 'sigma', label: 'Symbol', words: 'greek math', run: () => setSymbolBar(true) },
         ]
       : []),
+    ...writing.commands,
     {
       id: 'settings',
       group: 'Settings',
@@ -904,6 +923,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           onWrap={(a, b) => editor.current?.wrap(a, b)}
           onPalette={() => setSymbolBar(!symbolBar)}
           onReferences={() => setDialog('refs')}
+          onTable={writing.insertTable}
           onAssist={startAssist}
           onUndo={() => editor.current?.undo()}
           onRedo={() => editor.current?.redo()}
@@ -951,6 +971,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             onCompile={() => compileRef.current()}
             onComment={startComment}
             onAssist={project.ai ? startAssist : undefined}
+            writing={writing.host}
             onCursor={(line, column) => setCursor({ line, column })}
             onText={onText}
             onStatus={setConnected}
@@ -989,6 +1010,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               {sync.changes.length > 0 && `, ${sync.changes.length} to commit`}
             </button>
           )}
+          <WritingCount projectId={projectId} goal={project.wordGoal} canEdit={!locked} onSaved={loadProject} />
           <span className="hide-xs">
             Line {cursor.line}, column {cursor.column + 1}
           </span>
@@ -1241,7 +1263,10 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
       {dialog === 'submit' && <SubmitDialog projectId={projectId} onOpen={(f, l) => (setDialog(null), goTo(f, l))} onClose={() => setDialog(null)} />}
-      {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}
+      {dialog === 'words' && (
+        <WordCountWindow projectId={projectId} goal={project.wordGoal} canEdit={!locked} onSaved={loadProject} onClose={() => setDialog(null)} />
+      )}
+      {writing.dialogs}
       {assist && (
         <AssistDialog
           projectId={projectId}
@@ -1314,39 +1339,5 @@ function FilePreview({ projectId, path }: { projectId: string; path: string }) {
         <a href={`${url}&download=1`}>Download it</a>
       </div>
     </div>
-  );
-}
-
-function WordCountDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const [wc, setWc] = useState<{ words: number; headers: number; math: number; files: string[] } | null>(null);
-  useEffect(() => {
-    get(`/api/projects/${projectId}/wordcount`).then(setWc).catch(toastError);
-  }, []);
-  return (
-    <Modal title="Word count" onClose={onClose}>
-      {!wc ? (
-        <Spinner />
-      ) : (
-        <>
-          <div className="figures">
-            <div className="figure">
-              <div className="big-num">{wc.words.toLocaleString()}</div>
-              <div>words in the text</div>
-            </div>
-            <div className="figure">
-              <div className="big-num">{wc.headers}</div>
-              <div>words in headings</div>
-            </div>
-            <div className="figure">
-              <div className="big-num">{wc.math}</div>
-              <div>math blocks</div>
-            </div>
-          </div>
-          <p className="muted small">
-            Counted from the main document and every file it brings in with \input or \include: {wc.files.join(', ')}. Commands, comments and math are left out.
-          </p>
-        </>
-      )}
-    </Modal>
   );
 }

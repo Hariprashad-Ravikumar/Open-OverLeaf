@@ -8,6 +8,8 @@ export interface Problem {
   fix?: { label: string; changes: TextChange[] };
   /** Something that is still open, so it is only wrong if nothing after it closes it. */
   open?: boolean;
+  /** About a label or a key that isn't in the project. */
+  name?: boolean;
 }
 export interface Known {
   /** Null when there may be names that can't be seen from here. */
@@ -219,6 +221,7 @@ export function check(src: string, known: Known): Problem[] {
           from,
           to: from + name.length,
           message: say(name),
+          name: true,
           ...(near ? { fix: { label: `Change to ${near}`, changes: [{ from, to: from + name.length, insert: near }] } } : {}),
         });
       }

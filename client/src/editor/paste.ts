@@ -95,7 +95,7 @@ interface Host {
 }
 
 /** Puts a block in the text on lines of its own, and the cursor where its first `|` was, or after it. */
-function place(view: EditorView, text: string, from: number, to: number, marked = true) {
+export function place(view: EditorView, text: string, from: number, to: number, marked = true) {
   const before = view.state.doc.lineAt(from);
   const lead = view.state.sliceDoc(before.from, from).trim() ? '\n' : '';
   const at = marked ? text.indexOf('|') : -1;
