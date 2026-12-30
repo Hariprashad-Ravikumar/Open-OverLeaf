@@ -43,24 +43,17 @@ const BASE_ENV: Record<string, string> = {
   LC_ALL: 'C',
   // Ignore any system or global config that could change behaviour (hooks, signing, pagers).
   GIT_CONFIG_NOSYSTEM: '1',
+  // No folders of this server and no programs as a remote. `remoteEnv` lets folders in where the server says so.
+  GIT_ALLOW_PROTOCOL: 'http:https:ssh',
 };
 
-/** Builds env vars that give git an Authorization header for one host without putting the token in argv. */
-export function tokenAuthEnv(remoteUrl: string, token: string | null | undefined): Record<string, string> {
-  if (!token) return {};
-  let url: URL;
-  try {
-    url = new URL(remoteUrl);
-  } catch {
-    return {};
-  }
-  if (url.protocol !== 'https:') return {};
+/** The setting that gives git an Authorization header for one host. It goes in the environment, which others can't see. */
+export function tokenAuth(remoteUrl: string, token: string | null | undefined): [string, string][] {
+  if (!token || !URL.canParse(remoteUrl)) return [];
+  const url = new URL(remoteUrl);
+  if (url.protocol !== 'https:') return [];
   const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
-  return {
-    GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: `http.${url.origin}/.extraheader`,
-    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
-  };
+  return [[`http.${url.origin}/.extraheader`, `AUTHORIZATION: basic ${basic}`]];
 }
 
 export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise<GitResult & { buf?: Buffer }> {
@@ -98,7 +91,16 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
       if (timer) clearTimeout(timer);
       opts.signal?.removeEventListener('abort', end);
       const buf = Buffer.concat(out);
-      const result = { code: code ?? -1, stdout: buf.toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), buf };
+      let text: string | undefined;
+      const result = {
+        code: code ?? -1,
+        // A picture of 40 MB is no text, and turning it into one takes half a second.
+        get stdout() {
+          return (text ??= buf.toString('utf8'));
+        },
+        stderr: Buffer.concat(err).toString('utf8'),
+        buf,
+      };
       if (opts.check !== false && result.code !== 0) {
         reject(new GitError(`git ${args[0]} failed: ${scrubSecrets(result.stderr.trim() || result.stdout.trim())}`, result, args));
       } else resolve(result);
@@ -120,6 +122,20 @@ export function scrubSecrets(text: string): string {
 
 export async function isRepo(dir: string): Promise<boolean> {
   return fs.existsSync(path.join(dir, '.git'));
+}
+
+/** Takes away the locks of a git that was cut off, by a power cut for example. Only while no git is at work there. */
+export function unlock(dir: string): void {
+  const clear = (at: string, deep: boolean) => {
+    for (const e of fs.readdirSync(at, { withFileTypes: true })) {
+      if (e.isDirectory() && deep) clear(path.join(at, e.name), true);
+      else if (e.isFile() && e.name.endsWith('.lock')) fs.rmSync(path.join(at, e.name), { force: true });
+    }
+  };
+  const git = path.join(dir, '.git');
+  if (!fs.existsSync(git)) return;
+  clear(git, false);
+  if (fs.existsSync(path.join(git, 'refs'))) clear(path.join(git, 'refs'), true);
 }
 
 export async function initRepo(dir: string, branch = 'main'): Promise<void> {
@@ -318,7 +334,8 @@ export async function conflictedFiles(dir: string): Promise<string[]> {
 }
 
 export async function setRemote(dir: string, url: string): Promise<void> {
-  const has = await git(dir, ['remote', 'get-url', 'origin'], { check: false });
+  const has = await git(dir, ['config', '--get', 'remote.origin.url'], { check: false });
+  if (has.stdout.trim() === url) return;
   if (has.code === 0) await git(dir, ['remote', 'set-url', 'origin', url]);
   else await git(dir, ['remote', 'add', 'origin', url]);
 }

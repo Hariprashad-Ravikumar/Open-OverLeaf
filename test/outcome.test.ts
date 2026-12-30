@@ -55,6 +55,16 @@ test('the line says what happened and nothing about what did not', () => {
   );
   assert.equal(sayOutcome(o({}, { rejected: 1 }), now), 'Since you read it on 23 December: 1 of your suggestions was rejected.');
   assert.equal(sayOutcome(o({}), now), null);
+  const gone = (...by: string[]) => by.map((name, i) => ({ id: String(i), body: 'State the number.', quote: 'fast', by: name, at }));
+  const say = (comments: Partial<Outcome['comments']>, by: string[], suggestions = {}) =>
+    sayOutcome({ ...o(comments, suggestions, null), deleted: gone(...by) }, now);
+  assert.equal(say({ resolved: 2 }, ['Maya Lind']), '2 of your 6 comments are dealt with, 1 was deleted by Maya Lind.');
+  assert.equal(
+    say({ answered: 1 }, ['Maya', 'Maya', 'Ada'], { accepted: 1 }),
+    '1 of your 6 comments has an answer, 3 were deleted by Maya and Ada, 1 suggestion was accepted.',
+  );
+  assert.equal(say({ total: 0 }, ['Maya']), '1 of your comments was deleted by Maya.');
+  assert.equal(say({ total: 1, resolved: 1 }, ['Maya']), 'Your comment is dealt with, 1 more was deleted by Maya.');
 });
 
 let srv: Awaited<ReturnType<typeof startServer>>;
@@ -177,4 +187,77 @@ test('whoever suggested something hears what was decided, and an undo takes it b
   o = await bob.call<Outcome>('GET', url('/outcome'));
   assert.deepEqual(o.suggestions, { accepted: 0, rejected: 1 });
   assert.deepEqual((await ada.call('GET', url('/outcome'))).decided, []);
+});
+
+test('an answer to a resolved comment opens it again, and whoever resolved it hears that', async () => {
+  const cleoId = (await ada.call('POST', '/api/admin/users', { username: 'cleo', name: 'Cleo', password: 'correct horse' })).id;
+  const cleo = Object.assign(await signedIn(srv.base, 'cleo', false), { id: cleoId });
+  await ada.call('POST', url('/members'), { username: 'cleo', role: 'editor' });
+  // Bob reads with a link that gives no more than that.
+  await ada.call('PATCH', url(`/members/${bob.id}`), { role: 'viewer' });
+  const clear = async () => {
+    for (const c of [ada, bob, cleo]) for (const i of await list(c)) await c.call('DELETE', `/api/waiting/${i.id}`);
+  };
+  const open = async (thread: string) => !(await ada.call('GET', url('/comments'))).find((c: any) => c.id === thread).resolved;
+  const { threadId } = await comment(bob, 'The axis has no label.');
+  await clear();
+  await cleo.call('POST', url(`/comments/${threadId}/resolve`), { resolved: true });
+  assert.deepEqual(await say(bob), ['resolved your comment on “wide swings”']);
+  await comment(bob, 'No, the axis still has no label.', threadId);
+  assert.ok(await open(threadId));
+  for (const c of [ada, cleo]) {
+    const [item, ...more] = await list(c);
+    assert.equal(sayWaiting(item), 'opened a comment on “wide swings” again');
+    assert.deepEqual([item.text, item.who.name, item.threadId, more.length], ['No, the axis still has no label.', 'Bob', threadId, 0]);
+    assert.match(placeOf(item), new RegExp(`thread=${threadId}`));
+  }
+  assert.deepEqual(await say(bob), [], 'it is not dealt with after all');
+
+  // Without a word, and with no right to write.
+  await cleo.call('POST', url(`/comments/${threadId}/resolve`), { resolved: true });
+  assert.deepEqual(await say(cleo), [], 'to resolve it again deals with the news');
+  await clear();
+  await bob.call('POST', url(`/comments/${threadId}/resolve`), { resolved: false });
+  assert.ok(await open(threadId));
+  assert.deepEqual(await say(cleo), ['opened a comment on “wide swings” again']);
+  assert.deepEqual(
+    (await list(ada)).map((i) => i.text),
+    ['The axis has no label.'],
+  );
+  await assert.rejects(bob.call('POST', url(`/comments/${threadId}/resolve`), { resolved: true }), (e: any) => e.status === 403);
+
+  // Someone else's thread is not his to open, but his answer opens it.
+  const other = await comment(cleo, 'Hers');
+  await cleo.call('POST', url(`/comments/${other.threadId}/resolve`), { resolved: true });
+  await assert.rejects(bob.call('POST', url(`/comments/${other.threadId}/resolve`), { resolved: false }), (e: any) => e.status === 403);
+  await clear();
+  // Taking back one's own is no news to oneself.
+  await cleo.call('POST', url(`/comments/${other.threadId}/resolve`), { resolved: false });
+  assert.deepEqual(await say(cleo), []);
+  await clear();
+});
+
+test('a comment that the owner deletes does not go without a word', async () => {
+  const mine = await comment(bob, `State the number, @[${ada.id}].`);
+  await comment(ada, 'Which?', mine.threadId);
+  await comment(bob, 'The speed.', mine.threadId);
+  const own = await comment(bob, 'Never mind');
+  const hers = await comment(ada, 'A question of mine');
+  const answer = await comment(bob, 'Here is why.', hers.threadId);
+  await ada.call('DELETE', url(`/comments/${mine.threadId}`));
+  await ada.call('DELETE', url(`/comments/${answer.id}`));
+  await bob.call('DELETE', url(`/comments/${own.id}`));
+  const { deleted } = await bob.call<Outcome>('GET', url('/outcome'));
+  assert.deepEqual(
+    deleted!.map((d) => [d.body, d.quote, d.by]),
+    [
+      ['Here is why.', 'wide swings', 'ADA'],
+      ['State the number, @ADA.', 'wide swings', 'ADA'],
+    ],
+  );
+  assert.match(sayOutcome(await bob.call('GET', url('/outcome')))!, /2 of your comments were deleted by ADA/);
+  assert.deepEqual((await ada.call('GET', url('/outcome'))).deleted, []);
+  await sleep(5);
+  await bob.call('POST', url('/finished'), {});
+  assert.deepEqual((await bob.call('GET', url('/outcome'))).deleted, [], 'told once');
 });

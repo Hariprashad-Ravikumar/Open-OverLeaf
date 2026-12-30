@@ -1,5 +1,6 @@
 /** What waits for someone, and what to say about it. */
-export type WaitingKind = 'mention' | 'reply' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished' | 'resolved' | 'accepted' | 'rejected';
+export type WaitingKind =
+  'mention' | 'reply' | 'reopened' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished' | 'resolved' | 'accepted' | 'rejected';
 
 export interface WaitingItem {
   id: string;
@@ -39,6 +40,8 @@ export function sayWaiting(i: WaitingItem): string {
       return i.threadId ? `mentioned you in ${theComment(i)}` : 'mentioned you in the chat';
     case 'reply':
       return `replied to ${theComment(i)}`;
+    case 'reopened':
+      return `opened ${theComment(i)} again`;
     case 'suggestion':
       return `suggested ${i.count === 1 ? 'a change' : `${i.count} changes`} in ${i.file}`;
     case 'access':

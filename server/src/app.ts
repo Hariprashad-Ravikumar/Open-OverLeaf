@@ -32,7 +32,7 @@ import { openWork } from '../../shared/report.js';
 import { documentLanguage } from '../../shared/spelling.js';
 import { Assistant, type AiTask } from './ai.js';
 
-import { colorFor } from './events.js';
+import { colorFor, colorIn } from './colors.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -532,7 +532,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         branch: project.remote_branch,
         tree: core.tree(project.id),
         members: people.members(project.id, req.user!),
-        me: { ...publicUser(req.user!), color: colorFor(req.user!.id) },
+        me: { ...publicUser(req.user!), color: colorIn(db, project.id, req.user!.id) },
         lastCompile: last ? { status: last.status, buildId: last.buildId, pdf: last.pdf } : null,
       };
     }),
@@ -678,7 +678,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       const data = await core.zipProject(project.id);
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}.zip`);
-      res.end(Buffer.from(data));
+      await pipeline(data, res);
     }),
   );
 
@@ -726,7 +726,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       // The name of a project often holds a name.
       const name = blind ? 'anonymous-source.zip' : `${encodeURIComponent(safeName(project.name))}-source.zip`;
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${name}`);
-      res.end(Buffer.from(data));
+      await pipeline(data, res);
     }),
   );
 
@@ -1143,7 +1143,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       const data = await core.zipVersion(project.id, sha);
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-version.zip`);
-      res.end(Buffer.from(data));
+      await pipeline(data, res);
     }),
   );
 
@@ -1239,8 +1239,13 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/comments/:threadId/resolve',
     json,
     h((req) => {
-      if (read(req).role === 'viewer') throw new HttpError(403, 'You can only view this project');
-      core.outcomes.resolve(pid(req), String(req.params.threadId), req.user!.id, req.body?.resolved !== false);
+      const thread = String(req.params.threadId);
+      const on = req.body?.resolved !== false;
+      // Whoever asked may always say that it is not dealt with yet.
+      const mine = () =>
+        db.prepare('SELECT 1 FROM comments WHERE project_id = ? AND id = ? AND user_id = ? AND author IS NULL').get(pid(req), thread, req.user!.id);
+      if (read(req).role === 'viewer' && (on || !mine())) throw new HttpError(403, 'You can only view this project');
+      core.outcomes.resolve(pid(req), thread, req.user!.id, on);
       return { ok: true };
     }),
   );
@@ -1259,6 +1264,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         { user_id: string; thread_id: string; id: string } | undefined;
       if (!c) throw new HttpError(404, 'Comment not found');
       if (c.user_id !== req.user!.id && role !== 'owner') throw new HttpError(403, 'You can only delete your own comments');
+      core.outcomes.deleting(pid(req), c.id, req.user!.id);
       if (c.thread_id === c.id) db.prepare('DELETE FROM comments WHERE project_id = ? AND thread_id = ?').run(pid(req), c.id);
       else db.prepare('DELETE FROM comments WHERE id = ?').run(c.id);
       core.waiting.drop('project_id = ? AND (comment_id = ? OR thread_id = ?)', pid(req), c.id, c.id);
@@ -1278,7 +1284,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
            WHERE c.project_id = ? ORDER BY c.created_at DESC LIMIT 300`,
         )
         .all(pid(req)) as unknown as { userId: string; body: string }[];
-      return withNames(rows.reverse()).map((r) => ({ ...r, color: colorFor(r.userId) }));
+      return withNames(rows.reverse()).map((r) => ({ ...r, color: colorIn(db, pid(req), r.userId) }));
     }),
   );
 
@@ -1396,7 +1402,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
               ? 400
               : 502
             : ((err as { status?: number }).status ?? 500);
-    if (status >= 500) console.error(error);
+    // Whoever closes a download halfway is no trouble.
+    if (status >= 500 && code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(error);
     const { type, limit } = err as { type?: string; limit?: number };
     const message =
       type === 'entity.too.large' && limit === config.maxUpload

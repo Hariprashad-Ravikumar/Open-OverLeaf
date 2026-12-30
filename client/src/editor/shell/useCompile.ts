@@ -108,6 +108,12 @@ export function useCompile(projectId: string, file: string | null, online = true
       if (!busy.current && !now.current.only && !now.current.draft) latest().catch(() => {});
     }
   };
+  /** The connection is back. The end of a compile that began before may have been missed, and only one's own still counts. */
+  const back = () => {
+    if (busy.current) return;
+    setRunning(false);
+    if (!now.current.only && !now.current.draft) latest().catch(() => {});
+  };
   const byHand = () => {
     setAsked((n) => n + 1);
     return compile();
@@ -145,6 +151,7 @@ export function useCompile(projectId: string, file: string | null, online = true
     edited,
     start,
     heard,
+    back,
   };
 }
 export type Compiling = ReturnType<typeof useCompile>;

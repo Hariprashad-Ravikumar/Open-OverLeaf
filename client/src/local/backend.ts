@@ -1062,8 +1062,7 @@ export class Backend {
       .split('/')
       .pop()!
       .replace(/\.(tex|ltx)$/i, '');
-    const bblData = built.aux.get(`${base}.bbl`);
-    const bbl = bblData ? new TextDecoder().decode(bblData) : null;
+    const bbl = built.aux.get(`${base}.bbl`);
     const { result } = this.toBuild(p, built, Date.now(), null);
     const toc = built.aux.get(`${base}.toc`);
     const report = fullReport({
@@ -1073,7 +1072,7 @@ export class Backend {
       entries: result.entries,
       files: [...p.files].map(([path, f]) => ({ path, size: f.data.length, text: isTextPath(path) ? (this.text(p, path) ?? undefined) : undefined })),
       used: built.read,
-      bbl,
+      bbl: bbl ? textOf(bbl) : null,
       latex: latexDate(built.log),
       log: built.log,
       toc: toc ? new TextDecoder().decode(toc) : '',
@@ -1082,7 +1081,7 @@ export class Backend {
       undecided: ((await this.handle('GET', `/api/projects/${p.meta.id}/changes`)) as { count: number }[]).reduce((n, c) => n + c.count, 0),
     });
     const dir = p.meta.main.includes('/') ? p.meta.main.slice(0, p.meta.main.lastIndexOf('/') + 1) : '';
-    return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
+    return { report, bbl: bbl?.length ? { name: `${dir}${base}.bbl`, data: bbl } : null };
   }
 
   /** Changes when the text or the files do. */
@@ -1300,6 +1299,8 @@ export class Backend {
       userName: this.person.name,
       ...(typeof json.source === 'string' && { source: json.source }),
     });
+    // An answer to a resolved comment says that it is not dealt with.
+    if (root) for (const c of p.comments) if (c.threadId === root.id) c.resolved = 0;
     // The place a comment points to is a place in this very document, so the document is kept too.
     const at = p.comments.at(-1)!.file;
     p.meta.stale = true;
@@ -1315,7 +1316,7 @@ export class Backend {
   /** What the last compile knows about citations and labels. */
   private made(p: Open): { aux: string[]; bbl: string | null } | undefined {
     if (!p.build) return undefined;
-    const files = (ext: string) => [...p.build!.aux].filter(([f]) => f.endsWith(ext)).map(([, data]) => new TextDecoder().decode(data));
+    const files = (ext: string) => [...p.build!.aux].filter(([f]) => f.endsWith(ext)).map(([, data]) => textOf(data));
     return { aux: files('.aux'), bbl: files('.bbl')[0] ?? null };
   }
 

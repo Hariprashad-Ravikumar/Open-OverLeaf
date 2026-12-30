@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { textOf } from '../../shared/encoding.js';
 import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../shared/letter.js';
 import { flatten } from '../../shared/project.js';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../shared/reply.js';
@@ -132,7 +133,7 @@ export class Replies {
     try {
       const { aux } = JSON.parse(fs.readFileSync(madeFile(dir, mainFile), 'utf8')) as Made;
       const bbl = path.join(dir, `${outputBase(mainFile)}.bbl`);
-      return { aux, bbl: fs.existsSync(bbl) ? fs.readFileSync(bbl, 'utf8') : null };
+      return { aux, bbl: fs.existsSync(bbl) ? textOf(fs.readFileSync(bbl)) : null };
     } catch {
       return undefined;
     }

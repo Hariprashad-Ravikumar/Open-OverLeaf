@@ -31,7 +31,7 @@ import { rmrf } from './fsutil.js';
 import { annotate, type AnnotateInput } from './notespdf.js';
 import { KeyedMutex } from './mutex.js';
 import { newId } from './security.js';
-import { colorFor } from './events.js';
+import { colorIn } from './colors.js';
 import { inTurns, pause } from './turns.js';
 import { cleanRelPath, isTextPath } from './paths.js';
 import type { Workspace } from './service.js';
@@ -197,7 +197,7 @@ export class Notes {
       changes,
       since,
       me,
-      color: colorFor,
+      color: (user) => colorIn(this.core.db, id, user),
       order: filesInOrder(this.core.project(id).main_file, (rel) => this.core.docs.readText(id, rel)),
       anchor: (thread) => {
         const row = anchors.get(id, thread) as { file: string; anchor: string } | undefined;
@@ -316,7 +316,7 @@ export class Notes {
       .run(id, user.id, at, remarks, body);
     this.core.waiting.add(owner, id, 'finished', user.id, { text: body, count: remarks });
     this.core.events.emit(id, { type: 'finished' });
-    return { user: { id: user.id, name: user.name || user.username, color: colorFor(user.id) }, at, remarks, body };
+    return { user: { id: user.id, name: user.name || user.username, color: colorIn(this.core.db, id, user.id) }, at, remarks, body };
   }
 
   finished(id: string, me: string): Finished[] {
@@ -327,7 +327,7 @@ export class Notes {
       )
       .all(id) as { user: string; name: string; at: number; remarks: number; body: string }[];
     return rows.map((r) => ({
-      user: { id: r.user, name: r.name, color: colorFor(r.user) },
+      user: { id: r.user, name: r.name, color: colorIn(this.core.db, id, r.user) },
       at: r.at,
       remarks: r.remarks,
       body: r.body,

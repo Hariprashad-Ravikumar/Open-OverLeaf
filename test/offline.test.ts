@@ -131,6 +131,19 @@ test('an answer to a reviewer goes out when the connection is back, from another
   q.close();
 });
 
+test('someone else’s compile that ended while the connection was gone does not go on forever here', async () => {
+  const p = visit(`/project/${id}`, memoryStore());
+  await opened(p, 'documentclass');
+  const busy = () => p.byText('button', 'Stop');
+  await p.until(() => !busy() && p.byText('button', 'Compile'), 'the first compile to end', 30_000);
+  srv.core.events.emit(id, { type: 'compile', state: 'running', part: false });
+  await p.until(busy, 'the compile of somebody else');
+  await down();
+  await up();
+  await p.until(() => !busy() && p.byText('button', 'Compile'), 'the truth about the compile', 12_000);
+  p.close();
+});
+
 test('losing access clears this device, and signing out does too', async () => {
   await c.call('POST', '/api/admin/users', { username: 'bob', name: 'Bob', password: 'correct horse' });
   const bob = client(base);

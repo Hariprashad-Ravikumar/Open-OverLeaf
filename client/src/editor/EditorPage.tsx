@@ -229,6 +229,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       void paper.loadSymbols();
       void paper.loadComments();
       paper.filesChanged();
+      c.back();
       setChatVersion((v) => v + 1);
       setReplyVersion((v) => v + 1);
     },

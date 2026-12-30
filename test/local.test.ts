@@ -607,6 +607,9 @@ test('the projects page knows words, pages, the last compile and what waits, aft
   assert.deepEqual([now.words, now.pages, now.suggestions, now.remarks, now.visitedAt > 0], [4, 2, 1, 1, true]);
   await again.call('POST', `${p}/comments/${threadId}/resolve`, {});
   assert.equal((await row(again)).remarks, 0);
+  await again.call('POST', `${p}/comments`, { body: 'Not quite', threadId });
+  assert.equal((await row(again)).remarks, 1, 'an answer opens it again');
+  await again.call('POST', `${p}/comments/${threadId}/resolve`, {});
   again.tex.answer = { pdf: null, log: '! Undefined control sequence.\nl.1 \\x\n' };
   await again.call('POST', `${p}/compile`, {});
   now = await row(again);

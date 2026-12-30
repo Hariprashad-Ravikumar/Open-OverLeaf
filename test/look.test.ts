@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { colorFor } from '../server/src/events.js';
+import { colorFor } from '../server/src/colors.js';
 
 const css = fs.readFileSync('client/src/styles/tokens.css', 'utf8');
 const [light, dark] = css.split("[data-theme='dark']");

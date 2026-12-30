@@ -232,6 +232,16 @@ CREATE TABLE IF NOT EXISTS decided (
   PRIMARY KEY (project_id, id)
 );
 CREATE INDEX IF NOT EXISTS decided_user ON decided(project_id, user_id, at);
+CREATE TABLE IF NOT EXISTS deleted_comments (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  who TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  quote TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS deleted_comments_user ON deleted_comments(project_id, user_id, at);
 CREATE TABLE IF NOT EXISTS device_links (
   hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -287,6 +297,8 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['share_links', 'guests', 'INTEGER NOT NULL DEFAULT 0'],
   // The link a guest came through. Their access ends with it.
   ['members', 'link', 'TEXT'],
+  // Given out when someone first needs one. See colors.ts.
+  ['members', 'color', 'TEXT'],
   // Sealed, like the GitHub token.
   ['users', 'zotero_key', 'TEXT'],
   // When a point was deleted. It can be brought back for a while.

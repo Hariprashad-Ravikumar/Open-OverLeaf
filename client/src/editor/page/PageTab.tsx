@@ -36,7 +36,10 @@ export function PageTab({ projectId }: { projectId: string }) {
       if (ev.state === 'partial') setBuild(ev.buildId);
       else if (ev.state === 'done') void latest();
     },
-    onBack: () => void latest(),
+    onBack: () => {
+      setRunning(false);
+      void latest();
+    },
     onRefused: () => setError('Your access to this project changed. Open it again.'),
   });
   if (error)

@@ -57,7 +57,7 @@ const labelInput = (label: RegExp) => {
 };
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({ localGit: true });
   const code = await bundleClient();
   dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
     url: srv.base + '/',

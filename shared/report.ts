@@ -159,7 +159,7 @@ function asLetters(b: Uint8Array): { text: string; back: (s: string) => Uint8Arr
 export function packFiles(
   report: SubmissionReport,
   mainFile: string,
-  bbl: { name: string; text: string } | null,
+  bbl: { name: string; data: Uint8Array } | null,
   data: (path: string) => Uint8Array,
   opts: PackOptions,
 ): Record<string, Uint8Array> {
@@ -179,7 +179,8 @@ export function packFiles(
       const next = old ? text : stripComments(text);
       if (next !== text) out[p] = back(next);
     }
-  if (bbl) out[bbl.name] = new TextEncoder().encode(bbl.text);
+  // As TeX wrote it, since the paper names the encoding.
+  if (bbl) out[bbl.name] = bbl.data;
   if (!Object.keys(out).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
   return out;
 }

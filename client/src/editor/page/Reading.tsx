@@ -211,6 +211,8 @@ const heard = (projectId: string) =>
 export function OutcomeLine({ projectId, outcome, open, onOpen }: { projectId: string; outcome: Outcome; open: boolean; onOpen: (on: boolean) => void }) {
   const list = useId();
   const says = sayOutcome(outcome);
+  const { decided, deleted = [] } = outcome;
+  const some = decided.length + deleted.length > 0;
   useEffect(() => {
     if (open && says) heard(projectId);
   }, [open, !!says]);
@@ -219,13 +221,21 @@ export function OutcomeLine({ projectId, outcome, open, onOpen }: { projectId: s
     <div className="read-outcome">
       <p>
         {says}{' '}
-        <button className="link" aria-expanded={open} aria-controls={outcome.decided.length ? list : undefined} onClick={() => onOpen(!open)}>
+        <button className="link" aria-expanded={open} aria-controls={some ? list : undefined} onClick={() => onOpen(!open)}>
           {open ? 'Hide them' : 'Show them'}
         </button>
       </p>
-      {open && outcome.decided.length > 0 && (
+      {open && some && (
         <ul id={list}>
-          {outcome.decided.map((d) => (
+          {deleted.map((d) => (
+            <li key={d.id}>
+              Deleted{d.quote && ` on “${clip(d.quote, 40)}”`}: {clip(d.body, 160)}{' '}
+              <span className="muted small">
+                {d.by}, {timeAgo(d.at)}
+              </span>
+            </li>
+          ))}
+          {decided.map((d) => (
             <li key={d.id}>
               <span className={d.accepted ? 'accepted' : 'rejected'}>{d.accepted ? 'Accepted' : 'Rejected'}</span>{' '}
               <span className="note-change">
