@@ -68,7 +68,9 @@ export class LinkedFiles {
       from = { url };
     }
     const at = Date.now();
-    this.core.fill(projectId, user, path, await this.get(from, user));
+    const data = await this.get(from, user);
+    await this.core.free(projectId);
+    this.core.fill(projectId, user, path, data);
     // A sync or an older version can take a file away without a word to its link.
     this.db.prepare('DELETE FROM file_sources WHERE project_id = ? AND path = ?').run(projectId, path);
     this.db
@@ -89,6 +91,7 @@ export class LinkedFiles {
     try {
       const data = await this.get(from, user);
       await this.core.takeSnapshot(projectId, `Before fetching ${r.path} again`);
+      await this.core.free(projectId);
       // The file may have been moved or deleted while the other server answered.
       const now = this.db.prepare('SELECT path FROM file_sources WHERE id = ?').get(id) as { path: string } | undefined;
       if (now) this.core.fill(projectId, user, now.path, data);

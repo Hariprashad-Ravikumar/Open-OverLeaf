@@ -2,6 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { textOf } from '../../shared/encoding.js';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../shared/logparser.js';
 import { joinAux } from '../../shared/outline.js';
 import { chapterOf, NO_PICTURES } from '../../shared/project.js';
@@ -113,7 +114,7 @@ export const madeFile = (buildDir: string, mainFile: string) => path.join(served
 function textsOf(projectDir: string): Made['texts'] {
   const out: Made['texts'] = {};
   for (const e of walk(projectDir))
-    if (e.type === 'file' && /\.(tex|ltx)$/i.test(e.path) && e.size < 5_000_000) out[e.path] = fs.readFileSync(path.join(projectDir, e.path), 'utf8');
+    if (e.type === 'file' && /\.(tex|ltx)$/i.test(e.path) && e.size < 5_000_000) out[e.path] = textOf(fs.readFileSync(path.join(projectDir, e.path)));
   return out;
 }
 

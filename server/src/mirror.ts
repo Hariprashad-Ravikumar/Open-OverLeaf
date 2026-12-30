@@ -125,7 +125,8 @@ export class FolderSync {
       base = {};
       fs.mkdirSync(folder, { recursive: true });
     }
-    this.core.docs.flushProject(projectId);
+    // Git or a restore may be at work in the project. The next round comes in two seconds.
+    if (!(await this.core.saved(projectId, 500))) return done;
     const ours = this.hashes(dir);
     const theirs = this.hashes(folder);
     const paths = new Set([...ours.keys(), ...theirs.keys(), ...Object.keys(base)]);

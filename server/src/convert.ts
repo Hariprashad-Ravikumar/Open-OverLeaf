@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { textOf } from '../../shared/encoding.js';
 import { HttpError } from '../../shared/errors.js';
 import { flatten } from '../../shared/project.js';
 import { resolveInside } from './paths.js';
@@ -55,7 +56,7 @@ export async function exportAs(projectDir: string, mainFile: string, to: string,
   // Pandoc looks for chapters in one folder only, and not at all without a sandbox. A missing one would go unnoticed.
   const read = (rel: string) => {
     try {
-      return fs.readFileSync(resolveInside(projectDir, rel), 'utf8');
+      return textOf(fs.readFileSync(resolveInside(projectDir, rel)));
     } catch {
       return null;
     }

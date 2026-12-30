@@ -302,6 +302,7 @@ export class References {
       const text = s.kind === 'url' ? await this.fromUrl(config.url) : await this.fromZotero(config.path, config.key);
       const count = parseBib(text).length;
       if (!count && s.count > 0) throw new HttpError(502, `The library came back empty, so ${s.file} was left as it was`);
+      await this.core.free(projectId);
       const now = this.core.docs.readText(projectId, s.file);
       if (now === null) this.core.createFile(projectId, user, s.file, text);
       else if (now !== text) this.core.upload(projectId, user, s.file, Buffer.from(text));

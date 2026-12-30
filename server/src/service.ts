@@ -10,6 +10,7 @@ import { latexDate } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
+import { inUtf8, texReads, textOf } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { zipGuard } from '../../shared/zip.js';
 import { readGoal } from '../../shared/words.js';
@@ -132,6 +133,8 @@ export class Workspace {
     this.docs = new DocManager({
       projectDir: (id) => this.dir(id),
       stateDir: (id) => this.stateDir(id),
+      mainFile: (id) => this.project(id).main_file,
+      toUtf8: (id) => void this.toUtf8(id).catch(() => {}),
       onEdit: (projectId, userId) => this.noteEdit(projectId, userId),
       onSuggestions: (projectId, file, count, fresh) => {
         this.facts.suggestions(
@@ -164,6 +167,7 @@ export class Workspace {
     for (const c of this.compiles.values()) c.controller.abort();
     this.folders.stop();
     for (const id of this.activity.keys()) await this.takeSnapshot(id, 'Edits before shutdown').catch(() => {});
+    for (const id of this.gitBusy) await this.saved(id, 5000).catch(() => {});
     this.docs.shutdown();
   }
 
@@ -371,7 +375,7 @@ export class Workspace {
     doc.watchSuggestions();
     this.facts.suggestions(projectId, file, listChanges(doc.ydoc).length);
     doc.persist();
-    doc.flush(true);
+    doc.flush();
   }
 
   async importZip(owner: UserRow, name: string, zip: Uint8Array): Promise<ProjectRow> {
@@ -418,7 +422,7 @@ export class Workspace {
   }
 
   async exportAs(projectId: string, to: string): Promise<Buffer> {
-    this.docs.flushProject(projectId, true);
+    await this.saved(projectId);
     const work = path.join(this.config.dataDir, 'builds', `convert-${newId(9)}`);
     try {
       return await exportAs(this.dir(projectId), this.project(projectId).main_file, to, work);
@@ -461,13 +465,13 @@ export class Workspace {
     const files = walk(dir)
       .filter((e) => e.type === 'file')
       .map((e) => e.path);
-    const { main, compiler } = detectSettings(files, (rel) => fs.readFileSync(resolveInside(dir, rel), 'utf8'));
+    const { main, compiler } = detectSettings(files, (rel) => textOf(fs.readFileSync(resolveInside(dir, rel))));
     this.db.prepare('UPDATE projects SET main_file = ?, compiler = ? WHERE id = ?').run(main, compiler, projectId);
   }
 
   async copyProject(user: UserRow, projectId: string, name: string): Promise<ProjectRow> {
     const src = this.project(projectId);
-    this.docs.flushProject(projectId);
+    await this.saved(projectId);
     const copy = this.insertProject(user, name || `${src.name} (copy)`, src.main_file);
     const dir = this.dir(copy.id);
     await G.initRepo(dir);
@@ -584,7 +588,7 @@ export class Workspace {
   fill(projectId: string, user: UserRow, rel: string, data: Buffer) {
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) throw new HttpError(409, 'A folder with that name exists');
-    this.docs.flushProject(projectId, true);
+    this.docs.flushProject(projectId);
     writeFileAtomic(abs, data);
     if (isTextPath(rel)) this.docs.reloadProject(projectId, [rel]);
     this.changed(projectId, user.id);
@@ -599,7 +603,7 @@ export class Workspace {
     const cFrom = cleanRelPath(from);
     const cTo = cleanRelPath(to);
     if (cTo.startsWith(cFrom + '/')) throw new HttpError(400, 'Cannot move a folder into itself');
-    this.docs.flushProject(projectId, true);
+    this.docs.flushProject(projectId);
     fs.mkdirSync(path.dirname(absTo), { recursive: true });
     fs.renameSync(absFrom, absTo);
     this.docs.rename(projectId, cFrom, cTo);
@@ -765,7 +769,7 @@ export class Workspace {
         await this.lastCompile.get(projectId)?.after;
         const part = !!mine;
         this.events.emit(projectId, { type: 'compile', state: 'running', part });
-        this.docs.flushProject(projectId, true);
+        await this.saved(projectId);
         const p = this.project(projectId);
         const mainAbs = path.join(this.dir(projectId), p.main_file);
         if (!fs.existsSync(mainAbs)) {
@@ -888,8 +892,9 @@ export class Workspace {
     const a = this.activity.get(projectId);
     this.activity.delete(projectId);
     if (!fs.existsSync(this.dir(projectId))) return null;
+    await this.saved(projectId);
     return this.locks.get(projectId).run(async () => {
-      this.docs.flushProject(projectId, true);
+      this.docs.flushProject(projectId);
       const names = a ? [...a.users.values()] : [];
       const firstUser = a ? this.user([...a.users.keys()][0]) : undefined;
       const author = firstUser ? this.authorFor(firstUser) : { name: 'Open-OverLeaf', email: 'open-overleaf@localhost' };
@@ -937,8 +942,9 @@ export class Workspace {
 
   /** Turns live edits into a commit, so git clients see what the editor shows. */
   async commitForGit(projectId: string, user: UserRow) {
+    await this.saved(projectId);
     await this.locks.get(projectId).run(async () => {
-      this.docs.flushProject(projectId, true);
+      this.docs.flushProject(projectId);
       const dir = this.dir(projectId);
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A GitHub merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
       const names = this.activity.get(projectId)?.users;
@@ -979,7 +985,7 @@ export class Workspace {
   async changedSince(projectId: string, from: string, to = 'WORKTREE') {
     const ok = (s: string) => /^[0-9a-f]{40}$/.test(s);
     if (!ok(from) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
-    this.docs.flushProject(projectId, true);
+    await this.saved(projectId);
     return G.changedBetween(this.dir(projectId), from, to).catch(() => {
       throw new HttpError(400, 'There is no such version');
     });
@@ -1016,9 +1022,11 @@ export class Workspace {
   async markedPdf(projectId: string, from: string, to: string): Promise<Buffer> {
     if (from === 'WORKTREE') throw new HttpError(400, 'Bad version id');
     const p = this.project(projectId);
-    this.docs.flushProject(projectId, true);
+    await this.saved(projectId);
     const older = await this.filesAt(projectId, from, (rel) => /\.(tex|ltx)$/i.test(rel));
     const newer = await this.filesAt(projectId, to);
+    // Compared letter by letter, so both have to be in the same encoding.
+    for (const files of [older, newer]) for (const [rel, text] of inUtf8(p.main_file, files)) files.set(rel, Buffer.from(text));
     return this.compileSlot(() =>
       markedPdf(path.join(this.config.dataDir, 'builds', `${projectId}-marked-${newId(6)}`), older, newer, {
         mainFile: p.main_file,
@@ -1027,6 +1035,14 @@ export class Workspace {
         allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
       }),
     );
+  }
+
+  /** A file from before the project was saved as UTF-8 has to fit the others as they are now. */
+  private async likeTheOthers(projectId: string, sha: string, rel: string, data: Buffer): Promise<string | undefined> {
+    if (!texReads(rel) || this.docs.isOld(projectId)) return undefined;
+    const main = this.project(projectId).main_file;
+    const then = await G.showFile(this.dir(projectId), sha, main);
+    return inUtf8(main, [...(then && main !== rel ? [[main, then] as [string, Buffer]] : []), [rel, data]]).get(rel);
   }
 
   /** Restores one file, or the whole project when rel is omitted, to an older version. */
@@ -1038,7 +1054,7 @@ export class Workspace {
         const clean = cleanRelPath(rel);
         const data = await G.showFile(dir, sha, clean);
         if (!data) throw new HttpError(404, 'That file does not exist in this version');
-        writeFileAtomic(resolveInside(dir, clean), data);
+        writeFileAtomic(resolveInside(dir, clean), (await this.likeTheOthers(projectId, sha, clean, data)) ?? data);
       } else {
         const files = new Set(await G.listTree(dir, sha));
         for (const e of walk(dir)) if (e.type === 'file' && !files.has(e.path)) rmrf(path.join(dir, e.path));
@@ -1054,6 +1070,59 @@ export class Workspace {
     this.changed(projectId);
   }
 
+  // ---------------------------------------------------------------- whose folder it is
+  private converting = new Map<string, Promise<void>>();
+
+  /** Someone changed a file from before UTF-8: the files as they were go into the history, and then all of them are saved as UTF-8. */
+  private toUtf8(projectId: string): Promise<void> {
+    let run = this.converting.get(projectId);
+    if (run) return run;
+    run = this.locks
+      .get(projectId)
+      .run(async () => {
+        if (!fs.existsSync(this.dir(projectId))) return;
+        await G.snapshot(this.dir(projectId), 'Before the files were saved as UTF-8', this.authorFor(this.user(this.project(projectId).owner_id)!));
+        const said = this.docs.inUtf8(projectId);
+        const now = said.length ? ` ${said.join(', ')} ${said.length === 1 ? 'says' : 'say'} so too.` : '';
+        const text = `The files of this project were in an old text encoding. They are saved as UTF-8 now.${now} The version from before is in History.`;
+        this.events.emit(projectId, { type: 'notice', text });
+        this.events.emit(projectId, { type: 'history' });
+      })
+      .catch((e) => {
+        for (const d of this.docs.loadedDocs(projectId)) if (d.unsaved) d.trouble(e);
+        throw e;
+      })
+      .finally(() => this.converting.delete(projectId));
+    this.converting.set(projectId, run);
+    return run;
+  }
+
+  /**
+   * Waits until the folder is ours and holds what people typed. A push to a slow server can take minutes, so after a
+   * while it goes on with the folder as it is. False then.
+   */
+  async saved(projectId: string, ms = 15_000): Promise<boolean> {
+    let late = false;
+    let timer: NodeJS.Timeout | undefined;
+    const end = new Promise<void>((r) => (timer = setTimeout(() => ((late = true), r()), ms)));
+    try {
+      for (;;) {
+        this.docs.flushProject(projectId);
+        const wait = this.converting.get(projectId) ?? (this.gitBusy.has(projectId) ? this.locks.get(projectId).run(async () => {}) : null);
+        if (!wait) return true;
+        await Promise.race([wait, end]);
+        if (late) return false;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The same for whoever wants to change files, and must not do it while git or a restore is at work. */
+  async free(projectId: string): Promise<void> {
+    if (!(await this.saved(projectId))) throw new HttpError(409, 'The files are being synced right now. Try again in a minute.');
+  }
+
   // ---------------------------------------------------------------- git sync
   /**
    * Runs fn while the project folder belongs to git: editor writes wait, open docs are
@@ -1061,7 +1130,7 @@ export class Workspace {
    */
   async withGit<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
     return this.locks.get(projectId).run(async () => {
-      this.docs.flushProject(projectId, true);
+      this.docs.flushProject(projectId);
       this.gitBusy.add(projectId);
       this.events.emit(projectId, { type: 'sync', state: 'running' });
       try {
@@ -1099,7 +1168,7 @@ export class Workspace {
   async syncStatus(projectId: string, user: UserRow, fetchFirst = false) {
     const p = this.project(projectId);
     const dir = this.dir(projectId);
-    this.docs.flushProject(projectId, true);
+    await this.saved(projectId);
     let fetchError: string | null = null;
     if (fetchFirst && p.remote_url) {
       const r = await G.git(dir, ['fetch', '--quiet', 'origin', p.remote_branch ?? 'main'], { env: this.remoteEnv(p, user), check: false, timeoutMs: 120_000 });
@@ -1281,7 +1350,7 @@ export class Workspace {
   }
 
   private async check(projectId: string) {
-    this.docs.flushProject(projectId, true);
+    await this.saved(projectId);
     const p = this.project(projectId);
     const dir = this.dir(projectId);
     const list = walk(dir).filter((e) => e.type === 'file');
@@ -1342,8 +1411,8 @@ export class Workspace {
     );
   }
 
-  zipProject(projectId: string): Uint8Array {
-    this.docs.flushProject(projectId, true);
+  async zipProject(projectId: string): Promise<Uint8Array> {
+    await this.saved(projectId);
     const dir = this.dir(projectId);
     const files: Record<string, Uint8Array> = {};
     for (const e of walk(dir)) if (e.type === 'file') files[e.path] = fs.readFileSync(path.join(dir, e.path));
@@ -1365,7 +1434,7 @@ export class Workspace {
     for (const [i, p] of projects.entries()) {
       const file = new ZipPassThrough(names[i]);
       zip.add(file);
-      file.push(this.zipProject(p.id), true);
+      file.push(await this.zipProject(p.id), true);
       yield* out;
       out = [];
       // Others get a turn between two projects.
@@ -1431,7 +1500,7 @@ export function detectMainFile(dir: string): string {
   const tex = walk(dir).filter((e) => e.type === 'file' && /\.(tex|ltx)$/i.test(e.path));
   return pickMainFile(
     tex.map((e) => e.path),
-    (rel) => fs.readFileSync(path.join(dir, rel), 'utf8'),
+    (rel) => textOf(fs.readFileSync(path.join(dir, rel))),
   );
 }
 

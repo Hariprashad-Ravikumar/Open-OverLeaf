@@ -291,6 +291,38 @@ export function listChanges(doc: Y.Doc): Change[] {
   return [...out, ...inserts.values()].sort((a, b) => a.from - b.from);
 }
 
+/** Makes every line end one letter, in the text and in what is struck. Everything else keeps its place. */
+export function evenLines(doc: Y.Doc, origin: unknown): void {
+  const text = content(doc);
+  const map = deletionMap(doc);
+  const s = text.toString();
+  const struck = [...map.entries()].filter(([, d]) => Array.isArray(d?.runs) && joinRuns(d.runs).includes('\r'));
+  if (!s.includes('\r') && !struck.length) return;
+  const mark = markFinder(readRuns(doc));
+  doc.transact(() => {
+    // From the end, so that places further up stay where they are.
+    for (let i = s.lastIndexOf('\r'); i >= 0; i = i ? s.lastIndexOf('\r', i - 1) : -1) {
+      if (s[i + 1] !== '\n') put(text, i + 1, '\n', mark(i));
+      text.delete(i, 1);
+    }
+    for (const [id, d] of struck) {
+      const whole = joinRuns(d.runs);
+      const gone = [...whole.matchAll(/\r\n/g)].map((m) => m.index);
+      let at = 0;
+      const runs = d.runs.map((r) => {
+        const kept = r.s
+          .split('')
+          .filter((_c, i) => !gone.includes(at + i))
+          .join('');
+        at += r.s.length;
+        return { ...r, s: kept.replace(/\r/g, '\n') };
+      });
+      const inner = d.inner?.map(([k, off]): [string, number] => [k, off - gone.filter((g) => g < off).length]);
+      map.set(id, { ...d, runs: runs.filter((r) => r.s), ...(inner ? { inner } : {}) });
+    }
+  }, origin);
+}
+
 /** Accepts or rejects suggestions. Pass null for all of them. */
 export function settle(doc: Y.Doc, ids: string[] | null, accept: boolean): void {
   const text = content(doc);

@@ -7,13 +7,14 @@ import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
-import { diskTrouble, writeFileAtomic } from './fsutil.js';
+import { diskTrouble, walk, writeFileAtomic } from './fsutil.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
+import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
 import { isGuestName } from '../../shared/people.js';
-import { applyPlain, applyTracked, hasInsertions, listChanges, namesOf, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
+import { applyPlain, applyTracked, evenLines, hasInsertions, listChanges, namesOf, viewWithout, type Edit, type TrackedUser } from '../../shared/tracking.js';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -50,6 +51,9 @@ interface Conn {
 export interface DocHooks {
   projectDir(projectId: string): string;
   stateDir(projectId: string): string;
+  mainFile(projectId: string): string;
+  /** Asks for a point in the history and then for `inUtf8`. Until then nothing is written over a file in an old encoding. */
+  toUtf8(projectId: string): void;
   /** Called after a user edit, so the project can schedule a history snapshot. */
   onEdit(projectId: string, userId: string): void;
   /** Called when the undecided suggestions of a file changed: how many each person has there, and who made new ones. */
@@ -69,6 +73,8 @@ class SharedDoc {
   readonly conns = new Map<WebSocket, Conn>();
   /** Text last written to or read from disk. */
   diskText = '';
+  /** The file on disk is in an encoding from before UTF-8. */
+  old = false;
   /** Doc state at the moment diskText was synced, for three-way updates from git. */
   baseUpdate: Uint8Array = new Uint8Array();
   writeTimer: NodeJS.Timeout | null = null;
@@ -190,29 +196,35 @@ class SharedDoc {
     return this.text.toString() !== this.diskText;
   }
 
-  /** Writes the current text to disk unless a git operation holds the folder. */
-  flush(force = false): void {
+  /** Writes the current text to disk. While git or a restore owns the folder nobody does, and the text waits here. */
+  flush(): void {
     if (this.writeTimer) {
       clearTimeout(this.writeTimer);
       this.writeTimer = null;
     }
     if (this.closed) return;
-    if (!force && this.manager.hooks.writesPaused(this.projectId)) {
+    if (this.manager.hooks.writesPaused(this.projectId)) {
       this.writeTimer = setTimeout(() => this.tryFlush(), 300);
       return;
     }
-    this.firstDirtyAt = 0;
     const current = this.text.toString();
     if (current !== this.diskText) {
-      const abs = path.join(this.manager.hooks.projectDir(this.projectId), this.relPath);
-      writeFileAtomic(abs, current);
-      this.diskText = current;
-      // Save the Yjs state at the same moment, so after a crash the saved state and the file agree.
-      this.persist();
+      if (this.manager.needsUtf8(this, current)) return this.manager.hooks.toUtf8(this.projectId);
+      this.write(current);
     }
+    this.firstDirtyAt = 0;
     this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
     if (this.troubleAt) this.tellAll(`${this.relPath} is saved again.`, 'info');
     this.troubleAt = 0;
+  }
+
+  write(current = this.text.toString()) {
+    writeFileAtomic(path.join(this.manager.hooks.projectDir(this.projectId), this.relPath), current);
+    this.diskText = current;
+    this.old = false;
+    // Save the Yjs state at the same moment, so after a crash the saved state and the file agree.
+    this.persist();
+    this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
   }
 
   /**
@@ -224,16 +236,20 @@ class SharedDoc {
       this.flush();
       return true;
     } catch (e) {
-      console.error(`[save] ${this.projectId}/${this.relPath}`, (e as Error).message);
-      if (Date.now() - this.troubleAt > 60_000) {
-        this.troubleAt = Date.now();
-        const why = diskTrouble(e) ?? 'something went wrong on the server';
-        this.tellAll(`${this.relPath} is not saved, because ${why}. Keep this page open. The server tries again every few seconds.`, 'error');
-      }
-      this.writeTimer ??= setTimeout(() => this.tryFlush(), RETRY);
-      this.tryPersist();
+      this.trouble(e);
       return false;
     }
+  }
+
+  trouble(e: unknown) {
+    console.error(`[save] ${this.projectId}/${this.relPath}`, (e as Error).message);
+    if (Date.now() - this.troubleAt > 60_000) {
+      this.troubleAt = Date.now();
+      const why = diskTrouble(e) ?? 'something went wrong on the server';
+      this.tellAll(`${this.relPath} is not saved, because ${why}. Keep this page open. The server tries again every few seconds.`, 'error');
+    }
+    this.writeTimer ??= setTimeout(() => this.tryFlush(), RETRY);
+    this.tryPersist();
   }
 
   private tellAll(text: string, kind: 'info' | 'error') {
@@ -284,7 +300,8 @@ class SharedDoc {
    * the disk change is replayed on a copy of the doc as it was at that flush, and the two
    * histories are merged by Yjs.
    */
-  reloadFromDisk(newText: string) {
+  reloadFromDisk({ text: newText, old }: Decoded) {
+    this.old = old;
     const base = this.diskText;
     if (newText === base) return;
     if (this.text.toString() === base) {
@@ -326,6 +343,8 @@ export class DocManager {
   private byPath = new Map<string, string>(); // key: projectId\0path -> docId
 
   private changeCounts = new Map<string, { stamp: number; count: number }>();
+  /** The encoding that each project names for its files. */
+  private encodings = new Map<string, string | null>();
 
   constructor(readonly hooks: DocHooks) {}
 
@@ -353,6 +372,66 @@ export class DocManager {
     return `${projectId}/${docId}`;
   }
 
+  private encoding(projectId: string): string | null {
+    let name = this.encodings.get(projectId);
+    if (name === undefined) {
+      const dir = this.hooks.projectDir(projectId);
+      const files = walk(dir).filter((e) => e.type === 'file' && e.size < 1_000_000);
+      const read = (rel: string) => {
+        try {
+          return fs.readFileSync(path.join(dir, rel), 'latin1');
+        } catch {
+          return null;
+        }
+      };
+      name = projectEncoding(
+        this.hooks.mainFile(projectId),
+        files.map((e) => e.path),
+        read,
+      );
+      this.encodings.set(projectId, name);
+    }
+    return name;
+  }
+
+  /** A text file as it is on disk. Throws when it isn't there. */
+  private read(projectId: string, relPath: string): Decoded {
+    const data = fs.readFileSync(path.join(this.hooks.projectDir(projectId), relPath));
+    return decodeText(data, () => namedEncoding(data.toString('latin1')) ?? this.encoding(projectId));
+  }
+
+  /** The app writes UTF-8 only. In a project that names another encoding, every letter that is not English would then be wrong. */
+  needsUtf8(doc: SharedDoc, text: string): boolean {
+    if (!texReads(doc.relPath)) return false;
+    return doc.old || (/[^\0-\x7f]/.test(text) && isOldName(this.encoding(doc.projectId)));
+  }
+
+  /** Whether the project is still in another encoding, as far as its files say. */
+  isOld(projectId: string): boolean {
+    return isOldName(this.encoding(projectId));
+  }
+
+  /** Saves the whole project as UTF-8, and has it say so. Answers the files that named another encoding. */
+  inUtf8(projectId: string): string[] {
+    const dir = this.hooks.projectDir(projectId);
+    const files = new Map<string, Buffer>();
+    for (const e of walk(dir)) if (e.type === 'file' && texReads(e.path) && e.size < 20_000_000) files.set(e.path, fs.readFileSync(path.join(dir, e.path)));
+    const kept = this.readIndex(projectId);
+    const said: string[] = [];
+    for (const [rel, text] of inUtf8(this.hooks.mainFile(projectId), files)) {
+      if (sayUtf8(files.get(rel)!.toString('latin1')).length) said.push(rel);
+      if (!kept[rel]) {
+        writeFileAtomic(path.join(dir, rel), text);
+        continue;
+      }
+      const doc = this.open(projectId, rel);
+      doc.ydoc.transact(() => applyPlain(doc.ydoc, sayUtf8(doc.text.toString()), hasInsertions(doc.ydoc)), 'server');
+      doc.write();
+    }
+    this.encodings.delete(projectId);
+    return said;
+  }
+
   /** Opens (or returns) the live doc for a text file. Returns its docId. */
   open(projectId: string, relPath: string): SharedDoc {
     const known = this.byPath.get(`${projectId}\0${relPath}`);
@@ -360,8 +439,7 @@ export class DocManager {
       const d = this.docs.get(this.key(projectId, known));
       if (d) return d;
     }
-    const abs = path.join(this.hooks.projectDir(projectId), relPath);
-    const diskText = fs.readFileSync(abs, 'utf8');
+    const file = this.read(projectId, relPath);
     const idx = this.readIndex(projectId);
     let docId = idx[relPath];
     let doc: SharedDoc | null = null;
@@ -370,9 +448,11 @@ export class DocManager {
         const state = fs.readFileSync(this.statePath(projectId, docId));
         doc = new SharedDoc(this, projectId, relPath, docId);
         Y.applyUpdate(doc.ydoc, state, 'disk');
+        // Until 0.3 the ends of Windows lines were kept as two letters.
+        evenLines(doc.ydoc, 'disk');
         doc.diskText = doc.text.toString();
         doc.baseUpdate = Y.encodeStateAsUpdate(doc.ydoc);
-        if (doc.diskText !== diskText) doc.reloadFromDisk(diskText);
+        doc.reloadFromDisk(file);
         doc.catchUp();
       } catch {
         doc = null;
@@ -381,8 +461,9 @@ export class DocManager {
     if (!doc) {
       docId = newId(9);
       doc = new SharedDoc(this, projectId, relPath, docId);
-      doc.ydoc.transact(() => doc!.text.insert(0, diskText), 'disk');
-      doc.diskText = diskText;
+      doc.ydoc.transact(() => doc!.text.insert(0, file.text), 'disk');
+      doc.diskText = file.text;
+      doc.old = file.old;
       doc.baseUpdate = Y.encodeStateAsUpdate(doc.ydoc);
       idx[relPath] = docId;
       this.writeIndex(projectId, idx);
@@ -408,7 +489,7 @@ export class DocManager {
     const d = docId && this.docs.get(this.key(projectId, docId));
     if (d) return d.text.toString();
     try {
-      return fs.readFileSync(path.join(this.hooks.projectDir(projectId), relPath), 'utf8');
+      return this.read(projectId, relPath).text;
     } catch {
       return null;
     }
@@ -444,8 +525,9 @@ export class DocManager {
   }
 
   /** Changes a file as this person, whether or not anyone has it open. Positions are in the text as `readText` gives it. */
-  edit(projectId: string, relPath: string, edits: Edit[], user: TrackedUser, suggest: boolean) {
+  edit(projectId: string, relPath: string, wanted: Edit[], user: TrackedUser, suggest: boolean) {
     if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
+    const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
     const doc = this.open(projectId, relPath);
     doc.ydoc.transact(
       () => (suggest ? applyTracked(doc.ydoc, edits, { id: user.id, name: user.name }) : applyPlain(doc.ydoc, edits, hasInsertions(doc.ydoc))),
@@ -454,24 +536,24 @@ export class DocManager {
     this.hooks.onEdit(projectId, user.id);
   }
 
-  /** Writes every open doc of a project to disk now. */
-  flushProject(projectId: string, force = false) {
-    for (const d of this.loadedDocs(projectId)) d.flush(force);
+  /** Writes every open doc of a project to disk now, or as soon as the folder is free. */
+  flushProject(projectId: string) {
+    for (const d of this.loadedDocs(projectId)) d.flush();
   }
 
   /** After the folder changed underneath us, re-read every open doc. Missing files close their doc. */
   reloadProject(projectId: string, onlyPaths?: string[]) {
-    const dir = this.hooks.projectDir(projectId);
+    this.encodings.delete(projectId);
     for (const d of this.loadedDocs(projectId)) {
       if (onlyPaths && !onlyPaths.includes(d.relPath)) continue;
-      let text: string | null = null;
+      let file: Decoded | null = null;
       try {
-        text = fs.readFileSync(path.join(dir, d.relPath), 'utf8');
+        file = this.read(projectId, d.relPath);
       } catch {
-        text = null;
+        // It is gone.
       }
-      if (text === null) this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'This file was deleted');
-      else d.reloadFromDisk(text);
+      if (file) d.reloadFromDisk(file);
+      else this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'This file was deleted');
     }
   }
 

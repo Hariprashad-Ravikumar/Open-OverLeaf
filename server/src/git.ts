@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { mixedText } from '../../shared/encoding.js';
 
 export interface GitResult {
   code: number;
@@ -256,8 +257,11 @@ export async function changedBetween(dir: string, from: string, to: string): Pro
 export async function diffFile(dir: string, from: string | null, to: string, rel: string, whole = false): Promise<string> {
   const toTree = to === 'WORKTREE' ? await writeWorktreeTree(dir) : to;
   const fromRef = from ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // the empty tree
-  const r = await git(dir, ['diff', '--no-color', '--no-renames', ...(whole ? ['-U1000000'] : []), fromRef, toTree, '--', rel], { check: false });
-  return r.stdout;
+  // Files from Windows lose their second line end with the first edit. That is no change to show.
+  const r = await git(dir, ['diff', '--no-color', '--no-renames', '--ignore-cr-at-eol', ...(whole ? ['-U1000000'] : []), fromRef, toTree, '--', rel], {
+    check: false,
+  });
+  return mixedText(r.buf!);
 }
 
 // ---------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import type { Config } from './config.js';
 import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
 import { fileName as safeName, HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
+import { textOf } from '../../shared/encoding.js';
 import { bareName, guestName, keepMentions, mentionedIn } from '../../shared/people.js';
 import { diskTrouble } from './fsutil.js';
 import { detectTex } from './compile.js';
@@ -560,9 +561,10 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.post(
     '/files',
     json,
-    h((req) => {
+    h(async (req) => {
       write(req);
       const rel = cleanRelPath(req.body?.path);
+      await core.free(pid(req));
       if (req.body?.type === 'folder') core.createFolder(pid(req), req.user!, rel);
       else core.createFile(pid(req), req.user!, rel, typeof req.body?.content === 'string' ? req.body.content : '');
       return { path: rel };
@@ -576,6 +578,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       write(req);
       const rel = cleanRelPath(req.query.path);
       if (req.query.keep) await core.takeSnapshot(pid(req), `Before replacing ${rel}`);
+      await core.free(pid(req));
       core.upload(pid(req), req.user!, rel, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
       return { path: rel };
     }),
@@ -584,8 +587,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.post(
     '/rename',
     json,
-    h((req) => {
+    h(async (req) => {
       write(req);
+      await core.free(pid(req));
       core.rename(pid(req), req.user!, str(req.body?.from, 'from'), str(req.body?.to, 'to'));
       return { ok: true };
     }),
@@ -597,6 +601,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       write(req);
       const rel = cleanRelPath(req.query.path);
       await core.takeSnapshot(pid(req), `Before deleting ${rel}`);
+      await core.free(pid(req));
       core.remove(pid(req), req.user!, String(req.query.path ?? ''));
       return { ok: true };
     }),
@@ -636,9 +641,9 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   P.get(
     '/download.zip',
-    h((req, res) => {
+    h(async (req, res) => {
       const { project } = read(req);
-      const data = core.zipProject(project.id);
+      const data = await core.zipProject(project.id);
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}.zip`);
       res.end(Buffer.from(data));
@@ -1085,7 +1090,8 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       if (!data) throw new HttpError(404, 'That file does not exist in this version');
       if (req.query.download === '1')
         res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(path.basename(String(req.query.path))))}`);
-      res.type('text/plain').send(data);
+      const shown = isTextPath(String(req.query.path)) && req.query.download !== '1';
+      res.type('text/plain').send(shown ? textOf(data) : data);
     }),
   );
 
