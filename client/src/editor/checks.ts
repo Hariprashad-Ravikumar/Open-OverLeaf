@@ -236,13 +236,16 @@ export function check(src: string, known: Known): Problem[] {
   return out.sort((a, b) => a.from - b.from);
 }
 
-/** What to say while someone types: nothing about their line, or about something they have only just opened. */
-export function settled(list: Problem[], doc: string, cursor: number | null): Problem[] {
+/**
+ * What to say while someone types: nothing about the line they type in, or about something they have only just opened.
+ * Someone who only came to a line, to see what is wrong there, gets to see it.
+ */
+export function settled(list: Problem[], doc: string, cursor: number | null, typing = true): Problem[] {
   if (cursor === null) return list;
   const start = doc.lastIndexOf('\n', cursor - 1) + 1;
   const end = doc.indexOf('\n', cursor) < 0 ? doc.length : doc.indexOf('\n', cursor);
   return list.filter((p) => {
-    if (p.from <= end && p.to >= start) return false;
+    if (p.from <= end && p.to >= start) return !typing;
     if (!p.open || p.from > cursor) return true;
     return doc.slice(p.from, cursor).split('\n').length > 15;
   });

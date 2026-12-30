@@ -358,3 +358,60 @@
     opacity: 1;
   }
 }
+/*
+ * A window that is only a few lines high: a phone on its side, or a screen at 400%. The bars at the top scroll away with the
+ * page, and the text or the pages can have all that is left above the bar at the bottom.
+ */
+@media (max-height: 420px) {
+  .ed {
+    --bar: 0px;
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .ed.phone:not([class*='focus-']) {
+    --bar: 38px;
+  }
+  .ed-body {
+    flex: none;
+    height: calc(100dvh - var(--bar));
+  }
+  .ed.phone .ed-body {
+    height: auto;
+  }
+  .ed.phone :is(.pane, .work, .work-text, .pdf-viewer) {
+    overflow: visible;
+  }
+  .ed.phone :is(.editor-main, .pdf-stage, .stage:not(:has(.read-pane))) {
+    flex: none;
+    height: calc(100dvh - var(--bar));
+  }
+  .phone-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 25;
+    padding-block: 2px calc(2px + env(safe-area-inset-bottom));
+  }
+  .phone-bar button {
+    min-height: 34px;
+    font-size: 13px;
+  }
+  .phone-icon {
+    display: none;
+  }
+  .ed.phone .left-column {
+    position: fixed;
+    inset: 0 0 var(--bar);
+  }
+  .sheet {
+    bottom: 38px;
+    max-height: calc(100dvh - 38px);
+  }
+  .modal-backdrop {
+    padding-block: 0;
+  }
+  .modal,
+  .palette {
+    max-height: 100dvh;
+  }
+}

@@ -3,6 +3,7 @@ import type { DeskPaper } from '../../../shared/desk';
 import { api, get, post } from '../api';
 import { Icon, isMac, keys, Menu, Spinner, toast, toastError } from '../components/ui';
 import { WaitingList } from '../components/WaitingList';
+import { useKeptFocus } from '../components/focus';
 import { usePersisted } from '../editor/hooks';
 import type { Session } from '../main';
 import { chosen, filesOf, isMany, type Dropped } from '../move/drop';
@@ -81,7 +82,10 @@ export function Dashboard({ session }: { session: Session }) {
   const zipInput = useRef<HTMLInputElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLElement>(null);
+  const titles = () => [...(list.current?.querySelectorAll<HTMLElement>('.project-name') ?? [])];
+  const heading = useRef<HTMLHeadingElement>(null);
   const pandoc = !!session.status.tex.pandoc;
+  useKeptFocus(list, () => titles()[0] ?? heading.current, '.project-card, .project-row', '.project-name');
 
   useEffect(() => {
     document.title = 'Projects · Open-OverLeaf';
@@ -120,7 +124,7 @@ export function Dashboard({ session }: { session: Session }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const titles = () => [...(list.current?.querySelectorAll<HTMLElement>('.project-name') ?? [])];
+
   const show = (f: Filter, t: string | null = null) => (setFilter(f), setTag(t), setSelection(NONE));
 
   const uploadZip = async (file: File) => {
@@ -282,7 +286,9 @@ export function Dashboard({ session }: { session: Session }) {
           </>
         ) : (
           <>
-            <h1 className="visually-hidden">Projects</h1>
+            <h1 className="visually-hidden" tabIndex={-1} ref={heading}>
+              Projects
+            </h1>
             {!query && (last || !__BROWSER_EDITION__) && (
               <div className="band">
                 {last && <LastPaper p={last} />}

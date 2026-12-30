@@ -116,50 +116,72 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [at]);
 
-  const pick = (h?: Hit) => {
-    if (!h) return;
+  const close = () => {
     onClose();
     before.current?.focus?.();
+  };
+  const pick = (h?: Hit) => {
+    if (!h) return;
+    close();
     h.run();
   };
 
+  const box = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // On a phone this is a menu first, and the keyboard would cover half of it.
+    (only ? list : field).current?.focus();
+  }, []);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const on = e.target as HTMLElement;
+    const go = (i: number) => (e.preventDefault(), setAt(Math.max(0, Math.min(i, hits.length - 1))));
+    if (e.key === 'ArrowDown') go(at + 1);
+    else if (e.key === 'ArrowUp') go(at - 1);
+    else if (on === list.current && (e.key === 'Home' || e.key === 'End')) go(e.key === 'Home' ? 0 : hits.length);
+    else if ((e.key === 'Enter' || (e.key === ' ' && on === list.current)) && on.tagName !== 'BUTTON') (e.preventDefault(), pick(hits[at]));
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Tab') {
+      // Round the field, the button and the list, and never out to the page behind.
+      e.preventDefault();
+      const stops = [...box.current!.querySelectorAll<HTMLElement>('input, button, [role=listbox]')];
+      stops[(stops.indexOf(on) + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+    } else if (on === list.current && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) field.current?.focus();
+  };
+  const chosen = hits[at] ? `p-${at}` : undefined;
+
   return createPortal(
-    <div className={`modal-backdrop palette-backdrop ${only ? 'menu-like' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Files and commands">
+    <div className={`modal-backdrop palette-backdrop ${only ? 'menu-like' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Files and commands" ref={box} onKeyDown={onKeyDown}>
         <div className="palette-input">
           <Icon name="search" size={18} />
           <input
-            // On a phone this is a menu first, and the keyboard would cover half of it.
-            autoFocus={!only}
+            ref={field}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Open a file, find a heading or run a command"
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"
-            aria-activedescendant={hits[at] ? `p-${at}` : undefined}
+            aria-activedescendant={chosen}
             aria-label="Files and commands"
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') (e.preventDefault(), setAt((i) => Math.min(i + 1, hits.length - 1)));
-              else if (e.key === 'ArrowUp') (e.preventDefault(), setAt((i) => Math.max(i - 1, 0)));
-              else if (e.key === 'Enter') (e.preventDefault(), pick(hits[at]));
-              else if (e.key === 'Tab') e.preventDefault();
-              else if (e.key === 'Escape') {
-                e.stopPropagation();
-                onClose();
-                before.current?.focus?.();
-              }
-            }}
           />
           {only ? (
-            <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <button className="icon-btn" onClick={close} aria-label="Close">
               <Icon name="close" />
             </button>
           ) : (
-            <kbd>esc</kbd>
+            <kbd>Esc</kbd>
           )}
         </div>
-        <div className="palette-list" id="palette-list" role="listbox" ref={list}>
+        <p role="status" className={hits.length ? 'visually-hidden' : 'palette-none'}>
+          {hits.length
+            ? query && `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}`
+            : 'Nothing matches. Type > for commands only, or :120 to go to line 120.'}
+        </p>
+        <div className="palette-list" id="palette-list" role="listbox" aria-label="Files and commands" aria-activedescendant={chosen} tabIndex={0} ref={list}>
           {hits.map((h, i) => (
             <div key={h.key} role="presentation">
               {(i === 0 || hits[i - 1].group !== h.group) && <div className="palette-group">{h.group}</div>}
@@ -179,7 +201,6 @@ export function Palette({ commands, files, outline, only, onFile, onLine, onClos
               </div>
             </div>
           ))}
-          {hits.length === 0 && <div className="palette-none">Nothing matches. Type &gt; for commands only, or :120 to go to line 120.</div>}
         </div>
       </div>
     </div>,

@@ -25,7 +25,7 @@ export function useProject(projectId: string) {
       setProject(p);
       setTree(p.tree);
       setMembers(p.members);
-      document.title = `${p.name} · Open-OverLeaf`;
+
       setFile((f) => (has(f) ? f : has(p.mainFile) ? p.mainFile : (p.tree.find((e) => e.text)?.path ?? null)));
       return p;
     } catch (e) {

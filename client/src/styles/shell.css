@@ -232,6 +232,11 @@
   inset: 0 -1px;
   background: transparent;
 }
+@media (pointer: coarse) {
+  .divider::before {
+    inset: 0 -12px;
+  }
+}
 .divider.flat {
   width: auto;
   height: 1px;
@@ -240,6 +245,11 @@
 }
 .divider.flat::before {
   inset: -5px 0;
+}
+@media (pointer: coarse) {
+  .divider.flat::before {
+    inset: -12px 0;
+  }
 }
 .divider.flat::after {
   inset: -1px 0;
@@ -303,11 +313,7 @@
   right: 24px;
   background: var(--surface);
   z-index: 8;
-  opacity: 0.55;
-}
-.leave-focus:hover,
-.leave-focus:focus-visible {
-  opacity: 1;
+  color: var(--ink-3);
 }
 .ed[class*='focus-'] .ed-body {
   border-top: none;
@@ -391,12 +397,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* How many errors the file has. */
 .tab-bad {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--red-solid);
   flex-shrink: 0;
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .tab-close {
   min-height: 22px;
@@ -800,6 +807,17 @@
   font-weight: 450;
   text-align: left;
   white-space: normal;
+}
+.problem-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+.problem-none {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--ink-2);
 }
 .problem:disabled {
   opacity: 1;
@@ -1403,7 +1421,12 @@ button.compile-more {
 .palette-item kbd {
   margin-left: auto;
 }
+.palette-list:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0 0 var(--r-l) var(--r-l);
+}
 .palette-none {
+  margin: 0;
   padding: 26px 14px;
   text-align: center;
   color: var(--ink-2);

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, get, patch, post, saveFile, type Comment, type LogEntry } from '../api';
+import { api, get, patch, plain, post, saveFile, type Comment, type LogEntry } from '../api';
 import { pictureOf, sendPicture } from '../firstpage';
 import { useHere } from '../live';
 import { TitlePage } from '../pages/TitlePage';
 import { navigate, useLocation } from '../router';
+import { useKeptFocus } from '../components/focus';
 import { heardWaiting } from '../components/WaitingList';
 import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
@@ -14,12 +15,12 @@ import { Contents } from './Contents';
 import { ExplainDialog } from './ExplainDialog';
 import { FileTree } from './FileTree';
 import { HistoryView } from './HistoryView';
-import { usePersisted, usePhone, useTablet, dragger } from './hooks';
+import { useMedia, usePersisted, usePhone, useTablet, dragger } from './hooks';
 import { useLinks } from './LinkedFiles';
 import { modeKey, modesFor, MODES, type Mode } from './modes';
 import { AllNotes } from './notes/AllNotes';
 import { noteField, type NoteMargin } from './notes/margin';
-import { step, type Note } from './notes/model';
+import { noteSays, step, type Note } from './notes/model';
 import { NewNote, NoteCard, type NoteTools } from './notes/NoteCard';
 import { NotesMargin } from './notes/NotesMargin';
 import { useNotes } from './notes/useNotes';
@@ -52,6 +53,7 @@ import { useOutline } from './shell/useOutline';
 import { useProject } from './shell/useProject';
 import { SubmitView, type SubmitPart } from './SubmitView';
 import { SyncDialog } from './SyncDialog';
+import type { Mark } from './typingchecks';
 import { TopBar, type Presence } from './TopBar';
 import { WordCountWindow } from './WritingCount';
 import { useWriting } from './WritingTools';
@@ -77,6 +79,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const { project, tree, treeVersion, members, comments, sync, symbols, file, setFile, tabs } = paper;
   const phone = usePhone();
   const tablet = useTablet();
+  const low = useMedia('(max-height: 420px)');
   const [mode, go] = useMode(project, projectId, phone);
   const c = useCompile(projectId, file);
   const [presence, setPresence] = useState<Presence[]>([]);
@@ -124,6 +127,11 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [unread, setUnread] = useState(0);
   const [replyVersion, setReplyVersion] = useState(0);
   const [syncBusy, setSyncBusy] = useState(false);
+
+  const stage = MODES.find(([m]) => m === mode)![1];
+  useEffect(() => {
+    if (project) document.title = `${project.name}, ${stage} · Open-OverLeaf`;
+  }, [project?.name, stage]);
 
   const { problem: trouble } = useHere();
   const base = `/api/projects/${projectId}`;
@@ -216,7 +224,17 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   useEffect(() => setChanges([]), [file, writes]);
 
   // ------------------------------------------------------------ getting around
+  /** Goes up when a part of the column opens, which then takes the focus: its heading says where someone is. */
+  const [arrived, setArrived] = useState(0);
+  const screen = useRef<HTMLDivElement>(null);
+  const find = (sel: string) => screen.current?.querySelector<HTMLElement>(sel);
+  useEffect(() => {
+    // The search takes the focus into its field by itself.
+    if (arrived && panel !== 'search')
+      (document.querySelector<HTMLElement>('.sheet .panel-head h2') ?? find('.left-column h2 button, .left-column h2'))?.focus();
+  }, [arrived]);
   const openPanel = (p: Panel | null) => {
+    setArrived((n) => n + 1);
     if (mode !== 'write' && mode !== 'read') go('write');
     setFocus(null);
     setPanel(p);
@@ -224,11 +242,33 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     if (p === 'chat') setUnread(0);
     if (p === 'search') setAsked((n) => n + 1);
   };
+  /** The panel that was closed with its button. The focus goes back to what opened it. */
+  const [left, setLeft] = useState<{ panel: Panel | null } | null>(null);
+  useEffect(() => {
+    if (left)
+      (
+        find(`[data-rail="${left.panel === 'notes' && !phone ? 'review' : left.panel}"]`) ??
+        find('.left-column button, .phone-bar .on') ??
+        find('[data-region-start]')
+      )?.focus();
+  }, [left]);
   const closePanel = () => {
     setPanel(null);
     if (phone) setSmallColumn(false);
-    if (writes) editor.current?.focus();
+    setLeft({ panel });
   };
+  /** Escape goes back to what someone was at: the text, or the page. */
+  const leavePanel = () => {
+    if (!writes || phone) return closePanel();
+    setPanel(null);
+    editor.current?.focus();
+  };
+  // Whatever goes away with the focus in it: the text or the pages take it.
+  useKeptFocus(screen, () => {
+    if (phone) return find('.phone-bar .on') ?? find('[data-region-start]');
+    if (!writes) return find('[data-region-start]');
+    editor.current?.focus();
+  });
   const chooseMode = (m: Mode) => {
     setFocus(null);
     if (phone) setSmallColumn(false);
@@ -428,10 +468,22 @@ function Project({ projectId, session }: { projectId: string; session: Session }
 
   // ------------------------------------------------------------ problems, writing help
   const problems = problemsOf(c.result?.entries);
+  /** What the checks found in the open file while someone typed. */
+  const [marks, setMarks] = useState<Mark[]>([]);
+  useEffect(() => setMarks([]), [file, writes]);
+  const openMark = (m: Mark) =>
+    inText((ed) => {
+      ed.selectRange(m.from, m.from);
+      ed.say(`${m.message}${m.fix ? ` ${keys('Shift+F10')}: ${m.fix.label}` : ''}`);
+    });
   const goToProblem = (by: 1 | -1) => {
-    const e = nextProblem(problems, writes ? file : null, cursor.line, by);
-    if (e) goTo(e.file!, e.line!);
-    else toast('There are no problems to go to');
+    const e = nextProblem(problems, writes ? file : null, cursor.line, by, writes ? (editor.current?.marks() ?? []) : []);
+    if (!e) return toast('There are no problems to go to');
+    if ('from' in e) return openMark(e);
+    inText((ed) => {
+      ed.gotoLine(e.line!);
+      ed.say(plain(e));
+    }, e.file!);
   };
   const errorFiles = useMemo(() => {
     const m = new Map<string, number>();
@@ -462,11 +514,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     loadSymbols: paper.loadSymbols,
     inText,
     onComment: startComment,
+    onMarks: () => setMarks(editor.current?.marks() ?? []),
     onShowInPdf: c.pdf ? showOnPage : undefined,
     onRewrite: project?.ai ? startAssist : undefined,
   });
 
   // ------------------------------------------------------------ keys
+  const widen = (by: number) => setSplit((x) => Math.max(0.22, Math.min(0.78, x + by)));
   const toggleColumn = () => {
     setFocus(null);
     setColumn(!column || !!focus);
@@ -606,6 +660,12 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         go('write');
         setFocus(what);
       },
+      closeFile: file && tabs.length > 1 ? () => paper.closeTab(file) : undefined,
+      moveTab: (by) => {
+        const to = file && tabs[tabs.indexOf(file) + by];
+        if (to) paper.moveTab(file, to);
+      },
+      widen: (by) => widen(by * 0.1),
       toggleColumn,
       togglePage: () => setPageHidden(!pageHidden),
       pageHidden,
@@ -748,7 +808,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || e.defaultPrevented || !(panel || phone)) return;
           e.stopPropagation();
-          closePanel();
+          leavePanel();
         }}
       >
         {columnBody}
@@ -756,6 +816,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       {!phone && (
         <Divider
           label="Width of the column"
+          value={{ now: width, min: COLUMN.min, max: COLUMN.max, text: `${width} pixels` }}
           onDrag={(e) => {
             const left = e.clientX - width;
             dragger((x) => setColumnWidth(Math.round(Math.max(COLUMN.min, Math.min(COLUMN.max, x - left)))))(e);
@@ -824,6 +885,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           notes={marginOf}
           activeNote={active?.id ?? null}
           onPickNote={pickNote}
+          noteSays={(id) => {
+            const n = notes.here.find((x) => x.id === id);
+            return n ? noteSays(n) : null;
+          }}
           writing={writing.host}
           onTable={writing.insertTable}
           onReferences={() => openPanel('refs')}
@@ -846,6 +911,12 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             <StatusLine
               project={project}
               entries={c.result?.entries ?? null}
+              marks={marks}
+              onMark={openMark}
+              onFix={(m) => {
+                const view = editor.current?.view();
+                if (view) m.fix?.run(view);
+              }}
               listing={listing}
               onList={setListing}
               onJump={goTo}
@@ -865,11 +936,12 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <>
           <Divider
             label="Width of the text"
+            value={{ now: split * 100, min: 22, max: 78, text: `${Math.round(split * 100)} percent` }}
             onDrag={(e) => {
               const r = work.current!.getBoundingClientRect();
               dragger((x) => setSplit(Math.max(0.22, Math.min(0.78, (x - r.left) / r.width))))(e);
             }}
-            onStep={(n) => setSplit((x) => Math.max(0.22, Math.min(0.78, x + n * 0.02)))}
+            onStep={(n) => widen(n * 0.02)}
             onReset={() => setSplit(SPLIT)}
           />
           <PdfPane
@@ -899,7 +971,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
 
   const phoneNote = phone && writes && active ? notes.here.find((n) => n.id === active.id) : undefined;
   return (
-    <div className={`ed mode-${mode} ${phone ? 'phone' : ''} ${focus ? `focus-${focus}` : ''}`}>
+    <div className={`ed mode-${mode} ${phone ? 'phone' : ''} ${focus ? `focus-${focus}` : ''}`} ref={screen}>
+      {/* Submit has a heading of its own. */}
+      {mode !== 'submit' && (
+        <h1 className="visually-hidden">
+          {project.name}, {stage}
+        </h1>
+      )}
       {!focus && (
         <TopBar
           name={project.name}
@@ -977,32 +1055,34 @@ function Project({ projectId, session }: { projectId: string; session: Session }
             <SubmitView projectId={projectId} readOnly={locked} replyVersion={replyVersion} start={submitPart} onOpen={goTo} />
           </main>
         ) : mode === 'read' ? (
-          <ReadView
-            projectId={projectId}
-            role={role}
-            compiling={c}
-            notes={notes.all}
-            onPage={notes.onPage}
-            tools={tools}
-            active={active?.id ?? null}
-            focus={active?.focus ?? 0}
-            onActive={setActive}
-            dark={theme === 'dark'}
-            phone={phone}
-            suggesting={tracking}
-            highlight={highlight}
-            reload={() => void notes.reload().then(paper.loadComments)}
-            onOpen={goTo}
-            onProblems={() => {
-              chooseMode('write');
-              setListing(true);
-            }}
-            onCurrentPage={setPage}
-            onFirstPage={(canvas) => void savePicture(canvas)}
-            viewer={viewer}
-            present={presenting}
-            onPresenting={() => setPresenting(false)}
-          />
+          <main className="stage">
+            <ReadView
+              projectId={projectId}
+              role={role}
+              compiling={c}
+              notes={notes.all}
+              onPage={notes.onPage}
+              tools={tools}
+              active={active?.id ?? null}
+              focus={active?.focus ?? 0}
+              onActive={setActive}
+              dark={theme === 'dark'}
+              phone={phone}
+              suggesting={tracking}
+              highlight={highlight}
+              reload={() => void notes.reload().then(paper.loadComments)}
+              onOpen={goTo}
+              onProblems={() => {
+                chooseMode('write');
+                setListing(true);
+              }}
+              onCurrentPage={setPage}
+              onFirstPage={(canvas) => void savePicture(canvas)}
+              viewer={viewer}
+              present={presenting}
+              onPresenting={() => setPresenting(false)}
+            />
+          </main>
         ) : (
           writeView
         )}
@@ -1045,6 +1125,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               count: notes.open,
               onClick: () => (panel === 'notes' ? closePanel() : openPanel('notes')),
             },
+            // The bars leave little of a window that is low, as it is at a zoom of 400%.
+            ...(low && writes ? [{ id: 'focus', icon: 'fit', label: 'Focus', onClick: () => setFocus('text') }] : []),
             { id: 'more', icon: 'more', label: 'More', onClick: () => setCommands('only') },
           ]}
         />

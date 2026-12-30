@@ -129,7 +129,8 @@ export function ReadView(p: Props) {
       setMaking(null);
       if (at && r.exact === false) toast('The remark stands at the paragraph. These words are not in the source as they are on the page.');
       p.reload();
-      onActive(r.note?.id ?? r.id ?? null);
+      // The new note takes the focus as soon as it is there.
+      onActive(r.note?.id ?? r.id ?? null, true);
     } catch (e) {
       toastError(e);
     } finally {

@@ -80,11 +80,12 @@ export function useNotes({ projectId, file, comments, changes, members, settleHe
     if (settleHere && n.file === file) return settleHere(n.ids!, accept);
     setPaper((p) => p && { ...p, notes: p.notes.filter((x) => x.id !== n.id) });
     settleAway(projectId, n.file!, n.ids!, accept).then(
-      (undo) => {
+      ({ undo, done }) => {
         void reload();
         toast(`${accept ? 'Accepted' : 'Rejected'} ${changeName(n)}`, 'success', 7000, {
           label: 'Undo',
           run: () => (undo(), setTimeout(() => void reload(), 600)),
+          gone: done,
         });
       },
       (e) => (toastError(e), void reload()),

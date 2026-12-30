@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useKeptFocus } from '../../components/focus';
 import { askFirst, Icon } from '../../components/ui';
 import { PanelHead } from '../PanelHead';
 import { filterNotes, type Note, type NoteFilter } from './model';
@@ -33,6 +34,8 @@ export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, r
   const here = notes.filter((n) => n.kind === 'suggestion' && n.file === file);
   const filtered = filter.kind !== 'all' || !!filter.user || filter.file !== null;
   const rest = elsewhere.filter((f) => f.path !== file);
+  const list = useRef<HTMLDivElement>(null);
+  useKeptFocus(list, () => list.current?.parentElement?.querySelector<HTMLElement>('.panel-head h2'), '.note-card');
 
   return (
     <>
@@ -61,7 +64,7 @@ export function AllNotes({ notes, tools, file, active, elsewhere, onSettleAll, r
           <input type="checkbox" checked={filter.resolved} onChange={(e) => set({ resolved: e.target.checked })} /> Resolved
         </label>
       </div>
-      <div className="panel-body all-notes-list">
+      <div className="panel-body all-notes-list" ref={list}>
         {/* Only while the suggestions are in sight. */}
         {onSettleAll && here.length > 1 && filter.kind !== 'comment' && (
           <div className="row settle-all">

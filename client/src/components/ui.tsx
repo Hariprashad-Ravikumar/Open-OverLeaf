@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useKeptFocus } from './focus';
 
 // ---------------------------------------------------------------- icons
 const paths: Record<string, string> = {
@@ -251,20 +252,42 @@ export function Questions() {
 }
 
 // ---------------------------------------------------------------- toasts
-type Toast = { id: number; text: string; kind: 'info' | 'error' | 'success'; action?: { label: string; run: () => void } };
+/** Something to press in a message. `gone` runs once the message is no longer there. */
+type Act = { label: string; run: () => void; gone?: () => void };
+type Toast = { id: number; text: string; kind: 'info' | 'error' | 'success'; action?: Act; until: number };
 let toastId = 0;
 const listeners = new Set<(t: Toast[]) => void>();
 let toasts: Toast[] = [];
+let sweep = 0;
+/** Somebody points at the messages or has the focus in them. */
+let heldSince = 0;
 const setToasts = (next: Toast[]) => {
+  const gone = toasts.filter((t) => !next.includes(t));
   toasts = next;
   listeners.forEach((l) => l(toasts));
+  for (const t of gone) t.action?.gone?.();
+  clearTimeout(sweep);
+  const first = Math.min(...toasts.map((t) => t.until));
+  if (first < Infinity && !heldSince) sweep = window.setTimeout(() => setToasts(toasts.filter((t) => t.until > Date.now())), Math.max(0, first - Date.now()));
+};
+const closeToast = (id: number) => setToasts(toasts.filter((t) => t.id !== id));
+const holdToasts = (on: boolean) => {
+  if (on === !!heldSince) return;
+  if (on) {
+    heldSince = Date.now();
+    return clearTimeout(sweep);
+  }
+  const held = Date.now() - heldSince;
+  heldSince = 0;
+  for (const t of toasts) t.until += held;
+  setToasts([...toasts]);
 };
 
-export function toast(text: string, kind: Toast['kind'] = 'info', ms = 4500, action?: Toast['action']) {
-  const t = { id: ++toastId, text, kind, action };
-  // The same message twice in a row is one message.
-  setToasts([...toasts.filter((x) => x.text !== text), t].slice(-4));
-  setTimeout(() => setToasts(toasts.filter((x) => x.id !== t.id)), ms);
+/** Says what happened. An error, or a message with something to press, stays until someone closes it. */
+export function toast(text: string, kind: Toast['kind'] = 'info', ms = 4500, action?: Act) {
+  const t: Toast = { id: ++toastId, text, kind, action, until: action || kind === 'error' ? Infinity : Date.now() + ms };
+  // The same message twice in a row is one message, and only the last thing done can be taken back.
+  setToasts([...toasts.filter((x) => x.text !== text && !(action && x.action?.label === action.label)), t].slice(-4));
 }
 
 export function toastError(e: unknown) {
@@ -279,15 +302,40 @@ export function Toasts() {
       listeners.delete(setList);
     };
   }, []);
+  const box = useRef<HTMLDivElement>(null);
+  /** Where someone was before they came here to press something. */
+  const before = useRef<HTMLElement | null>(null);
+  useKeptFocus(box, () => (before.current?.isConnected ? before.current : null));
+  useLayoutEffect(() => {
+    // A message that goes away takes the pointer and the focus with it without a word.
+    if (heldSince && (!list.length || !(box.current!.contains(document.activeElement) || box.current!.matches(':hover')))) holdToasts(false);
+  }, [list]);
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div
+      className="toasts"
+      role="status"
+      aria-live="polite"
+      ref={box}
+      onMouseEnter={() => holdToasts(true)}
+      onMouseLeave={() => holdToasts(box.current!.contains(document.activeElement))}
+      onFocus={(e) => {
+        if (!box.current!.contains(e.relatedTarget)) before.current = e.relatedTarget as HTMLElement | null;
+        holdToasts(true);
+      }}
+      onBlur={() => holdToasts(false)}
+    >
       {list.map((t) => (
         <div key={t.id} className={`toast ${t.kind}`}>
           <Icon name={t.kind === 'error' ? 'alert' : t.kind === 'success' ? 'check' : 'info'} />
           <span>{t.text}</span>
           {t.action && (
-            <button className="small" onClick={() => (setToasts(toasts.filter((x) => x.id !== t.id)), t.action!.run())}>
+            <button className="small" onClick={() => (t.action!.run(), closeToast(t.id))}>
               {t.action.label}
+            </button>
+          )}
+          {t.until === Infinity && (
+            <button className="icon-btn tiny" onClick={() => closeToast(t.id)} aria-label="Close this message">
+              <Icon name="close" size={14} />
             </button>
           )}
         </div>
@@ -303,6 +351,8 @@ export interface Spot {
   top: number;
   bottom: number;
 }
+
+const ITEMS = 'button:not(:disabled), a[href], input';
 
 /** A menu at a place on the screen. It turns up or sideways when there is no room. */
 export function Popup({
@@ -330,11 +380,17 @@ export function Popup({
     const top = below + h > innerHeight - 8 && at.top - h - 4 >= 8 ? at.top - h - 4 : Math.min(below, Math.max(8, innerHeight - h - 8));
     setPos({ left: Math.max(8, Math.min(left, innerWidth - w - 8)), top });
   }, []);
+  // What stands in a menu is an item of it, so that a screen reader counts them.
+  useLayoutEffect(() => {
+    for (const x of ref.current!.querySelectorAll<HTMLElement>(ITEMS))
+      if (!x.hasAttribute('role') && (x.tagName !== 'INPUT' || (x as HTMLInputElement).type === 'checkbox'))
+        x.setAttribute('role', x.tagName === 'INPUT' ? 'menuitemcheckbox' : 'menuitem');
+  });
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     const el = ref.current!;
-    const items = () => [...el.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input')];
+    const items = () => [...el.querySelectorAll<HTMLElement>(ITEMS)];
     if (!el.contains(document.activeElement)) items()[0]?.focus({ preventScroll: true });
     const onDown = (e: MouseEvent) => {
       if (!el.contains(e.target as Node) && !owner?.contains(e.target as Node)) close.current(false);
@@ -351,7 +407,11 @@ export function Popup({
       else if (e.key === 'ArrowUp') go(i < 0 ? list.length - 1 : i - 1);
       else if (e.key === 'Home') go(0);
       else if (e.key === 'End') go(list.length - 1);
-      else if (e.key === 'Tab') close.current(false);
+      else if (e.key === 'Tab') {
+        // From the button that opened it, Tab goes on to what comes next. A menu in the text has none, and Tab would leave the text.
+        if (!owner) e.preventDefault();
+        close.current(true);
+      }
     };
     const onAway = () => close.current(false);
     window.addEventListener('mousedown', onDown);
@@ -383,6 +443,11 @@ export function Menu({
   const [at, setAt] = useState<Spot | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const toggle = useCallback(() => setAt((a) => (a ? null : ref.current!.getBoundingClientRect())), []);
+  useLayoutEffect(() => {
+    const button = ref.current!.querySelector('button');
+    button?.setAttribute('aria-haspopup', 'menu');
+    button?.setAttribute('aria-expanded', String(!!at));
+  });
   return (
     <div className="menu-wrap" ref={ref}>
       {trigger(toggle, !!at)}
@@ -422,7 +487,7 @@ export function Avatar({ name, color, size = 26, title }: { name: string; color:
 }
 
 export function Spinner({ size = 14 }: { size?: number }) {
-  return <span className="spinner" style={{ width: size, height: size }} aria-label="Working" />;
+  return <span className="spinner" style={{ width: size, height: size }} role="img" aria-label="Working" />;
 }
 
 export type Theme = 'light' | 'dark' | 'system';

@@ -31,6 +31,7 @@ interface Props {
   onFollow: (p: Presence) => void;
 }
 
+const here = (o: Presence) => (o.file ? `${o.name} is in ${o.file}` : `${o.name} is here`);
 const NAMES = Object.fromEntries(MODES) as Record<Mode, string>;
 
 /** The one bar over every mode: the paper, what stage it is in, and who is here. */
@@ -107,7 +108,7 @@ export function TopBar(p: Props) {
         {others.length > 0 && (
           <div className="presence">
             {others.slice(0, 4).map((o) => (
-              <button key={o.id} className="avatar-btn" onClick={() => p.onFollow(o)} title={o.file ? `${o.name} is in ${o.file}` : o.name}>
+              <button key={o.id} className="avatar-btn" onClick={() => p.onFollow(o)} title={here(o)} aria-label={here(o)}>
                 <Avatar name={o.name} color={o.color} size={26} />
               </button>
             ))}

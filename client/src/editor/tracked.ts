@@ -111,7 +111,8 @@ function trackedSync(opts: Options): Extension {
         const ranges = [];
         let i = 0;
         for (const r of runs) {
-          if (r.ins && r.s) ranges.push(Decoration.mark({ class: 'cm-suggested', attributes: { title: `Suggested by ${r.ins.n}` } }).range(i, i + r.s.length));
+          if (r.ins && r.s)
+            ranges.push(Decoration.mark({ tagName: 'ins', class: 'cm-suggested', attributes: { title: `Suggested by ${r.ins.n}` } }).range(i, i + r.s.length));
           i += r.s.length;
         }
         for (const { index, del } of deletions) {

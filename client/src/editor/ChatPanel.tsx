@@ -53,7 +53,7 @@ export function ChatPanel({
   return (
     <>
       <PanelHead title="Chat" onBack={onClose} />
-      <div className="chat-list" ref={list}>
+      <div className="chat-list" ref={list} role="log" aria-label="Messages">
         {messages.length === 0 && (
           <div className="empty small-empty">
             <Icon name="chat" size={26} />

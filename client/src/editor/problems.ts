@@ -15,10 +15,19 @@ const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' :
 export const sayProblems = ({ errors, warnings }: Problems) =>
   [errors.length && n(errors.length, 'error'), warnings.length && n(warnings.length, 'warning')].filter(Boolean).join(', ') || 'No problems';
 
-/** The next problem that has a place, from where the cursor is. Errors come first, and warnings when there are none. */
-export function nextProblem({ errors, warnings }: Problems, file: string | null, line: number, by: 1 | -1 = 1): LogEntry | null {
+/**
+ * The next problem that has a place, from where the cursor is. Errors come first, and warnings when there are none.
+ * `marks` are what the checks found in the open file while someone typed, and always count.
+ */
+export function nextProblem<M extends LogEntry>(
+  { errors, warnings }: Problems,
+  file: string | null,
+  line: number,
+  by: 1 | -1 = 1,
+  marks: M[] = [],
+): LogEntry | M | null {
   const placed = (list: LogEntry[]) => list.filter((e) => e.file && e.line);
-  const list = placed(errors).length ? placed(errors) : placed(warnings);
+  const list = [...(placed(errors).length ? placed(errors) : placed(warnings)), ...marks];
   if (!list.length) return null;
   // The open file first, then the others in the order TeX met them.
   const files = [...new Set(list.map((e) => e.file!))];

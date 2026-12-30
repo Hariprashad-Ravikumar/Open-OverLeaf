@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api, get, post, saveFile, type HistoryEntry } from '../api';
 import { askFirst, askText, Icon, Menu, Spinner, toast, toastError } from '../components/ui';
+import { useMedia } from './hooks';
 import { PageDiff, TextDiff, markedUrl } from './VersionDiff';
 import { about, byDay, chosen, clock, moment, nameOf, pairOf } from './versions';
 
@@ -30,6 +31,14 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
   const [view, setView] = useState<'text' | 'page'>('text');
   /** A phone shows the list or a version. */
   const [reading, setReading] = useState(false);
+  const alone = useMedia('(max-width: 720px)');
+  const box = useRef<HTMLDivElement>(null);
+  const turned = useRef(false);
+  useEffect(() => {
+    // The other half goes away with the focus in it.
+    if (alone && turned.current) box.current?.querySelector<HTMLElement>(reading ? '.history-what h2' : '.history-item[aria-selected="true"]')?.focus();
+    turned.current = true;
+  }, [reading]);
 
   const load = async (then?: (list: HistoryEntry[]) => void) => {
     try {
@@ -86,7 +95,7 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
   };
 
   return (
-    <div className={`history ${reading ? 'reading' : ''}`}>
+    <div className={`history ${reading ? 'reading' : ''}`} ref={box}>
       <aside className="history-side" aria-label="Versions">
         <div className="history-find">
           {onClose && (
@@ -123,7 +132,7 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
                 <Icon name="arrowLeft" size={14} /> All versions
               </button>
               <div className="history-what">
-                <h2>{nameOf(sel)}</h2>
+                <h2 tabIndex={-1}>{nameOf(sel)}</h2>
                 <p className="muted small">
                   {sel.name && `${moment(sel)}. `}
                   {about(sel).says}

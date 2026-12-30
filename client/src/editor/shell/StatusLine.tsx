@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { plain, type LogEntry, type ProjectInfo, type SyncStatus } from '../../api';
 import { Icon } from '../../components/ui';
+import { useKeptFocus } from '../../components/focus';
 import type { OutlineEntry } from '../outline';
 import { problemsOf, sayProblems } from '../problems';
+import type { Mark } from '../typingchecks';
 import { WritingCount } from '../WritingCount';
 
 interface Props {
   project: ProjectInfo;
   /** Null until the first compile. */
   entries: LogEntry[] | null;
+  /** Mistakes that were marked while someone typed. */
+  marks: Mark[];
+  onMark: (m: Mark) => void;
+  onFix: (m: Mark) => void;
   /** The list of problems is open. */
   listing: boolean;
   onList: (open: boolean) => void;
@@ -27,20 +33,30 @@ interface Props {
 /** The line under the text: what is wrong, where the cursor is, how long the paper is. */
 export function StatusLine(p: Props) {
   const problems = problemsOf(p.entries ?? []);
-  const any = problems.errors.length + problems.warnings.length > 0;
+  const some = problems.errors.length + problems.warnings.length > 0;
+  const says = [some && sayProblems(problems), p.marks.length && `${p.marks.length} to check`].filter(Boolean).join(', ');
   return (
     <>
-      {p.listing && <ProblemList list={[...problems.errors, ...problems.warnings]} onJump={p.onJump} onClose={() => p.onList(false)} />}
+      {p.listing && (
+        <ProblemList
+          list={[...problems.errors, ...problems.warnings]}
+          marks={p.marks}
+          onJump={p.onJump}
+          onMark={p.onMark}
+          onFix={p.canEdit ? p.onFix : undefined}
+          onClose={() => p.onList(false)}
+        />
+      )}
       <footer className="editor-foot" aria-label="Status">
-        {p.entries &&
-          (any ? (
+        {(p.entries || p.marks.length > 0) &&
+          (says ? (
             <button
               className={`foot-btn problems ${problems.errors.length ? 'error' : ''}`}
               onClick={() => p.onList(!p.listing)}
               aria-expanded={p.listing}
               title="List the problems (F8 goes to the next one)"
             >
-              {sayProblems(problems)}
+              {says}
             </button>
           ) : (
             <span>No problems</span>
@@ -73,8 +89,16 @@ export function StatusLine(p: Props) {
   );
 }
 
-function ProblemList({ list, onJump, onClose }: { list: LogEntry[]; onJump: (file: string, line: number) => void; onClose: () => void }) {
+interface ListProps extends Pick<Props, 'marks' | 'onMark' | 'onJump'> {
+  list: LogEntry[];
+  /** Missing for people who can't change the text. */
+  onFix?: (m: Mark) => void;
+  onClose: () => void;
+}
+
+function ProblemList({ list, marks, onJump, onMark, onFix, onClose }: ListProps) {
   const box = useRef<HTMLDivElement>(null);
+  useKeptFocus(box, () => box.current, '.problem');
   const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
     box.current?.querySelector<HTMLElement>('button')?.focus();
@@ -89,6 +113,7 @@ function ProblemList({ list, onJump, onClose }: { list: LogEntry[]; onJump: (fil
       ref={box}
       role="region"
       aria-label="Problems"
+      tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
@@ -112,6 +137,21 @@ function ProblemList({ list, onJump, onClose }: { list: LogEntry[]; onJump: (fil
           )}
         </button>
       ))}
+      {marks.map((m, i) => (
+        <div key={`m${i}`} className="problem-row">
+          <button className="problem" onClick={() => onMark(m)}>
+            <Icon name="info" size={14} title="To check" />
+            <span>{m.message}</span>
+            <span className="problem-place">line {m.line}</span>
+          </button>
+          {m.fix && onFix && (
+            <button className="small" onClick={() => onFix(m)}>
+              {m.fix.label}
+            </button>
+          )}
+        </div>
+      ))}
+      {!list.length && !marks.length && <p className="problem-none">No problems.</p>}
     </div>
   );
 }

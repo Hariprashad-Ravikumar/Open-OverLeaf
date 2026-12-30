@@ -34,6 +34,11 @@ a {
 a:hover {
   text-decoration: underline;
 }
+/* In a sentence, color alone does not make a link. */
+:is(p, label, .muted, .last-facts) a:not(.button) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 h1,
 h2,
 h3,
@@ -126,6 +131,38 @@ kbd {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
+}
+/* Windows with high contrast takes away every background and shadow. Lines stay, so what is chosen, floats or is on gets one. */
+@media (forced-colors: active) {
+  :is(.menu, .modal, .palette, .toast, .sheet, .note-pop, .page-pop, .error-strip, .pdf-find, .cm-tooltip, .mention-list, .switch) {
+    border: 1px solid CanvasText;
+  }
+  :is(.seg button.active, .note-line, .note-card, .tab.active) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  :is(
+    .palette-item[aria-selected='true'],
+    .history-item[aria-selected='true'],
+    .mention-list li[aria-selected='true'],
+    .settings-tabs button[aria-selected='true'],
+    .note-card.active,
+    .modes button.on,
+    .dash-filters button.active
+  ) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .switch span {
+    background: CanvasText;
+  }
+  .switch.on {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .divider:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

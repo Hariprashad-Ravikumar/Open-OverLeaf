@@ -11,7 +11,8 @@
   border-left-color: var(--green-solid);
 }
 .note-card.resolved {
-  opacity: 0.75;
+  border-left-color: var(--line-strong);
+  color: var(--ink-2);
 }
 .note-card:focus-visible {
   outline: 2px solid var(--accent);

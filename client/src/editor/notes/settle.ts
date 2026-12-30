@@ -4,11 +4,11 @@ import { get } from '../../api';
 import { live, type DocLink } from '../../live';
 
 const PATIENCE = 10_000;
-/** Undo is offered for a few seconds. */
-const UNDO = 9_000;
+/** What was taken back needs a moment to reach the server. */
+const LAST = 3_000;
 
-/** Decides on suggestions in a file that no editor has open. Answers with a way to take it back. */
-export async function settleAway(projectId: string, file: string, ids: string[], accept: boolean): Promise<() => void> {
+/** Decides on suggestions in a file that no editor has open. Answers with a way to take it back, which works until `done`. */
+export async function settleAway(projectId: string, file: string, ids: string[], accept: boolean): Promise<{ undo: () => void; done: () => void }> {
   const { docId } = await get<{ docId: string }>(`/api/projects/${projectId}/doc?path=${encodeURIComponent(file)}`);
   const doc = new Y.Doc();
   const link: DocLink = live.doc(projectId, docId, doc);
@@ -30,6 +30,5 @@ export async function settleAway(projectId: string, file: string, ids: string[],
   }
   const manager = new Y.UndoManager([doc.getText('content'), deletionMap(doc)], { trackedOrigins: new Set(['review']) });
   doc.transact(() => settle(doc, ids, accept), 'review');
-  setTimeout(end, UNDO);
-  return () => void manager.undo();
+  return { undo: () => void manager.undo(), done: () => void setTimeout(end, LAST) };
 }

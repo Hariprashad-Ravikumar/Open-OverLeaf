@@ -38,11 +38,12 @@ import type { WritingHost } from './host';
 import { lookupTools } from './lookupview';
 import { inMath } from './mathat';
 import { mathPreview } from './mathpreview';
+import { measureAgain, watchWidth } from './measure';
 import { noteMargin, setActive, setAnchors, type Anchor, type NoteMargin } from './notes/margin';
 import { pasteTools } from './paste';
 import { allMacros } from './tablehost';
 import { collab, REVIEW_ORIGIN } from './tracked';
-import { replaceDiagnostics, typingChecks } from './typingchecks';
+import { marksIn, replaceDiagnostics, typingChecks, type Mark } from './typingchecks';
 import { openText } from './opentext';
 import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
 import { api, get, plain, type Comment, type LogEntry } from '../api';
@@ -60,6 +61,8 @@ export interface EditorPrefs {
   formulas?: boolean;
   /** Point out mistakes while someone types. On unless someone turned it off. */
   check?: boolean;
+  /** Have a screen reader say a note when the cursor comes into its words. On unless someone turned it off. */
+  sayNotes?: boolean;
   abbreviations?: Abbreviation[];
 }
 
@@ -70,6 +73,10 @@ export interface CodeEditorHandle {
   selectRange(from: number, to: number): void;
   /** Scrolls to a place without moving the cursor or the focus. */
   reveal(pos: number): void;
+  /** The mistakes marked while someone types. */
+  marks(): Mark[];
+  /** Has a screen reader say something. */
+  say(text: string): void;
   /** Selects part of a line. False while the file is still opening. */
   selectSpan(line: number, column: number, length: number): boolean;
   /** Returns an anchor for a comment on the current selection, or null when nothing is selected. */
@@ -118,6 +125,8 @@ interface Props {
   notes: (margin: NoteMargin) => ReactNode;
   activeNote: string | null;
   onPickNote: (id: string | null) => void;
+  /** A note in one sentence. */
+  noteSays: (id: string) => string | null;
   onCompile: () => void;
   onComment: () => void;
   writing: WritingHost;
@@ -155,7 +164,7 @@ const baseTheme = EditorView.theme({
   '.cm-tooltip': { backgroundColor: 'var(--surface)', border: 'none', borderRadius: '8px', boxShadow: 'var(--shadow-pop)' },
   '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--pressed)', color: 'var(--ink)' },
   '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--line)' },
-  '.cm-searchMatch': { backgroundColor: 'var(--search-match)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--search-match)', boxShadow: 'inset 0 -2px 0 var(--amber-solid)' },
   '.cm-ySelectionInfo': { fontFamily: 'var(--sans)', fontSize: '11px', padding: '1px 4px', opacity: '1', borderRadius: '3px 3px 3px 0' },
   // Green and underlined is put in, red and struck is taken out. Whose it is stands in the note beside it.
   '.cm-suggested': { color: 'var(--green)', textDecoration: 'underline 1.5px', textUnderlineOffset: '3px' },
@@ -307,6 +316,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       const view = viewRef.current;
       view?.dispatch({ effects: EditorView.scrollIntoView(Math.min(pos, view.state.doc.length), { y: 'center' }) });
     },
+    marks: () => (viewRef.current ? marksIn(viewRef.current.state, props.path) : []),
+    say: (text) => viewRef.current?.dispatch({ effects: EditorView.announce.of(text) }),
     selectSpan(line, column, length) {
       const view = viewRef.current;
       if (!view || line > view.state.doc.lines) return false;
@@ -411,13 +422,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     },
   }));
 
-  // Fonts that come late and the change to the visual editor and back move lines without the editor noticing,
-  // and the line numbers would then stand beside the wrong ones. A new theme makes it measure everything again.
+  // Fonts that come late and the change to the visual editor and back move lines without the editor noticing.
   const remeasure = useRef(() => {});
-  remeasure.current = () =>
-    viewRef.current?.dispatch({
-      effects: compartments.current.font.reconfigure(EditorView.theme({ '&': { fontSize: `${propsRef.current.prefs.fontSize}px` } })),
-    });
+  remeasure.current = () => void (viewRef.current && measureAgain(viewRef.current));
 
   // Open the shared document and the editor.
   useEffect(() => {
@@ -550,7 +557,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
             propsRef.current.onChanges(list);
           },
         }),
-        noteMargin({ onReady: setMargin, onPick: (id) => propsRef.current.onPickNote(id) }),
+        noteMargin({
+          onReady: setMargin,
+          onPick: (id) => propsRef.current.onPickNote(id),
+          says: (id) => (propsRef.current.prefs.sayNotes === false ? null : propsRef.current.noteSays(id)),
+        }),
         c.visual.of([]),
         c.preview.of([]),
         c.checks.of([]),
@@ -576,8 +587,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
-        EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off', 'aria-label': `Editor for ${p.path}` }),
+        EditorView.contentAttributes.of({
+          spellcheck: 'true',
+          autocorrect: 'off',
+          autocapitalize: 'off',
+          'aria-label': `Editor for ${p.path}`,
+          'aria-describedby': 'leave-text',
+        }),
         baseTheme,
+        watchWidth,
         errorField,
         EditorView.domEventHandlers({
           blur: (_e, v) => {
@@ -755,6 +773,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           <Spinner /> Opening {props.path}
         </div>
       )}
+      <span id="leave-text" hidden>
+        Press Escape, then Tab to leave the text.
+      </span>
       {margin && createPortal(props.notes(margin), margin.dom)}
     </div>
   );

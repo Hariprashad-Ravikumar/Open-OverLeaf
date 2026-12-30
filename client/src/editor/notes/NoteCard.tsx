@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { timeAgo, type Member } from '../../api';
 import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../../components/Mentions';
 import { askFirst, Icon } from '../../components/ui';
-import { changeName, clip, noteLabel, start, type Note } from './model';
+import { changeName, clip, noteAbout, noteLabel, start, type Note } from './model';
 
 /** What this person may do with notes, and how it is done. */
 export interface NoteTools {
@@ -45,9 +45,11 @@ export function ChangeText({ note, short }: { note: Note; short?: boolean }) {
 /** The start of a note, for those that are not open. */
 export function NoteLine({ note, onOpen }: { note: Note; onOpen: () => void }) {
   return (
-    <button className={`note-line ${note.kind}`} aria-label={`${noteLabel(note)}. Open it`} aria-expanded={false} data-note={note.id} onClick={onOpen}>
+    <button className={`note-line ${note.kind}`} aria-expanded={false} data-note={note.id} onClick={onOpen}>
       <span>
+        <span className="visually-hidden">{note.kind === 'suggestion' ? 'Suggestion' : 'Comment'} by </span>
         <b>{first(note.user.name)}</b> {note.kind === 'suggestion' ? <ChangeText note={note} short /> : clip(note.body ?? '', 90)}
+        {noteAbout(note) && <span className="visually-hidden">, {noteAbout(note)}</span>}
       </span>
     </button>
   );
@@ -75,6 +77,8 @@ interface Props {
 /** A comment with its answers, or a suggestion with what can be done about it. */
 export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, onClose, focus }: Props) {
   const card = useRef<HTMLElement>(null);
+  /** What the note is about, which others see from where it stands. */
+  const about = useId();
   const [answering, setAnswering] = useState(false);
   const [text, setText] = useState(NO_DRAFT);
   const { members, meId } = tools;
@@ -127,6 +131,7 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
       ref={card}
       className={`note-card ${note.kind} ${active ? 'active' : ''} ${note.resolved ? 'resolved' : ''}`}
       aria-label={noteLabel(note)}
+      aria-describedby={about}
       data-note={note.id}
       tabIndex={-1}
       onClick={(e) => !active && !(e.target as HTMLElement).closest('button, a, .note-answer') && (onShow ?? onOpen)?.()}
@@ -149,11 +154,19 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             <b>{note.user.name}</b> <span className="muted small">{timeAgo(note.at)}</span>
             {fresh}
           </div>
-          <ChangeText note={note} />
+          <div id={about}>
+            <ChangeText note={note} />
+          </div>
         </>
       ) : (
         <>
-          {quoted && note.quote && <blockquote>{note.quote}</blockquote>}
+          {quoted && note.quote ? (
+            <blockquote id={about}>{note.quote}</blockquote>
+          ) : (
+            <span id={about} className="visually-hidden">
+              {noteAbout(note)}
+            </span>
+          )}
           {message({ ...note, body: note.body })}
           {note.replies?.map(message)}
         </>

@@ -8,7 +8,7 @@ export function PanelHead({ title, onBack, children }: { title: string; onBack: 
       <button className="icon-btn back" onClick={onBack} title="Back to the contents (Escape)" aria-label="Back to the contents" data-rail="files">
         <Icon name="chevronLeft" />
       </button>
-      <h2>{title}</h2>
+      <h2 tabIndex={-1}>{title}</h2>
       {children && <div className="panel-actions">{children}</div>}
     </div>
   );

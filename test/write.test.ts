@@ -46,7 +46,7 @@ function typeOver(p: Page, words: string, next: string) {
   assert.ok(from >= 0, words);
   v.dispatch({ changes: { from, to: from + words.length, insert: next }, userEvent: 'input.type' });
 }
-const labels = (p: Page) => p.$$('.cm-notes [data-note]').map((n) => n.getAttribute('aria-label'));
+const labels = (p: Page) => p.$$('.cm-notes [data-note]').map((n) => p.text(n));
 
 before(async () => {
   srv = await startServer();
@@ -77,8 +77,8 @@ test('suggestions stand beside their lines, and are decided there', async () => 
   await a.until(() => labels(a).length === 3, 'the notes for the owner');
   assert.equal(a.$('.cm-notes').hidden, false);
   assert.match(a.$('.cm-notes').className, /wide/);
-  assert.match(labels(a)[0], /^Suggestion by Emmy Noether\. Open it$/);
-  assert.match(a.text(a.$('.note-line')), /^Emmy.*centuries.*ages/);
+  assert.match(labels(a)[0], /^Suggestion by Emmy Take out: .*centuries.*Put in: .*ages/);
+  assert.equal(a.$('.note-line').getAttribute('aria-label'), null, 'the words on it are its name');
 
   // F9 opens the next one from the cursor on, with the focus on it.
   await a.key(view(a).contentDOM, 'F9');

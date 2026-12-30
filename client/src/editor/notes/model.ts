@@ -90,6 +90,16 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || 'someone';
 /** "Suggestion by Emmy": what a screen reader says for the whole note. */
 export const noteLabel = (n: Note) => `${n.kind === 'suggestion' ? 'Suggestion' : 'Comment'} by ${n.user.name}`;
 
+/** What a comment is about, for those who don't see where it stands. */
+export const noteAbout = (n: Note) => (n.kind === 'suggestion' ? '' : n.file === null ? 'on the whole paper' : n.quote ? `on "${clip(n.quote, 80)}"` : '');
+
+/** The whole note in one sentence, for a mark without words and for a cursor that comes into it. */
+export function noteSays(n: Note): string {
+  const parts =
+    n.kind === 'suggestion' ? [n.deleted && `take out "${clip(n.deleted, 80)}"`, n.inserted && `put in "${clip(n.inserted, 80)}"`] : [clip(n.body ?? '')];
+  return [`${noteLabel(n)}: ${parts.filter(Boolean).join(', ')}`, noteAbout(n)].filter(Boolean).join(', ');
+}
+
 /** "Emmy's deletion": what a button acts on. */
 export function changeName(n: Note): string {
   const what = n.inserted && n.deleted ? 'replacement' : n.deleted ? 'deletion' : 'insertion';

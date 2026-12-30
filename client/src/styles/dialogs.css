@@ -89,6 +89,13 @@ p > .spinner {
   font-weight: 600;
   opacity: 1;
 }
+.toast .icon-btn {
+  margin: -3px -6px -3px 0;
+  color: inherit;
+}
+.toast .icon-btn .icon {
+  margin: 0;
+}
 .toast button:hover:not(:disabled) {
   background: none;
   text-decoration: underline;

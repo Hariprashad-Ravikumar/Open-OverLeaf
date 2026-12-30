@@ -1,7 +1,7 @@
 import { forEachDiagnostic, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import type { EditorState, Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import type { Symbols } from '../api';
+import type { LogEntry, Symbols } from '../api';
 import { check, settled, type Known, type Problem } from './checks';
 import type { WritingHost } from './host';
 import { labelsNow } from './lookup';
@@ -16,6 +16,44 @@ export function replaceDiagnostics(state: EditorState, checks: boolean, list: Di
     if ((d.source === SOURCE) !== checks) rest.push({ ...d, from, to });
   });
   return setDiagnostics(state, [...rest, ...list]);
+}
+
+/** A mark in the text as it stands now, with a way to put it right if there is one. */
+export interface Mark extends LogEntry {
+  from: number;
+  to: number;
+  fix?: { label: string; run: (view: EditorView) => void };
+}
+
+/** The marks that the checks made, or all of them with what TeX said. */
+export function marksIn(state: EditorState, file: string, all = false): Mark[] {
+  const out: Mark[] = [];
+  forEachDiagnostic(state, (d, from, to) => {
+    if (!all && d.source !== SOURCE) return;
+    const action = d.actions?.[0];
+    const mark: Mark = {
+      severity: d.severity === 'error' ? 'error' : 'warning',
+      message: d.message,
+      file,
+      line: state.doc.lineAt(from).number,
+      context: '',
+      from,
+      to,
+    };
+    // The text may have changed since, so the same mark is looked for again, as near to its place as it is.
+    const run = (view: EditorView) => {
+      let best: (() => void) | null = null;
+      let far = Infinity;
+      forEachDiagnostic(view.state, (now, a, b) => {
+        if (now.source !== d.source || now.message !== d.message || Math.abs(a - from) >= far) return;
+        far = Math.abs(a - from);
+        best = () => now.actions?.[0]?.apply(view, a, b);
+      });
+      (best as (() => void) | null)?.();
+    };
+    out.push(action ? { ...mark, fix: { label: action.name, run } } : mark);
+  });
+  return out;
 }
 
 function known(doc: string, path: string, s: Symbols | null): Known {
@@ -53,6 +91,8 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
     class {
       timer = 0;
       line = -1;
+      /** Something was typed in this line since the cursor came to it. */
+      typing = false;
       asked = false;
       /** The names in the project are as new as they need to be. */
       sure = false;
@@ -63,6 +103,7 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
       update(u: ViewUpdate) {
         const line = u.state.doc.lineAt(u.state.selection.main.head).number;
         if (u.docChanged || line !== this.line || u.focusChanged) this.later();
+        if (u.docChanged || line !== this.line) this.typing = u.docChanged;
         if (u.docChanged) this.asked = this.sure = false;
         this.line = line;
       }
@@ -75,7 +116,7 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
         if (state.doc.length > 1_500_000) return;
         const doc = state.doc.toString();
         const all = check(doc, known(doc, path, host().symbols()));
-        let list = settled(all, doc, this.view.hasFocus && !state.readOnly ? state.selection.main.head : null);
+        let list = settled(all, doc, this.view.hasFocus && !state.readOnly ? state.selection.main.head : null, this.typing);
         // A name that is missing may be new in another file, so ask before saying so.
         const named = list.filter((p) => p.name);
         if (named.length && !this.sure) {
@@ -98,12 +139,16 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
             list.map((p) => asDiagnostic(p, state.readOnly)),
           ),
         );
+        host().marked();
       }
       destroy() {
         clearTimeout(this.timer);
         const { view } = this;
         // Switched off: the marks go too, once the editor is done with this update.
-        queueMicrotask(() => view.dom.isConnected && view.dispatch(replaceDiagnostics(view.state, true, [])));
+        queueMicrotask(() => {
+          if (view.dom.isConnected) view.dispatch(replaceDiagnostics(view.state, true, []));
+          host().marked();
+        });
       }
     },
   );

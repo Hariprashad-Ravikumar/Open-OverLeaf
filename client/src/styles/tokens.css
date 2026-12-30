@@ -26,7 +26,7 @@
 
   --ink: #1b1d22;
   --ink-2: #484c55;
-  --ink-3: #5f636b;
+  --ink-3: #5a5e66;
 
   /* Ink for the one thing to press. Blue only for where you are and what you can follow. */
   --brand: #1b2a4e;
@@ -65,8 +65,8 @@
   --cm-keyword: #1b2a4e;
   --cm-atom: #7a2a6b;
   --cm-number: #6b4a12;
-  --cm-comment: #666a72;
-  --cm-bracket: #666a72;
+  --cm-comment: #5e626a;
+  --cm-bracket: #5e626a;
   --cm-env: #6b4a12;
   --cm-string: #7a2a6b;
   --cm-error: #a8261c;
@@ -114,17 +114,17 @@
   --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 16px 40px rgba(0, 0, 0, 0.55);
 
   --editor-active: rgba(226, 229, 220, 0.04);
-  --editor-selection: rgba(126, 162, 230, 0.3);
+  --editor-selection: rgba(126, 162, 230, 0.23);
   --editor-match: rgba(126, 162, 230, 0.24);
-  --search-match: rgba(226, 178, 40, 0.34);
+  --search-match: rgba(226, 178, 40, 0.2);
   --comment-bg: rgba(226, 178, 40, 0.2);
   --comment-line: #c99a10;
   --cm-command: #9db9f0;
   --cm-keyword: #c4d2f4;
   --cm-atom: #dda3d0;
   --cm-number: #d9b57c;
-  --cm-comment: #9095a0;
-  --cm-bracket: #9095a0;
+  --cm-comment: #a8adb7;
+  --cm-bracket: #a8adb7;
   --cm-env: #d9b57c;
   --cm-string: #dda3d0;
   --cm-error: #f0958b;

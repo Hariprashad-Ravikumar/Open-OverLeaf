@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useKeptFocus } from '../../components/focus';
 import { stack } from './stack';
 
 interface Item {
@@ -21,6 +22,7 @@ export function Stack<T extends Item>({
   children: (item: T) => ReactNode;
 }) {
   const list = useRef<HTMLOListElement>(null);
+  useKeptFocus(list, () => null, 'li');
   const [heights, setHeights] = useState<Record<string, number>>({});
   const measure = useRef(() => {});
   measure.current = () => {

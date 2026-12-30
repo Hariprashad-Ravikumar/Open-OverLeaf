@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { EditorView, ViewUpdate } from '@codemirror/view';
 import { badName, thingAt, usesOf } from '../../../shared/names';
 import { get, post, type Symbols } from '../api';
 import { Icon, isMac, keys, Modal, Popup, Spinner, toast, toastError, type Spot } from '../components/ui';
 import type { CodeEditorHandle } from './CodeEditor';
 import type { WritingHost } from './host';
+import { letBrowserMenu } from './contextmenu';
 import { lookUp } from './lookup';
 import { lookupActions } from './lookupview';
 import type { Command } from './Palette';
@@ -12,6 +13,7 @@ import { place } from './paste';
 import { newTable, tableAround } from './table';
 import { gridHost, loadPackage, type TableTools } from './tablehost';
 import type { TableGrid } from './tablegrid';
+import { marksIn } from './typingchecks';
 
 interface Page {
   projectId: string;
@@ -28,6 +30,7 @@ interface Page {
   inText: (act: (ed: CodeEditorHandle) => void, path?: string | null) => void;
   onComment: () => void;
   onShowInPdf?: () => void;
+  onMarks: () => void;
   /** Missing when no model is set up. */
   onRewrite?: () => void;
 }
@@ -79,6 +82,7 @@ export function useWriting(page: Page) {
       rename: ({ kind, name }, to) => (kind === 'label' || kind === 'cite') && setRenaming({ kind, name, to }),
       menu: (v, at) => setMenu({ view: v, at }),
       changed: (u) => listeners.current.forEach((fn) => fn(u)),
+      marked: () => now.current.onMarks(),
     };
   }, [page.projectId]);
 
@@ -236,6 +240,15 @@ function TextMenu({
     </button>
   );
   const edit = !p.readOnly;
+  // What is wrong at the cursor. With a mouse this shows over the mark.
+  const wrong = marksIn(view.state, p.file ?? '', true).filter((m) => m.from <= main.head && main.head <= m.to);
+  /** Pressed once more, the keys for this menu give the browser's own one, which knows the spelling. */
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+    onClose();
+    letBrowserMenu();
+    view.focus();
+  };
   return (
     <Popup
       at={at}
@@ -244,7 +257,24 @@ function TextMenu({
         if (refocus) view.focus();
       }}
     >
-      <div className="text-menu" onContextMenu={(e) => e.preventDefault()}>
+      <div className="text-menu" onContextMenu={(e) => e.preventDefault()} onKeyDown={onKeyDown}>
+        {wrong.map((m, i) => (
+          <Fragment key={i}>
+            {item(
+              'alert',
+              m.message,
+              run(() => {}),
+            )}
+            {edit &&
+              m.fix &&
+              item(
+                'check',
+                m.fix.label,
+                run(() => m.fix!.run(view)),
+              )}
+          </Fragment>
+        ))}
+        {wrong.length > 0 && <hr />}
         {edit && item('trash', 'Cut', clip('cut'), 'Mod+X', main.empty)}
         {item('copy', 'Copy', clip('copy'), 'Mod+C', main.empty)}
         {edit && item('pin', 'Paste', paste, 'Mod+V')}
@@ -284,6 +314,7 @@ function TextMenu({
             {item('table', 'Edit as a table', run(onTable))}
           </>
         )}
+        {edit && <p className="menu-title">Shift+F10 again: the browser's menu, with the spelling</p>}
       </div>
     </Popup>
   );
