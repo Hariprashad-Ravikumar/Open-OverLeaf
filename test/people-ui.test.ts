@@ -124,6 +124,24 @@ test('a mention in a comment leads to its thread', async () => {
   assert.deepEqual((await ada.call('GET', '/api/waiting')).items, []);
 });
 
+test('a remark on the whole paper shows in the list of comments, and its mention leads there', async () => {
+  const me = (await ada.call('GET', '/api/me')).user;
+  const { note } = await emmy.call('POST', `/api/projects/${id}/notes`, { body: `A fine paper, @[${me.id}]` });
+  owner.w.dispatchEvent(new owner.w.Event('ool:waiting'));
+  owner.click(await owner.until(() => owner.byText('.waiting-open', /mentioned you in a comment on the paper/), 'the mention'));
+  const thread = await owner.until(() => owner.$(`#thread-${note.id}`), 'the thread');
+  assert.match(thread.textContent, /About the whole paper/);
+  assert.equal(thread.querySelector('.quote-btn'), null, 'there is no place to go to');
+  await emmy.call('DELETE', `/api/projects/${id}/comments/${note.id}`);
+  await emmy.call('POST', `/api/projects/${id}/finished`, { body: 'Good to go' });
+  owner.w.dispatchEvent(new owner.w.Event('ool:waiting'));
+  const line = await owner.until(() => owner.byText('.waiting-open', /has read the paper/), 'the news');
+  assert.match(line.textContent, /Good to go/);
+  for (const c of await ada.call('GET', `/api/projects/${id}/comments`))
+    if (c.body === 'Good to go') await ada.call('DELETE', `/api/projects/${id}/comments/${c.id}`);
+  for (const i of (await ada.call('GET', '/api/waiting')).items) await ada.call('DELETE', `/api/waiting/${i.id}`);
+});
+
 test('archiving takes a project out of the main list and gives it back', async () => {
   owner.click(owner.$('.topbar .brand'));
   const card = await owner.until(() => owner.byText('.project-card', /Shared paper/), 'the project');

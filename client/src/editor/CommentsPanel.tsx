@@ -56,7 +56,7 @@ export function CommentsPanel({
       byThread.get(c.threadId)!.push(c);
     }
     return [...byThread.values()]
-      .filter((t) => (allFiles || t[0].file === currentFile) && (showResolved || !t[0].resolved))
+      .filter((t) => (allFiles || !t[0].file || t[0].file === currentFile) && (showResolved || !t[0].resolved))
       .sort((a, b) => b[b.length - 1].createdAt - a[a.length - 1].createdAt);
   }, [comments, currentFile, allFiles, showResolved]);
 
@@ -198,10 +198,14 @@ function Thread({
   const root = thread[0];
   return (
     <div className={`comment-thread ${root.resolved ? 'resolved' : ''} ${asked ? 'asked' : ''}`} id={`thread-${root.threadId}`} tabIndex={-1}>
-      <button className="quote-btn" onClick={onFocus} title="Show in the editor">
-        {showFile && <span className="muted small">{root.file}</span>}
-        <blockquote>{root.quote || '(text)'}</blockquote>
-      </button>
+      {root.file ? (
+        <button className="quote-btn" onClick={onFocus} title="Show in the editor">
+          {showFile && <span className="muted small">{root.file}</span>}
+          <blockquote>{root.quote || '(text)'}</blockquote>
+        </button>
+      ) : (
+        <p className="muted small">About the whole paper{root.quote && `: ${root.quote}`}</p>
+      )}
       {thread.map((c) => (
         <div key={c.id} className="comment">
           <div className="comment-head">
