@@ -863,7 +863,7 @@ export class Shared {
     const type = decoding.readVarUint(dec);
     if (type === CURSORS) {
       const awareness = this.cursors.get(decoding.readVarString(dec));
-      if (awareness) applyAwarenessUpdate(awareness, tame(decoding.readVarUint8Array(dec), awareness.clientID), 'remote');
+      if (awareness) applyAwarenessUpdate(awareness, tame(decoding.readVarUint8Array(dec), awareness), 'remote');
       return;
     }
     if (type !== SAYS) return;
@@ -982,7 +982,16 @@ export class Shared {
 }
 
 /** Takes out of somebody else's cursor what only looks like one. Names and colors end up on the page. */
-function tame(update: Uint8Array, mine: number): Uint8Array {
+function tame(update: Uint8Array, { clientID: mine, doc }: Awareness): Uint8Array {
+  /** The editor breaks on a place that is none. */
+  const place = (p: unknown) => {
+    try {
+      const at = p && typeof p === 'object' ? Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(p), doc) : null;
+      return at?.type === doc.getText('content');
+    } catch {
+      return false;
+    }
+  };
   const dec = decoding.createDecoder(update);
   // Nobody else moves the cursor of this person.
   for (let n = decoding.readVarUint(dec); n > 0; n--) {
@@ -994,6 +1003,9 @@ function tame(update: Uint8Array, mine: number): Uint8Array {
   return modifyAwarenessUpdate(update, (state) => {
     if (!state || typeof state !== 'object') return null;
     const color = /^#[0-9a-f]{6}$/i.test(state.user?.color) ? state.user.color : '#4353d9';
-    return { ...(state.cursor && { cursor: state.cursor }), user: { name: some(state.user?.name, 80) || 'Somebody', color, colorLight: `${color}33` } };
+    return {
+      ...(place(state.cursor?.anchor) && place(state.cursor?.head) && { cursor: { anchor: state.cursor.anchor, head: state.cursor.head } }),
+      user: { name: some(state.user?.name, 80) || 'Somebody', color, colorLight: `${color}33` },
+    };
   });
 }

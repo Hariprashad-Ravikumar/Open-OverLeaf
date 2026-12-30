@@ -44,6 +44,7 @@ test('paths and values that somebody made up do not get through', () => {
     m.comments().map((x) => [x.id, x.userName, x.createdAt, x.anchor]),
     [['y', 'Somebody', 0, '']],
   );
+  assert.ok(!('spot' in m.comments()[0]), 'the page would stop on a place that can not be read');
   m.doc.getMap('meta').set('name', { a: 1 });
   assert.equal(m.meta().name, '');
 });

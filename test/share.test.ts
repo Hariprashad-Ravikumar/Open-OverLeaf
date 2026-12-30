@@ -407,10 +407,18 @@ test('cursors and names of others show, and nobody moves the cursor of someone e
   const [a, b] = [await link(ada), await link(bob)];
   await waitFor(async () => (await ada.state()).here.length === 1 && (await bob.state()).here.length === 1);
   b.awareness.setLocalStateField('user', { name: 'Bob', color: 'red;background:url(//x)', colorLight: '"><b>' });
-  b.awareness.setLocalStateField('cursor', { anchor: 1, head: 1 });
+  const at = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(b.awareness.doc.getText('content'), 3));
+  b.awareness.setLocalStateField('cursor', { anchor: at, head: at });
   const seen = () => a.awareness.getStates().get(b.awareness.clientID) as any;
   await waitFor(() => seen()?.cursor);
   assert.deepEqual(seen().user, { name: 'Bob', color: '#4353d9', colorLight: '#4353d933' });
+  // What is no place in the text doesn't reach the editor, which would stop on it.
+  for (const bad of [1, 'x', { item: 5 }, { type: { client: 1 } }, { tname: 'other' }]) {
+    b.awareness.setLocalStateField('cursor', { anchor: bad, head: at });
+    await waitFor(() => seen() && !seen().cursor);
+    b.awareness.setLocalStateField('cursor', { anchor: at, head: at });
+    await waitFor(() => seen()?.cursor);
+  }
   await bob.b.focus(bob.id, 'ch/one.tex');
   await waitFor(() => ada.news.some((e) => e.type === 'presence' && e.users.some((u: any) => u.name === 'Bob' && u.file === 'ch/one.tex')));
   b.stop();
