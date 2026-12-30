@@ -213,50 +213,12 @@
   padding: 4px 8px;
   border-radius: 5px;
 }
-.ref-list {
-  margin-top: 10px;
-  max-height: 46vh;
-  overflow: auto;
-}
-.ref-list button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  white-space: normal;
-  border: none;
-  background: none;
-  padding: 9px 10px;
-  font-weight: 400;
-}
-.ref-list button:hover:not(:disabled) {
-  background: var(--hover);
-}
-.ref-list b,
-.ref-list button > span {
-  display: block;
-}
-.ref-list b {
-  font-weight: 600;
-}
-.ref-list code {
-  color: var(--accent-ink);
-  margin-left: 4px;
-}
-.ref-found {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 14px;
-  margin-top: 12px;
-}
 .modal .raw-log {
   background: var(--surface-2);
   border-radius: var(--r-m);
   padding: 10px 12px;
   max-height: 220px;
   margin: 10px 0;
-}
-.ref-found select {
-  width: auto;
 }
 .explain {
   white-space: pre-wrap;

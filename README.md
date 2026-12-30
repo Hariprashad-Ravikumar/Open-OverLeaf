@@ -96,7 +96,9 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 **References**
 
 - Type an author, a year or words from the title inside `\cite{}` and pick the paper
-- Add a reference from its DOI or arXiv number
+- Check the bibliography: citations without an entry, entries nobody cites, the same paper twice, missing fields, broken DOIs and names in capitals, most of them with a button that fixes it. Asked to, it also looks every entry up at Crossref and says which papers were retracted or corrected.
+- Search Crossref and arXiv from inside the project, or paste a DOI or an arXiv number, and add the paper
+- Keep a library of your own and use its entries in every project. `\cite{}` offers them after the ones in the paper.
 - Link a Zotero library or collection, or any address that serves a .bib file, and refresh it with one button
 
 ![Typing noether 19 in a cite command finds the 1918 paper](docs/screenshots/references.png)

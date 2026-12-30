@@ -18,6 +18,7 @@ import { guestGate, People, requireAccount } from './people.js';
 import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
+import { entryIn, Library } from './library.js';
 import { References } from './refs.js';
 import { Assistant, type AiTask } from './ai.js';
 
@@ -88,6 +89,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.use('/mcp', mcpRouter(config, db, core, auth, VERSION));
   app.use(auth.middleware);
   const refs = new References(config, db, core);
+  const library = new Library(db);
   const assistant = new Assistant(config, db, core.secrets);
   const people = new People(config, db, core, auth);
 
@@ -398,6 +400,46 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   people.routes(app, h);
 
+  // ------------------------------------------------------------ a person's own library
+  app.get(
+    '/api/library',
+    requireUser,
+    h((req) => library.search(req.user!.id, String(req.query.q ?? ''))),
+  );
+  app.get(
+    '/api/library.bib',
+    requireUser,
+    h((req, res) => {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''library.bib");
+      res.end(library.file(req.user!.id));
+    }),
+  );
+  /** Takes BibTeX, the number of a paper, or an entry of a project this person can read. */
+  app.post(
+    '/api/library',
+    requireUser,
+    json,
+    h(async (req) => {
+      const b = req.body ?? {};
+      if (b.project) {
+        core.require(String(b.project), req.user!, 'read');
+        return library.add(req.user!.id, entryIn(core.docs.readText(String(b.project), cleanRelPath(b.file)), str(b.key, 'key')));
+      }
+      return library.add(req.user!.id, b.id ? (await refs.lookup(str(b.id, 'id'))).bibtex : str(b.bibtex, 'bibtex'));
+    }),
+  );
+  app.delete(
+    '/api/library/:id',
+    requireUser,
+    h((req) => library.remove(req.user!.id, String(req.params.id))),
+  );
+  app.get(
+    '/api/papers',
+    requireUser,
+    h((req) => refs.papers.find(String(req.query.source ?? ''), String(req.query.q ?? ''), String(req.query.author ?? ''))),
+  );
+
   // Everything below is scoped to one project.
   const P = express.Router({ mergeParams: true });
   app.use('/api/projects/:id', requireUser, P);
@@ -405,6 +447,13 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const read = (req: Request) => core.require(pid(req), req.user!, 'read');
   const write = (req: Request) => core.require(pid(req), req.user!, 'write');
   const own = (req: Request) => core.require(pid(req), req.user!, 'own');
+
+  /** Editors, and reviewers whose changes become suggestions. */
+  const contribute = (req: Request) => {
+    const { role } = read(req);
+    if (role === 'viewer') throw new HttpError(403, 'You can only view this project');
+    return role;
+  };
 
   P.get(
     '/',
@@ -644,12 +693,40 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.post(
     '/refs/lookup',
     json,
-    h((req) => (write(req), refs.lookup(str(req.body?.id, 'id')))),
+    h((req) => (contribute(req), refs.lookup(str(req.body?.id, 'id')))),
   );
   P.post(
     '/refs/add',
     json,
-    h((req) => (write(req), refs.add(pid(req), req.user!, str(req.body?.file, 'file'), str(req.body?.bibtex, 'bibtex')))),
+    h((req) => {
+      const bibtex = req.body?.library ? library.bibtex(req.user!.id, String(req.body.library)) : str(req.body?.bibtex, 'bibtex');
+      return refs.add(pid(req), req.user!, contribute(req), { file: req.body?.file, bibtex, suggest: req.body?.suggest });
+    }),
+  );
+  P.get(
+    '/refs/files',
+    h((req) => (read(req), refs.files(pid(req)))),
+  );
+  P.get(
+    '/refs/check',
+    h((req) => (read(req), refs.check(pid(req)))),
+  );
+  P.post(
+    '/refs/fix',
+    json,
+    h((req) => refs.fix(pid(req), req.user!, contribute(req), req.body ?? {})),
+  );
+  P.get(
+    '/refs/online',
+    h((req) => (read(req), refs.progress(pid(req)))),
+  );
+  P.post(
+    '/refs/online',
+    h((req) => (contribute(req), refs.lookUpAll(pid(req)))),
+  );
+  P.delete(
+    '/refs/online',
+    h((req) => (contribute(req), refs.stopLookUp(pid(req)))),
   );
   P.post(
     '/refs/zotero',

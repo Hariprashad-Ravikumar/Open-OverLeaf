@@ -130,6 +130,21 @@ CREATE TABLE IF NOT EXISTS ref_sources (
   last_error TEXT,
   count INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS library (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  authors TEXT NOT NULL,
+  year TEXT NOT NULL,
+  venue TEXT NOT NULL,
+  hay TEXT NOT NULL,
+  marks TEXT NOT NULL,
+  bibtex TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS library_user ON library(user_id, created_at);
 CREATE TABLE IF NOT EXISTS project_tags (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

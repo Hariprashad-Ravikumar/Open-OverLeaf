@@ -1,14 +1,18 @@
 import { gunzipSync, strToU8, unzipSync, zipSync } from 'fflate';
 import * as Y from 'yjs';
+import { parseBib, tidy } from '../../../shared/bibtex';
 import { HttpError } from '../../../shared/errors';
 import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { fillTemplate, pickMainFile, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
+import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
+import { bibFiles, planAdd } from '../../../shared/references';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
 import { checkSubmission, latexDate, stripComments } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
 import { applyPlain, applyTracked, hasInsertions, listChanges } from '../../../shared/tracking';
 import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } from '../api';
+import { LocalLibrary } from './library';
 import type { Store } from './store';
 import { parseSync, pdfToSource, sourceToPdf, type Sync } from './synctex';
 import type { Files } from './tex/engine';
@@ -159,6 +163,7 @@ export class Backend {
   private overtook = new Set<string>();
   private compiling = new Map<string, { again: boolean; running: Promise<CompileResult> }>();
   private person: Person = { name: 'You' };
+  private library: LocalLibrary;
   /** Told when a save fails, since the edit that caused it is long done. */
   onSaveError: (e: Error) => void = () => {};
   onSaved: () => void = () => {};
@@ -169,7 +174,9 @@ export class Backend {
     private templates: TemplateSource[],
     private version: string,
     private others?: Others,
-  ) {}
+  ) {
+    this.library = new LocalLibrary(store, (changes) => this.saveOrRefuse(changes), newId);
+  }
 
   static async start(store: Store, compiler: Compiler, templates: TemplateSource[], version: string, others?: Others): Promise<Backend> {
     const b = new Backend(store, compiler, templates, version, others);
@@ -263,11 +270,13 @@ export class Backend {
 
   /** Lets other tabs know which projects have changed. */
   private told(keys: string[]) {
-    for (const id of new Set(keys.filter((k) => !/^(build|thumb|person)/.test(k)).map((k) => k.split('/')[1]))) this.others?.tell(id);
+    const about = (k: string) => (k.startsWith('library/') ? 'library' : k.split('/')[1]);
+    for (const id of new Set(keys.filter((k) => !/^(build|thumb|person)/.test(k)).map(about))) this.others?.tell(id);
   }
 
   /** Another tab changed a project: what this one remembers of it is out of date. */
   private async changedElsewhere(id: string) {
+    if (id === 'library') return this.library.forget();
     const meta = await this.store.get<Meta>(`project/${id}`);
     if (meta) this.metas.set(id, Object.assign(this.metas.get(id) ?? meta, meta));
     else {
@@ -459,6 +468,12 @@ export class Backend {
     }
     this.touch(p);
     return this.save(changes);
+  }
+
+  /** Changes a few places in a file, as suggestions when those are on. */
+  private async change(p: Open, rel: string, edits: TextEdit[], suggest: boolean) {
+    const doc = await this.doc(p.meta.id, rel);
+    doc.transact(() => (suggest ? applyTracked(doc, edits, { id: ME, name: this.person.name }) : applyPlain(doc, edits, hasInsertions(doc))), 'replace');
   }
 
   private async drop(p: Open, rel: string) {
@@ -808,10 +823,30 @@ export class Backend {
       case 'POST /api/projects/import-zip':
         if (!(body instanceof Uint8Array)) throw new HttpError(400, 'Send the zip file as the request body');
         return this.fromBackup(q.get('name') ?? 'Imported project', body);
+      case 'GET /api/library': {
+        const { total, entries } = await this.library.search(q.get('q') ?? '');
+        return { total, entries: entries.map(({ hay: _hay, ...e }) => e) };
+      }
+      case 'GET /api/library.bib':
+        return new FileAnswer(await this.library.file(), 'text/plain; charset=utf-8', 'library.bib');
+      case 'POST /api/library': {
+        if (!json.project) return this.library.add(str(json.bibtex, 'bibtex'));
+        const text = this.text(await this.project(String(json.project)), cleanRelPath(json.file));
+        const entry = parseBib(text ?? '').find((e) => e.key === json.key);
+        if (!entry) throw new HttpError(404, 'That entry is no longer in the file');
+        return this.library.add(tidy(entry, entry.key));
+      }
       case 'GET /api/backup.zip':
         return new FileAnswer(await this.backup(), 'application/zip', `open-overleaf-${new Date().toISOString().slice(0, 10)}.zip`);
     }
+    const kept = /^\/api\/library\/(\w+)$/.exec(u.pathname);
+    if (method === 'DELETE' && kept) return this.library.remove(kept[1]);
     throw new HttpError(404, 'This part needs an Open-OverLeaf server');
+  }
+
+  private refInput(p: Open): CheckInput {
+    const files = [...p.files.keys()].filter((f) => readsRefs(f)).sort();
+    return { files: files.map((path) => ({ path, text: this.text(p, path) ?? '' })) };
   }
 
   private me() {
@@ -1039,11 +1074,7 @@ export class Backend {
               insert: h.insert!,
             }));
             if (!edits.length) continue;
-            const doc = await this.doc(id, f.path);
-            doc.transact(
-              () => (suggest ? applyTracked(doc, edits, { id: ME, name: this.person.name }) : applyPlain(doc, edits, hasInsertions(doc))),
-              'replace',
-            );
+            await this.change(p, f.path, edits, suggest);
             replaced += edits.length;
             files++;
           }
@@ -1089,6 +1120,56 @@ export class Backend {
       }
       case 'GET /refs':
         return [];
+      case 'GET /refs/files':
+        return bibFiles(
+          p.meta.main,
+          list.map((f) => f.path),
+          read,
+          [],
+        );
+      case 'POST /refs/add': {
+        const known = bibFiles(
+          p.meta.main,
+          list.map((f) => f.path),
+          read,
+          [],
+        );
+        const file = json.file ? cleanRelPath(json.file) : known.pick;
+        if (!/\.bib$/i.test(file)) throw new HttpError(400, 'Pick a .bib file');
+        const bibtex = json.library ? await this.library.bibtex(String(json.library)) : str(json.bibtex, 'bibtex');
+        const plan = planAdd(
+          bibtex,
+          file,
+          known.files.map((f) => f.path),
+          read,
+        );
+        const suggest = p.files.has(file) && (p.meta.trackAll || !!json.suggest);
+        if (plan.edit && p.files.has(file)) await this.change(p, file, [plan.edit], suggest);
+        else if (plan.edit) await this.put(p, file, plan.text);
+        if (plan.edit) this.emit(id, { type: 'tree' });
+        const now = bibFiles(p.meta.main, [...p.files.keys()], read, []).files;
+        return {
+          key: plan.key,
+          existing: plan.existing,
+          file: plan.file,
+          loaded: now.some((f) => f.path === plan.file && f.loaded),
+          suggested: !!plan.edit && suggest,
+        };
+      }
+      case 'GET /refs/check':
+        return { ...checkReferences(this.refInput(p)), online: null };
+      case 'POST /refs/fix': {
+        const ids = (Array.isArray(json.ids) ? json.ids : []).map(String);
+        if (!fixReferences(this.refInput(p), ids).fixed.length) throw new HttpError(409, 'That has changed since the check. Check again.');
+        await this.snapshot(p, 'Before fixing references');
+        const { edits, fixed } = fixReferences(this.refInput(p), ids);
+        const suggested = p.meta.trackAll || !!json.suggest;
+        // Every file is open before the first one changes, so that nobody types in between.
+        for (const f of edits.keys()) await this.doc(id, f);
+        for (const [f, list] of edits) await this.change(p, f, list, suggested);
+        if (edits.size) this.emit(id, { type: 'tree' });
+        return { fixed: fixed.length, files: [...edits.keys()], suggested };
+      }
       case 'GET /symbols':
         return symbolsOf(list, read);
       case 'GET /wordcount':

@@ -1257,10 +1257,12 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       {dialog === 'refs' && (
         <ReferencesDialog
           projectId={projectId}
+          role={project.role}
+          suggesting={tracking}
           symbols={symbolsRef.current}
-          bibFiles={tree.filter((e) => /\.bib$/i.test(e.path)).map((e) => e.path)}
-          readOnly={locked}
+          version={treeVersion}
           onCite={cite}
+          onOpen={(f, l) => (setDialog(null), goTo(f, l))}
           onClose={() => setDialog(null)}
         />
       )}
