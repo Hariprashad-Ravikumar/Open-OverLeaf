@@ -23,6 +23,7 @@ import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { entryIn, Library } from './library.js';
+import { Cited } from './cited.js';
 import { References } from './refs.js';
 import { LinkedFiles } from './linked.js';
 import { Notes } from './notes.js';
@@ -100,6 +101,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   app.use('/mcp', mcpRouter(config, db, core, auth, VERSION));
   app.use(auth.middleware);
   const refs = new References(config, db, core);
+  const cited = new Cited(core, refs.papers);
   const library = new Library(db);
   const linked = new LinkedFiles(config, db, core);
   const replies = new Replies(config, db, core);
@@ -834,6 +836,50 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.delete(
     '/refs/:refId',
     h((req) => (write(req), refs.unlink(pid(req), String(req.params.refId)), refs.list(pid(req)))),
+  );
+
+  // ---------------- numbers, and the papers that are cited
+  P.get(
+    '/claims',
+    h((req) => (read(req), cited.check(pid(req)))),
+  );
+  P.get(
+    '/claims/papers',
+    h((req) => (read(req), cited.progress(pid(req)))),
+  );
+  P.post(
+    '/claims/papers',
+    json,
+    h((req) => (write(req), cited.fetch(pid(req), req.body?.keys))),
+  );
+  P.delete(
+    '/claims/papers',
+    h((req) => (write(req), cited.stopFetch(pid(req)))),
+  );
+  P.put(
+    '/claims/paper',
+    json,
+    h((req) => (write(req), cited.pdf(pid(req), String(req.query.key ?? ''), req.body?.pages))),
+  );
+  P.delete(
+    '/claims/paper',
+    h((req) => (write(req), cited.forget(pid(req), String(req.query.key ?? '')))),
+  );
+  P.get(
+    '/claims/model',
+    h((req) => (read(req), cited.judge.state(pid(req)))),
+  );
+  P.post(
+    '/claims/model',
+    h(async (req) => {
+      contribute(req);
+      const list = await cited.questions(pid(req));
+      return cited.judge.start(pid(req), list, async (text, context) => (await assistant.ask(req.user!.id, 'judge', { text, context })).text);
+    }),
+  );
+  P.delete(
+    '/claims/model',
+    h((req) => (contribute(req), cited.judge.stop(pid(req)))),
   );
 
   // ---------------- files from elsewhere

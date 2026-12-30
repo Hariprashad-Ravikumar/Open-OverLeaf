@@ -62,7 +62,7 @@ const COMMON = new Set(
   ).split(' '),
 );
 const wordsOf = (p: Place) =>
-  (p.words ??= new Set([...p.text.toLowerCase().matchAll(/\p{L}{4,}/gu)].map((m) => m[0].replace(/(?<=\p{L}{4})s$/u, '')).filter((w) => !COMMON.has(w))));
+  (p.words ??= new Set([...p.text.toLowerCase().matchAll(/\p{L}{3,}/gu)].map((m) => m[0].replace(/(?<=\p{L}{3})s$/u, '')).filter((w) => !COMMON.has(w))));
 const shared = (a: Place, b: Place) => {
   const other = wordsOf(b);
   let n = 0;
@@ -424,8 +424,10 @@ export function* checkingCited({ of }: Numbers, library: Library, names: Names =
     if (!keys.length) continue;
     yield;
     const pool = keys.flatMap((k) => library.get(k)!);
-    const answer = lookUp(c, pool);
+    // The sentence says that the number is from there, so less likeness is enough to name what stands there instead.
+    const answer = lookUp(c, pool, 0.5);
     let level = answer.other ? levelOf(answer.said, c, answer.other) : 'look';
+    if (level === 'differs' && answer.score < 1) level = 'look';
     const found: Found = { id: idOf(c), claim, number: c.q.text, verdict: answer.said, level, keys, message: '' };
     const called = (k: string) => names.paper?.(k) ?? k;
     if (level !== 'fine') {

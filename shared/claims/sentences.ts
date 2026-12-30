@@ -466,6 +466,8 @@ export interface Passage {
   id: string;
   text: string;
   kind: 'text' | 'table' | 'caption';
+  /** In a PDF. */
+  page?: number;
 }
 /** More than a long thesis has. */
 const MOST_PASSAGES = 6000;

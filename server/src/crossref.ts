@@ -13,7 +13,10 @@ export interface Paper {
   venue: string;
   retracted: boolean;
 }
-type Get = (url: string) => Promise<{ status: number; body: string; headers: IncomingHttpHeaders }>;
+type Get = (
+  url: string,
+  limits?: { maxBytes: number; timeoutMs: number },
+) => Promise<{ status: number; body: string; data: Buffer; headers: IncomingHttpHeaders }>;
 
 /**
  * One request at a time, with a pause between two. Crossref allows a server that gives no address
@@ -43,6 +46,7 @@ export class Papers {
   private arxiv = process.env.OPEN_OVERLEAF_ARXIV_API ?? 'https://export.arxiv.org';
   // A mirror or a test sets its own limits.
   private pause = { one: process.env.OPEN_OVERLEAF_CROSSREF_API ? 0 : 220, search: process.env.OPEN_OVERLEAF_CROSSREF_API ? 0 : 1100 };
+  private arxivPause = process.env.OPEN_OVERLEAF_ARXIV_API ? 0 : 3000;
   private lines = { crossref: new Line(), arxiv: new Line() };
 
   constructor(private get: Get) {}
@@ -110,11 +114,21 @@ export class Papers {
       }));
   }
 
+  /** The source of a paper as arXiv keeps it: an archive, one file, or a PDF. Null when arXiv has none. */
+  async source(arxivId: string, maxBytes: number): Promise<Buffer | null> {
+    const url = `${this.arxiv}/e-print/${arxivId.split('/').map(encodeURIComponent).join('/')}`;
+    const r = await this.lines.arxiv.run(this.arxivPause, () => this.get(url, { maxBytes, timeoutMs: 60_000 }));
+    if (r.status === 404 || r.status === 410) return null;
+    if (r.status === 403 || r.status === 429) throw new HttpError(503, 'arXiv asks to wait. Try again in a few minutes.');
+    if (r.status !== 200) throw new HttpError(502, `arXiv answered ${r.status}. Try again later.`);
+    return r.data;
+  }
+
   private async findArxiv(q: string, a: string): Promise<Paper[]> {
     const words = (s: string, field: string) => (s.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 12).map((w) => `${field}:${encodeURIComponent(w)}`);
     const terms = [...words(q, 'all'), ...words(a, 'au')];
     if (!terms.length) return [];
-    const r = await this.lines.arxiv.run(process.env.OPEN_OVERLEAF_ARXIV_API ? 0 : 3000, () =>
+    const r = await this.lines.arxiv.run(this.arxivPause, () =>
       this.get(`${this.arxiv}/api/query?search_query=${terms.join('+AND+')}&sortBy=relevance&max_results=25`),
     );
     if (r.status !== 200) throw new Error(`arXiv answered ${r.status}`);

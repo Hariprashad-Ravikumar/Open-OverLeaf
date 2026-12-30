@@ -59,7 +59,7 @@ const fail = (e: unknown, what: string) =>
 
 /** Bibliographies kept up to date from Zotero or a .bib address, and single papers added by DOI or arXiv id. */
 export class References {
-  readonly papers = new Papers((url) => this.get(url));
+  readonly papers = new Papers((url, limits) => fetchPublic(url, { ...limits, allowPrivate: this.config.privateUrls }));
   private jobs = new Map<string, Job>();
 
   constructor(
