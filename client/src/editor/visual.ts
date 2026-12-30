@@ -49,6 +49,7 @@ class Box extends WidgetType {
 }
 
 const grids = new WeakMap<HTMLElement, TableGrid>();
+const inUse = new WeakMap<EditorView, TableGrid>();
 /** A table that can be typed in. The same grid stays on the page while its source changes. */
 class TableBox extends WidgetType {
   constructor(
@@ -64,6 +65,10 @@ class TableBox extends WidgetType {
     return o.text === this.text && o.macros === this.macros && o.alone === this.alone;
   }
   toDOM(view: EditorView) {
+    // The editor may draw a table anew when lines around it move, as when its caption goes to the other side.
+    // Someone working in the grid keeps the one they have.
+    const mine = inUse.get(view);
+    if (mine?.dom.classList.contains('active') && mine.source === this.text && view.state.doc.toString().split(this.text).length === 2) return mine.dom;
     const range = () => {
       try {
         const at = view.posAtDOM(grid.dom);
@@ -88,6 +93,7 @@ class TableBox extends WidgetType {
       }),
       this.text,
     );
+    grid.dom.addEventListener('focusin', () => inUse.set(view, grid));
     if (!this.alone) grid.dom.classList.add('tg-inline');
     grids.set(grid.dom, grid);
     return grid.dom;
@@ -96,7 +102,7 @@ class TableBox extends WidgetType {
     return from.nth === this.nth && from.alone === this.alone && !!grids.get(dom)?.update(this.text);
   }
   destroy(dom: HTMLElement) {
-    grids.get(dom)?.destroy();
+    queueMicrotask(() => !dom.isConnected && grids.get(dom)?.destroy());
   }
   ignoreEvent() {
     return true;

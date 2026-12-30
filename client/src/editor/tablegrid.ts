@@ -196,6 +196,10 @@ export class TableGrid {
     }
   }
 
+  get source() {
+    return this.src;
+  }
+
   /** Puts the cursor in a cell. Negative numbers count from the end. */
   enter(r: number, c: number, edit = false) {
     const t = this.table!;

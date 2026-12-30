@@ -234,7 +234,7 @@ test('the command box opens files, headings and commands from the keyboard', asy
   type(await until(() => $('.palette input'), 'command box again'), '>count');
   await until(() => byText('.palette-item[aria-selected="true"]', /Count words/), 'command');
   key($('.palette input'), 'Enter');
-  await until(() => $('.modal .big-num'), 'word count from the command box');
+  await until(() => $('.modal .count-total'), 'word count from the command box');
   click($('.modal header .icon-btn'));
   click(byText('.tab', /references\.bib/).querySelector('.tab-close'));
   await until(() => byText('.tab.active', /main\.tex/), 'back to the first tab');
@@ -350,7 +350,7 @@ test('share links and word count work', async () => {
   click($('.modal header .icon-btn'));
   click($('.project-title'));
   await press('.menu button', /Word count/);
-  const n = await until(() => $('.modal .big-num'), 'word count');
+  const n = await until(() => $('.modal .count-total'), 'word count');
   assert.ok(Number(n.textContent.replace(/,/g, '')) > 50);
   click($('.modal header .icon-btn'));
 });

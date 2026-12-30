@@ -28,7 +28,7 @@ export function abbreviations(list: () => Abbreviation[], step: () => void): Ext
     Prec.highest(keymap.of([{ key: 'Tab', run: (view) => expand(view, false) }])),
     EditorView.updateListener.of((u) => {
       if (!u.docChanged || !u.transactions.some((t) => t.isUserEvent('input.type')) || !list().some((a) => a.on && a.auto)) return;
-      setTimeout(() => u.view.dom.isConnected && u.view.state === u.state && expand(u.view, true), 0);
+      setTimeout(() => u.view.dom.isConnected && u.view.state.doc === u.state.doc && expand(u.view, true), 0);
     }),
   ];
 }
