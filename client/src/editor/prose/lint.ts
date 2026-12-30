@@ -219,7 +219,9 @@ const likely = (word: string, fixes: string[]) => {
     (x[0]?.toLowerCase() === word[0].toLowerCase() ? 0 : 1) +
     (/s$/.test(x) === /s$/.test(word) ? 0 : 0.5) -
     (OFTEN.has(x) ? 1 : 0);
-  return [...fixes].sort((a, b) => far(a) - far(b));
+  const sorted = [...fixes].sort((a, b) => far(a) - far(b));
+  // A word that is much further off only makes the choice harder.
+  return sorted.filter((x) => far(x) <= far(sorted[0]) + 1);
 };
 
 // ---------------------------------------------------------------- the desk

@@ -34,8 +34,8 @@ after(() => srv.stop());
 
 const workers: ReturnType<typeof fakeWorker>[] = [];
 /** The editor in somebody's browser. With `on`, they turned the checker on some time ago. */
-async function open(who: Client, on = false): Promise<Page> {
-  const page = openPage(srv.base, code, `${p.replace('/api/projects', '/project')}?mode=write`, who.cookie, (w) => {
+async function open(who: Client, on = false, base = srv.base, at = p): Promise<Page> {
+  const page = openPage(base, code, `${at.replace('/api/projects', '/project')}?mode=write`, who.cookie, (w) => {
     w.__oolProse = async () => {
       const worker = fakeWorker();
       workers.push(worker);
@@ -169,4 +169,40 @@ test('a paper in German is not read, and the browser goes on checking its words'
   assert.equal(workers.length, before);
   assert.equal(his.$('.cm-content').getAttribute('spellcheck'), 'true');
   his.close();
+});
+
+test('with a model, a whole sentence can be sent to it, and only when someone asks', async () => {
+  const other = await startServer({ aiUrl: 'http://127.0.0.1:9', aiModel: 'none' });
+  try {
+    const eve = await signedIn(other.base, 'eve');
+    const at = `/api/projects/${(await eve.call('POST', '/api/projects', { name: 'Paper', template: 'blank' })).id}`;
+    await eve.call('PUT', `${at}/upload?path=main.tex`, MAIN.replace('It allow this', 'In $x$ and $y$, it allow this~\\cite{a}'), true);
+    const hers = await open(eve, true, other.base, at);
+    await hers.until(() => marks(hers).includes('allow'), 'the mark');
+    const view = hers.w.__oolView;
+    view.dispatch({ selection: { anchor: text(hers).indexOf('allow') + 2 } });
+    await hers.key(view.contentDOM, 'F10', { shiftKey: true, keyCode: 121 });
+    const menu = await hers.until(() => hers.$('.text-menu'), 'the menu');
+    hers.click(button(menu, /^Rewrite this sentence$/));
+    const sentence = await hers.until(() => hers.$('.modal .assist-text'), 'the window');
+    assert.equal(sentence.textContent, 'In $x$ and $y$, it allow this~\\cite{a}, and the snervle is new.');
+    assert.equal(hers.$('#assist-ask').value, 'Make this sentence clearer. Keep every fact, number, command and citation.');
+    hers.close();
+  } finally {
+    await other.stop();
+  }
+});
+
+test('the settings have the switch, and what else to point out', async () => {
+  await ada.call('PATCH', p, { spelling: null });
+  const page = await open(ada);
+  page.click(page.$('[data-rail=settings]'));
+  await page.press('.settings-tabs button', 'Editor');
+  const at = (label: string) => page.$(`.settings [role=switch][aria-label="${label}"]`);
+  assert.equal(at('Point out the passive voice'), null);
+  page.click(at('Check grammar and style'));
+  await page.until(() => at('Point out the passive voice')?.getAttribute('aria-checked') === 'false', 'the switch for the passive voice');
+  assert.equal(at('Point out long sentences').getAttribute('aria-checked'), 'true');
+  await page.until(() => marks(page).includes('recieved'), 'the marks');
+  page.close();
 });

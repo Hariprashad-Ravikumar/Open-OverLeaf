@@ -167,6 +167,10 @@
   gap: 4px;
   padding: 4px 8px 2px;
 }
+/* Plain buttons have no edge to see, so their words line up with the words above. */
+.writing-acts button.ghost:first-child {
+  margin-left: -10px;
+}
 .writing-acts button {
   min-width: 0;
   max-width: 100%;
