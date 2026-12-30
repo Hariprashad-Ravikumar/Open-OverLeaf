@@ -17,7 +17,7 @@ import {
 } from '../api';
 import { live, useFile, useHere, type EventLink } from '../live';
 import { navigate } from '../router';
-import { Icon, Modal, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
+import { Icon, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
 import { AssistDialog } from './AssistDialog';
 import { ChangesList } from './ChangesList';
