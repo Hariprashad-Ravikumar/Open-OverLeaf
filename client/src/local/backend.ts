@@ -5,8 +5,10 @@ import { parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logpars
 import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { COPY_NOTE, type LinkedFile } from '../../../shared/linked';
 import { detectSettings } from '../../../shared/moving';
-import { fillTemplate, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
+import { fillTemplate, flatten, projectFiles, symbolsOf, wordCountOf } from '../../../shared/project';
 import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery } from '../../../shared/search';
+import { letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
+import { passagesOf, ReplyBook, type Passage, type ReplyPoint } from '../../../shared/reply';
 import { fullReport, packFiles } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
@@ -96,6 +98,8 @@ interface Copied {
 interface Open {
   meta: Meta;
   links: Copied[];
+  /** Answers to the reviewers. */
+  reply: ReplyPoint[];
   files: Map<string, Entry>;
   docs: Map<string, Y.Doc>;
   comments: Comment[];
@@ -244,7 +248,7 @@ export class Backend {
         } catch (e) {
           // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
           const small = (k: string, v: unknown) =>
-            v === undefined || /^(project|doc|comments|links|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
+            v === undefined || /^(project|doc|comments|links|reply|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
           const list = Object.entries(changes);
           const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
           const lost: Record<string, unknown> = {};
@@ -323,11 +327,12 @@ export class Backend {
 
   private async load(id: string): Promise<Open> {
     const cut = `file/${id}/`.length;
-    const [files, comments, build, links] = await Promise.all([
+    const [files, comments, build, links, reply] = await Promise.all([
       this.store.list<Entry>(`file/${id}/`),
       this.store.get<Comment[]>(`comments/${id}`),
       this.store.get<Build>(`build/${id}`),
       this.store.get<Copied[]>(`links/${id}`),
+      this.store.get<ReplyPoint[]>(`reply/${id}`),
     ]);
     return {
       meta: this.meta(id),
@@ -335,6 +340,7 @@ export class Backend {
       docs: new Map(),
       comments: comments ?? [],
       links: links ?? [],
+      reply: reply ?? [],
       build: build ?? null,
       part: null,
       sync: null,
@@ -407,6 +413,7 @@ export class Backend {
       [`thumb/${id}`]: undefined,
       [`comments/${id}`]: undefined,
       [`links/${id}`]: undefined,
+      [`reply/${id}`]: undefined,
       [`build/${id}`]: undefined,
     };
     for (const kind of ['file', 'doc', 'version', 'blob']) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
@@ -816,6 +823,87 @@ export class Backend {
     return { report, bbl: bbl ? { name: `${dir}${base}.bbl`, text: bbl } : null };
   }
 
+  // ---------------------------------------------------------------- answers to reviewers
+  private letter(p: Open) {
+    if (!p.reply.length) throw new HttpError(400, 'Paste the decision letter first');
+    const read = (rel: string) => this.text(p, rel);
+    const tex = [...p.files.keys()].filter((f) => /\.(tex|ltx)$/i.test(f)).sort();
+    const { points, stale } = refreshLinks(p.reply, tex, read);
+    const texts = [...p.files.keys()].filter((f) => /\.(tex|ltx|sty|cls)$/i.test(f)).map((f) => read(f) ?? '');
+    let main = '';
+    try {
+      main = flatten(p.meta.main, read);
+    } catch {
+      // Chapters that hold each other. The name of the project will do for a title.
+    }
+    return { points, stale, input: letterInput(p.meta.name, main, texts) };
+  }
+
+  private async replies(p: Open, method: string, rest: string, q: URLSearchParams, json: Record<string, unknown>): Promise<unknown> {
+    const id = p.meta.id;
+    if (method === 'GET')
+      switch (rest) {
+        case '/reply':
+          return { points: p.reply };
+        case '/reply/letter.md': {
+          const { points, input } = this.letter(p);
+          return new FileAnswer(letterMarkdown(points, input), 'text/markdown', `${safeName(p.meta.name)}-response.md`);
+        }
+        case '/reply/letter.pdf': {
+          const { points, input } = this.letter(p);
+          const files: Files = new Map([['response.tex', strToU8(letterTex(points, input))]]);
+          const { pdf } = await this.compiler.compile({ files, main: 'response.tex', aux: new Map() });
+          if (!pdf) throw new HttpError(400, 'The letter did not compile. Save it as .tex to see why.');
+          return new FileAnswer(pdf, 'application/pdf', `${safeName(p.meta.name)}-response.pdf`);
+        }
+        case '/reply/changes': {
+          const out: (Passage & { by: string })[] = [];
+          for (const { path } of (await this.handle('GET', `/api/projects/${id}/changes`)) as { path: string }[]) {
+            const doc = await this.doc(id, path);
+            const text = doc.getText('content').toString();
+            for (const c of listChanges(doc))
+              out.push({ file: path, line: text.slice(0, c.from).split('\n').length, quote: c.inserted, was: c.deleted, by: c.name });
+          }
+          return out.filter((c) => c.quote.trim() || c.was.trim());
+        }
+        case '/reply/passages': {
+          const from = q.get('from') ?? '';
+          if (!(await this.store.get<Version>(`version/${id}/${from}`))) throw new HttpError(400, 'There is no such version');
+          const changed = (await this.handle('GET', `/api/projects/${id}/history/changed?from=${encodeURIComponent(from)}`)) as { path: string }[];
+          const out: Passage[] = [];
+          for (const f of changed) if (/\.(tex|ltx|bib)$/i.test(f.path)) out.push(...passagesOf(f.path, await this.diff(p, from, 'WORKTREE', f.path)));
+          return out;
+        }
+      }
+    if (method === 'POST' && rest === '/reply/export') {
+      const file = cleanRelPath(json.file);
+      if (!/\.tex$/i.test(file)) throw new HttpError(400, 'The file name has to end in .tex');
+      if (file === p.meta.main) throw new HttpError(400, `${file} is the paper itself. Choose another name.`);
+      const { points, stale, input } = this.letter(p);
+      if (this.exists(p, file)) {
+        if (!json.replace) throw new HttpError(409, `${file} is already there`);
+        await this.snapshot(p, `Before writing ${file} again`);
+      }
+      await this.put(p, file, letterTex(points, input));
+      this.emit(id, { type: 'tree' });
+      return { path: file, open: points.filter((x) => !x.answer.trim()).length, stale };
+    }
+    const book = new ReplyBook([...p.reply], newId);
+    const [, point, act] = /^\/reply\/(\w+)(?:\/(split|merge))?$/.exec(rest) ?? [];
+    const by = this.person.name;
+    if (rest === '/reply' && method === 'POST') book.add(json.points);
+    else if (rest === '/reply' && method === 'DELETE') book.points = [];
+    else if (point && act === 'split') book.split(point, json.version, json.at, by);
+    else if (point && act === 'merge') book.merge(point, json.version, by);
+    else if (point && method === 'PATCH') book.change(point, json.version, json, by);
+    else if (point && method === 'DELETE') book.remove(point);
+    else throw new HttpError(404, 'Not found');
+    p.reply = book.points;
+    await this.save({ [`reply/${id}`]: p.reply });
+    this.emit(id, { type: 'reply' });
+    return { points: p.reply };
+  }
+
   // ---------------------------------------------------------------- requests
   async handle(method: string, url: string, body?: unknown): Promise<unknown> {
     const u = new URL(url, 'http://x');
@@ -971,6 +1059,7 @@ export class Backend {
       return { ok: true };
     }
     if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
+    if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
     switch (`${method} ${rest}`) {
       case 'GET ': {
         const info: ProjectInfo = {

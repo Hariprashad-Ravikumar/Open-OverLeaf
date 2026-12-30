@@ -8,6 +8,7 @@ import { memoryStore, type Store } from '../client/src/local/store';
 import type { Built } from '../client/src/local/tex/latexmk';
 import { unifiedDiff } from '../shared/textdiff';
 import { MoveRun } from '../client/src/move/run';
+import { splitLetter } from '../shared/reply';
 import { fromBytes } from '../shared/zip';
 
 const templates: TemplateSource[] = [
@@ -447,4 +448,27 @@ test('the check before submitting measures and hides names here too', async () =
   const main = strFromU8(unzipSync(zip.data as Uint8Array)['main.tex']);
   assert.match(main, /\\author\{Anonymous authors\}/);
   assert.doesNotMatch(main, /Ada/);
+});
+
+test('answers to reviewers are kept in the browser, linked to changes and written as a letter', async () => {
+  const s = await start();
+  const p = await make(s);
+  const { points } = await s.call('POST', `${p}/reply`, { points: splitLetter('Reviewer 1\n1. Fix it.\n2. Explain it.').points });
+  assert.equal(points.length, 2);
+  const [first] = await s.call('GET', `${p}/history`);
+  await s.call('POST', `${p}/replace`, { query: 'two', replacement: '2' });
+  const [change] = await s.call('GET', `${p}/reply/passages?from=${first.sha}`);
+  assert.deepEqual(change, { file: 'ch/one.tex', line: 1, quote: 'One 2 three', was: 'One two three' });
+  await s.call('POST', `${p}/replace`, { query: '2', replacement: 'II', suggest: true });
+  assert.deepEqual(await s.call('GET', `${p}/reply/changes`), [{ file: 'ch/one.tex', line: 1, quote: 'II', was: '2', by: 'You' }]);
+  await s.call('PATCH', `${p}/reply/${points[0].id}`, { version: 1, answer: 'Done.', links: [{ kind: 'version', ...change }] });
+  await assert.rejects(s.call('PATCH', `${p}/reply/${points[0].id}`, { version: 1, answer: 'x' }), /changed this point/);
+  const again = await start(s.store);
+  assert.equal((await again.call('GET', `${p}/reply`)).points[0].answer, 'Done.');
+  assert.deepEqual(await again.call('POST', `${p}/reply/export`, { file: 'response.tex' }), { path: 'response.tex', open: 1, stale: ['Reviewer 1, point 1'] });
+  assert.match(await text(again, p, 'response.tex'), /One 2 three/);
+  assert.equal((await again.call<FileAnswer>('GET', `${p}/reply/letter.pdf`)).type, 'application/pdf');
+  assert.match(String((await again.call<FileAnswer>('GET', `${p}/reply/letter.md`)).data), /## Reviewer 1/);
+  await again.call('DELETE', p);
+  assert.deepEqual(await s.store.keys('reply/'), []);
 });
