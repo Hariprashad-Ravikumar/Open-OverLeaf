@@ -29,16 +29,20 @@ import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
 import { vim } from '@replit/codemirror-vim';
 import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from './latex';
+import { mathPreview } from './mathpreview';
+import { pasteTools } from './paste';
 import { collab, REVIEW_ORIGIN } from './tracked';
 import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
-import { get, plain, type Comment, type LogEntry } from '../api';
+import { api, get, plain, type Comment, type LogEntry } from '../api';
 import { live, type DocLink } from '../live';
-import { Spinner, toast } from '../components/ui';
+import { Spinner, toast, toastError } from '../components/ui';
 
 export interface EditorPrefs {
   fontSize: number;
   vim: boolean;
   wrap: boolean;
+  /** Draw the formula under the cursor. On unless someone turned it off. */
+  formulas?: boolean;
 }
 
 export interface CodeEditorHandle {
@@ -264,7 +268,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   const yref = useRef<{ ydoc: Y.Doc; ytext: Y.Text; provider: DocLink; undo?: Y.UndoManager } | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
-  const compartments = useRef({ font: new Compartment(), vim: new Compartment(), ro: new Compartment(), wrap: new Compartment(), visual: new Compartment() });
+  const compartments = useRef({
+    font: new Compartment(),
+    vim: new Compartment(),
+    ro: new Compartment(),
+    wrap: new Compartment(),
+    visual: new Compartment(),
+    preview: new Compartment(),
+  });
   const [loading, setLoading] = useState(true);
   const [reopen, setReopen] = useState(0);
 
@@ -482,6 +493,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           onChanges: (list) => !disposed && propsRef.current.onChanges(list),
         }),
         c.visual.of([]),
+        c.preview.of([]),
+        pasteTools({
+          files: () => propsRef.current.files(),
+          upload: async (path, file) =>
+            void (await api('PUT', `/api/projects/${props.projectId}/upload?path=${encodeURIComponent(path)}`, file, { raw: true })),
+          say: (text) => toast(text),
+          failed: toastError,
+        }),
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
@@ -572,6 +591,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       off = true;
     };
   }, [props.visual, loading, props.projectId]);
+
+  useEffect(() => {
+    // The visual editor draws every formula in place already.
+    const on = props.prefs.formulas !== false && !props.visual && !props.readOnly;
+    viewRef.current?.dispatch({ effects: compartments.current.preview.reconfigure(on ? mathPreview() : []) });
+  }, [props.prefs.formulas, props.visual, props.readOnly, loading]);
 
   // Compile errors and warnings for this file, shown in the gutter.
   useEffect(() => {

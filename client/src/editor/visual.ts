@@ -91,7 +91,7 @@ const STYLE: Record<string, string> = { textbf: 'v-b', textit: 'v-i', emph: 'v-i
 const HEAD: Record<string, number> = { part: 1, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5 };
 
 /** The person's own simple macros, so their math renders too. */
-function macrosOf(src: string): Record<string, string> {
+export function macrosOf(src: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const m of src.matchAll(/\\(?:re)?newcommand\*?\s*\{?(\\[A-Za-z]+)\}?\s*(?:\[\d\])?\s*\{/g)) {
     const at = m.index! + m[0].length - 1;
@@ -103,7 +103,7 @@ function macrosOf(src: string): Record<string, string> {
 }
 
 const mathCache = new Map<string, string>();
-function math(tex: string, display: boolean, macros: Record<string, string>): HTMLElement {
+export function math(tex: string, display: boolean, macros: Record<string, string>): HTMLElement {
   const box = el(display ? 'div' : 'span', display ? 'v-math-block' : 'v-math');
   const key = `${display}${tex}`;
   let html = mathCache.get(key);

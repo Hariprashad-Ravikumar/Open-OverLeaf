@@ -63,7 +63,8 @@ before(async () => {
     const url = new URL(String(input), w.location.href);
     const headers = { ...(init.headers ?? {}), cookie };
     // Newer Node versions refuse an abort signal that jsdom made.
-    const res = await fetch(url, { ...init, headers, signal: undefined });
+    const body = init.body instanceof w.Blob ? new Uint8Array(await init.body.arrayBuffer()) : init.body;
+    const res = await fetch(url, { ...init, body, headers, signal: undefined });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
     return res;
@@ -246,6 +247,25 @@ test('searching the project jumps to the match', async () => {
     const s = w.__oolView?.state;
     return s && s.sliceDoc(s.selection.main.from, s.selection.main.to) === 'knuth1984';
   }, 'the match selected');
+});
+
+test('a table and a picture can be pasted into the text', async () => {
+  const view = (dom.window as any).__oolView;
+  const paste = (data: Record<string, string>, files: unknown[] = []) => {
+    const e: any = new dom.window.Event('paste', { bubbles: true, cancelable: true });
+    e.clipboardData = { getData: (t: string) => data[t] ?? '', files, types: Object.keys(data) };
+    view.contentDOM.dispatchEvent(e);
+  };
+  view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('\\end{document}') } });
+  paste({ 'text/plain': 'a\tb\n1\t2\n' });
+  assert.match(view.state.doc.toString(), /\\begin\{tabular\}\{rr\}/);
+  assert.equal(view.state.sliceDoc(view.state.selection.main.head - 9, view.state.selection.main.head + 1), '\\caption{}');
+  view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('\\end{document}') } });
+  const png = new dom.window.File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' });
+  paste({}, [png]);
+  await until(() => /\\includegraphics\[width=0\.8\\linewidth\]\{figures\/image-1\.png\}/.test(view.state.doc.toString()), 'the figure');
+  if (!$('.tree-row')) $('[data-rail="files"]').click();
+  await until(() => $$('.tree-row').some((r: any) => /figures/.test(r.textContent)), 'the picture in the file list');
 });
 
 test('share links and word count work', async () => {

@@ -566,6 +566,16 @@
   background: none;
   color: var(--ink-2);
 }
+.math-preview {
+  max-width: min(640px, 80vw);
+  max-height: 40vh;
+  overflow: auto;
+  padding: 8px 12px;
+  color: var(--ink);
+}
+.math-preview .v-math-block .katex-display {
+  margin: 0;
+}
 .selection-tools {
   display: flex;
   gap: 2px;

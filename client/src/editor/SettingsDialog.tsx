@@ -133,6 +133,9 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
             <Setting label="Wrap long lines">
               <Switch on={prefs.wrap} label="Wrap long lines" onChange={(wrap) => setPrefs({ ...prefs, wrap })} />
             </Setting>
+            <Setting label="Show the formula I am writing">
+              <Switch on={prefs.formulas !== false} label="Show the formula I am writing" onChange={(formulas) => setPrefs({ ...prefs, formulas })} />
+            </Setting>
             <Setting label="Vim keys">
               <Switch on={prefs.vim} label="Vim keys" onChange={(vim) => setPrefs({ ...prefs, vim })} />
             </Setting>
