@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mime from 'mime-types';
@@ -7,7 +8,7 @@ import type { DB, UserRow } from './db.js';
 import { setSetting } from './db.js';
 import type { Config } from './config.js';
 import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
-import { HttpError, listTemplates, Workspace } from './service.js';
+import { fileName as safeName, HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { bareName, guestName, keepMentions, mentionedIn } from '../../shared/people.js';
 import { detectTex } from './compile.js';
@@ -360,6 +361,21 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h((req) => core.listProjects(req.user!)),
   );
 
+  /** Several projects at once. Each has to be one that this person can read. */
+  app.get(
+    '/api/projects.zip',
+    requireUser,
+    h(async (req, res) => {
+      const ids = [...new Set(String(req.query.ids ?? '').split(','))].filter(Boolean);
+      if (!ids.length) throw new HttpError(400, 'Select a paper first');
+      if (String(req.query.ids).length > 8000) throw new HttpError(400, 'That is too many papers for one download. Select fewer.');
+      const projects = ids.map((id) => core.require(id, req.user!, 'read').project);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''open-overleaf-${new Date().toISOString().slice(0, 10)}.zip`);
+      await pipeline(core.zipProjects(projects), res);
+    }),
+  );
+
   app.post(
     '/api/projects',
     requireUser,
@@ -463,6 +479,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/',
     h((req) => {
       const { project, role } = read(req);
+      core.facts.visit(project.id, req.user!.id);
       const last = core.lastResult(project.id);
       const guest = !!req.user!.guest;
       return {
@@ -1230,8 +1247,4 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   });
 
   return app;
-}
-
-function safeName(s: string): string {
-  return s.replace(/[^\w .()-]+/g, '_').trim() || 'project';
 }

@@ -59,6 +59,7 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
         return;
       }
       if (parts[1] === 'events') {
+        ws.on('close', () => core.left(projectId, user.id));
         core.events.join(projectId, ws, { id: user.id, name: user.name || user.username, color: colorFor(user.id) });
         return;
       }
