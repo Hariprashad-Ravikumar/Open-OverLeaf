@@ -209,6 +209,16 @@ try {
   const broken = await make('Does not compile', 'blank', {
     'main.tex': '\\documentclass{article}\n\\usepackage{notapackage}\n\\begin{document}\nHello\n\\end{document}\n',
   });
+  // Some slips for the writing checker to find.
+  const proof = await make('Draft to proofread', 'article', {
+    ...demo,
+    'main.tex': demo['main.tex']
+      .replace('The effect is small', 'In order to see it, we recieved better clocks, and the PIV of it are new. The effect are small')
+      .replace(
+        '\\end{document}',
+        'The PIV gives the colour of the bob, and the behavior of its color. It is well known that long swings decay.\n\\end{document}',
+      ),
+  });
   const id = await make('Pendulum paper', 'article', demo);
   for (const x of [thesis, slides, typo, broken, id]) await p.api('POST', `/api/projects/${x}/compile`, {});
   await p.api('POST', `/api/projects/${id}/members`, { username: 'emmy', role: 'reviewer' });
@@ -275,6 +285,28 @@ try {
     await p.shot(`19-references-${i + 2}`);
   }
   await p.click('[data-rail=files]');
+  await p.click('[data-rail=writing]');
+  await p.waitForSelector('.writing-start button');
+  await p.shot('19-writing-off');
+  await p.click('.writing-start button');
+  await p.waitForSelector('.writing-list .small-empty', { timeout: 90_000 });
+  await p.shot('19-writing-nothing');
+  await p.open(proof);
+  await p.waitForSelector('.cm-prose', { timeout: 90_000 });
+  await p.click('[data-rail=writing]');
+  await p.waitForSelector('.writing-row');
+  await p.shot('19-writing');
+  await p.hover('.cm-prose.wrong');
+  await p.waitForSelector('.cm-diagnostic');
+  await p.shot('19-writing-card');
+  await p.click('.writing-own button.fold');
+  await p.shot('19-writing-words');
+  await p.click('.writing-row:last-of-type .writing-go');
+  await p.keyboard.press('Shift+F10');
+  await p.waitForSelector('.text-menu');
+  await p.shot('19-writing-menu');
+  await p.esc();
+  await p.open(id);
   await p.click('[data-rail=github]');
   await p.waitForSelector('.link-form');
   await p.shot('20-github');
@@ -484,6 +516,13 @@ try {
   await p.shot('64-dark-history');
   await p.read(id);
   await p.shot('64-dark-read');
+  await p.open(proof);
+  await p.click('[data-rail=writing]');
+  await p.click('.writing-start button');
+  await p.waitForSelector('.writing-row', { timeout: 90_000 });
+  await p.hover('.cm-prose.wrong');
+  await p.waitForSelector('.cm-diagnostic');
+  await p.shot('64-dark-writing');
   await p.open(typo);
   await p.waitForSelector('.error-strip');
   await p.click('.compile-status');
@@ -540,6 +579,17 @@ try {
   await p.shot('82-phone-text');
   await p.click('.phone-bar [data-rail=contents]');
   await p.shot('83-phone-contents');
+  await p.go(`/project/${proof}?mode=write`);
+  await p.waitForFunction(() => window.__oolView);
+  await p.click('.phone-bar [data-rail=contents]');
+  await p.click('[data-rail=writing]');
+  await p.shot('83-phone-writing-off');
+  await p.click('.writing-start button');
+  await p.waitForSelector('.writing-row', { timeout: 90_000 });
+  await p.shot('83-phone-writing');
+  await p.click('.writing-go');
+  await p.shot('83-phone-writing-text');
+  await p.open(id);
   await p.click('.phone-bar [data-rail=notes]');
   await p.shot('84-phone-notes');
   await p.click('.phone-bar [data-rail=notes]');

@@ -1,9 +1,9 @@
 import type { LintConfig, LocalLinter } from 'harper.js';
-import { macrosIn, type Macro } from '../../../../shared/pagetext';
-import { changeable, HOLE, placeOf, proseOf, sound, type Prose } from '../../../../shared/prose';
-import { isVariant, lineMarks, scan, sentencesOf, wholePaper, type Area, type Scan, type WritingMark } from '../../../../shared/writing';
-import { SINGULAR } from '../../../../shared/writingwords';
-import { JARGON } from './jargon';
+import { macrosIn, type Macro } from '../../../../shared/pagetext.js';
+import { changeable, HOLE, placeOf, proseOf, sound, type Prose } from '../../../../shared/prose.js';
+import { isVariant, lineMarks, scan, sentencesOf, wholePaper, type Area, type Scan, type WritingMark } from '../../../../shared/writing.js';
+import { SINGULAR } from '../../../../shared/writingwords.js';
+import { JARGON } from './jargon.js';
 
 /** The kinds of English that Harper knows, as the project names them. */
 export const DIALECTS: Record<string, number> = { 'en-US': 0, 'en-GB': 1, 'en-AU': 2, 'en-CA': 3 };

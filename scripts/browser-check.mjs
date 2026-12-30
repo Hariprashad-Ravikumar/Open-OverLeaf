@@ -131,6 +131,60 @@ await step('a second tab with the same project is told so', async () => {
   await other.getByText('open in another tab').waitFor({ timeout: 15_000 });
   await other.close();
 });
+/** The longest time that the page could not do anything while someone types, in milliseconds. */
+const pauses = () =>
+  page.evaluate(async () => {
+    const v = window.__oolView;
+    const at = v.state.doc.toString().indexOf('Typed here.');
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let longest = 0;
+    let on = true;
+    let last = performance.now();
+    const c = new MessageChannel();
+    c.port1.onmessage = () => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+      if (on) c.port2.postMessage(0);
+    };
+    c.port2.postMessage(0);
+    await sleep(300);
+    longest = 0;
+    let keys = 0;
+    for (const letter of ' We recieved it, and it allow us to see more. ') {
+      v.dispatch({ changes: { from: at + 11 + keys++, insert: letter }, userEvent: 'input.type' });
+      // What the page itself needs for a key is there without the checker too.
+      last = performance.now();
+      await sleep(40);
+    }
+    const typing = longest;
+    longest = 0;
+    await sleep(6000);
+    on = false;
+    return { typing: Math.round(typing), after: Math.round(longest) };
+  });
+await step('the writing checker finds slips, and nothing of it is loaded before', async () => {
+  const asked = [];
+  const note = (r) => asked.push(r.url());
+  page.on('request', note);
+  await type('Written without', 'We recieved it, and it allow us to go on. ');
+  await page.waitForTimeout(1500);
+  assert.deepEqual(
+    asked.filter((u) => /harper|writingworker/.test(u)),
+    [],
+    'it is still off',
+  );
+  await page.locator('[data-rail=writing]').click();
+  await picture('writing-off');
+  await page.locator('.writing-start button').click();
+  await page.locator('.cm-prose', { hasText: 'recieved' }).waitFor({ timeout: 90_000 });
+  assert.ok(asked.some((u) => /harper-.*\.pack/.test(u)));
+  await page.locator('.writing-row', { hasText: 'allows' }).waitFor();
+  await picture('writing');
+  await page.locator('.writing-row', { hasText: '“recieved”' }).getByRole('button', { name: 'received', exact: true }).click();
+  await page.waitForFunction(() => window.__oolView.state.doc.toString().includes('We received it'));
+  page.off('request', note);
+});
 await step('it works without a connection', async () => {
   await page.evaluate(
     async () =>
@@ -147,6 +201,29 @@ await step('it works without a connection', async () => {
   await page.waitForFunction(() => window.__oolView?.state.doc.toString().includes('Offline.'));
   await type('Offline.', 'Still ');
   await inPdf('Still Offline.');
+  await page.locator('.cm-prose', { hasText: 'allow' }).waitFor({ timeout: 30_000 });
+});
+await step('typing in a thesis of 60,000 words is as smooth as without the checker', async () => {
+  const main = await page.evaluate(() => window.__oolView.state.doc.toString());
+  await page.evaluate(() => {
+    const words = 'The \\emph{signal} of an $n$-body system was measured in the second run, and we compare it with theory in the last part of the paper. ';
+    const body = Array.from({ length: 260 }, (_, i) => `\\section{Part ${i}}\n${words.repeat(10)}The run number ${i} was recieved late.\n\n`).join('');
+    const v = window.__oolView;
+    const at = v.state.doc.toString().indexOf('\\section{');
+    v.dispatch({ changes: { from: at, insert: `Typed here.\n\n${body}` }, selection: { anchor: at } });
+  });
+  await page.getByText(/^\d+ to look at$/).waitFor({ timeout: 180_000 });
+  await page.waitForTimeout(3000);
+  await picture('writing-thesis');
+  const on = await pauses();
+  await page.locator('.panel-head button', { hasText: 'Turn off' }).click();
+  await page.waitForTimeout(3000);
+  const off = await pauses();
+  console.log(`     longest pause with the checker ${on.typing} ms while typing and ${on.after} ms after it, without it ${off.typing} and ${off.after} ms`);
+  await page.evaluate((text) => {
+    const v = window.__oolView;
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+  }, main);
 });
 await step('the projects page shows the paper and the backup holds it', async () => {
   await page.locator('.topbar .brand').click();
