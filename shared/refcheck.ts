@@ -59,6 +59,16 @@ export interface LookedUp {
   record: CrossrefRecord | null;
 }
 
+/** How far the look-up at Crossref is. */
+export interface LookupProgress {
+  running: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+  /** When Crossref was last asked. */
+  at: number | null;
+}
+
 export interface CheckInput {
   files: { path: string; text: string }[];
   /** .bib files that another library fills. A change there would be lost, so it isn't offered. */

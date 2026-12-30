@@ -106,7 +106,10 @@ test('a .bib address works, and an existing file is never overwritten', async ()
 });
 
 test('adding an entry avoids duplicates and key clashes', async () => {
-  const add = (bibtex: string) => ada.call('POST', `/api/projects/${id}/refs/add`, { file: 'references.bib', bibtex });
+  const add = async (bibtex: string) => {
+    const { key, existing } = await ada.call('POST', `/api/projects/${id}/refs/add`, { file: 'references.bib', bibtex });
+    return { key, existing };
+  };
   assert.deepEqual(await add('@article{a1, title={One}, doi={10.1/One}, year={2020}}'), { key: 'a1', existing: false });
   assert.deepEqual(await add('@article{zz, title={One}, doi={10.1/one}, year={2020}}'), { key: 'a1', existing: true });
   assert.deepEqual(await add('@article{a1, title={Two}, year={2021}}'), { key: 'a1a', existing: false });

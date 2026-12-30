@@ -532,6 +532,15 @@ export class Workspace {
     return { replaced, files: work.length };
   }
 
+  /** Changes a few places in some files, as this person may: a reviewer's changes wait for a decision. Says whether they do. */
+  editFiles(projectId: string, user: UserRow, role: Role, work: Map<string, { from: number; to: number; insert: string }[]>, suggest = false): boolean {
+    if (role === 'viewer') throw new HttpError(403, 'You can only view this project');
+    const tracked = role === 'reviewer' || !!this.project(projectId).track_all || suggest;
+    for (const [file, edits] of work) this.docs.edit(projectId, file, edits, user, tracked);
+    if (work.size) this.changed(projectId, user.id);
+    return tracked;
+  }
+
   // ---------------------------------------------------------------- comments
   /** Starts a thread on a passage, or answers one. */
   addComment(projectId: string, user: UserRow, input: Record<string, unknown>): { id: string; threadId: string } {
