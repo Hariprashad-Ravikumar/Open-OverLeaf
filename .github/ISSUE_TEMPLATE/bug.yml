@@ -32,6 +32,6 @@ body:
     id: version
     attributes:
       label: Version, operating system and browser
-      placeholder: 0.2.1, Ubuntu 24.04, Firefox
+      placeholder: 0.3.0, Ubuntu 24.04, Firefox
     validations:
       required: true

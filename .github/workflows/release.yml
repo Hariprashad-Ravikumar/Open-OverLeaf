@@ -88,9 +88,14 @@ jobs:
           name: npm-package
           path: open-overleaf-*.tgz
 
+  browser:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/browser.yml
+
   publish:
     if: github.ref_type == 'tag'
-    needs: [version, image, package]
+    needs: [version, image, package, browser]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,6 +108,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: npm-package
+      - uses: actions/download-artifact@v4
+        with:
+          name: open-overleaf-browser
+          path: open-overleaf-browser
+      - run: zip -qr1 "open-overleaf-browser-$VERSION.zip" open-overleaf-browser
       - name: Join the two images under one tag
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -111,7 +121,7 @@ jobs:
         run: |
           gh release view "v$VERSION" > /dev/null 2>&1 || gh release create "v$VERSION" --verify-tag --notes ""
           gh release edit "v$VERSION" --title "Open-OverLeaf $VERSION" --notes-file "docs/releases/$VERSION.md"
-          gh release upload "v$VERSION" open-overleaf-*.tgz --clobber
+          gh release upload "v$VERSION" open-overleaf-*.tgz open-overleaf-browser-*.zip --clobber
 
   check:
     needs: publish

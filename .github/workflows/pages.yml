@@ -1,0 +1,32 @@
+name: Put the browser edition online
+
+# Publishes the edition that needs no server on GitHub Pages. Nothing starts it but a person, from the Actions tab.
+# It needs Settings > Pages > Source set to "GitHub Actions" once.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  site:
+    uses: ./.github/workflows/browser.yml
+
+  deploy:
+    needs: site
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: open-overleaf-browser
+          path: site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -26,7 +26,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // Express refuses paths with a dot folder in them by default, and the data folder is ~/.open-overleaf.
 // Paths are checked before they get here.
 const sendOptions = { dotfiles: 'allow' as const };
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 
 /** Only our own scripts run, so text in a document can never become one. */
 const CSP = [

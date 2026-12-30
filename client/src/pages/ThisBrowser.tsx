@@ -79,6 +79,9 @@ export function ThisBrowserPage({ session }: { session: Session }) {
           <a className="button" href="https://github.com/Hariprashad-Ravikumar/Open-OverLeaf#install" target="_blank" rel="noreferrer">
             <Icon name="github" /> How to run it
           </a>
+          <p className="muted small">
+            The LaTeX in this page is pdfTeX with packages from TeX Live 2023. <a href="./tex/NOTICE.txt">Licenses</a>
+          </p>
         </section>
       </main>
     </div>

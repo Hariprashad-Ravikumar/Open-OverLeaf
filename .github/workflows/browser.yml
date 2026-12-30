@@ -2,6 +2,7 @@ name: Browser edition
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths: ['browser/**', 'client/**', 'shared/**', 'templates/**', 'scripts/browser-check.mjs', '.github/workflows/browser.yml', 'package-lock.json']
 
@@ -70,7 +71,7 @@ jobs:
       - run: npm ci
       - name: Compile every template with the browser's TeX
         run: OPEN_OVERLEAF_TEX=$PWD/tex node --test --import tsx test/browser-tex.test.ts
-      - run: npm run build:browser && mv tex dist/browser/tex
+      - run: npm run build:browser && mv tex dist/browser/tex && cp browser/NOTICE.txt dist/browser/tex/ && cp browser/serve.mjs dist/browser/
       - name: Use it in real browsers
         run: |
           npm i --no-save playwright && npx playwright install --with-deps chromium firefox webkit

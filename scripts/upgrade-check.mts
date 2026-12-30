@@ -1,5 +1,5 @@
 // Fills a data volume with one published image, starts another one on the same volume, and checks that
-// nothing was lost. Usage: npx tsx scripts/upgrade-check.mts 0.2.0 0.2.1
+// nothing was lost. Usage: npx tsx scripts/upgrade-check.mts 0.2.1 0.3.0
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { WebSocket } from 'ws';

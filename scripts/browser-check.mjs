@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const which = process.argv[2] ?? 'chromium';
@@ -11,7 +12,10 @@ const outDir = process.argv[3];
 if (outDir) fs.mkdirSync(outDir, { recursive: true });
 const playwright = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const port = 4330 + ['chromium', 'firefox', 'webkit'].indexOf(which);
-const server = spawn('node', [path.join(import.meta.dirname, '../browser/serve.mjs'), 'dist/browser', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+// In a folder, the way GitHub Pages and most web hosts would serve it.
+const host = fs.mkdtempSync(path.join(os.tmpdir(), 'site-'));
+fs.symlinkSync(path.resolve('dist/browser'), path.join(host, 'editor'));
+const server = spawn('node', [path.join(import.meta.dirname, '../browser/serve.mjs'), host, String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => server.stdout.once('data', r));
 
 const browser = await playwright[which].launch();
@@ -48,7 +52,7 @@ const compiled = (text = /Up to date|warning/) => page.locator('.compile-status'
 const inPdf = (text) => page.waitForFunction((t) => document.querySelector('.pdf-pane .textLayer')?.textContent.includes(t), text, { timeout: 60_000 });
 
 await step('the page opens with nothing set up', async () => {
-  await page.goto(`http://localhost:${port}/`);
+  await page.goto(`http://localhost:${port}/editor/`);
   await page.getByText('Start your first project').waitFor();
   await picture('welcome');
 });
