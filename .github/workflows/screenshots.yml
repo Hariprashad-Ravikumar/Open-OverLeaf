@@ -18,7 +18,7 @@ jobs:
       - name: Install TeX Live
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk latexdiff poppler-utils lmodern
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk latexdiff pandoc poppler-utils lmodern
       - run: npm ci && npm run build
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium
       - name: Pictures of every screen, for a branch that is still being worked on

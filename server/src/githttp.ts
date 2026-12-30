@@ -32,12 +32,17 @@ function userFromBasic(db: DB, header: string | undefined): UserRow | undefined 
   const m = /^Basic\s+(\S+)$/i.exec(header ?? '');
   if (!m) return undefined;
   const raw = Buffer.from(m[1], 'base64').toString('utf8');
-  const token = raw.slice(raw.indexOf(':') + 1);
-  if (!token.startsWith('ool_')) return undefined;
-  const row = db.prepare('SELECT id, user_id FROM tokens WHERE hash = ?').get(sha(token)) as { id: string; user_id: string } | undefined;
+  return userFromToken(db, raw.slice(raw.indexOf(':') + 1))?.user;
+}
+
+/** Whose token this is, and what they called it. */
+export function userFromToken(db: DB, token: string | undefined): { user: UserRow; token: string } | undefined {
+  if (!token?.startsWith('ool_')) return undefined;
+  const row = db.prepare('SELECT id, user_id, name FROM tokens WHERE hash = ?').get(sha(token)) as { id: string; user_id: string; name: string } | undefined;
   if (!row) return undefined;
   db.prepare('UPDATE tokens SET last_used = ? WHERE id = ?').run(Date.now(), row.id);
-  return db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id) as unknown as UserRow;
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id) as unknown as UserRow | undefined;
+  return user && { user, token: row.name };
 }
 
 const HOOK = `#!/bin/sh

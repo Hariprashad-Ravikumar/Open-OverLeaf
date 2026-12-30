@@ -10,10 +10,12 @@ import { Auth, publicUser, requireAdmin, requireUser } from './auth.js';
 import { HttpError, listTemplates, Workspace } from './service.js';
 import { cleanRelPath, isTextPath, PathError } from './paths.js';
 import { detectTex } from './compile.js';
+import { EXPORTS, hasPandoc } from './convert.js';
 import { hasLatexdiff } from './marked.js';
 import { newId, verifyPassword, hashPassword } from './security.js';
 import * as GH from './github.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
+import { mcpRouter } from './mcp.js';
 import { References } from './refs.js';
 import { Assistant, type AiTask } from './ai.js';
 
@@ -81,6 +83,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   });
   // Git has its own sign-in (access tokens), so it comes before cookies and the header check.
   app.use('/git', gitRouter(config, db, core, auth));
+  app.use('/mcp', mcpRouter(config, db, core, auth, VERSION));
   app.use(auth.middleware);
   const refs = new References(config, db, core);
   const assistant = new Assistant(config, db, core.secrets);
@@ -110,7 +113,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       singleUser: config.singleUser,
       allowSignup: auth.signupAllowed(),
       signedIn: !!req.user,
-      tex: { ...(await tex()), latexdiff: hasLatexdiff() },
+      tex: { ...(await tex()), latexdiff: hasLatexdiff(), pandoc: hasPandoc() },
       sandboxed: core.sandboxed,
     })),
   );
@@ -357,6 +360,16 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
 
   app.post(
+    '/api/projects/import-document',
+    requireUser,
+    raw,
+    h(async (req) => {
+      if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the document as the request body');
+      return { id: (await core.importDocument(req.user!, String(req.query.name ?? ''), req.body)).id };
+    }),
+  );
+
+  app.post(
     '/api/projects/import-git',
     requireUser,
     json,
@@ -556,6 +569,18 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}.zip`);
       res.end(Buffer.from(data));
+    }),
+  );
+
+  P.get(
+    '/export',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const to = String(req.query.to);
+      const data = await core.exportAs(project.id, to);
+      res.setHeader('Content-Type', EXPORTS[to].type);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}.${to}`);
+      res.end(data);
     }),
   );
 
@@ -917,37 +942,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h((req) => {
       // Viewers may comment too, as on most review tools.
       read(req);
-      const body = str(req.body?.body, 'body').trim().slice(0, 5000);
-      if (!body) throw new HttpError(400, 'Write a comment first');
-      const id = newId(9);
-      let threadId = req.body?.threadId ? String(req.body.threadId) : id;
-      let file = '';
-      let anchor = '';
-      let quote = '';
-      if (req.body?.threadId) {
-        const root = db.prepare('SELECT * FROM comments WHERE project_id = ? AND thread_id = ? ORDER BY created_at LIMIT 1').get(pid(req), threadId) as
-          { file: string; anchor: string; quote: string } | undefined;
-        if (!root) throw new HttpError(404, 'Thread not found');
-        ({ file, anchor, quote } = root);
-      } else {
-        file = cleanRelPath(req.body?.file);
-        anchor = str(req.body?.anchor, 'anchor').slice(0, 4000);
-        quote = String(req.body?.quote ?? '').slice(0, 500);
-        threadId = id;
-      }
-      db.prepare('INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-        id,
-        pid(req),
-        threadId,
-        file,
-        anchor,
-        quote,
-        req.user!.id,
-        body,
-        Date.now(),
-      );
-      core.events.emit(pid(req), { type: 'comments' });
-      return { id, threadId };
+      return core.addComment(pid(req), req.user!, req.body ?? {});
     }),
   );
 

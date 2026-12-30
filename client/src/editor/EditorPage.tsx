@@ -5,6 +5,7 @@ import {
   get,
   patch,
   post,
+  saveFile,
   type Comment,
   type CompileResult,
   type LogEntry,
@@ -619,6 +620,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const zipUrl = `/api/projects/${projectId}/download.zip`;
   const pdfUrl = `/api/projects/${projectId}/output.pdf?download=1`;
 
+  const exportAs = async (to: string) => {
+    toast('Converting the document');
+    await saveFile(`/api/projects/${projectId}/export?to=${to}`).then((name) => toast(`Saved ${name}`, 'success'), toastError);
+  };
+
   const togglePanel = (p: Panel) => (panel === p && !showHistory ? setPanel(null) : openPanel(p));
   const railItems: RailItem[] = [
     { id: 'files', icon: 'files', label: 'Files', on: panel === 'files', onClick: () => togglePanel('files') },
@@ -675,6 +681,22 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     { id: 'clone', group: 'Commands', icon: 'terminal', label: 'Work in your own tools', words: 'git clone folder sync token', run: () => setDialog('access') },
     { id: 'zip', group: 'Commands', icon: 'download', label: 'Download the source (.zip)', run: () => download(zipUrl) },
     ...(pdfBuild ? [{ id: 'pdf', group: 'Commands', icon: 'download', label: 'Download the PDF', run: () => download(pdfUrl) }] : []),
+    ...(session.status.tex.pandoc
+      ? (
+          [
+            ['docx', 'Word (.docx)'],
+            ['md', 'Markdown (.md)'],
+            ['html', 'a web page (.html)'],
+          ] as const
+        ).map(([to, name]) => ({
+          id: `as-${to}`,
+          group: 'Commands',
+          icon: 'download',
+          label: `Download as ${name}`,
+          words: 'export convert pandoc',
+          run: () => void exportAs(to),
+        }))
+      : []),
     { id: 'v-editor', group: 'View', icon: 'edit', label: 'Editor only', run: () => chooseView('editor') },
     ...(phone ? [] : [{ id: 'v-split', group: 'View', icon: 'split', label: 'Editor and PDF', run: () => chooseView('split') }]),
     { id: 'v-pdf', group: 'View', icon: 'pdf', label: 'PDF only', run: () => chooseView('pdf') },
@@ -985,9 +1007,14 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                 <Icon name="pdf" /> Download PDF
               </a>
             )}
+            {session.status.tex.pandoc && (
+              <button onClick={() => (close(), void exportAs('docx'))}>
+                <Icon name="file" /> Download as Word (.docx)
+              </button>
+            )}
             {!SOLO && (
               <button onClick={() => (close(), setDialog('access'))}>
-                <Icon name="terminal" /> Git clone and folder sync
+                <Icon name="terminal" /> Work in your own tools
               </button>
             )}
             <hr />

@@ -20,7 +20,7 @@ jobs:
       - name: Install TeX Live
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers texlive-science texlive-pictures texlive-plain-generic latexmk latexdiff poppler-utils lmodern
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers texlive-science texlive-pictures texlive-plain-generic latexmk latexdiff pandoc poppler-utils lmodern
       - run: npm ci
       - run: npm run typecheck
       - run: npm run format:check
@@ -38,7 +38,7 @@ jobs:
       - name: Install TeX Live
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk latexdiff poppler-utils lmodern
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk latexdiff pandoc poppler-utils lmodern
       - run: npm ci && npm run build
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium
       - name: Several people in real browsers

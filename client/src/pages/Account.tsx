@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, del, get, patch, post, timeAgo, type User } from '../api';
-import { askFirst, copyText, Icon, Spinner, toast, toastError } from '../components/ui';
+import { askFirst, askText, copyText, Icon, Spinner, toast, toastError } from '../components/ui';
 import { AppHeader } from './Dashboard';
 import type { Session } from '../main';
 
@@ -206,11 +206,11 @@ function TokenSection() {
   return (
     <section className="card">
       <h2>
-        <Icon name="terminal" /> Git access tokens
+        <Icon name="terminal" /> Access tokens
       </h2>
       <p className="muted">
-        Clone, pull and push any of your projects with git. Use your username and a token as the password. The address is in the project's menu, under "Git
-        clone and folder sync".
+        A token lets git or an AI assistant in as you, without your password. Make one for each, so you can delete one and keep the others. The addresses are in
+        a project's menu, under "Work in your own tools".
       </p>
       {fresh && (
         <div className="banner ok inline">
@@ -240,7 +240,20 @@ function TokenSection() {
         </div>
       ))}
       <div className="row end">
-        <button onClick={() => post<{ token: string }>('/api/me/tokens', { name: 'Access token' }).then((r) => (setFresh(r.token), load()), toastError)}>
+        <button
+          onClick={async () => {
+            const name = await askText({
+              title: 'Make a token',
+              body: 'The name shows here, and on suggestions that an assistant makes with it.',
+              label: 'What is it for?',
+              value: '',
+              placeholder: 'Git on my laptop',
+              action: 'Make it',
+            });
+            if (name !== null)
+              await post<{ token: string }>('/api/me/tokens', { name: name.trim() || 'Access token' }).then((r) => (setFresh(r.token), load()), toastError);
+          }}
+        >
           <Icon name="plus" /> Make a token
         </button>
       </div>

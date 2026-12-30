@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, get, post, timeAgo, type HistoryEntry } from '../api';
+import { api, get, post, saveFile, timeAgo, type HistoryEntry } from '../api';
 import { askFirst, askText, Icon, Spinner, toast, toastError } from '../components/ui';
 
 interface Props {
@@ -74,12 +74,7 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
     setMaking(true);
     try {
       const [from, to] = mode === 'now' ? [sel.sha, 'WORKTREE'] : [sel.parent, sel.sha];
-      const res = await fetch(`/api/projects/${projectId}/history/marked.pdf?from=${from}&to=${to}`);
-      if (!res.ok) throw new Error((await res.json()).error);
-      const link = URL.createObjectURL(await res.blob());
-      const name = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'changes.pdf');
-      Object.assign(document.createElement('a'), { href: link, download: name }).click();
-      setTimeout(() => URL.revokeObjectURL(link), 60_000);
+      const name = await saveFile(`/api/projects/${projectId}/history/marked.pdf?from=${from}&to=${to}`);
       toast(`Saved ${name}`, 'success');
     } catch (e) {
       toastError(e);

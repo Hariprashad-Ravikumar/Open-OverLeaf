@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, post, type ProjectInfo } from '../api';
 import { Icon, Modal, copyText, toastError } from '../components/ui';
 
-/** Ways to work on the project outside the browser: plain git, and a folder on disk. */
+/** Ways to work on the project outside the browser: plain git, a folder on disk, and an AI assistant. */
 export function AccessDialog({ project, onClose, onSaved }: { project: ProjectInfo; onClose: () => void; onSaved: () => void }) {
   const [token, setToken] = useState<string | null>(null);
   const url = `${location.origin}/git/${project.id}`;
@@ -46,6 +46,17 @@ export function AccessDialog({ project, onClose, onSaved }: { project: ProjectIn
           </button>
         </div>
       )}
+      <h3>AI assistants</h3>
+      <p className="muted small">
+        An assistant that speaks MCP can read your projects, compile them, comment and suggest edits. It never changes the text by itself: you accept or reject
+        each suggestion. Give it this address, and an access token as the Bearer token.
+      </p>
+      <div className="row">
+        <input readOnly value={`${location.origin}/mcp`} onFocus={(e) => e.target.select()} aria-label="Address for assistants" className="mono" />
+        <button className="icon-btn" title="Copy" aria-label="Copy the address for assistants" onClick={() => copyText(`${location.origin}/mcp`)}>
+          <Icon name="copy" />
+        </button>
+      </div>
       <h3>Folder sync</h3>
       {folder.available ? (
         <>

@@ -34,6 +34,17 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
   return data as T;
 }
 
+/** Fetches a file and hands it to the browser to keep, so that a refusal can be shown on the page. */
+export async function saveFile(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new ApiError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `Request failed (${res.status})`, res.status);
+  const link = URL.createObjectURL(await res.blob());
+  const name = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'download');
+  Object.assign(document.createElement('a'), { href: link, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(link), 60_000);
+  return name;
+}
+
 export const get = <T = any>(url: string, signal?: AbortSignal) => api<T>('GET', url, undefined, { signal });
 export const post = <T = any>(url: string, body?: unknown) => api<T>('POST', url, body ?? {});
 export const patch = <T = any>(url: string, body?: unknown) => api<T>('PATCH', url, body ?? {});
@@ -56,7 +67,7 @@ export interface Status {
   allowSignup: boolean;
   signedIn: boolean;
   sandboxed: boolean;
-  tex: { latexmk: boolean; synctex: boolean; latexdiff?: boolean; engines: Record<string, boolean>; version: string | null };
+  tex: { latexmk: boolean; synctex: boolean; latexdiff?: boolean; pandoc?: boolean; engines: Record<string, boolean>; version: string | null };
 }
 
 export interface TreeEntry {

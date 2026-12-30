@@ -18,6 +18,7 @@ import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import * as G from './git.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
+import { exportAs, importDocument } from './convert.js';
 import { markedPdf } from './marked.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
@@ -283,6 +284,11 @@ export class Workspace {
     }
     const entries = projectFiles(files);
     if (!entries.length) throw new HttpError(400, 'The zip archive is empty');
+    return this.projectOf(owner, name, entries);
+  }
+
+  /** A new project with these files in it. */
+  private async projectOf(owner: UserRow, name: string, entries: Iterable<[string, Uint8Array]>): Promise<ProjectRow> {
     const project = this.insertProject(owner, name, 'main.tex');
     const dir = this.dir(project.id);
     await G.initRepo(dir);
@@ -298,6 +304,26 @@ export class Workspace {
     this.setMainFile(project.id, detectMainFile(dir));
     await G.commitAll(dir, `Import ${project.name}`, this.authorFor(owner));
     return this.project(project.id);
+  }
+
+  /** A Word, OpenDocument or Markdown file as a new project. */
+  async importDocument(owner: UserRow, file: string, data: Uint8Array): Promise<ProjectRow> {
+    const work = path.join(this.config.dataDir, 'builds', `convert-${newId(9)}`);
+    try {
+      return await this.projectOf(owner, file.replace(/\.\w+$/, ''), await importDocument(file, data, work));
+    } finally {
+      rmrf(work);
+    }
+  }
+
+  async exportAs(projectId: string, to: string): Promise<Buffer> {
+    this.docs.flushProject(projectId, true);
+    const work = path.join(this.config.dataDir, 'builds', `convert-${newId(9)}`);
+    try {
+      return await exportAs(this.dir(projectId), this.project(projectId).main_file, to, work);
+    } finally {
+      rmrf(work);
+    }
   }
 
   async importGit(owner: UserRow, name: string, remoteInput: string, branch?: string): Promise<ProjectRow> {
@@ -493,6 +519,32 @@ export class Workspace {
       }
     if (replaced) this.changed(projectId, user.id);
     return { replaced, files };
+  }
+
+  // ---------------------------------------------------------------- comments
+  /** Starts a thread on a passage, or answers one. */
+  addComment(projectId: string, user: UserRow, input: Record<string, unknown>): { id: string; threadId: string } {
+    const body = String(input.body ?? '')
+      .trim()
+      .slice(0, 5000);
+    if (!body) throw new HttpError(400, 'Write a comment first');
+    const id = newId(9);
+    const threadId = input.threadId ? String(input.threadId) : id;
+    let at: { file: string; anchor: string; quote: string } | undefined;
+    if (input.threadId) {
+      at = this.db
+        .prepare('SELECT file, anchor, quote FROM comments WHERE project_id = ? AND thread_id = ? ORDER BY created_at LIMIT 1')
+        .get(projectId, threadId) as typeof at;
+      if (!at) throw new HttpError(404, 'Thread not found');
+    } else {
+      if (typeof input.anchor !== 'string') throw new HttpError(400, 'anchor is missing');
+      at = { file: cleanRelPath(input.file), anchor: input.anchor.slice(0, 4000), quote: String(input.quote ?? '').slice(0, 500) };
+    }
+    this.db
+      .prepare('INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, projectId, threadId, at.file, at.anchor, at.quote, user.id, body, Date.now());
+    this.events.emit(projectId, { type: 'comments' });
+    return { id, threadId };
   }
 
   // ---------------------------------------------------------------- compile

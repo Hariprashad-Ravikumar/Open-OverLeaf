@@ -110,6 +110,7 @@ export function Dashboard({ session }: { session: Session }) {
   const [dropping, setDropping] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const zipInput = useRef<HTMLInputElement>(null);
+  const pandoc = !!session.status.tex.pandoc;
 
   const load = () => get<ProjectRow[]>('/api/projects').then(setProjects).catch(toastError);
   useEffect(() => {
@@ -138,11 +139,17 @@ export function Dashboard({ session }: { session: Session }) {
   }, [projects, filter, tag, query, sort]);
 
   const uploadZip = async (file: File) => {
-    if (!/\.zip$/i.test(file.name)) return toast('That is not a .zip file. Zip the folder with your .tex files and drop it here.', 'error', 7000);
+    const zip = /\.zip$/i.test(file.name);
+    if (!zip && !(pandoc && /\.(docx|odt|md|markdown)$/i.test(file.name)))
+      return toast(
+        `Zip the folder with your .tex files and drop the .zip here.${pandoc ? ' Word, OpenDocument and Markdown files work as they are.' : ''}`,
+        'error',
+        7000,
+      );
     setUploading(file.name);
     try {
-      const name = file.name.replace(/\.zip$/i, '');
-      const { id } = await api<{ id: string }>('POST', `/api/projects/import-zip?name=${encodeURIComponent(name)}`, file, { raw: true });
+      const url = zip ? `import-zip?name=${encodeURIComponent(file.name.replace(/\.zip$/i, ''))}` : `import-document?name=${encodeURIComponent(file.name)}`;
+      const { id } = await api<{ id: string }>('POST', `/api/projects/${url}`, file, { raw: true });
       navigate(`/project/${id}`);
     } catch (e) {
       toastError(e);
@@ -156,7 +163,12 @@ export function Dashboard({ session }: { session: Session }) {
   const starts: { icon: string; name: string; note: string; run: () => void }[] = [
     { icon: 'file', name: 'Blank project', note: 'One empty document', run: () => setDialog('new') },
     { icon: 'grid', name: 'From a template', note: 'Article, thesis, slides, letter and more', run: () => setDialog('template') },
-    { icon: 'upload', name: 'Upload a .zip', note: 'For example, a project downloaded from Overleaf', run: () => zipInput.current?.click() },
+    {
+      icon: 'upload',
+      name: pandoc ? 'Upload a .zip or Word file' : 'Upload a .zip',
+      note: 'For example, a project downloaded from Overleaf',
+      run: () => zipInput.current?.click(),
+    },
     ...(__BROWSER_EDITION__ ? [] : [{ icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') }]),
   ];
 
@@ -228,7 +240,7 @@ export function Dashboard({ session }: { session: Session }) {
           <input
             ref={zipInput}
             type="file"
-            accept=".zip,application/zip"
+            accept={`.zip,application/zip${pandoc ? ',.docx,.odt,.md,.markdown' : ''}`}
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -399,7 +411,7 @@ export function Dashboard({ session }: { session: Session }) {
         <div className="drop-cover" role="status">
           <div>
             {uploading ? <Spinner size={26} /> : <Icon name="upload" size={34} />}
-            <b>{uploading ? `Importing ${uploading}` : 'Drop the .zip to import it'}</b>
+            <b>{uploading ? `Importing ${uploading}` : 'Drop the file to import it'}</b>
           </div>
         </div>
       )}

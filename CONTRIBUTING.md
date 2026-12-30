@@ -15,7 +15,7 @@ Leave a comment on an issue before you start, so two people don't write the same
 You need Node.js 22.13 or newer, git, and TeX Live with latexmk. On Debian or Ubuntu this installs the packages that the tests use:
 
 ```bash
-sudo apt-get install --no-install-recommends latexmk latexdiff poppler-utils lmodern texlive-latex-base texlive-latex-recommended \
+sudo apt-get install --no-install-recommends latexmk latexdiff pandoc poppler-utils lmodern texlive-latex-base texlive-latex-recommended \
   texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers \
   texlive-science texlive-pictures texlive-plain-generic
 ```
