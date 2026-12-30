@@ -248,6 +248,7 @@ else {
   });
   main().catch((e: Error) => {
     console.error(e);
+    if (testing) fs.mkdirSync(testing, { recursive: true });
     if (testing) fs.writeFileSync(path.join(testing, 'result.json'), JSON.stringify({ ok: false, error: String(e.stack) }));
     else dialog.showErrorBox('Open-OverLeaf could not start', String(e.stack ?? e));
     process.exitCode = 1;

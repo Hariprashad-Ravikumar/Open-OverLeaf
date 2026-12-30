@@ -29,6 +29,8 @@ Or, if you already have Node.js 22.13 or newer and TeX on your computer, start i
 npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.3.0/open-overleaf-0.3.0.tgz --single-user --open
 ```
 
+Or get the app for macOS, Windows or Linux from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest). It needs TeX on your computer to compile. The first time, your system will warn you about it, and [Desktop app](#desktop-app) says why and what to press.
+
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** in the **New** menu. To bring everything over at once, choose **Move from Overleaf** there.
 
 To try the editor with no server and no LaTeX installed, download `open-overleaf-browser-0.3.0.zip` (about 400 MB) from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest), unzip it, and run `node serve.mjs` or `python3 -m http.server 8080` in that folder. Then open <http://localhost:8080>. See [Without a server](#without-a-server) for what it can and cannot do.
@@ -217,6 +219,44 @@ docker run -d -p 127.0.0.1:3210:3210 -v ool-data:/data open-overleaf
 
 The default image has a broad TeX Live selection (the image is about 3 GB). For every TeX package, build with `--build-arg TEXLIVE=texlive-full` (about 6 GB).
 
+### Desktop app
+
+The app is Open-OverLeaf for one person on one computer. Download the file for your system from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest):
+
+| System                      | File                                                                 |
+| --------------------------- | -------------------------------------------------------------------- |
+| Mac with an Apple chip      | `Open-OverLeaf-0.3.0-mac-arm64.dmg`                                  |
+| Mac with an Intel processor | `Open-OverLeaf-0.3.0-mac-x64.dmg`                                    |
+| Windows                     | `Open-OverLeaf-0.3.0-win-x64.exe`                                    |
+| Ubuntu and Debian           | `Open-OverLeaf-0.3.0-linux-amd64.deb`, or `arm64` for ARM machines   |
+| Other Linux systems         | `Open-OverLeaf-0.3.0-linux-x86_64.AppImage`, or `arm64` for ARM ones |
+
+The apps are not signed, because a signature costs money every year. If you'd rather not run an unsigned app, use the browser edition or npm. Your system will warn you the first time:
+
+- **macOS:** drag the app to Applications and open it once. Close the message that it can't be opened. Then go to **System Settings**, **Privacy & Security**, scroll down, press **Open Anyway**, and confirm it. Apple describes this on [its support page](https://support.apple.com/en-us/102445).
+- **Windows:** when it says "Windows protected your PC", press **More info** and then **Run anyway**.
+
+To check that you have the file that GitHub's machines built, compare its SHA-256 sum with the one in `SHA256SUMS.txt` on the release page:
+
+```bash
+shasum -a 256 Open-OverLeaf-0.3.0-mac-arm64.dmg            # macOS
+sha256sum Open-OverLeaf-0.3.0-linux-amd64.deb              # Linux
+certutil -hashfile Open-OverLeaf-0.3.0-win-x64.exe SHA256  # Windows
+```
+
+On Ubuntu install the .deb with `sudo apt install ./Open-OverLeaf-0.3.0-linux-amd64.deb`. Ubuntu 24.04 and later don't let an AppImage use the browser's sandbox, so the AppImage says so there and closes. The .deb brings the rule that allows it.
+
+What to know about it:
+
+- **LaTeX** is not in the app, because TeX Live takes several GB. The app looks for MacTeX, TeX Live, MiKTeX and TinyTeX where their installers put them. MiKTeX also needs Perl for latexmk. Without LaTeX everything works except compiling. Git is in the app.
+- **Your projects** are in the app's data folder, which **File**, **Open the Data Folder** shows. If you have run Open-OverLeaf on this computer before, the app asks once whether to use those projects. Removing the app leaves them where they are.
+- **Folder sync** works with any folder that you choose.
+- **Sharing by link doesn't work from the app**, since its server answers only on your computer. Write with others through git or a shared folder, or put the project on a server.
+- **Only the app's window can read your projects.** Other programs and web pages get no answer without a key that is new at every start. For git or an AI assistant you make an access token, as on a server.
+- **It connects to two places by itself.** Once a day it asks GitHub whether there is a newer version, and shows a line if so. You can turn that off in the Help menu. On Windows and Linux it also downloads the dictionary for the spell check from Google's server, as Chrome does. It never updates itself.
+
+On every change to the code, GitHub's test machines build the app for macOS (Apple chip and Intel), Windows and Ubuntu (Intel and ARM), install it, and make, compile and import a project in it. I haven't tried the installers on computers outside GitHub yet.
+
 ### From source
 
 You need Node.js 22.13 or newer, git, and a TeX distribution with latexmk (TeX Live on Linux and macOS, or MiKTeX on Windows). Papers can also need Biber, Ghostscript for EPS pictures and Python with Pygments for minted, and the app uses latexdiff, Pandoc and Poppler. The account page tells an admin which of them are missing.
@@ -288,6 +328,7 @@ A project can be kept in step with an ordinary folder, in both directions. Edit 
 | How you run it                                              | The folder                                                                                                |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | On your own computer, in single-user mode on `127.0.0.1`    | Any folder. You type its path.                                                                            |
+| The desktop app                                             | Any folder that you choose in the system's window                                                         |
 | On a server for several people                              | The admin sets `OPEN_OVERLEAF_SYNC_DIR` to one folder, and each project gets a folder of its own in there |
 | The browser edition, in Chrome, Edge or Opera on a computer | Any folder that you choose in the browser's window. Firefox and Safari can't open folders.                |
 
@@ -407,6 +448,16 @@ npm run format
 npm run build:browser  # the edition without a server
 ```
 
+The desktop app is in `desktop/`, with a `package.json` of its own, so that nobody else has to download Electron:
+
+```bash
+npm run build:client
+cd desktop
+npm ci --ignore-scripts && npm run fetch   # Electron and git
+npm start                                  # the app from the source
+npm run pack                               # the installers for your system, in desktop/out
+```
+
 `scripts/screenshots.mjs` and `scripts/demo.mjs` make the pictures in this README from a running server.
 
 The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#set-up) lists the packages. The sync tests run two separate Open-OverLeaf servers against one bare repository, the way two co-authors would. The UI tests run the real browser bundle in jsdom against a live server.
@@ -414,6 +465,7 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 ## Limitations
 
 - You run it yourself. There is no hosted version.
+- The desktop apps are not signed, and they don't update themselves.
 - Word files lose page layout and most packages on the way in and out. Pandoc does the conversion, so check the result.
 - Single sign-on, audit logs and managed accounts are not built in.
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.

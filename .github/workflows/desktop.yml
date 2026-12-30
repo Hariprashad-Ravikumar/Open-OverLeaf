@@ -102,7 +102,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ./desktop/out/*.deb xvfb
-          xvfb-run -a open-overleaf --smoke="$PWD/tried" || echo "It ended with $?"
+          timeout 600 xvfb-run -a open-overleaf --smoke="$PWD/tried" || echo "It ended with $?"
       - name: What it saw
         run: |
           cat tried/result.json || true
@@ -113,11 +113,11 @@ jobs:
         run: |
           chmod +x desktop/out/*.AppImage
           echo "As Ubuntu is: no sandbox for an AppImage, so it has to say so and end"
-          if xvfb-run -a desktop/out/*.AppImage --smoke="$PWD/refused"; then echo "It ran" && exit 1; fi
+          if timeout 600 xvfb-run -a desktop/out/*.AppImage --smoke="$PWD/refused"; then echo "It ran" && exit 1; fi
           grep 'gives an AppImage no sandbox' refused/result.json
           echo "As most other systems are"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a desktop/out/*.AppImage --smoke="$PWD/tried-appimage" || true
+          timeout 600 xvfb-run -a desktop/out/*.AppImage --smoke="$PWD/tried-appimage" || true
           cat tried-appimage/result.json
           node -e 'process.exit(JSON.parse(fs.readFileSync("tried-appimage/result.json")).ok ? 0 : 1)'
       - if: always()
