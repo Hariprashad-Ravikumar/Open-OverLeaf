@@ -1136,9 +1136,13 @@ button.compile-more {
   border-color: transparent;
   color: var(--red);
 }
+@container pdf (max-width: 440px) {
+  .pdf-find-btn {
+    display: none;
+  }
+}
 @container pdf (max-width: 560px) {
   .pdf-pages .muted,
-  .pdf-find-btn,
   .log-tabs .wide-only {
     display: none;
   }

@@ -44,6 +44,7 @@ after(async () => {
 
 test('a pasted letter is shown as points before it is used', async () => {
   await page.press('.modes button', 'Submit');
+  await page.press('.submit-parts button', 'Reply to reviewers');
   page.type(await page.until(() => page.$('.paste-letter textarea'), 'the box for the letter'), LETTER);
   await page.until(() => /2 reviewers, 3 points/.test(page.text(page.$('.paste-found'))), 'the points');
   assert.match(page.text(page.$('.paste-found')), /The start of the letter, 2 lines, is left out/);

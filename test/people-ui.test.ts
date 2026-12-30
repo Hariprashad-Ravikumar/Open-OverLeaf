@@ -135,13 +135,13 @@ test('a mention in a comment leads to its thread', async () => {
   assert.deepEqual((await ada.call('GET', '/api/waiting')).items, []);
 });
 
-test('a remark on the whole paper shows among the comments, with no place to go to', async () => {
+test('a remark on the whole paper is among all notes, under the heading of the paper itself', async () => {
   const { note } = await emmy.call('POST', `/api/projects/${id}/notes`, { body: 'A fine paper' });
-  const thread = await owner.until(() => owner.$(`#thread-${note.id}`), 'the thread');
-  assert.match(thread.textContent, /About the whole paper/);
-  assert.equal(thread.querySelector('.quote-btn'), null);
+  await owner.press('button.all-notes', 'All notes');
+  const thread = await owner.until(() => owner.$(`.all-notes-list [data-note="${note.id}"]`), 'the remark');
+  assert.match(thread.textContent, /The whole paper/);
   await emmy.call('DELETE', `/api/projects/${id}/comments/${note.id}`);
-  await owner.until(() => !owner.$(`#thread-${note.id}`), 'the thread to go');
+  await owner.until(() => !owner.$(`.all-notes-list [data-note="${note.id}"]`), 'the remark to go');
 });
 
 test('archiving takes a project out of the main list and gives it back', async () => {

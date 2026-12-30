@@ -97,7 +97,6 @@ await ada.waitForSelector('.find-hit');
 await ada.shot('search');
 await ada.click('[data-rail=files]');
 await ada.click('[data-mode=submit]');
-await ada.click('button:has-text("Check before you submit")');
 await ada.waitForSelector('.finding', { timeout: 60_000 });
 await ada.shot('check');
 await ada.keyboard.press('Escape');

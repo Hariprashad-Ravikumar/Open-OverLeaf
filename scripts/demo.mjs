@@ -11,7 +11,7 @@ import path from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const base = process.argv[2] ?? 'http://127.0.0.1:3210';
 const outDir = process.argv[3] ?? 'docs/screenshots';
-const size = { width: 1280, height: 720 };
+const size = { width: 1440, height: 810 };
 const headers = { 'x-open-overleaf': '1' };
 const paper = path.join(import.meta.dirname, 'demo-paper');
 

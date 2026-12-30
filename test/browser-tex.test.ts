@@ -104,7 +104,8 @@ test('the PDF and the source point to each other', opts, async () => {
   assert.ok(at(6).v - at(3).v > 100);
   for (const line of [3, 6, 8]) {
     const box = at(line);
-    assert.deepEqual(pdfToSource(s, box.page, box.h + 20, box.v - 3), { file: 'main.tex', line });
+    const { file, line: found } = pdfToSource(s, box.page, box.h + 20, box.v - 3)!;
+    assert.deepEqual([file, found], ['main.tex', line]);
   }
 });
 

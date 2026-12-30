@@ -239,7 +239,7 @@ test('focus leaves only the text, and the keys move between the parts', async ()
   a.click(a.$('[aria-label="Show the page"]'));
   await a.until(() => a.$('.pdf-pane'), 'the page again');
   await a.key(v.contentDOM, '3', { altKey: true, code: 'Digit3' });
-  await a.until(() => a.$('.history-view'), 'the history');
+  await a.until(() => a.$('.history-side'), 'the history');
   assert.match(a.w.location.search, /mode=history/);
   a.w.history.back();
   await a.until(() => a.$('.cm-content'), 'the text, one step back');

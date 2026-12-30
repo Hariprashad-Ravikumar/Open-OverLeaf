@@ -98,9 +98,9 @@ export function TopBar(p: Props) {
         </nav>
       )}
       <div className="topbar-end">
-        <button className="palette-btn" onClick={p.onPalette} aria-label="Files and commands" title={`Files and commands (${keys('Mod+K')})`}>
+        <button className="palette-btn" onClick={p.onPalette} aria-label="Search files and commands" title={`Search files and commands (${keys('Mod+K')})`}>
           <Icon name="search" size={14} />
-          <span>Files and commands</span>
+          <span>Search</span>
           <kbd>{keys('Mod+K')}</kbd>
         </button>
         {others.length > 0 && (

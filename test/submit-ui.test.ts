@@ -54,8 +54,7 @@ test('limits and the double-blind switch change the list and the package', async
 });
 
 test('the reply to the reviewers is the other half of the same place', async () => {
-  page.click(await page.until(() => page.$('.topbar button[aria-haspopup=menu]'), 'the menu of the project'));
-  await page.press('.menu button', 'Check before you submit');
+  await page.press('.modes button', 'Submit');
   await page.until(() => page.$('.submit-head h1'), 'the last report, while the paper is checked again', 1000);
   await page.press('.submit-parts button', 'Reply to reviewers');
   await page.until(() => page.$('.paste-letter textarea'), 'the box for the letter');

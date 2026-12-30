@@ -122,6 +122,15 @@ async function person(who, { theme = 'light', width = 1440, height = 860, phone 
     if (!r.ok()) throw new Error(`${method} ${url}: ${r.status()} ${await r.text()}`);
     return r.headers()['content-type']?.includes('json') ? r.json() : r.text();
   };
+  // A step that doesn't work is written down, and the tour goes on to the next screen.
+  for (const step of ['click', 'fill', 'waitForSelector', 'waitForFunction']) {
+    const real = page[step].bind(page);
+    const at4 = step === 'waitForFunction';
+    page[step] = (what, ...more) =>
+      real(what, ...(at4 && more.length < 1 ? [undefined] : more), ...(more.some((m) => m?.timeout) ? [] : [{ timeout: 8000 }])).catch((e) =>
+        problems.push(`after ${at}: ${step} ${String(what).slice(0, 80)}: ${e.message.split('\n')[0]}`),
+      );
+  }
   page.go = (url) => page.goto(base + url);
   page.open = async (id) => {
     await page.go(`/project/${id}?mode=write`);
