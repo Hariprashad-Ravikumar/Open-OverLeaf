@@ -83,12 +83,13 @@ export function readDeletions(doc: Y.Doc): { id: string; index: number; del: Del
   const out: { id: string; index: number; del: Deletion }[] = [];
   deletionMap(doc).forEach((del, id) => {
     if (!del || !Array.isArray(del.runs)) return;
-    out.push({ id, index: positionOf(doc, del.pos), del });
+    out.push({ id, index: placeOf(doc, del.pos), del });
   });
   return out.sort((a, b) => a.index - b.index || (a.id < b.id ? -1 : 1));
 }
 
-function positionOf(doc: Y.Doc, pos: unknown): number {
+/** Where a position that follows the text is now. */
+export function placeOf(doc: Y.Doc, pos: unknown): number {
   try {
     const abs = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(pos), doc);
     return abs ? Math.min(abs.index, content(doc).length) : 0;
@@ -388,7 +389,7 @@ export function settle(doc: Y.Doc, ids: string[] | null, accept: boolean): void 
       if (!other) continue;
       const k = moved.findLastIndex((m) => m.offset <= off);
       const target = Math.min(moved[k].at + (off - moved[k].offset), moved[k + 1]?.at ?? at);
-      if (positionOf(doc, other.pos) !== target) map.set(id, { ...other, pos: anchorAt(doc, target) });
+      if (placeOf(doc, other.pos) !== target) map.set(id, { ...other, pos: anchorAt(doc, target) });
     }
   }
 }

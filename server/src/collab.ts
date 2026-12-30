@@ -8,6 +8,7 @@ import * as decoding from 'lib0/decoding';
 import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
 import { diskTrouble, walk, writeFileAtomic } from './fsutil.js';
+import { Decisions } from './decisions.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
@@ -99,6 +100,7 @@ class SharedDoc {
   private troubleAt = 0;
   /** Copy of the doc where a reviewer's update is tried before it is let in. */
   private trial: Y.Doc | null = null;
+  readonly decisions = new Decisions(this.ydoc);
 
   constructor(
     readonly manager: DocManager,
@@ -175,13 +177,13 @@ class SharedDoc {
   }
 
   /** Applies a reviewer's update if, leaving their own suggestions aside, the document stays the same. */
-  suggest(update: Uint8Array, conn: Conn): boolean {
+  suggest(update: Uint8Array, conn: Conn, live: boolean): boolean {
     if (!this.trial) {
       this.trial = new Y.Doc();
       Y.applyUpdate(this.trial, Y.encodeStateAsUpdate(this.ydoc));
     }
     const before = viewWithout(this.ydoc, conn.user.id);
-    Y.applyUpdate(this.trial, update);
+    this.decisions.on(this.trial).take(update, null, live);
     const { pendingStructs, pendingDs } = this.trial.store;
     const posing = conn.user.guest && namesOf(this.trial, conn.user.id).some((n) => !isGuestName(n));
     if (posing || pendingStructs || pendingDs || viewWithout(this.trial, conn.user.id) !== before) {
@@ -189,7 +191,7 @@ class SharedDoc {
       this.trial = null;
       return false;
     }
-    Y.applyUpdate(this.ydoc, update, conn.ws);
+    this.decisions.take(update, conn.ws, live);
     return true;
   }
 
@@ -719,20 +721,21 @@ export class DocManager {
     const dec = decoding.createDecoder(buf);
     const type = decoding.readVarUint(dec);
     if (type === MSG_SYNC) {
-      const enc = encoding.createEncoder();
-      encoding.writeVarUint(enc, MSG_SYNC);
       const subtype = decoding.peekVarUint(dec);
-      if (subtype !== syncProtocol.messageYjsSyncStep1 && this.hooks.locked(doc.projectId, doc.relPath)) return;
-      if (!conn.user.canWrite && subtype !== syncProtocol.messageYjsSyncStep1) {
-        // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
-        if (!conn.user.canSuggest) return;
-        decoding.readVarUint(dec);
-        const update = decoding.readVarUint8Array(dec);
-        if (update.length > 2 && !doc.suggest(update, conn)) conn.ws.close(CLOSE_SUGGEST_ONLY, 'Reviewers can only suggest changes');
+      if (subtype === syncProtocol.messageYjsSyncStep1) {
+        const enc = encoding.createEncoder();
+        encoding.writeVarUint(enc, MSG_SYNC);
+        syncProtocol.readSyncMessage(dec, enc, doc.ydoc, conn.ws);
+        conn.ws.send(encoding.toUint8Array(enc), { binary: true });
         return;
       }
-      syncProtocol.readSyncMessage(dec, enc, doc.ydoc, conn.ws);
-      if (encoding.length(enc) > 1) conn.ws.send(encoding.toUint8Array(enc), { binary: true });
+      // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
+      if (this.hooks.locked(doc.projectId, doc.relPath) || !(conn.user.canWrite || conn.user.canSuggest)) return;
+      decoding.readVarUint(dec);
+      const update = decoding.readVarUint8Array(dec);
+      const live = subtype === syncProtocol.messageYjsUpdate;
+      if (conn.user.canWrite) doc.decisions.take(update, conn.ws, live);
+      else if (update.length > 2 && !doc.suggest(update, conn, live)) conn.ws.close(CLOSE_SUGGEST_ONLY, 'Reviewers can only suggest changes');
     } else if (type === MSG_AWARENESS) {
       // A cursor carries the name of whoever sends it, not the name they say they have.
       const update = awarenessProtocol.modifyAwarenessUpdate(decoding.readVarUint8Array(dec), (state) =>
