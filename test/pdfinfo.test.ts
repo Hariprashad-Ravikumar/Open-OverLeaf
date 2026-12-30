@@ -32,3 +32,12 @@ Text. \newpage More text that goes on for a while, so that the page is not only 
   assert.ok(layout.some((f) => f.title === 'All fonts are in the PDF'));
   assert.deepEqual(layout.find((f) => /dpi/.test(f.title))?.names, ['coarse.png, 50 dpi']);
 });
+
+test('a name that is left on the first page of the anonymous PDF is found there', async () => {
+  const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Named' })).id}`;
+  const src = String.raw`\documentclass{article}\author{Ada Lovelace}\title{The Engine of Ada Lovelace}\begin{document}\maketitle Text\end{document}`;
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src, true);
+  assert.deepEqual((await ada.call('GET', `${p}/submission?blind=1`)).anonymous.names, ['Ada Lovelace']);
+  await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('The Engine of Ada Lovelace', 'The Engine'), true);
+  assert.deepEqual((await ada.call('GET', `${p}/submission?blind=1`)).anonymous.names, []);
+});

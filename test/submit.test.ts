@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import { stripComments, checkSubmission, type Finding } from '../shared/submit.js';
+import { anonymousReport } from '../shared/report.js';
 import { client, png, startServer, signedIn, type Client } from './helpers.js';
 
 test('comments go, and everything TeX would print stays the same', () => {
@@ -171,7 +172,10 @@ Text of the first page.\newpage Second page.\newpage
 
   // A name in the title is not taken out, and the copy says that it shows.
   await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('\\title{T}', '\\title{The Engine of Ada Lovelace}'), true);
-  assert.deepEqual((await ada.call('GET', `${p}/submission?blind=1`)).anonymous.names, ['Ada Lovelace']);
+  const named = await ada.call('GET', `${p}/submission?blind=1`);
+  const built = { status: 'success', entries: [], pages: 1, pdf: true, log: '', toc: '' };
+  assert.deepEqual(anonymousReport(named, { ...built, texts: ['The Engine of Ada\nLovelace', 'Ada'] }).names, ['Ada Lovelace']);
+  assert.deepEqual(anonymousReport(named, { ...built, texts: ['The Engine', 'Ada Lovelace'] }).names, []);
 
   await ada.call('PUT', `${p}/upload?path=main.tex`, src.replace('Second page', '\\undefinedthing \\input{nowhere}'), true);
   const broken = await ada.call('GET', `${p}/submission?blind=1`);
