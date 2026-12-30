@@ -25,7 +25,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
   const type = res.headers.get('content-type') ?? '';
   const data = type.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {
-    const msg = typeof data === 'object' && data && 'error' in data ? String((data as any).error) : `Request failed (${res.status})`;
+    const msg = typeof data === 'object' && data && 'error' in data ? String((data as any).error) : `That did not work (${res.status}). Try again.`;
     if (res.status === 401 && !url.startsWith('/api/login') && !location.pathname.startsWith('/login')) {
       location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
     }
@@ -37,7 +37,11 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
 /** Fetches a file and hands it to the browser to keep, so that a refusal can be shown on the page. */
 export async function saveFile(url: string): Promise<string> {
   const res = await fetch(url);
-  if (!res.ok) throw new ApiError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `Request failed (${res.status})`, res.status);
+  if (!res.ok)
+    throw new ApiError(
+      ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `That did not work (${res.status}). Try again.`,
+      res.status,
+    );
   const link = URL.createObjectURL(await res.blob());
   const name = decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'download');
   Object.assign(document.createElement('a'), { href: link, download: name }).click();

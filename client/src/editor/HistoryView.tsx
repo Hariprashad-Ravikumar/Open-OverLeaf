@@ -174,7 +174,7 @@ export function HistoryView({ projectId, readOnly, marked, onClose }: Props) {
                     onClick={async () => {
                       const name = await askText({
                         title: 'Name this version',
-                        body: 'A named version is easy to find later. Leave the name empty to remove it.',
+                        body: 'A named version is easy to find later. Leave this empty for no name.',
                         label: 'Name',
                         value: sel.name ?? '',
                         placeholder: 'Sent to the journal',
@@ -229,7 +229,7 @@ function DiffView({ text }: { text: string | null }) {
       </div>
     );
   if (!text.trim()) return <div className="diff muted pad">No differences in this file.</div>;
-  if (/^Binary files/m.test(text)) return <div className="diff muted pad">This file is binary, so there is no line-by-line view.</div>;
+  if (/^Binary files/m.test(text)) return <div className="diff muted pad">This is not a text file, so there are no lines to compare.</div>;
   const lines = text.split('\n');
   let oldNo = 0;
   let newNo = 0;

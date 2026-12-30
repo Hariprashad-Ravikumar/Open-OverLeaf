@@ -97,7 +97,7 @@ export class Assistant {
       if (e instanceof HttpError) throw e;
       throw new HttpError(
         502,
-        (e as Error).name === 'TimeoutError' ? 'The model took longer than three minutes' : `Could not reach the model server at ${url}`,
+        (e as Error).name === 'TimeoutError' ? 'No answer in three minutes. Try less text.' : `Could not reach the model server at ${url}`,
       );
     } finally {
       this.active.set(userId, (this.active.get(userId) ?? 1) - 1);

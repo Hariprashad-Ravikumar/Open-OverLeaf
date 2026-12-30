@@ -37,6 +37,9 @@ import { api, get, plain, type Comment, type LogEntry } from '../api';
 import { live, type DocLink } from '../live';
 import { Spinner, toast, toastError } from '../components/ui';
 
+/** Where someone was in each file, for when they come back to it. */
+const places = new Map<string, { anchor: number; head: number; top: number }>();
+
 export interface EditorPrefs {
   fontSize: number;
   vim: boolean;
@@ -46,6 +49,8 @@ export interface EditorPrefs {
 }
 
 export interface CodeEditorHandle {
+  /** The file that is ready to work with, or null while it is still opening. */
+  opened(): string | null;
   gotoLine(line: number, select?: boolean): void;
   selectRange(from: number, to: number): void;
   /** Selects part of a line. False while the file is still opening. */
@@ -280,6 +285,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   const [reopen, setReopen] = useState(0);
 
   useImperativeHandle(ref, () => ({
+    opened: () => (viewRef.current ? props.path : null),
     gotoLine(line, select = true) {
       const view = viewRef.current;
       if (!view) return;
@@ -399,6 +405,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     let view: EditorView | null = null;
     let provider: DocLink | null = null;
     let ydoc: Y.Doc | null = null;
+    let connected = true;
+    const place = `${props.projectId}/${props.path}`;
     setLoading(true);
 
     (async () => {
@@ -416,7 +424,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       provider.awareness.setLocalStateField('user', { name: props.user.name, color: props.user.color, colorLight: props.user.color + '33' });
       yref.current = { ydoc, ytext, provider };
       provider.on('status', ({ status }: { status: string }) => {
-        if (!disposed) propsRef.current.onStatus(status === 'connected');
+        connected = status === 'connected';
+        if (!disposed) propsRef.current.onStatus(connected);
       });
       provider.on('connection-close', (event: CloseEvent | null) => {
         if (!event) return;
@@ -435,11 +444,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         } else if (event.code === 4410) {
           // The server refused an edit that was not a suggestion. Start again from its copy.
           provider?.disconnect();
-          toast('Reviewers can suggest changes, not edit directly. The file was reloaded.', 'error');
+          toast('You can only suggest here. The file was reloaded.', 'error');
           setReopen((n) => n + 1);
         } else if (event.code === 4404 || event.code === 4403) {
           provider?.disconnect();
-          propsRef.current.onGone(event.reason || 'The file was removed');
+          propsRef.current.onGone(event.reason || 'This file was deleted');
         }
       });
       await new Promise<void>((resolve) => {
@@ -494,13 +503,16 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         }),
         c.visual.of([]),
         c.preview.of([]),
-        pasteTools({
-          files: () => propsRef.current.files(),
-          upload: async (path, file) =>
-            void (await api('PUT', `/api/projects/${props.projectId}/upload?path=${encodeURIComponent(path)}`, file, { raw: true })),
-          say: (text) => toast(text),
-          failed: toastError,
-        }),
+        // A table in a .csv file should stay as it is.
+        !/\.(tex|ltx|tikz)$/i.test(p.path)
+          ? []
+          : pasteTools({
+              files: () => propsRef.current.files(),
+              upload: async (path, file) =>
+                void (await api('PUT', `/api/projects/${props.projectId}/upload?path=${encodeURIComponent(path)}`, file, { raw: true })),
+              say: (text) => toast(text),
+              failed: toastError,
+            }),
         c.wrap.of(p.prefs.wrap ? EditorView.lineWrapping : []),
         c.font.of(EditorView.theme({ '&': { fontSize: `${p.prefs.fontSize}px` } })),
         c.ro.of([EditorState.readOnly.of(p.readOnly), EditorView.editable.of(!p.readOnly)]),
@@ -538,17 +550,30 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if ((window as unknown as { __oolTest?: boolean }).__oolTest) (window as unknown as { __oolView?: EditorView }).__oolView = view;
       setLoading(false);
       propsRef.current.onText(ytext.toString(), true);
+      const last = places.get(place);
+      if (last && last.head <= ytext.length)
+        view.dispatch({ selection: { anchor: last.anchor, head: last.head }, effects: EditorView.scrollIntoView(last.top, { y: 'start', yMargin: 0 }) });
+      else propsRef.current.onCursor(1, 0);
       view.focus();
     })();
 
     return () => {
       disposed = true;
       propsRef.current.onStatus(true);
-      view?.destroy();
+      if (view) {
+        const { anchor, head } = view.state.selection.main;
+        places.set(place, { anchor, head, top: view.lineBlockAtHeight(view.scrollDOM.scrollTop).from });
+        view.destroy();
+      }
       viewRef.current = null;
       provider?.awareness.setLocalState(null);
-      provider?.destroy();
-      ydoc?.destroy();
+      const end = () => {
+        provider?.destroy();
+        ydoc?.destroy();
+      };
+      // What was typed without a connection stays until it has reached the server.
+      if (provider && view && !connected) provider.once('sync', () => setTimeout(end, 3000));
+      else end();
       yref.current = null;
     };
   }, [props.projectId, props.path, reopen]);

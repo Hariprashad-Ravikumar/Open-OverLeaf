@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -164,8 +165,8 @@ export class Workspace {
     const project = this.project(projectId);
     const role = this.role(projectId, user.id);
     if (!role) throw new HttpError(404, 'Project not found');
-    if (need === 'write' && role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
-    if (need === 'write' && role === 'reviewer') throw new HttpError(403, 'Reviewers can comment and suggest changes, but not do this');
+    if (need === 'write' && role === 'viewer') throw new HttpError(403, 'You can only view this project');
+    if (need === 'write' && role === 'reviewer') throw new HttpError(403, 'You can only suggest here. Ask the owner for edit access.');
     if (need === 'own' && role !== 'owner') throw new HttpError(403, 'Only the owner can do that');
     return { project, role };
   }
@@ -496,29 +497,36 @@ export class Workspace {
         if (!found.length) continue;
         files++;
         total += found.length;
-        if (hits.length < MAX_HITS) hits.push(...placeHits(file, text, found).slice(0, MAX_HITS - hits.length));
+        if (hits.length < MAX_HITS) hits.push(...placeHits(file, text, found.slice(0, MAX_HITS - hits.length)));
       }
     return { hits, total, files, cut: total > hits.length };
   }
 
   /** Replaces every match. With `suggest`, or for people who may only suggest, each change waits for a decision. */
-  replaceAll(projectId: string, user: UserRow, role: Role, body: SearchQuery & { replacement?: unknown; suggest?: unknown }) {
-    if (role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
+  async replaceAll(projectId: string, user: UserRow, role: Role, body: SearchQuery & { replacement?: unknown; suggest?: unknown }) {
+    if (role === 'viewer') throw new HttpError(403, 'You can only view this project');
     const suggest = role === 'reviewer' || !!this.project(projectId).track_all || !!body.suggest;
     const replacement = String(body.replacement ?? '').slice(0, 10_000);
     const find = finder(body);
-    let replaced = 0;
-    let files = 0;
-    if (find)
-      for (const { path: file } of this.textFiles(projectId)) {
-        const edits = find(this.docs.readText(projectId, file) ?? '', replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! }));
-        if (!edits.length) continue;
-        this.docs.edit(projectId, file, edits, user, suggest);
-        replaced += edits.length;
-        files++;
-      }
+    if (!find || !this.search(projectId, body).total) return { replaced: 0, files: 0 };
+    await this.takeSnapshot(projectId, 'Before replacing in all files');
+    // Everything is found before anything changes, so a search that takes too long changes nothing.
+    const work = this.textFiles(projectId)
+      .map(({ path: file }) => ({
+        file,
+        edits: find(this.docs.readText(projectId, file) ?? '', replacement).map((m) => ({ from: m.from, to: m.to, insert: m.insert! })),
+      }))
+      .filter((w) => w.edits.length);
+    const replaced = work.reduce((n, w) => n + w.edits.length, 0);
+    if (replaced > 20_000) throw new HttpError(400, `That would change ${replaced} places. Search for something longer.`);
+    if (suggest && replaced > 2000) throw new HttpError(400, `That would make ${replaced} suggestions. Search for something longer.`);
+    for (const { file, edits } of work) {
+      this.docs.edit(projectId, file, edits, user, suggest);
+      // Others get a turn between two files.
+      await new Promise((r) => setImmediate(r));
+    }
     if (replaced) this.changed(projectId, user.id);
-    return { replaced, files };
+    return { replaced, files: work.length };
   }
 
   // ---------------------------------------------------------------- comments
@@ -593,7 +601,7 @@ export class Workspace {
             entries: [
               {
                 severity: 'error',
-                message: `The main document ${p.main_file} does not exist.`,
+                message: `The main document ${p.main_file} is missing.`,
                 file: null,
                 line: null,
                 context: '',
@@ -1043,7 +1051,7 @@ export class Workspace {
       const dir = this.dir(projectId);
       if (!(await G.mergeInProgress(dir))) throw new HttpError(400, 'No merge in progress');
       const left = await G.conflictedFiles(dir);
-      if (left.length) throw new HttpError(400, `Still conflicted: ${left.join(', ')}`);
+      if (left.length) throw new HttpError(400, `Choose a version for: ${left.join(', ')}`);
       await G.git(dir, ['add', '-A', '.']);
       await G.git(dir, ['commit', '-q', '--no-edit'], { author });
     });
@@ -1058,10 +1066,20 @@ export class Workspace {
   }
 
   // ---------------------------------------------------------------- export
+  private checks = new Map<string, ReturnType<Workspace['check']>>();
   private submissions = new Map<string, { stamp: string; report: SubmissionReport; bbl: { name: string; text: string } | null }>();
 
   /** Builds the paper in an empty folder and looks it over. The answer holds until a file changes. */
-  async submission(projectId: string) {
+  submission(projectId: string): ReturnType<Workspace['check']> {
+    // Two people asking at once get the same answer, and don't build over each other.
+    const running = this.checks.get(projectId);
+    if (running) return running;
+    const mine = this.check(projectId).finally(() => this.checks.delete(projectId));
+    this.checks.set(projectId, mine);
+    return mine;
+  }
+
+  private async check(projectId: string) {
     this.docs.flushProject(projectId, true);
     const p = this.project(projectId);
     const dir = this.dir(projectId);
@@ -1111,7 +1129,7 @@ export class Workspace {
     const files: Record<string, Uint8Array> = {};
     for (const f of opts.all ? [...report.used, ...report.unused] : report.used) {
       const data = fs.readFileSync(resolveInside(dir, f));
-      files[f] = !opts.comments && /\.(tex|ltx|sty|cls|tikz)$/i.test(f) ? strToU8(stripComments(data.toString('utf8'))) : data;
+      files[f] = !opts.comments && /\.(tex|ltx|tikz)$/i.test(f) && isUtf8(data) ? strToU8(stripComments(data.toString('utf8'))) : data;
     }
     if (bbl) files[bbl.name] = strToU8(bbl.text);
     if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
@@ -1211,7 +1229,7 @@ export function friendlyGitError(stderr: string, url: string, hasToken: boolean)
       ? 'GitHub refused the token. It may have expired, or it lacks Contents read and write permission for this repository.'
       : 'This repository needs a login. Add a GitHub token in your account settings, or use an SSH URL if this server has a key set up.';
   }
-  if (/protected branch|GH006/i.test(s)) return 'GitHub refused the push because the branch is protected. Pick another branch in the sync settings.';
+  if (/protected branch|GH006/i.test(s)) return 'This branch is protected on GitHub. Unlink the repository, then link it again with another branch.';
   if (/Could not resolve host|unable to access/i.test(s)) return 'Could not reach the git server. Check the network connection.';
   return s.trim().split('\n').slice(-3).join(' ') || 'Git failed for an unknown reason.';
 }

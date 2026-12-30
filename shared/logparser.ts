@@ -34,8 +34,7 @@ function hintFor(message: string, context = ''): string | undefined {
   let m = /File `([^']+)' not found/.exec(message);
   if (m) {
     const name = m[1];
-    if (/\.(sty|cls)$/.test(name))
-      return `TeX can't find ${name}. If it's a package, install it (for TeX Live: tlmgr install ${name.replace(/\.(sty|cls)$/, '')}), or upload the file to the project.`;
+    if (/\.(sty|cls)$/.test(name)) return `TeX can't find ${name}. Upload it to the project, or ask whoever runs the server to install its package.`;
     return `TeX can't find ${name}. Check the name and that the file is in the project.`;
   }
   if (/Undefined control sequence/.test(message)) {
@@ -43,16 +42,15 @@ function hintFor(message: string, context = ''): string | undefined {
     const name = /^(?:l\.\d+|<[^>]+>).*?(\\(?:[A-Za-z@]+|.))\s*$/m.exec(context)?.[1];
     return `${name ?? 'A command'} is misspelled, or the package that defines it is not loaded.`;
   }
-  if (/Missing \$ inserted/.test(message)) return 'Math is used outside math mode, for example an _ or ^ in normal text. Wrap it in $...$ or escape it as \\_.';
-  if (/Missing \\begin\{document\}/.test(message))
-    return 'Text appears before \\begin{document}, or the main file setting points at a file that is not the main document.';
+  if (/Missing \$ inserted/.test(message)) return 'Math outside math mode, such as _ or ^ in normal text. Put it in $...$, or write \\_ for an underscore.';
+  if (/Missing \\begin\{document\}/.test(message)) return 'Text appears before \\begin{document}, or Settings has the wrong main document.';
   if (/Environment (\S+) undefined/.test(message)) return 'The environment is misspelled or its package is not loaded.';
   if (/\\begin\{(\S+)\} on input line \d+ ended by \\end\{(\S+)\}/.test(message)) return 'A \\begin and \\end do not match.';
   m = /Citation `([^']+)'/.exec(message);
   if (m) return `No bibliography entry has the key "${m[1]}". Check the .bib file and the key.`;
-  if (/Reference `([^']+)'/.test(message)) return 'A \\ref points at a \\label that does not exist yet. Compiling again may fix it.';
+  if (/Reference `([^']+)'/.test(message)) return 'No \\label has this name. Check the spelling.';
   if (/There were undefined references/.test(message)) return 'Some \\ref or \\cite targets were not found.';
-  if (/Emergency stop/.test(message)) return 'TeX stopped early. The error above this one is usually the cause.';
+  if (/Emergency stop/.test(message)) return 'TeX stopped early. Is \\end{document} missing?';
   return undefined;
 }
 
@@ -118,6 +116,23 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
       continue;
     }
 
+    // The engine itself gives up on a broken picture or font, in a form of its own.
+    const engine = /^!(?:pdf|Lua)TeX error: (?:\S+ )?(?:\((.*?)\): )?(.*)$/i.exec(line);
+    if (engine) {
+      const named = engine[1]?.replace(/^file /, '').replace(/^\.\//, '');
+      const message = [named, engine[2]].filter(Boolean).join(': ').trim();
+      const picture = /\.(png|jpe?g|pdf)$/i.test(named ?? '');
+      entries.push({
+        severity: 'error',
+        message,
+        file: realTop(),
+        line: null,
+        context: '',
+        hint: picture ? `TeX can't read ${named}. The file may be damaged, or not be what its name says.` : hintFor(message),
+      });
+      continue;
+    }
+
     // Classic "! message" errors.
     if (line.startsWith('! ')) {
       const message = line.slice(2).trim();
@@ -170,7 +185,11 @@ export function parseTexLog(log: string, projectDir?: string): LogEntry[] {
 
     trackParens(line);
   }
-  return dedupe(entries);
+  // A run that was cut short, or the very first one, has not seen every \label yet, so it can't say which are missing.
+  const early = entries.some((e) => e.severity === 'error') && (/^No file .*\.aux\.$/m.test(log) || /Rerun to get/.test(log));
+  return dedupe(
+    early ? entries.filter((e) => e.severity !== 'warning' || !/(Reference|Citation) [`'].*undefined|undefined references/.test(e.message)) : entries,
+  );
 }
 
 /** Notices that TeX Live prints on every normal compile and that need no action. */

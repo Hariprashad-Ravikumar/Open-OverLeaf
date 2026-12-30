@@ -503,7 +503,7 @@ function ProjectMenu({ p, reload, onTags }: { p: ProjectRow; reload: () => void;
                   close();
                   const ok = await askFirst({
                     title: `Delete ${p.name} forever?`,
-                    body: 'Its files and history are removed from this server and cannot be brought back. A linked GitHub repository is not touched.',
+                    body: `Its files and history cannot be brought back.${__BROWSER_EDITION__ ? '' : ' A linked GitHub repository is not touched.'}`,
                     action: 'Delete forever',
                     danger: true,
                   });

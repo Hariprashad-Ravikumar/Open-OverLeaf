@@ -139,16 +139,19 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark, lead,
   }, [sizes]);
 
   // Forward search: scroll to the box and flash it.
+  const shown = useRef(0);
   useEffect(() => {
-    if (!highlight?.boxes.length || !scroller.current) return;
+    if (!highlight?.boxes.length || !scroller.current || shown.current === highlight.nonce) return;
     const b = highlight.boxes[0];
     const pageEl = scroller.current.querySelector<HTMLElement>(`[data-page="${b.page}"]`);
     if (!pageEl) return;
+    shown.current = highlight.nonce;
     const top = pageEl.offsetTop + (b.v - b.height) * scale - scroller.current.clientHeight / 3;
     scroller.current.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
     flash.current = { boxes: highlight.boxes, until: Date.now() + 2200 };
     window.dispatchEvent(new Event('ool:pdf-flash'));
-  }, [highlight?.nonce]);
+    // The pages may still have to appear when the PDF was closed.
+  }, [highlight?.nonce, sizes]);
 
   const onScroll = useCallback(() => {
     const el = scroller.current;
@@ -172,7 +175,7 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark, lead,
       for (let i = 1; i <= doc.numPages; i++) {
         const page = await doc.getPage(i);
         const c = await page.getTextContent();
-        out.push(c.items.map((x) => ('str' in x ? x.str : '')).join(''));
+        out.push(c.items.reduce((s, x) => ('str' in x ? newLine(s + x.str, x.hasEOL) : s), ''));
         if (off) return;
       }
       setTexts(out);
@@ -350,9 +353,7 @@ export function PdfViewer({ url, downloadUrl, highlight, onBackward, dark, lead,
             <div className="empty">
               <Icon name="pdf" size={34} />
               <b>{busy ? 'Making the PDF' : 'No PDF yet'}</b>
-              <p>
-                {busy ? 'The first compile takes the longest.' : `Press Compile, or ${keys('Mod+Enter')}. Double-click a page later to jump to its source.`}
-              </p>
+              <p>{busy ? 'The first compile takes the longest.' : `Press Compile, or ${keys('Mod+Enter')}.`}</p>
             </div>
           )}
           {url && !doc && !error && <div className="pdf-page skeleton" style={{ width: Math.min(width - 32, 620), aspectRatio: '1 / 1.414' }} />}
@@ -400,6 +401,9 @@ function PageBox({ current, count, onGo }: { current: number; count: number; onG
 }
 
 /** Marks the matches in a page's text layer. Browsers without CSS highlights still scroll to the page. */
+/** The end of a line separates words, as a space does. Both the search and the marks go by this. */
+const newLine = (s: string, end: boolean) => (end && s && !/\s$/.test(s) ? `${s} ` : s);
+
 function markMatches(layer: HTMLElement, page: number, needle: string, active: number) {
   const reg = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
   const Highlight = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
@@ -409,8 +413,12 @@ function markMatches(layer: HTMLElement, page: number, needle: string, active: n
   } else {
     const nodes: { node: Text; start: number }[] = [];
     let text = '';
-    const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (n.nodeType !== Node.TEXT_NODE) {
+        text = newLine(text, n.nodeName === 'BR');
+        continue;
+      }
       nodes.push({ node: n as Text, start: text.length });
       text += (n as Text).data;
     }

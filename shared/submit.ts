@@ -158,13 +158,13 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
 
   if (/\\(bibliography|printbibliography|addbibresource)\b/.test(all)) {
     if (input.bbl && /\\bibitem|\\entry\{/.test(input.bbl))
-      add(arxiv, 'ok', 'The bibliography is included', 'arXiv does not run BibTeX or Biber, so the package carries the finished .bbl file.');
+      add(arxiv, 'ok', 'The bibliography is included', 'The package carries the finished .bbl file, and arXiv uses it.');
     else
       add(
         arxiv,
-        'problem',
+        'advice',
         'The bibliography has not been built',
-        'arXiv does not run BibTeX or Biber and needs the .bbl file. It appears once the paper compiles and cites at least one entry.',
+        'Cite at least one entry and compile again. Without a .bbl file, arXiv builds the list from your .bib file.',
       );
   }
 
@@ -188,34 +188,27 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
       arxiv,
       'problem',
       `${name} runs other programs`,
-      'arXiv compiles without shell escape. Freeze its output first, or use a package that works in TeX alone, such as listings for code.',
+      'arXiv does not let TeX run other programs. Include the saved output, or use a package that needs none, such as listings for code.',
       { places: shell },
     );
   }
 
+  if (input.compiler === 'lualatex')
+    add(arxiv, 'problem', 'arXiv does not take LuaLaTeX', 'Choose another compiler in Settings, or send arXiv the PDF. Journals have their own rules.');
+
   const today = places(/\\today\b/g);
   if (today.length || (/\\maketitle/.test(main) && !/\\date\b/.test(all) && /\\documentclass(\[[^\]]*\])?\{(article|report|amsart)\}/.test(main)))
-    add(
-      arxiv,
-      'advice',
-      'The date will change',
-      'arXiv builds the paper again now and then, and \\today prints the day it does. Write the date out in \\date{...}.',
-      { places: today },
-    );
+    add(arxiv, 'advice', 'The date will change', 'arXiv rebuilds papers now and then, and \\today changes with it. Write the date in \\date{...}.', {
+      places: today,
+    });
 
   const eps = input.compiler === 'pdflatex' ? inside.filter((p) => /\.e?ps$/i.test(p)) : [];
   if (eps.length)
-    add(
-      arxiv,
-      'advice',
-      `${s(eps.length, 'EPS picture')} with pdfLaTeX`,
-      'They work through a conversion that TeX does on the fly. Saving them as PDF is safer.',
-      { names: eps },
-    );
+    add(arxiv, 'problem', `${s(eps.length, 'EPS picture')} with pdfLaTeX`, 'arXiv does not convert EPS for pdfLaTeX. Save them as PDF.', { names: eps });
 
   const wide = places(/\\(doublespacing|linenumbers)\b|\\usepackage(?:\[[^\]]*\])?\{(?:lineno|setspace)\}\s*\\(?:linenumbers|doublespacing)/g);
   if (wide.length)
-    add(arxiv, 'advice', 'Set up for referees', 'Double spacing and line numbers are for the journal. Readers on arXiv are better off without them.', {
+    add(arxiv, 'advice', 'Set up for referees', 'Double spacing and line numbers are for referees. Take them out for arXiv.', {
       places: wide,
     });
 
@@ -223,9 +216,9 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
   if (size > 50e6)
     add(
       arxiv,
-      'problem',
+      'advice',
       `The source is ${Math.round(size / 1e6)} MB`,
-      'arXiv asks for less than 50 MB. Large pictures are usually the reason; vector plots with very many points can be saved as PNG.',
+      'arXiv can refuse large sources. Shrink big pictures, and save plots with very many points as PNG.',
     );
 
   // ---------------------------------------------------------------- accessibility
@@ -237,7 +230,7 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
       access,
       'advice',
       'The PDF is not tagged',
-      'Without tags a screen reader meets one long run of text. With a TeX release from 2025 or later, put \\DocumentMetadata{lang=en, tagging=on} before \\documentclass and compile with LuaLaTeX. Older releases and some journal classes do not support it.',
+      'Without tags a screen reader meets one long run of text. With LaTeX from November 2025 or later, put \\DocumentMetadata{lang=en, tagging=on} before \\documentclass. Some journal classes do not support it.',
       { places: [{ file: mainFile, line: 1 }] },
     );
 
@@ -253,13 +246,11 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
     );
   else if (count) add(access, 'ok', 'Every picture has a description', 'Found alt text on all of them.');
 
-  if (/\\DocumentMetadata\s*\{[^}]*\blang\s*=/.test(main) || /\\usepackage\[[^\]]+\]\{babel\}|\\set(main|default)language|pdflang\s*=/.test(all))
+  if (/\\DocumentMetadata\s*\{[^}]*\blang\s*=/.test(main) || /pdflang\s*=/.test(all))
     add(access, 'ok', 'The language is set', 'Screen readers pick the right voice.');
-  else
-    add(access, 'advice', 'The language is not set', 'Add \\usepackage[english]{babel}, or lang=en in \\DocumentMetadata, so the right voice reads the text.');
+  else add(access, 'advice', 'The language is not set', 'Load hyperref and add \\hypersetup{pdflang=en}, so the right voice reads the text.');
 
-  if (/pdftitle\s*=/.test(all) || (/\\DocumentMetadata/.test(main) && /\\title\b/.test(all)))
-    add(access, 'ok', 'The PDF has a title', 'It shows in the window and in search results in place of the file name.');
+  if (/pdftitle\s*=/.test(all)) add(access, 'ok', 'The PDF has a title', 'It shows in the window and in search results in place of the file name.');
   else
     add(access, 'advice', 'The PDF has no title of its own', 'Load hyperref and add \\hypersetup{pdftitle={Your title}}. Without it people see the file name.');
 
@@ -277,7 +268,7 @@ export function checkSubmission(input: SubmissionInput): SubmissionReport {
     add(
       access,
       'advice',
-      `${s(jumps.length, 'heading')} skips a level`,
+      `${s(jumps.length, 'heading skips', 'headings skip')} a level`,
       'People who move through a document by its headings lose the thread when a level is missing.',
       { places: jumps },
     );

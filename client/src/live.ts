@@ -60,11 +60,19 @@ export function useFile(url: string | null): string | undefined {
   useEffect(() => {
     if (url === null) return setSrc(undefined);
     let off = false;
+    let mine = '';
     void Promise.resolve(live.file(url)).then(
-      (s) => off || setSrc(s),
+      (s) => {
+        if (s.startsWith('blob:')) mine = s;
+        if (off) URL.revokeObjectURL(mine);
+        else setSrc(s);
+      },
       () => off || setSrc(undefined),
     );
-    return () => void (off = true);
+    return () => {
+      off = true;
+      if (mine) URL.revokeObjectURL(mine);
+    };
   }, [url]);
   return src;
 }

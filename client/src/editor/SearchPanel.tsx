@@ -28,12 +28,14 @@ interface Props {
   suggesting: boolean;
   /** Changes when the text of the project may have changed. */
   version: unknown;
+  /** The open file as it reads now. */
+  text: string;
   onOpen: (hit: SearchHit) => void;
   onClose: () => void;
 }
 
 /** Search and replace across every text file in the project. */
-export function SearchPanel({ projectId, readOnly, suggesting, version, onOpen, onClose }: Props) {
+export function SearchPanel({ projectId, readOnly, suggesting, version, text, onOpen, onClose }: Props) {
   const [query, setQuery] = usePersisted(`ool.search.${projectId}`, '');
   const [replacing, setReplacing] = useState(false);
   const [replacement, setReplacement] = useState('');
@@ -65,7 +67,7 @@ export function SearchPanel({ projectId, readOnly, suggesting, version, onOpen, 
       clearTimeout(t);
       stop.abort();
     };
-  }, [query, opts, version, projectId]);
+  }, [query, opts, version, text, projectId]);
   useEffect(() => input.current?.select(), []);
 
   const groups = useMemo(() => {

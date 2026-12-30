@@ -94,6 +94,11 @@ export class Engine {
     await this.load.program('pdftex');
   }
 
+  /** Whether TeX Live has a file of this name. */
+  has(name: string): boolean {
+    return this.where.has(last(name));
+  }
+
   /** A TeX Live file by the name a document uses for it. */
   private installed(name: string): { path: string; data: Uint8Array } | null {
     const base = last(name);

@@ -65,9 +65,7 @@ export function SubmitDialog({ projectId, onOpen, onClose }: Props) {
       {report && (
         <>
           <p className="muted">
-            {problems
-              ? `${problems} thing${problems === 1 ? '' : 's'} to fix before arXiv will take it.`
-              : 'Nothing here should stop arXiv from taking it. These checks cover the usual reasons, not all of them.'}
+            {problems ? `${problems} thing${problems === 1 ? '' : 's'} to fix before arXiv will take it.` : 'No problems found. arXiv may still find others.'}
           </p>
           <Findings title="arXiv and journals" list={report.arxiv} onOpen={onOpen} />
           <Findings title="Readers who use a screen reader" list={report.access} onOpen={onOpen} />

@@ -96,7 +96,7 @@ export function TopBar({ name, readOnly, connected, others, view, phone, history
             }
           </Menu>
         )}
-        <button className={`ghost phone-hide ${history ? 'on' : ''}`} onClick={onHistory} title="Every saved version" aria-pressed={history}>
+        <button className={`ghost phone-hide ${history ? 'on' : ''}`} onClick={onHistory} title="Saved versions" aria-pressed={history}>
           <Icon name="history" size={17} /> <span className="wide-only">History</span>
         </button>
         {onShare && (

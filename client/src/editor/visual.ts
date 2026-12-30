@@ -103,8 +103,14 @@ export function macrosOf(src: string): Record<string, string> {
 }
 
 const mathCache = new Map<string, string>();
+let mathMacros = '';
 export function math(tex: string, display: boolean, macros: Record<string, string>): HTMLElement {
   const box = el(display ? 'div' : 'span', display ? 'v-math-block' : 'v-math');
+  const known = JSON.stringify(macros);
+  if (known !== mathMacros) {
+    mathCache.clear();
+    mathMacros = known;
+  }
   const key = `${display}${tex}`;
   let html = mathCache.get(key);
   if (html === undefined) {
@@ -346,7 +352,13 @@ function parse(src: string, ctx: VisualContext): { setup: { from: number; to: nu
         inline(i, end, `g${arg}${file}`, () => {
           if (file && /\.(png|jpe?g|gif|webp)$/i.test(file)) {
             const img = el('img', 'v-img') as HTMLImageElement;
-            void Promise.resolve(live.file(`/api/projects/${ctx.projectId}/raw?path=${encodeURIComponent(file)}`)).then((src) => (img.src = src));
+            void Promise.resolve(live.file(`/api/projects/${ctx.projectId}/raw?path=${encodeURIComponent(file)}`)).then(
+              (src) => {
+                img.onload = () => src.startsWith('blob:') && URL.revokeObjectURL(src);
+                img.src = src;
+              },
+              () => {},
+            );
             img.alt = arg;
             return img;
           }

@@ -36,6 +36,8 @@ export async function openStore(): Promise<Store> {
           if (v === undefined) t.delete(k);
           else t.put(v, k);
         }
+        // Without this the browser may give up on it when the tab closes.
+        tx.commit?.();
         tx.oncomplete = () => resolve();
         tx.onerror = tx.onabort = () =>
           reject(

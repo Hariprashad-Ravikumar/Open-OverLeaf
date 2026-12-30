@@ -63,18 +63,21 @@ export function matches(re: RegExp, text: string, replacement: string | null, gr
 /** Gives matches their line and column. Matches come in reading order. */
 export function placeHits(file: string, text: string, matches: Match[]): SearchHit[] {
   const out: SearchHit[] = [];
-  let line = 1;
+  let line = 0;
   let start = 0;
+  let next = 0;
+  let end = 0;
   for (const m of matches) {
-    for (let nl = text.indexOf('\n', start); nl >= 0 && nl < m.from; nl = text.indexOf('\n', start)) {
+    while (!line || (next <= m.from && next <= text.length)) {
       line++;
-      start = nl + 1;
+      start = next;
+      const nl = text.indexOf('\n', start);
+      next = nl < 0 ? text.length + 1 : nl + 1;
+      end = text[next - 2] === '\r' && next - 2 >= start ? next - 2 : next - 1;
     }
-    const end = text.indexOf('\n', m.from);
-    const lineText = text.slice(start, end < 0 ? undefined : end).replace(/\r$/, '');
     // Very long lines are cut around the match.
-    const cut = lineText.length > 400 ? Math.max(0, m.from - start - 60) : 0;
-    const shown = lineText.slice(cut, cut + 400);
+    const cut = end - start > 400 ? Math.max(0, m.from - start - 60) : 0;
+    const shown = text.slice(start + cut, Math.min(end, start + cut + 400));
     out.push({ file, line, column: m.from - start, length: m.to - m.from, text: shown, at: m.from - start - cut });
   }
   return out;

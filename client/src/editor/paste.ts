@@ -9,8 +9,11 @@ const LIMIT = 5000;
 export function rowsOf(clip: { html: string; text: string }, parse: (html: string) => Document): string[][] | null {
   let rows: string[][] = [];
   if (/<table/i.test(clip.html)) {
-    const tables = parse(clip.html).querySelectorAll('table');
-    if (tables.length === 1)
+    const page = parse(clip.html);
+    for (const el of page.querySelectorAll('style, script, title')) el.remove();
+    const tables = page.querySelectorAll('table');
+    // Text around the table would be lost.
+    if (tables.length === 1 && (page.body.textContent ?? '').trim() === (tables[0].textContent ?? '').trim())
       rows = [...tables[0].querySelectorAll('tr')].map((tr) =>
         [...tr.querySelectorAll('td, th')].flatMap((cell) => {
           for (const br of cell.querySelectorAll('br')) br.replaceWith(' ');
@@ -106,12 +109,18 @@ function place(view: EditorView, text: string, from: number, to: number, marked 
 }
 
 export function pasteTools(host: Host): Extension {
+  const given: string[] = [];
+  /** Where pictures that are still on their way go, while others type around them. */
+  const spots = new Set<{ pos: number }>();
   const addPicture = async (view: EditorView, file: File, pos: number) => {
-    const path = imagePath(host.files(), file.type);
+    const path = imagePath([...host.files(), ...given], file.type);
     if (!path) return host.say('LaTeX takes PNG and JPEG pictures. Save this one as PNG first.');
+    const spot = { pos };
+    given.push(path);
+    spots.add(spot);
     try {
       await host.upload(path, file);
-      const at = Math.min(pos, view.state.doc.length);
+      const at = Math.min(spot.pos, view.state.doc.length);
       place(view, figure(path), at, at);
       if (
         !/\\usepackage(\[[^\]]*\])?\{[^}]*\b(graphicx|graphics)\b|\{(beamer|revtex)/.test(view.state.doc.toString()) &&
@@ -121,9 +130,14 @@ export function pasteTools(host: Host): Extension {
       else host.say(`Saved as ${path}`);
     } catch (e) {
       host.failed(e);
+    } finally {
+      spots.delete(spot);
     }
   };
-  return EditorView.domEventHandlers({
+  const follow = EditorView.updateListener.of((u) => {
+    if (u.docChanged) for (const s of spots) s.pos = u.changes.mapPos(s.pos, 1);
+  });
+  const handlers = EditorView.domEventHandlers({
     paste(event, view) {
       const data = event.clipboardData;
       if (!data || view.state.readOnly) return false;
@@ -153,4 +167,5 @@ export function pasteTools(host: Host): Extension {
       return true;
     },
   });
+  return [follow, handlers];
 }

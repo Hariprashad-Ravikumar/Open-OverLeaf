@@ -94,3 +94,77 @@ test('the PDF and the source point to each other', opts, async () => {
     assert.deepEqual(pdfToSource(s, box.page, box.h + 20, box.v - 3), { file: 'main.tex', line });
   }
 });
+
+const bib = (keys: string[]) => keys.map((k) => `@book{${k}, author={Author ${k}}, title={Title ${k}}, year=2000, publisher={P}}\n`).join('');
+const paper = (cites: string, extra = '') =>
+  `\\documentclass{article}\\begin{document}${extra}\\section{Alpha}Text ${cites}.\\bibliographystyle{plain}\\bibliography{refs}\\end{document}\n`;
+const undefinedIn = (b: Built) => /undefined references|undefined citations|Citation .* undefined/.test(b.log);
+
+test('a paper that comes with its finished references and no database keeps them', opts, async () => {
+  const bbl = '\\begin{thebibliography}{1}\\bibitem{a} Author a.\\end{thebibliography}\n';
+  const list = files({ 'main.tex': paper('\\cite{a}'), 'main.bbl': bbl });
+  let aux: Files = new Map();
+  for (let i = 0; i < 2; i++) {
+    const b = await latexmk(await engine, { files: list, main: 'main.tex', aux });
+    assert.equal(undefinedIn(b), false);
+    assert.equal(b.blg, '');
+    aux = b.aux;
+  }
+});
+
+test('an old .bbl in the project does not win over the database', opts, async () => {
+  const old = '\\begin{thebibliography}{1}\\bibitem{a} Old.\\end{thebibliography}\n';
+  let aux: Files = new Map();
+  for (const cites of ['\\cite{a}', '\\cite{a,b}', '\\cite{a,b}']) {
+    const b = await latexmk(await engine, { files: files({ 'main.tex': paper(cites), 'main.bbl': old, 'refs.bib': bib(['a', 'b']) }), main: 'main.tex', aux });
+    assert.equal(undefinedIn(b), false, cites);
+    assert.match(new TextDecoder().decode(b.aux.get('main.bbl')), /Title a/);
+    aux = b.aux;
+  }
+});
+
+test('old build files in the project do not freeze the contents list', opts, async () => {
+  const stale = { 'main.toc': '\\contentsline {section}{\\numberline {1}Old}{1}{}%\n', 'main.aux': '\\relax\n' };
+  const b = await latexmk(await engine, {
+    files: files({ 'main.tex': paper('x', '\\tableofcontents').replace(/\\bibliography.*(?=\\end\{doc)/, ''), ...stale }),
+    main: 'main.tex',
+    aux: new Map(),
+  });
+  assert.match(new TextDecoder().decode(b.aux.get('main.toc')), /Alpha/);
+  assert.ok((b.output.match(/^\$ pdflatex/gm)?.length ?? 0) >= 2);
+});
+
+test('stopping at the first error still settles references when there is none', opts, async () => {
+  const b = await latexmk(await engine, {
+    files: files({ 'main.tex': paper('\\cite{a}'), 'refs.bib': bib(['a']) }),
+    main: 'main.tex',
+    aux: new Map(),
+    stopOnError: true,
+  });
+  assert.equal(undefinedIn(b), false);
+});
+
+test('taking the bibliography out takes its errors away', opts, async () => {
+  const bad = await latexmk(await engine, {
+    files: files({ 'main.tex': paper('\\cite{a}'), 'refs.bib': '@book{a, title={T}\n' }),
+    main: 'main.tex',
+    aux: new Map(),
+  });
+  assert.notEqual(bad.blg, '');
+  const b = await latexmk(await engine, {
+    files: files({ 'main.tex': '\\documentclass{article}\\begin{document}x\\end{document}' }),
+    main: 'main.tex',
+    aux: bad.aux,
+  });
+  assert.equal(b.blg, '');
+  assert.equal(b.aux.has('main.bbl'), false);
+});
+
+test('biblatex works with BibTeX, and an unknown key does not run TeX over and over', opts, async () => {
+  const src =
+    '\\documentclass{article}\\usepackage[backend=bibtex]{biblatex}\\addbibresource{refs.bib}\\begin{document}\\cite{a} \\cite{nope}\\printbibliography\\end{document}\n';
+  const b = await latexmk(await engine, { files: files({ 'main.tex': src, 'refs.bib': bib(['a']) }), main: 'main.tex', aux: new Map() });
+  assert.match(new TextDecoder().decode(b.aux.get('main.bbl')), /Title a/);
+  assert.equal(b.aux.has('main.bcf'), false);
+  assert.ok(b.output.match(/^\$ pdflatex/gm)!.length <= 4, String(b.output.match(/^\$ pdflatex/gm)!.length));
+});

@@ -134,7 +134,7 @@ const TOOLS: Record<string, Tool> = {
     readOnly: false,
     run: (core, who, args) => {
       const { project: p, role } = reading(core, who, args);
-      if (role === 'viewer') throw new HttpError(403, 'This person has read-only access to the project, so they cannot suggest edits');
+      if (role === 'viewer') throw new HttpError(403, 'This person can only view the project');
       const { path, body } = contents(core, p.id, args);
       const old = text(args, 'old_text');
       if (typeof args.new_text !== 'string') throw new HttpError(400, 'new_text is missing');
@@ -189,7 +189,7 @@ const TOOLS: Record<string, Tool> = {
   },
   check_submission: {
     title: 'Check before submitting',
-    description: 'Compiles the paper from scratch and lists what arXiv or a journal would refuse, and what screen readers would miss.',
+    description: 'Compiles the paper from scratch and lists what arXiv would refuse and what screen readers would miss.',
     input: { project },
     readOnly: true,
     run: async (core, who, args) => {

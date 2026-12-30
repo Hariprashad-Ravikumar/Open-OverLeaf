@@ -35,7 +35,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
       ['Mod+/', 'Turn lines into LaTeX comments'],
       ['Mod+F', 'Find and replace in this file'],
       ['Mod+Shift+C', 'Comment on the selection'],
-      ['Ctrl+Space', 'Show suggestions'],
+      ['Ctrl+Space', 'Complete a command'],
       ['Alt+Up', 'Move the line up'],
     ],
   ],
@@ -96,8 +96,8 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
                 </option>
               </select>
             </Setting>
-            <Setting label="Track changes for everyone" note="Every edit becomes a suggestion that an editor accepts or rejects.">
-              <Switch on={project.trackAll} disabled={readOnly} label="Track changes for everyone" onChange={(on) => save({ trackAll: on })} />
+            <Setting label="Suggesting for everyone" note="Every edit becomes a suggestion that an editor accepts or rejects.">
+              <Switch on={project.trackAll} disabled={readOnly} label="Suggesting for everyone" onChange={(on) => save({ trackAll: on })} />
             </Setting>
           </>
         )}

@@ -179,7 +179,7 @@ export function AccountPage({ session }: { session: Session }) {
           </p>
           <p className="muted small">
             {session.status.sandboxed
-              ? 'Each compile is confined to its own project: a document cannot read other projects, server files or the network.'
+              ? 'Each compile is confined to its own project: a document cannot read other projects or server files.'
               : 'Compiles are not confined on this system, so share this server only with people you trust.'}
           </p>
           <p className="muted small">

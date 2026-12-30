@@ -1,13 +1,13 @@
 // Keeps the page and the parts of LaTeX that were used, so writing and compiling go on without a connection.
-const APP = 'open-overleaf-app';
-const TEX = 'open-overleaf-tex';
 const SHELL = self.SHELL; // the files of this version, filled in by the build
+const APP = `open-overleaf-app-${self.VERSION}`;
+const TEX = 'open-overleaf-tex';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
       .open(APP)
-      .then((c) => c.addAll(SHELL))
+      .then((c) => c.addAll(SHELL.map((p) => new Request(p, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -15,18 +15,13 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     (async () => {
-      const c = await caches.open(APP);
-      const now = new Set(SHELL.map((p) => new URL(p, self.registration.scope).href));
-      for (const r of await c.keys()) if (!now.has(r.url)) await c.delete(r);
+      // A tab that is still open on the version before this one goes on asking for its files, so those stay one round longer.
+      const old = (await caches.keys()).filter((k) => k.startsWith('open-overleaf-app-') && k !== APP);
+      for (const k of old.slice(0, -1)) await caches.delete(k);
       await self.clients.claim();
     })(),
   );
 });
-
-const keep = async (name, request, answer) => {
-  if (answer.ok) await (await caches.open(name)).put(request, answer.clone()).catch(() => {});
-  return answer;
-};
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
@@ -34,17 +29,19 @@ self.addEventListener('fetch', (e) => {
   const path = url.href.slice(self.registration.scope.length).split(/[?#]/)[0];
   // These have their contents in their name, so a kept copy is always right.
   const fixed = /^(assets|tex\/packs)\//.test(path);
-  const name = path.startsWith('tex/') ? TEX : APP;
   e.respondWith(
     (async () => {
-      const kept = await caches.match(e.request, { ignoreSearch: true });
+      const mine = await caches.open(path.startsWith('tex/') ? TEX : APP);
+      const kept = (await mine.match(e.request, { ignoreSearch: true })) ?? (fixed ? await caches.match(e.request, { ignoreSearch: true }) : undefined);
       if (fixed && kept) return kept;
-      try {
-        return await keep(name, e.request, await fetch(e.request));
-      } catch (error) {
+      const answer = await fetch(e.request).catch((error) => {
         if (kept) return kept;
         throw error;
-      }
+      });
+      if (answer === kept) return kept;
+      if (!answer.ok) return kept ?? answer;
+      await mine.put(e.request, answer.clone()).catch(() => {});
+      return answer;
     })(),
   );
 });

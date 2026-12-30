@@ -69,7 +69,7 @@ export function AssistDialog({
           <div className="row end">
             <span className="muted small">Goes in as a suggestion, so you or a co-author can still reject it. Check facts and citations yourself.</span>
             <button className="primary" onClick={() => onApply(result)}>
-              <Icon name="check" /> {selected ? 'Suggest this' : 'Insert'}
+              <Icon name="check" /> Suggest this
             </button>
           </div>
         </>

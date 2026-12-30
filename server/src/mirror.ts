@@ -207,7 +207,8 @@ export class FolderSync {
         else if (fs.existsSync(path.join(dir, rel))) this.core.remove(projectId, user, rel);
         agree(rel, data);
       }
-      if (done.conflicts.length) this.core.events.emit(projectId, { type: 'notice', text: `Folder sync kept both versions: ${done.conflicts.join(', ')}` });
+      if (done.conflicts.length)
+        this.core.events.emit(projectId, { type: 'notice', text: `Folder sync saved the folder's version as ${done.conflicts.join(', ')}` });
     }
     if (changed) writeFileAtomic(baseFile, JSON.stringify(base));
     return done;

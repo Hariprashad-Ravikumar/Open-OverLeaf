@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError } from '../../shared/errors.js';
+import { flatten } from '../../shared/project.js';
+import { resolveInside } from './paths.js';
 import { walk, writeFileAtomic } from './fsutil.js';
 import { sandboxed, spawnTex, texEnv } from './sandbox.js';
 
@@ -15,13 +17,17 @@ export const EXPORTS: Record<string, { args: string[]; type: string }> = {
 };
 const IMPORTS: Record<string, string> = { docx: 'docx', odt: 'odt', md: 'markdown', markdown: 'markdown' };
 
+// Pandoc fetches pictures whose address is on the web, and could reach the server's own network that way.
+// The sandbox stops that on newer kernels only, so every request is also sent to a port nobody answers.
+const NO_WEB = Object.fromEntries(['http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'].map((k) => [k, 'http://127.0.0.1:9']));
+
 /**
- * Pandoc follows \input and pictures by itself, so it runs in the same sandbox as TeX. Without one
- * it only gets to read what is named on its command line.
+ * Pandoc looks for pictures by itself, so it runs in the same sandbox as TeX. Without one
+ * it only gets to read what is named on its command line, and pictures stay out.
  */
-function pandoc(args: string[], cwd: string, access: { read: string[]; write: string[] }): Promise<{ code: number; err: string }> {
+function pandoc(args: string[], cwd: string, access: { read: string[]; write: string[] }, strict = false): Promise<{ code: number; err: string }> {
   return new Promise((resolve) => {
-    const child = spawnTex('pandoc', [...(sandboxed() ? [] : ['--sandbox']), ...args], access, { cwd, env: texEnv({}) });
+    const child = spawnTex('pandoc', [...(sandboxed() && !strict ? [] : ['--sandbox']), ...args], access, { cwd, env: texEnv(NO_WEB) });
     let err = '';
     child.stdout!.resume();
     child.stderr!.on('data', (d) => err.length < 20_000 && (err += d));
@@ -46,9 +52,19 @@ export async function exportAs(projectDir: string, mainFile: string, to: string,
   fs.mkdirSync(work, { recursive: true });
   const out = path.join(work, `out.${to}`);
   const near = path.posix.dirname(mainFile);
+  // Pandoc looks for chapters in one folder only, and not at all without a sandbox. A missing one would go unnoticed.
+  const read = (rel: string) => {
+    try {
+      return fs.readFileSync(resolveInside(projectDir, rel), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  const whole = path.join(work, 'whole.tex');
+  writeFileAtomic(whole, flatten(mainFile, read));
   const bibs = walk(projectDir).filter((e) => e.type === 'file' && /\.bib$/i.test(e.path));
   const args = ['-f', 'latex', '-s', `--resource-path=${near}:.`, ...bibs.map((b) => `--bibliography=${b.path}`), ...(bibs.length ? ['--citeproc'] : [])];
-  const r = await pandoc([...args, ...format.args, '-o', out, `./${mainFile}`], projectDir, { read: [projectDir], write: [work] });
+  const r = await pandoc([...args, ...format.args, '-o', out, whole], projectDir, { read: [projectDir, whole], write: [work] });
   if (r.code || !fs.existsSync(out))
     throw new HttpError(400, `Pandoc could not convert this document. ${r.err.trim().split('\n').slice(0, 3).join(' ').slice(0, 300)}`);
   return fs.readFileSync(out);
@@ -98,6 +114,7 @@ export async function importDocument(name: string, data: Uint8Array, work: strin
     ['-f', from, '-t', 'latex', '-s', `--template=${template}`, '--no-highlight', '--wrap=preserve', '--extract-media=.', '-o', 'main.tex', source],
     out,
     { read: [source, template], write: [out] },
+    true,
   );
   if (r.code || !fs.existsSync(path.join(out, 'main.tex'))) throw new HttpError(400, `Pandoc could not read ${name}. Is it a ${ext} file?`);
   const files = new Map<string, Buffer>();

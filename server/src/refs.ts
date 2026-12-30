@@ -57,7 +57,7 @@ export class References {
       throw fail(e, 'The lookup failed');
     }
     const entry = parseBib(text)[0];
-    if (!entry) throw new HttpError(502, 'The answer was not a BibTeX entry');
+    if (!entry) throw new HttpError(502, 'No entry came back. Check the number.');
     const key = niceKey(entry);
     return { key, bibtex: tidy(entry, key), title: plain(entry.fields.title), authors: shortAuthors(entry.fields.author), year: entry.fields.year ?? '' };
   }
@@ -122,7 +122,7 @@ export class References {
     const file = cleanRelPath(body.file);
     if (!/\.bib$/i.test(file)) throw new HttpError(400, 'The file name must end in .bib');
     if (this.db.prepare('SELECT 1 FROM ref_sources WHERE project_id = ? AND file = ?').get(projectId, file))
-      throw new HttpError(409, `${file} is already filled from another source`);
+      throw new HttpError(409, `${file} is already filled from another library`);
     if (this.core.docs.readText(projectId, file)?.trim())
       throw new HttpError(409, `${file} already has text in it. Pick a new file name, so nothing gets replaced.`);
     let config: Record<string, string>;
@@ -151,14 +151,14 @@ export class References {
 
   async refresh(projectId: string, id: string) {
     const s = this.db.prepare('SELECT * FROM ref_sources WHERE project_id = ? AND id = ?').get(projectId, id) as unknown as SourceRow | undefined;
-    if (!s) throw new HttpError(404, 'That source is gone');
+    if (!s) throw new HttpError(404, 'That library is no longer linked');
     const user = this.core.user(s.user_id);
     if (!user) throw new HttpError(404, 'The person who linked this left');
     try {
       const config = JSON.parse(this.core.secrets.open(s.config)) as Record<string, string>;
       const text = s.kind === 'url' ? await this.fromUrl(config.url) : await this.fromZotero(config.path, config.key);
       const count = parseBib(text).length;
-      if (!count && s.count > 0) throw new HttpError(502, `The source came back empty, so ${s.file} was left as it was`);
+      if (!count && s.count > 0) throw new HttpError(502, `The library came back empty, so ${s.file} was left as it was`);
       const now = this.core.docs.readText(projectId, s.file);
       if (now === null) this.core.createFile(projectId, user, s.file, text);
       else if (now !== text) this.core.upload(projectId, user, s.file, Buffer.from(text));

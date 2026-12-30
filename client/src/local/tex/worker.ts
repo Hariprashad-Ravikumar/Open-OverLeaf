@@ -8,6 +8,8 @@ export type ToWorker = { type: 'start'; base: string } | { type: 'compile'; id: 
 export type FromWorker =
   | { type: 'partial' | 'done'; id: number; built: Built }
   | { type: 'failed'; id: number; message: string }
+  /** LaTeX itself did not arrive. A new worker has to try again. */
+  | { type: 'broken'; message: string }
   /** What is on its way from the server, and null once it is here. */
   | { type: 'fetching'; what: string | null };
 
@@ -16,7 +18,8 @@ let engine: Promise<Engine> | null = null;
 
 async function start(base: string): Promise<Engine> {
   const grab = async (name: string) => {
-    const r = await fetch(base + name);
+    const r = await fetch(base + name).catch(() => null);
+    if (!r) throw new Error(`Could not get ${name}`);
     if (!r.ok) throw new Error(`Could not get ${name} (${r.status})`);
     return new Uint8Array(await r.arrayBuffer());
   };
@@ -63,7 +66,7 @@ onmessage = async ({ data }: MessageEvent<ToWorker>) => {
     engine = start(data.base);
     engine.then(
       () => say({ type: 'fetching', what: null }),
-      () => {},
+      (e) => say({ type: 'broken', message: (e as Error).message }),
     );
     return;
   }

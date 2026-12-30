@@ -2,6 +2,7 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { placeHits } from '../shared/search.js';
 import { startServer, signedIn, client, waitFor, type Client } from './helpers.js';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
@@ -99,4 +100,43 @@ test('in a project where every edit is tracked, an editor suggests too', async (
   await ada.call('POST', `/api/projects/${id}/replace`, { query: 'dollars', replacement: 'euros' });
   const waiting = await ada.call('GET', `/api/projects/${id}/changes`);
   assert.ok(waiting.some((w: any) => w.path === 'parts/one.tex' && w.count === 1));
+});
+
+test('thousands of matches on one long line do not hold up the server', () => {
+  const text = '0,'.repeat(1_000_000);
+  const found = [...text.matchAll(/0/g)].map((m) => ({ from: m.index, to: m.index + 1 }));
+  const start = Date.now();
+  const hits = placeHits('a.csv', text, found);
+  assert.ok(Date.now() - start < 1500, `${Date.now() - start} ms`);
+  assert.equal(hits.at(-1)!.text.slice(hits.at(-1)!.at), '0,');
+  assert.deepEqual(
+    placeHits(
+      'a',
+      'one\r\ntwo one\n\none',
+      [0, 9, 14].map((from) => ({ from, to: from + 3 })),
+    ).map((h) => [h.line, h.column, h.text]),
+    [
+      [1, 0, 'one'],
+      [2, 4, 'two one'],
+      [4, 0, 'one'],
+    ],
+  );
+});
+
+test('the text from just before a replacement or a deletion is in History', async () => {
+  const p = `/api/projects/${id}`;
+  await ada.call('PUT', `${p}/upload?path=late.tex`, 'written a moment ago', true);
+  await ada.call('POST', `${p}/replace`, { query: 'a moment ago', replacement: 'long ago' });
+  await ada.call('DELETE', `${p}/files?path=late.tex`);
+  const list = (await ada.call('GET', `${p}/history`)) as { sha: string; message: string }[];
+  const at = async (m: RegExp) => (await ada.call('GET', `${p}/history/file?sha=${list.find((v) => m.test(v.message))!.sha}&path=late.tex`)) as string;
+  assert.match(JSON.stringify(await at(/^Before replacing/)), /a moment ago/);
+  assert.match(JSON.stringify(await at(/^Before deleting late/)), /long ago/);
+});
+
+test('a replacement nobody could look through is refused before anything changes', async () => {
+  const p = `/api/projects/${id}`;
+  await ada.call('PUT', `${p}/upload?path=many.txt`, 'zq '.repeat(2500), true);
+  await assert.rejects(ada.call('POST', `${p}/replace`, { query: 'zq', replacement: 'x', suggest: true }), /2500 suggestions/);
+  assert.equal((await ada.call('POST', `${p}/search`, { query: 'zq' })).total, 2500);
 });

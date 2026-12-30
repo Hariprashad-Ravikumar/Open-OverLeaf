@@ -115,7 +115,7 @@ test('people who may only look cannot suggest, but can comment', async () => {
   await ada.call('POST', `/api/projects/${id}/members`, { username: 'bob', role: 'viewer' });
   const no = await tool('suggest_edit', { project: id, path: 'main.tex', old_text: 'long', new_text: 'short' }, asBob());
   assert.ok(no.failed);
-  assert.match(no.text, /read-only/);
+  assert.match(no.text, /can only view/);
   assert.ok(!(await tool('add_comment', { project: id, path: 'main.tex', quote: 'string is long', comment: 'How long?' }, asBob())).failed);
   const [c] = await ada.call('GET', `/api/projects/${id}/comments`);
   assert.equal(c.body, 'How long?');

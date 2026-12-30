@@ -60,7 +60,7 @@ export async function fetchPublic(
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Only http and https addresses work here');
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  const refuse = () => new Error('That address is on a private network, which this server does not fetch from');
+  const refuse = () => new Error('That address is on a private network. The person who runs this server can allow those.');
   if (!opts.allowPrivate && net.isIP(host) && isPrivateAddress(host)) throw refuse();
   const lookup: net.LookupFunction = (name, o, cb) => {
     dns.lookup(name, { ...o, all: true }, (err, list) => {

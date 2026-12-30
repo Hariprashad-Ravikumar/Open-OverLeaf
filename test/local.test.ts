@@ -1,8 +1,9 @@
 /** The part of the server that lives in the page, in the edition that has no server. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as Y from 'yjs';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
-import { Backend, FileAnswer, type Compiler, type TemplateSource } from '../client/src/local/backend';
+import { Backend, FileAnswer, type Compiler, type Others, type TemplateSource } from '../client/src/local/backend';
 import { memoryStore, type Store } from '../client/src/local/store';
 import type { Built } from '../client/src/local/tex/latexmk';
 import { unifiedDiff } from '../shared/textdiff';
@@ -32,9 +33,9 @@ class Fake implements Compiler {
   }
   stop() {}
 }
-async function start(store: Store = memoryStore()) {
+async function start(store: Store = memoryStore(), others?: Others) {
   const tex = new Fake();
-  const b = await Backend.start(store, tex, templates, '1');
+  const b = await Backend.start(store, tex, templates, '1', others);
   const call = <T = any>(method: string, url: string, body?: unknown) => b.handle(method, url, body) as Promise<T>;
   return { b, tex, call, store };
 }
@@ -210,4 +211,132 @@ test('a line diff reads like the one git prints', () => {
   );
   assert.equal(unifiedDiff('', 'a\n'), '@@ -0,0 +1,1 @@\n+a\n');
   assert.equal(unifiedDiff('a\n', 'a\n'), '');
+});
+
+/** A store that refuses anything bigger than this, and can be held back. */
+function tight(limit: number) {
+  const store = memoryStore();
+  const real = store.save;
+  const size = (v: unknown): number =>
+    typeof v === 'string' || v instanceof Uint8Array ? v.length : v && typeof v === 'object' ? Object.values(v).reduce((n: number, x) => n + size(x), 0) : 0;
+  const state = { limit, hold: null as Promise<void> | null };
+  store.save = async (changes) => {
+    const wait = state.hold;
+    if (size(changes) > state.limit) {
+      await wait;
+      throw new Error('full');
+    }
+    await real(changes);
+  };
+  return { store, state };
+}
+const typeIn = async (s: Awaited<ReturnType<typeof start>>, p: string, file: string, what: string) => {
+  const doc = await s.b.doc(p.split('/').pop()!, file);
+  doc.transact(() => doc.getText('content').insert(0, what), 'editor');
+};
+
+test('a picture that does not fit is refused, and typing goes on being saved', async () => {
+  const { store } = tight(5000);
+  const s = await start(store);
+  const p = await make(s);
+  await typeIn(s, p, 'main.tex', 'ONE ');
+  await assert.rejects(s.call('PUT', `${p}/upload?path=big.png`, new Uint8Array(6000)), /full/);
+  await assert.rejects(s.call('POST', '/api/projects/import-zip?name=x', zipSync({ 'a.png': crypto.getRandomValues(new Uint8Array(6000)) })), /full/);
+  assert.equal((await s.call('GET', '/api/projects')).length, 1);
+  await typeIn(s, p, 'main.tex', 'TWO ');
+  await s.b.flush();
+  const again = await start(store);
+  assert.match(await text(again, p, 'main.tex'), /^TWO ONE /);
+  assert.ok(!(await again.call('GET', `${p}/tree`)).some((e: { path: string }) => e.path === 'big.png'));
+});
+
+test('a PDF that does not fit takes nothing with it', async () => {
+  const { store } = tight(5000);
+  const s = await start(store);
+  const p = await make(s);
+  s.tex.answer = { pdf: new Uint8Array(6000) };
+  await s.call('POST', `${p}/compile`, {});
+  await typeIn(s, p, 'main.tex', 'Kept ');
+  await s.b.flush();
+  assert.match(await text(await start(store), p, 'main.tex'), /^Kept /);
+});
+
+test('a save that fails late does not put old text over new text', async () => {
+  const { store, state } = tight(1e9);
+  const s = await start(store);
+  const p = await make(s);
+  await typeIn(s, p, 'main.tex', 'ONE ');
+  let go = () => {};
+  state.hold = new Promise((r) => (go = r));
+  state.limit = 0;
+  const first = s.b.flush().catch(() => {});
+  await typeIn(s, p, 'main.tex', 'TWO ');
+  go();
+  await first;
+  state.limit = 1e9;
+  await s.b.flush();
+  await s.b.flush();
+  assert.match(await text(await start(store), p, 'main.tex'), /^TWO ONE /);
+});
+
+test('another tab hears about changes, and never writes an old copy over them', async () => {
+  const store = memoryStore();
+  const ears: ((id: string) => void)[] = [];
+  const tab = (): Others => {
+    let own: (id: string) => void;
+    return { hear: (fn) => void ears.push((own = fn)), tell: (id) => ears.forEach((fn) => fn !== own && setTimeout(fn, 0, id)) };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  const one = await start(store, tab());
+  const p = await make(one);
+  const id = p.split('/').pop()!;
+  const two = await start(store, tab());
+  assert.match(await text(two, p, 'main.tex'), /label/);
+  await typeIn(one, p, 'main.tex', 'An hour of work. ');
+  await one.call('POST', `${p}/rename`, { from: 'ch/one.tex', to: 'ch/first.tex' });
+  await one.call('PATCH', p, { mainFile: 'ch/first.tex' });
+  await settle();
+  await two.call('PUT', `${p}/tags`, { tags: ['x'] });
+  await typeIn(two, p, 'main.tex', 'More. ');
+  await two.b.flush();
+  await settle();
+  const three = await start(store);
+  assert.match(await text(three, p, 'main.tex'), /^More\. An hour of work\. /);
+  assert.equal((await three.call('GET', p)).mainFile, 'ch/first.tex');
+  // Deleted there, gone here, and typing does not bring half of it back.
+  const heard: unknown[] = [];
+  one.b.listen(id, (e) => heard.push(e.type));
+  const doc = await one.b.doc(id, 'main.tex');
+  await two.call('DELETE', p);
+  await settle();
+  assert.ok(heard.includes('gone'));
+  doc.transact(() => doc.getText('content').insert(0, 'x'), 'editor');
+  await one.b.flush();
+  assert.deepEqual(await store.keys(''), []);
+});
+
+test('a comment on a file nobody edited still knows its place after a reload', async () => {
+  const s = await start();
+  const p = await make(s);
+  const id = p.split('/').pop()!;
+  const words = (await s.b.doc(id, 'ch/one.tex')).getText('content');
+  const at = JSON.stringify(Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(words, 4)));
+  await s.call('POST', `${p}/comments`, { body: 'Why?', file: 'ch/one.tex', anchor: at, quote: 'two' });
+  const again = await start(s.store);
+  const doc = await again.b.doc(id, 'ch/one.tex');
+  assert.equal(Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(JSON.parse(at)), doc)?.index, 4);
+});
+
+test('a file in an old encoding keeps its bytes until someone edits it', async () => {
+  const s = await start();
+  const p = await make(s);
+  const bytes = new Uint8Array([99, 97, 102, 0xe9]);
+  await s.call('PUT', `${p}/upload?path=old.tex`, bytes);
+  assert.deepEqual((await s.call<FileAnswer>('GET', `${p}/raw?path=old.tex`)).data, bytes);
+  assert.equal((await s.b.doc(p.split('/').pop()!, 'old.tex')).getText('content').toString(), 'café');
+});
+
+test('nothing goes inside a file', async () => {
+  const s = await start();
+  await assert.rejects(s.call('POST', `${await make(s)}/files`, { path: 'main.tex/x.tex' }), /is a file/);
 });

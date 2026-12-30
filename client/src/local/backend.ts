@@ -93,6 +93,12 @@ interface Open {
   snapshotAt: number;
 }
 
+/** The same edition in other tabs. */
+export interface Others {
+  tell(projectId: string): void;
+  hear(fn: (projectId: string) => void): void;
+}
+
 export interface Person {
   name: string;
 }
@@ -103,6 +109,17 @@ const SNAPSHOT_EVERY = 5 * 60_000;
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => (b % 36).toString(36)).join('');
 const bytes = (d: string | Uint8Array) => (typeof d === 'string' ? strToU8(d) : d);
 const safeName = (s: string) => s.replace(/[^\w .()-]+/g, '_').trim() || 'project';
+/** The text of a file, or its bytes when they are not UTF-8. Those stay as they are until someone edits the file. */
+function asText(data: Uint8Array): string | Uint8Array {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
+  } catch {
+    return data;
+  }
+}
+/** Old LaTeX files are nearly always in this encoding. */
+const legacy = (data: Uint8Array) => new TextDecoder('windows-1252').decode(data);
+
 const TYPES: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -136,21 +153,24 @@ export class Backend {
   private listeners = new Map<string, Set<(event: Record<string, unknown>) => void>>();
   private dirty: Record<string, unknown> = {};
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private saving: Promise<void> = Promise.resolve();
+  private writing: Promise<void> | null = null;
   private compiling = new Map<string, { again: boolean; running: Promise<CompileResult> }>();
   private person: Person = { name: 'You' };
   /** Told when a save fails, since the edit that caused it is long done. */
   onSaveError: (e: Error) => void = () => {};
+  onSaved: () => void = () => {};
 
   private constructor(
     private store: Store,
     private compiler: Compiler,
     private templates: TemplateSource[],
     private version: string,
+    private others?: Others,
   ) {}
 
-  static async start(store: Store, compiler: Compiler, templates: TemplateSource[], version: string): Promise<Backend> {
-    const b = new Backend(store, compiler, templates, version);
+  static async start(store: Store, compiler: Compiler, templates: TemplateSource[], version: string, others?: Others): Promise<Backend> {
+    const b = new Backend(store, compiler, templates, version, others);
+    others?.hear((id) => void b.changedElsewhere(id));
     for (const [, m] of await store.list<Meta>('project/')) b.metas.set(m.id, m);
     for (const [k, t] of await store.list<Uint8Array>('thumb/')) b.thumbs.set(k.slice(6), t);
     b.person = (await store.get<Person>('person')) ?? b.person;
@@ -161,29 +181,92 @@ export class Backend {
   /** Writes together what changed together. Typing waits for a short pause. */
   private save(changes: Record<string, unknown>, soon = false): Promise<void> {
     Object.assign(this.dirty, changes);
-    if (soon) {
-      this.timer ??= setTimeout(() => void this.flush().catch(() => {}), 400);
-      return Promise.resolve();
-    }
-    return this.flush();
+    if (!soon) return this.flush();
+    this.timer ??= setTimeout(() => void this.flush().catch(() => {}), 400);
+    return Promise.resolve();
+  }
+
+  /** For a new project or a picture: it is either kept or refused, and a refusal must not hold up anything else. */
+  private async saveOrRefuse(changes: Record<string, unknown>): Promise<void> {
+    await this.store.save(changes);
+    this.told(Object.keys(changes));
   }
 
   flush(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.writing ??= this.write().finally(() => (this.writing = null));
+    return this.writing;
+  }
+
+  /** The page is about to go away, so there is no time to wait for a write that is under way. The database keeps them in order. */
+  flushNow() {
     const changes = this.dirty;
-    if (!Object.keys(changes).length) return this.saving;
     this.dirty = {};
-    this.saving = this.saving
-      .catch(() => {})
-      .then(() => this.store.save(changes))
-      .catch((e) => {
-        // What could not be saved is tried again with the next change, unless something newer took its place.
-        this.dirty = { ...changes, ...this.dirty };
+    if (Object.keys(changes).length)
+      void this.store.save(changes).then(
+        () => this.told(Object.keys(changes)),
+        () => this.putBack(changes),
+      );
+  }
+
+  private putBack(changes: Record<string, unknown>) {
+    for (const [k, v] of Object.entries(changes)) if (!(k in this.dirty)) this.dirty[k] = v;
+  }
+
+  private async write(): Promise<void> {
+    while (Object.keys(this.dirty).length) {
+      const changes = this.dirty;
+      this.dirty = {};
+      try {
+        await this.store.save(changes);
+        this.told(Object.keys(changes));
+        this.onSaved();
+      } catch (e) {
+        // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
+        const small = (k: string, v: unknown) =>
+          v === undefined || /^(project|doc|comments|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
+        const list = Object.entries(changes);
+        const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
+        const lost: Record<string, unknown> = {};
+        for (const part of parts) {
+          if (!Object.keys(part).length) continue;
+          await this.store.save(part).then(
+            () => this.told(Object.keys(part)),
+            // A PDF can be made again.
+            () => Object.assign(lost, Object.keys(part).every((k) => /^(build|thumb)\//.test(k)) ? {} : part),
+          );
+        }
+        if (!Object.keys(lost).length) continue;
+        // Tried again with the next change, unless something newer took its place.
+        this.putBack(lost);
         this.onSaveError(e as Error);
         throw e;
-      });
-    return this.saving;
+      }
+    }
+  }
+
+  /** Whether something is still on its way to the database. */
+  get unsaved(): boolean {
+    return !!this.writing || Object.keys(this.dirty).length > 0;
+  }
+
+  /** Lets other tabs know which projects have changed. */
+  private told(keys: string[]) {
+    for (const id of new Set(keys.filter((k) => !/^(build|thumb|person)/.test(k)).map((k) => k.split('/')[1]))) this.others?.tell(id);
+  }
+
+  /** Another tab changed a project: what this one remembers of it is out of date. */
+  private async changedElsewhere(id: string) {
+    const meta = await this.store.get<Meta>(`project/${id}`);
+    if (meta) this.metas.set(id, Object.assign(this.metas.get(id) ?? meta, meta));
+    else {
+      this.metas.delete(id);
+      for (const k of Object.keys(this.dirty)) if (k.split('/')[1] === id) delete this.dirty[k];
+      this.emit(id, { type: 'gone' });
+    }
+    // The project someone has open here is held by this tab alone.
+    if (!meta || !this.listeners.get(id)?.size) this.open.delete(id);
   }
 
   // ---------------------------------------------------------------- events
@@ -262,7 +345,7 @@ export class Backend {
     };
     const changes: Record<string, unknown> = { [`project/${meta.id}`]: meta };
     for (const [p, data] of files) changes[`file/${meta.id}/${p}`] = { data, mtime: now } satisfies Entry;
-    await this.save(changes);
+    await this.saveOrRefuse(changes);
     this.metas.set(meta.id, meta);
     await this.snapshot(await this.project(meta.id), message);
     return meta;
@@ -287,13 +370,13 @@ export class Backend {
     for (const [p, data] of projectFiles(files)) {
       try {
         const rel = cleanRelPath(p);
-        list.push([rel, isTextPath(rel) ? new TextDecoder().decode(data) : data]);
+        list.push([rel, isTextPath(rel) ? asText(data) : data]);
       } catch {
         /* a name that can't be a file here */
       }
     }
     if (!list.length) throw new HttpError(400, 'The zip archive is empty');
-    const text = new Map(list);
+    const text = new Map(list.map(([p, d]) => [p, typeof d === 'string' ? d : legacy(d)]));
     const main = pickMainFile(
       list.map(([p]) => p).filter((p) => /\.(tex|ltx)$/i.test(p)),
       (p) => String(text.get(p)),
@@ -332,7 +415,7 @@ export class Backend {
     const d = p.docs.get(rel);
     if (d) return d.getText('content').toString();
     const f = p.files.get(rel);
-    return f ? (typeof f.data === 'string' ? f.data : new TextDecoder().decode(f.data)) : null;
+    return f ? (typeof f.data === 'string' ? f.data : legacy(f.data)) : null;
   };
 
   private tree(p: Open): TreeEntry[] {
@@ -350,10 +433,14 @@ export class Backend {
 
   private exists = (p: Open, rel: string) => p.files.has(rel) || [...p.files.keys()].some((f) => f.startsWith(`${rel}/`));
 
-  private put(p: Open, rel: string, data: string | Uint8Array) {
+  private async put(p: Open, rel: string, data: string | Uint8Array) {
+    // A name can't be a file and a folder at once.
+    for (let at = rel.lastIndexOf('/'); at > 0; at = rel.lastIndexOf('/', at - 1))
+      if (p.files.has(rel.slice(0, at))) throw new HttpError(409, `${rel.slice(0, at)} is a file, so nothing can go inside it`);
     const entry: Entry = { data, mtime: Date.now() };
+    if (typeof data !== 'string') await this.saveOrRefuse({ [`file/${p.meta.id}/${rel}`]: entry });
     p.files.set(rel, entry);
-    const changes: Record<string, unknown> = { [`file/${p.meta.id}/${rel}`]: entry };
+    const changes: Record<string, unknown> = typeof data === 'string' ? { [`file/${p.meta.id}/${rel}`]: entry } : {};
     const doc = p.docs.get(rel);
     if (doc && typeof data === 'string') {
       const text = doc.getText('content');
@@ -386,13 +473,16 @@ export class Backend {
     const id = p.meta.id;
     const changes: Record<string, unknown> = {};
     const moved = (f: string) => (f === from ? to : f.startsWith(`${from}/`) ? to + f.slice(from.length) : f);
-    for (const [f, entry] of [...p.files]) {
+    // Everything that has to be waited for comes first, so that nothing typed in the meantime is missed.
+    const kept = new Map(await this.store.list<Uint8Array>(`doc/${id}/`));
+    for (const [f] of [...p.files]) {
       const next = moved(f);
       if (next === f) continue;
+      const entry = p.files.get(f)!;
       p.files.delete(f);
       p.files.set(next, entry);
-      const state = p.docs.has(f) ? Y.encodeStateAsUpdate(p.docs.get(f)!) : (this.dirty[`doc/${id}/${f}`] ?? (await this.store.get(`doc/${id}/${f}`)));
       const doc = p.docs.get(f);
+      const state = doc ? Y.encodeStateAsUpdate(doc) : (this.dirty[`doc/${id}/${f}`] ?? kept.get(`doc/${id}/${f}`));
       if (doc) {
         p.docs.delete(f);
         p.docs.set(next, doc);
@@ -424,7 +514,8 @@ export class Backend {
     if (ytext.toString() !== text) doc.transact(() => applyTextDiff(ytext, ytext.toString(), text));
     p.docs.set(rel, doc);
     doc.on('update', (_u: Uint8Array, origin: unknown) => {
-      if (origin === 'local') return;
+      // Someone may still type in a project that was deleted in another tab.
+      if (origin === 'local' || !this.metas.has(id)) return;
       // The file may have been renamed since it was opened.
       const at = [...p.docs].find(([, d]) => d === doc)?.[0];
       if (!at) return;
@@ -482,6 +573,7 @@ export class Backend {
       return this.blob(id, (await this.store.get<Version>(`version/${id}/${sha}`))?.files[rel]);
     };
     const [a, b] = [await at(from), await at(to)];
+    if (isTextPath(rel)) return unifiedDiff(typeof a === 'string' || !a ? (a ?? '') : legacy(a), typeof b === 'string' || !b ? (b ?? '') : legacy(b));
     if (a instanceof Uint8Array || b instanceof Uint8Array) return a && b && blobName(a) === blobName(b) ? '' : 'Binary files differ\n';
     return unifiedDiff(a ?? '', b ?? '');
   }
@@ -558,7 +650,7 @@ export class Backend {
     if (opts.only) p.part = build;
     else {
       p.build = build;
-      void this.save({ [`build/${id}`]: build }, true);
+      if (this.metas.has(id)) void this.save({ [`build/${id}`]: build }, true);
     }
     return build.result;
   }
@@ -571,7 +663,7 @@ export class Backend {
   private toBuild(p: Open, b: Built, started: number): Build {
     const entries = parseTexLog(b.log, '/work');
     if (b.blg) entries.push(...parseBibLog(b.blg, 'bibtex'));
-    if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')))
+    if ([...b.aux.keys()].some((f) => f.endsWith('.bcf')) && !b.blg)
       entries.push({
         severity: 'warning',
         message: 'The bibliography needs Biber, which does not run in the browser.',
@@ -834,7 +926,7 @@ export class Backend {
         const rel = cleanRelPath(q.get('path'));
         if (!p.files.has(rel) && this.exists(p, rel)) throw new HttpError(409, 'A folder with that name exists');
         const data = body instanceof Uint8Array ? body : new Uint8Array();
-        await this.put(p, rel, isTextPath(rel) ? new TextDecoder().decode(data) : data);
+        await this.put(p, rel, isTextPath(rel) ? asText(data) : data);
         this.emit(id, { type: 'tree' });
         return { path: rel };
       }
@@ -842,6 +934,7 @@ export class Backend {
         await this.rename(p, cleanRelPath(json.from), cleanRelPath(json.to));
         return { ok: true };
       case 'DELETE /files':
+        await this.snapshot(p, `Before deleting ${cleanRelPath(q.get('path'))}`);
         await this.drop(p, cleanRelPath(q.get('path')));
         this.emit(id, { type: 'tree' });
         return { ok: true };
@@ -891,6 +984,7 @@ export class Backend {
         const re = pattern(json as SearchQuery);
         const suggest = p.meta.trackAll || !!json.suggest;
         let [replaced, files] = [0, 0];
+        if (re) await this.snapshot(p, 'Before replacing in all files');
         if (re)
           for (const f of list) {
             if (!isTextPath(f.path) || f.size > 5_000_000) continue;
@@ -942,7 +1036,9 @@ export class Backend {
           userId: ME,
           userName: this.person.name,
         });
-        await this.save({ [`comments/${id}`]: p.comments });
+        // The place a comment points to is a place in this very document, so the document is kept too.
+        const at = p.comments.at(-1)!.file;
+        await this.save({ [`comments/${id}`]: p.comments, ...(p.files.has(at) ? { [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(await this.doc(id, at)) } : {}) });
         this.emit(id, { type: 'comments' });
         return { id: cid, threadId: root?.id ?? cid };
       }

@@ -40,9 +40,25 @@ export async function install(version: string) {
   void navigator.storage?.persist?.().catch(() => {});
 
   const compiler = new WorkerCompiler(new URL(`${import.meta.env.BASE_URL}tex/`, location.href).href, (fetching) => tell({ fetching }));
-  const backend = await Backend.start(store, compiler, templates(), version);
+  const channel = 'BroadcastChannel' in window ? new BroadcastChannel('open-overleaf') : null;
+  const backend = await Backend.start(
+    store,
+    compiler,
+    templates(),
+    version,
+    channel ? { tell: (id) => channel.postMessage(id), hear: (fn) => channel.addEventListener('message', (e) => fn(String(e.data))) } : undefined,
+  );
   backend.onSaveError = (e) => tell({ problem: e.message });
-  const leave = () => void backend.flush().catch(() => {});
+  backend.onSaved = () => here.problem && tell({ problem: null });
+  const leave = () => backend.flushNow();
+  addEventListener('beforeunload', (e) => {
+    if (here.problem && backend.unsaved) e.preventDefault();
+  });
+  // A newer version of the site is there and this page asked for a part of the old one.
+  addEventListener('vite:preloadError', () => {
+    leave();
+    location.reload();
+  });
   addEventListener('pagehide', leave);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && leave());
 
@@ -133,9 +149,14 @@ export async function install(version: string) {
       once: (_event: 'sync', fn: () => void) => void waiting.push(fn),
       connect() {},
       disconnect() {},
-      destroy: () => {},
+      gone: false,
+      destroy() {
+        link.gone = true;
+        awareness.destroy();
+      },
     };
     void backend.doc(projectId, path).then((kept) => {
+      if (link.gone) return;
       Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(kept), 'kept');
       const out = (u: Uint8Array, origin: unknown) => origin !== 'kept' && Y.applyUpdate(kept, u, 'editor');
       const back = (u: Uint8Array, origin: unknown) => origin !== 'editor' && Y.applyUpdate(ydoc, u, 'kept');
@@ -152,6 +173,15 @@ export async function install(version: string) {
     return link;
   };
 
-  if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
-  return compiler;
+  // LaTeX comes in through the service worker, so that it is there without a connection from the first visit on.
+  if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    const ready = navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(
+      () =>
+        navigator.serviceWorker.controller
+          ? undefined
+          : new Promise<void>((resolve) => navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true })),
+      () => {},
+    );
+    void Promise.race([ready, new Promise((r) => setTimeout(r, 4000))]).then(() => compiler.start());
+  } else compiler.start();
 }

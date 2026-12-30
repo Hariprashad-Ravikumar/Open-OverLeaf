@@ -15,9 +15,9 @@ import {
   type SyncStatus,
   type TreeEntry,
 } from '../api';
-import { live, useFile, type EventLink } from '../live';
+import { live, useFile, useHere, type EventLink } from '../live';
 import { navigate } from '../router';
-import { Icon, Modal, Spinner, askText, keys, toast, toastError, useTheme } from '../components/ui';
+import { Icon, Modal, Spinner, askText, isMac, keys, toast, toastError, useTheme } from '../components/ui';
 import { AccessDialog } from './AccessDialog';
 import { AssistDialog } from './AssistDialog';
 import { ChangesList } from './ChangesList';
@@ -103,13 +103,13 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [theme, toggleTheme] = useTheme();
   const editor = useRef<CodeEditorHandle>(null);
   const symbolsRef = useRef<Symbols | null>(null);
-  const pendingLine = useRef<number | null>(null);
   const eventsRef = useRef<EventLink | null>(null);
   const autoTimer = useRef<number | null>(null);
   const lastEdit = useRef(0);
   const compiling = useRef(false);
   const textChangedSinceCompile = useRef(false);
 
+  const { problem: trouble } = useHere();
   const readOnly = project?.role === 'viewer';
   const isReviewer = project?.role === 'reviewer';
   /** Reviewers can type, but only as suggestions; everything else that changes the project is closed to them. */
@@ -190,12 +190,23 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     let closed = false;
     let retry = 0;
     let ws: EventLink;
+    let dropped = false;
     const open = () => {
+      if (closed) return;
       ws = live.events(projectId);
       eventsRef.current = ws;
       ws.onopen = () => {
         retry = 0;
-        ws.send(JSON.stringify({ type: 'focus', file }));
+        ws.send(JSON.stringify({ type: 'focus', file: fileRef.current }));
+        if (!dropped) return;
+        // Catch up with what happened while the connection was gone.
+        dropped = false;
+        loadProject();
+        loadTree();
+        loadSymbols();
+        loadComments();
+        setTreeVersion((n) => n + 1);
+        setChatVersion((v) => v + 1);
       };
       ws.onmessage = (m) => {
         const ev = JSON.parse(m.data);
@@ -236,6 +247,10 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             setProject(null);
             setLoadError('It is open in another tab. Close it there, then reload this page.');
             break;
+          case 'gone':
+            setProject(null);
+            setLoadError('It was deleted in another tab.');
+            break;
           case 'pushed':
             toast(`${ev.by} pushed changes with git`);
             break;
@@ -265,10 +280,11 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       ws.onclose = (e) => {
         if (closed) return;
         if (e.code === 4403) {
-          toast('Your access to this project changed.', 'error');
+          toast('Your access changed. Open the project again.', 'error');
           navigate('/');
           return;
         }
+        dropped = true;
         setTimeout(open, Math.min(10_000, 500 * 2 ** retry++));
       };
     };
@@ -351,7 +367,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       if (!e.shiftKey && (key === 'enter' || key === 's')) {
         e.preventDefault();
         compileRef.current();
-      } else if (!e.shiftKey && key === 'k') {
+        // On a Mac, Control+K deletes to the end of the line.
+      } else if (!e.shiftKey && key === 'k' && (isMac ? e.metaKey : e.ctrlKey)) {
         e.preventDefault();
         setCommands((c) => (c ? null : 'all'));
       } else if (e.shiftKey && key === 'f') {
@@ -362,6 +379,13 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (autoTimer.current) clearTimeout(autoTimer.current);
+    },
+    [],
+  );
 
   // ------------------------------------------------------------ navigation helpers
   const openPanel = (p: Panel) => {
@@ -383,32 +407,21 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     setView(v);
   };
 
-  const openFile = useCallback(
-    (path: string, line?: number) => {
-      if (path === file) {
-        if (line) editor.current?.gotoLine(line);
-        return;
-      }
-      pendingLine.current = line ?? null;
-      setFile(path);
-    },
-    [file],
-  );
-  const goTo = (path: string, line?: number) => {
+  /** Does something in the text. A file that was closed, or hidden behind the PDF, needs a moment to open. */
+  const inText = (act: (ed: CodeEditorHandle) => void, path = file) => {
     showText();
-    openFile(path, line);
-  };
-  const openHit = (h: SearchHit) => {
-    showText();
-    openFile(h.file);
-    // A file that was closed needs a moment to open.
-    let tries = 40;
-    const select = () => {
-      if (fileRef.current === h.file && editor.current?.selectSpan(h.line, h.column, h.length)) return;
-      if (tries--) setTimeout(select, 60);
+    if (!path) return;
+    setFile(path);
+    let tries = 60;
+    const go = () => {
+      const ed = editor.current;
+      if (ed?.opened() === path) act(ed);
+      else if (tries--) setTimeout(go, 50);
     };
-    select();
+    go();
   };
+  const goTo = (path: string, line?: number) => inText((ed) => line && ed.gotoLine(line), path);
+  const openHit = (h: SearchHit) => inText((ed) => ed.selectSpan(h.line, h.column, h.length), h.file);
 
   // The open file always has a tab; files that are gone lose theirs.
   useEffect(() => {
@@ -423,15 +436,6 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     setTabs(rest);
     if (p === file) setFile(rest[Math.min(i, rest.length - 1)] ?? null);
   };
-
-  useEffect(() => {
-    // After a new file opens, jump to the requested line once the text has loaded.
-    if (pendingLine.current && text) {
-      const l = pendingLine.current;
-      pendingLine.current = null;
-      setTimeout(() => editor.current?.gotoLine(l), 30);
-    }
-  }, [text]);
 
   const forwardSearch = async () => {
     if (!file) return;
@@ -515,10 +519,13 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
     await del(`/api/projects/${projectId}/cache`).catch(toastError);
     compile();
   };
+  // The link has to be in the page for its click to be noticed.
   const download = (url: string) => {
     const a = document.createElement('a');
     a.href = url;
+    document.body.append(a);
     a.click();
+    a.remove();
   };
 
   // The projects page shows the top of the first page. A minute between pictures is plenty.
@@ -711,7 +718,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
             words: 'visual rich text',
             run: () => setVisual(!visual),
           },
-          ...INSERTS.map(([icon, name, a, b]) => ({ id: `i-${name}`, group: 'Insert', icon, label: name, run: () => editor.current?.wrap(a, b) })),
+          ...INSERTS.map(([icon, name, a, b]) => ({ id: `i-${name}`, group: 'Insert', icon, label: name, run: () => inText((ed) => ed.wrap(a, b)) })),
           { id: 'i-symbol', group: 'Insert', icon: 'sigma', label: 'Symbol', words: 'greek math', run: () => setSymbolBar(true) },
         ]
       : []),
@@ -762,7 +769,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
                     key={i}
                     className={`outline-item lvl${o.level} ${trail[trail.length - 1] === o ? 'here' : ''}`}
                     aria-current={trail[trail.length - 1] === o ? 'location' : undefined}
-                    onClick={() => (showText(), editor.current?.gotoLine(o.line, false))}
+                    onClick={() => inText((ed) => ed.gotoLine(o.line, false))}
                   >
                     {o.title}
                   </button>
@@ -773,7 +780,15 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
         </>
       )}
       {panel === 'search' && (
-        <SearchPanel projectId={projectId} readOnly={readOnly} suggesting={tracking} version={treeVersion} onOpen={openHit} onClose={() => setPanel(null)} />
+        <SearchPanel
+          projectId={projectId}
+          readOnly={readOnly}
+          suggesting={tracking}
+          version={treeVersion}
+          text={text}
+          onOpen={openHit}
+          onClose={() => setPanel(null)}
+        />
       )}
       {panel === 'review' && (
         <CommentsPanel
@@ -798,24 +813,19 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               canDecide={!locked}
               readOnly={readOnly}
               version={comments.length}
-              onSettle={(ids, accept) => editor.current?.settle(ids, accept)}
-              onFocus={(c) => (showText(), editor.current?.selectRange(c.from, c.to))}
-              onOpenFile={(p) => openFile(p)}
+              onSettle={(ids, accept) => inText((ed) => ed.settle(ids, accept))}
+              onFocus={(c) => inText((ed) => ed.selectRange(c.from, c.to))}
+              onOpenFile={(p) => goTo(p)}
             />
           }
           onCancelDraft={() => setDraft(null)}
           onClose={() => setPanel(null)}
-          onFocusThread={(c) => {
-            showText();
-            const go = () => {
-              const r = editor.current?.resolveAnchor(c.anchor);
-              if (r) editor.current?.selectRange(r.from, r.to);
-            };
-            if (c.file !== file) {
-              setFile(c.file);
-              setTimeout(go, 600);
-            } else go();
-          }}
+          onFocusThread={(c) =>
+            inText((ed) => {
+              const r = ed.resolveAnchor(c.anchor);
+              if (r) ed.selectRange(r.from, r.to);
+            }, c.file)
+          }
         />
       )}
       {panel === 'chat' && <ChatPanel projectId={projectId} version={chatVersion} meId={project.me.id} onClose={() => setPanel(null)} />}
@@ -829,7 +839,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           tabs={tabs}
           current={file}
           errors={errorFiles}
-          onOpen={(p) => openFile(p)}
+          onOpen={(p) => goTo(p)}
           onClose={closeTab}
           onMove={(from, to) =>
             setTabs((t) => {
@@ -865,7 +875,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               isReviewer
                 ? 'You can suggest changes in this project'
                 : project.trackAll
-                  ? 'Track changes is on for everyone in this project'
+                  ? 'Suggesting is on for everyone in this project'
                   : 'Edit directly, or suggest changes for others to accept'
             }
             aria-label="Editing mode"
@@ -911,7 +921,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           <div className="empty">
             <Icon name="file" size={34} />
             <b>No file is open</b>
-            <p>Pick one from the files on the left, or search for it.</p>
+            <p>Pick one from Files, or search for it.</p>
             <button onClick={() => setCommands('all')}>
               Open a file <kbd>{keys('Mod+K')}</kbd>
             </button>
@@ -1040,6 +1050,14 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           </button>
         </div>
       )}
+      {trouble && (
+        <div className="banner warn" role="alert">
+          <Icon name="alert" /> Your last changes are not saved. {trouble}
+          <a className="button small" href={zipUrl}>
+            Download a copy
+          </a>
+        </div>
+      )}
       {!connected && (
         <div className="banner info" role="status">
           <Spinner /> Reconnecting. Your typing is kept and will sync when the connection is back.
@@ -1136,7 +1154,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
           outline={outline}
           only={commands === 'only'}
           onFile={(p) => goTo(p)}
-          onLine={(l) => (showText(), editor.current?.gotoLine(l, false))}
+          onLine={(l) => inText((ed) => ed.gotoLine(l, false))}
           onClose={() => setCommands(null)}
         />
       )}

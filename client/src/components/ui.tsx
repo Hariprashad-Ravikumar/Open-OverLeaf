@@ -128,8 +128,9 @@ export function Modal({
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  // A field with autoFocus takes the focus before the effect below runs.
+  const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
     const box = ref.current!;
     if (!box.contains(document.activeElement))
       (box.querySelector<HTMLElement>('.modal-body input, .modal-body textarea, .modal-body select, footer button.primary') ?? box).focus();

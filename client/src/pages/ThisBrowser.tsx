@@ -65,7 +65,7 @@ export function ThisBrowserPage({ session }: { session: Session }) {
             <span className="muted small">{backed ? `Last backup: ${timeAgo(backed)}` : 'No backup yet'}</span>
           </div>
           <p className="muted small">
-            The backup holds one .zip for each project. Drop any of them on the projects page to bring it back, here or on an Open-OverLeaf server.
+            Unzip the backup to get one .zip for each project. Drop one on the projects page to bring it back, here or on an Open-OverLeaf server.
             {used?.usage ? ` This site uses ${size(used.usage)} of the ${size(used.quota ?? 0)} this browser allows it, LaTeX packages included.` : ''}
           </p>
         </section>
@@ -73,7 +73,7 @@ export function ThisBrowserPage({ session }: { session: Session }) {
         <section className="card">
           <h2>What needs a server</h2>
           <p className="muted">
-            Writing with other people, GitHub sync, XeLaTeX, LuaLaTeX and Biber need the full version. It is free, and you run it on your own computer or
+            Writing with other people, GitHub sync, XeLaTeX, LuaLaTeX and Biber need an Open-OverLeaf server. It is free, and you run it on your own computer or
             server.
           </p>
           <a className="button" href="https://github.com/Hariprashad-Ravikumar/Open-OverLeaf#install" target="_blank" rel="noreferrer">

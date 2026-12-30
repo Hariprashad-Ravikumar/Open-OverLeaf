@@ -3,6 +3,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { client, startServer, tempDir, type Client } from './helpers.js';
@@ -84,4 +86,26 @@ test('a Word document becomes a project that compiles, pictures included', opts,
 test('a broken document says so', opts, async () => {
   await assert.rejects(ada.call('POST', '/api/projects/import-document?name=x.docx', 'not a document', true), /could not read/i);
   await assert.rejects(ada.call('POST', '/api/projects/import-document?name=x.exe', 'x', true), /Word, OpenDocument or Markdown/);
+});
+
+test('a paper in a folder comes out with its chapters', opts, async () => {
+  const q = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Deep', template: 'blank' })).id}`;
+  const upload = (file: string, body: string) => ada.call('PUT', `${q}/upload?path=${encodeURIComponent(file)}`, body, true);
+  await upload('paper/main.tex', '\\documentclass{article}\\begin{document}Top. \\input{sec/one}\n% \\input{sec/none}\n\\end{document}');
+  await upload('paper/sec/one.tex', 'Chapter one. \\input{sec/two}');
+  await upload('paper/sec/two.tex', 'Part two.');
+  await ada.call('PATCH', q, { mainFile: 'paper/main.tex' });
+  assert.match(strFromU8((await get(`${q}/export?to=md`)).data), /Top\. Chapter one\. Part two\./);
+});
+
+test('a document cannot make the server fetch an address', opts, async () => {
+  let asked = 0;
+  const other = http.createServer((_q, r) => (asked++, r.end('SECRET'))).listen(0, '127.0.0.1');
+  await new Promise((r) => other.once('listening', r));
+  const url = `http://127.0.0.1:${(other.address() as AddressInfo).port}/a.png`;
+  await put('ch/one.tex', `\\includegraphics{${url}} Here.\n`);
+  assert.match(strFromU8((await get(`${p}/export?to=html`)).data), /Here\./);
+  await ada.call('POST', '/api/projects/import-document?name=a.md', `![x](${url})\n`, true).catch(() => {});
+  other.close();
+  assert.equal(asked, 0);
 });

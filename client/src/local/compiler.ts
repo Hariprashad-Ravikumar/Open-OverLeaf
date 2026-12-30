@@ -23,6 +23,11 @@ export class WorkerCompiler implements Compiler {
     const w = new Worker(new URL('./tex/worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = ({ data }: MessageEvent<FromWorker>) => {
       if (data.type === 'fetching') return this.onFetching(data.what);
+      if (data.type === 'broken') {
+        this.end();
+        this.now?.failed(new Error(`${data.message}. Check your connection and compile again.`));
+        return;
+      }
       if (data.id !== this.now?.id) return;
       if (data.type === 'partial') this.now.partial?.(data.built);
       else if (data.type === 'done') this.now.done(data.built);

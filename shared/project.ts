@@ -5,7 +5,7 @@ import { cleanRelPath } from './paths.js';
 type Read = (rel: string) => string | null;
 
 const folder = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-const code = (line: string) => line.replace(/(^|[^\\])%.*$/, '$1');
+const code = (line: string) => line.replace(/(^|[^\\])%.*$/m, '$1');
 
 /** The project file that `name` means in an \\input: next to the main document first, then from the top folder. */
 export function resolveInput(mainFile: string, name: string, exists: (rel: string) => boolean): string | null {
@@ -20,6 +20,19 @@ export function resolveInput(mainFile: string, name: string, exists: (rel: strin
     if (inside && parts.length && exists(parts.join('/'))) return parts.join('/');
   }
   return null;
+}
+
+/** The whole document in one text, with every \\input and \\include it can find put in its place. */
+export function flatten(mainFile: string, read: Read, depth = 0, file = mainFile): string {
+  return (read(file) ?? '')
+    .split('\n')
+    .map((line) =>
+      line.replace(/(^|[^\\])%.*$|\\(?:input|include|subfile)\s*\{([^}]+)\}/g, (all, _before, name) => {
+        const rel = name && depth < 10 && resolveInput(mainFile, name.trim(), (p) => read(p) !== null);
+        return rel ? flatten(mainFile, read, depth + 1, rel) : all;
+      }),
+    )
+    .join('\n');
 }
 
 /** The \\include'd file that holds `file`, directly or through \\input. */

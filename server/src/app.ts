@@ -202,7 +202,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       try {
         gh = await GH.getUser(token);
       } catch (e) {
-        throw new HttpError(400, `GitHub did not accept that token (${(e as Error).message})`);
+        throw new HttpError(400, `GitHub did not accept that token. Copy it again. (${(e as Error).message})`);
       }
       const u = req.user!;
       db.prepare('UPDATE users SET github_token = ?, github_login = ? WHERE id = ?').run(core.secrets.seal(token), gh.login, u.id);
@@ -522,8 +522,10 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   P.delete(
     '/files',
-    h((req) => {
+    h(async (req) => {
       write(req);
+      const rel = cleanRelPath(req.query.path);
+      await core.takeSnapshot(pid(req), `Before deleting ${rel}`);
       core.remove(pid(req), req.user!, String(req.query.path ?? ''));
       return { ok: true };
     }),
@@ -691,7 +693,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/assist',
     json,
     h((req) => {
-      if (read(req).role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
+      if (read(req).role === 'viewer') throw new HttpError(403, 'You can only view this project');
       return assistant.ask(req.user!.id, String(req.body?.task) as AiTask, req.body ?? {});
     }),
   );
@@ -950,7 +952,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     '/comments/:threadId/resolve',
     json,
     h((req) => {
-      if (read(req).role === 'viewer') throw new HttpError(403, 'You have read-only access to this project');
+      if (read(req).role === 'viewer') throw new HttpError(403, 'You can only view this project');
       db.prepare('UPDATE comments SET resolved = ? WHERE project_id = ? AND thread_id = ?').run(
         req.body?.resolved === false ? 0 : 1,
         pid(req),

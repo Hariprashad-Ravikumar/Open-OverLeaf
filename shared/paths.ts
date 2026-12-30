@@ -21,7 +21,7 @@ export function cleanRelPath(input: unknown): string {
     if (!part || part === '.' || part === '..') throw new PathError(`Invalid path: ${input}`);
     if (part.length > 255) throw new PathError('Path segment too long');
   }
-  if (isHiddenName(parts[0])) throw new PathError('That path is reserved');
+  if (parts.some(isHiddenName)) throw new PathError('That path is reserved');
   return parts.join('/');
 }
 

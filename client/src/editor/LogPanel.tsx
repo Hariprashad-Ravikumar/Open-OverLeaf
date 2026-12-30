@@ -52,11 +52,11 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onClose, onE
           Raw log
         </button>
         <button role="tab" aria-selected={tab === 'console'} className={tab === 'console' ? 'active' : ''} onClick={() => setTab('console')}>
-          latexmk output
+          Compile output
         </button>
         <div className="spacer" />
         <button className="ghost small" onClick={onClearCache} title="Delete build files and compile from scratch">
-          <Icon name="restore" size={14} /> <span className="wide-only">Recompile from scratch</span>
+          <Icon name="restore" size={14} /> <span className="wide-only">Compile from scratch</span>
         </button>
         <button className="icon-btn" onClick={onClose} title="Back to the PDF" aria-label="Close the log">
           <Icon name="close" />

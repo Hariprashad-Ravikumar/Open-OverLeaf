@@ -121,31 +121,88 @@ const put = (text: Y.Text, index: number, s: string, ins?: Mark) => text.insert(
 /** Applies plain edits. Typing inside someone's insertion stays part of that insertion. */
 export function applyPlain(doc: Y.Doc, edits: Edit[], marked: boolean): void {
   const text = content(doc);
-  let adj = 0;
-  for (const e of edits) {
-    const at = e.from + adj;
-    if (e.to > e.from) text.delete(at, e.to - e.from);
-    if (e.insert) {
-      let ins: Mark | undefined;
-      if (marked) {
-        const runs = readRuns(doc);
-        const left = markAt(runs, at - 1);
-        if (left && left.id === markAt(runs, at)?.id) ins = left;
-      }
-      put(text, at, e.insert, ins);
+  const mark = marked ? markFinder(readRuns(doc)) : null;
+  // From the end, so that places further up stay where they are.
+  for (const e of edits.toReversed()) {
+    if (e.to > e.from) text.delete(e.from, e.to - e.from);
+    if (!e.insert) continue;
+    const left = mark?.(e.from - 1);
+    put(text, e.from, e.insert, left && left.id === mark?.(e.to)?.id ? left : undefined);
+  }
+}
+
+/** Looks up the mark at a place in text that stays as it is. */
+function markFinder(runs: Run[]): (index: number) => Mark | undefined {
+  const starts: number[] = [];
+  let at = 0;
+  for (const r of runs) {
+    starts.push(at);
+    at += r.s.length;
+  }
+  return (index) => {
+    if (index < 0 || index >= at) return undefined;
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= index) lo = mid;
+      else hi = mid - 1;
     }
-    adj += e.insert.length - (e.to - e.from);
+    return runs[lo].ins;
+  };
+}
+
+/** Many edits at once, as a replacement in a whole file makes them. The same result as one after the other. */
+function applyTrackedMany(doc: Y.Doc, edits: Edit[], user: TrackedUser, now: number): void {
+  const text = content(doc);
+  const map = deletionMap(doc);
+  const runs = readRuns(doc);
+  const mark = markFinder(runs);
+  const plain = text.toString();
+  const struck = readDeletions(doc).map((d) => d.index);
+  const starts: number[] = [];
+  let at = 0;
+  for (const r of runs) {
+    starts.push(at);
+    at += r.s.length;
+  }
+  // Next to other suggestions there is more to think about.
+  const alone = edits.map(
+    (e, i) =>
+      e.to > e.from &&
+      !mark(e.from - 1) &&
+      !mark(e.from) &&
+      !mark(e.to) &&
+      !starts.some((s) => s > e.from && s < e.to) &&
+      !struck.some((p) => p >= e.from && p <= e.to) &&
+      edits[i + 1]?.from !== e.to &&
+      edits[i - 1]?.to !== e.from,
+  );
+  for (let i = edits.length - 1; i >= 0; i--) {
+    const e = edits[i];
+    if (!alone[i]) {
+      const last = i;
+      while (i > 0 && !alone[i - 1]) i--;
+      let adj = 0;
+      for (const { from, to, insert } of edits.slice(i, last + 1)) {
+        applyTracked(doc, [{ from: from + adj, to: to + adj, insert }], user, now);
+        adj += insert.length - (to - from);
+      }
+      continue;
+    }
+    text.delete(e.from, e.to - e.from);
+    const id = newMarkId();
+    map.set(id, { id, u: user.id, n: user.name, t: now, pos: anchorAt(doc, e.from), runs: [{ s: plain.slice(e.from, e.to) }] });
+    if (e.insert) put(text, e.from, e.insert, { id: newMarkId(), u: user.id, n: user.name, t: now });
   }
 }
 
 /** Applies edits as suggestions by `user`. */
 export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now = Date.now()): void {
+  if (edits.length > 1) return applyTrackedMany(doc, edits, user, now);
   const text = content(doc);
   const map = deletionMap(doc);
-  let adj = 0;
-  for (const e of edits) {
-    const from = e.from + adj;
-    const to = e.to + adj;
+  for (const { from, to, insert } of edits) {
     if (to > from) {
       const runs = readRuns(doc);
       const removed = sliceRuns(runs, from, to);
@@ -184,14 +241,13 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
         text.delete(from, to - from);
       }
     }
-    if (e.insert) {
+    if (insert) {
       const runs = readRuns(doc);
       const left = markAt(runs, from - 1);
       const right = markAt(runs, from);
       const own = left?.u === user.id ? left : right?.u === user.id ? right : null;
-      put(text, from, e.insert, own ?? { id: newMarkId(), u: user.id, n: user.name, t: now });
+      put(text, from, insert, own ?? { id: newMarkId(), u: user.id, n: user.name, t: now });
     }
-    adj += e.insert.length - (e.to - e.from);
   }
 }
 

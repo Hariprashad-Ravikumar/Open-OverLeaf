@@ -43,7 +43,7 @@ export function ShareDialog({
     <Modal title="Share" onClose={onClose}>
       <p className="muted small">
         People with an account on this Open-OverLeaf server can edit with you live. Co-authors on their own Open-OverLeaf, or using git, work through GitHub
-        sync instead. There is no limit on how many people you add. "Can suggest" lets someone comment and propose edits that an editor accepts or rejects.
+        sync instead. "Can suggest" lets someone comment and propose edits that an editor accepts or rejects.
       </p>
       {isOwner && (
         <div className="row share-add">

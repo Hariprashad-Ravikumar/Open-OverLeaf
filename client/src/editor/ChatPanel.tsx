@@ -16,9 +16,8 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
   const [text, setText] = useState('');
   const list = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    get<ChatMessage[]>(`/api/projects/${projectId}/chat`).then(setMessages).catch(toastError);
-  }, [projectId, version]);
+  const load = () => get<ChatMessage[]>(`/api/projects/${projectId}/chat`).then(setMessages).catch(toastError);
+  useEffect(() => void load(), [projectId, version]);
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [messages.length]);
@@ -29,6 +28,7 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
     setText('');
     try {
       await post(`/api/projects/${projectId}/chat`, { body });
+      await load();
     } catch (e) {
       setText(body);
       toastError(e);

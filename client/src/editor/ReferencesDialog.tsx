@@ -41,7 +41,7 @@ export function ReferencesDialog({ projectId, symbols, bibFiles, readOnly, onCit
         <button className={tab === 'search' ? 'active' : ''} onClick={() => setTab('search')}>
           Search and cite
         </button>
-        {!readOnly && (
+        {!readOnly && !__BROWSER_EDITION__ && (
           <>
             <button className={tab === 'add' ? 'active' : ''} onClick={() => setTab('add')}>
               Add by DOI or arXiv
@@ -73,7 +73,11 @@ export function ReferencesDialog({ projectId, symbols, bibFiles, readOnly, onCit
               </button>
             ))}
             {hits.length === 0 && (
-              <p className="muted pad">{total ? 'No reference matches that.' : 'This project has no .bib entries yet. Add one by DOI, or link a library.'}</p>
+              <p className="muted pad">
+                {total
+                  ? 'No reference matches that.'
+                  : `This project has no .bib entries yet.${readOnly || __BROWSER_EDITION__ ? '' : ' Add one by DOI, or link a library.'}`}
+              </p>
             )}
           </div>
         </>
@@ -268,8 +272,8 @@ function Sources({ projectId }: { projectId: string }) {
       ) : (
         <>
           <p className="muted small">
-            Works with any address that serves BibTeX: a file on GitHub, a Paperpile or JabRef export link, or Better BibTeX for Zotero. For Mendeley and
-            ReadCube, export a .bib file and upload it.
+            Works with any web address that serves BibTeX, such as a file on GitHub or a Paperpile export link. For Mendeley and ReadCube, export a .bib file
+            and upload it.
           </p>
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.org/refs.bib" aria-label="Address" />
         </>
@@ -290,7 +294,7 @@ function Sources({ projectId }: { projectId: string }) {
               setKey('');
               setPlaces(null);
               setUrl('');
-              toast(`Linked. Cite from ${file} with \\bibliography or \\addbibresource.`, 'success');
+              toast(`Linked. Load ${file} with \\bibliography or \\addbibresource.`, 'success');
             })
           }
         >

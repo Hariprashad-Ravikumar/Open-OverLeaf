@@ -83,9 +83,7 @@ function App() {
 const show = () => createRoot(document.getElementById('root')!).render(<App />);
 if (__BROWSER_EDITION__)
   void import('./local').then(async ({ install }) => {
-    const compiler = await install(__VERSION__);
+    await install(__VERSION__);
     show();
-    // LaTeX is on its way while the person looks around.
-    compiler.start();
   });
 else show();

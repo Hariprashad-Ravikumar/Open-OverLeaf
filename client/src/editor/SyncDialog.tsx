@@ -152,8 +152,8 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
                 </button>
               </div>
               <p className="muted small">
-                Sync commits your edits under your name, merges what co-authors pushed, and pushes the result to <b>{st.branch}</b>. If someone pushed while you
-                were syncing, Open-OverLeaf merges again and retries. Pull only also commits your current edits first, so git can merge them.
+                This commits your edits under your name, merges what co-authors pushed and pushes to <b>{st.branch}</b>. Pull only commits your edits too, so
+                git can merge them.
               </p>
               <details className="small">
                 <summary>Link settings</summary>

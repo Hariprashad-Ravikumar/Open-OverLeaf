@@ -28,6 +28,9 @@ export interface Built {
 }
 
 const MAX_RUNS = 6;
+/** Files that a compile writes next to the document. */
+const GENERATED =
+  /\.(aux|toc|lof|lot|loa|lol|out|nav|snm|vrb|bbl|blg|bcf|run\.xml|idx|ind|ilg|glo|gls|glg|acn|acr|alg|nlo|nls|nlg|ist|log|pdf|synctex\.gz|fls|fdb_latexmk)$/;
 const text = (b?: Uint8Array) => (b ? decode(b) : '');
 const same = (a?: Uint8Array, b?: Uint8Array) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
 
@@ -73,7 +76,10 @@ export async function latexmk(engine: Engine, job: Job): Promise<Built> {
   if (job.stopOnError) args.push('-halt-on-error');
   args.push(target);
 
-  let state: Files = new Map([...job.aux, ...job.files]);
+  // A zipped working folder brings its own old main.aux, main.toc and so on. What the last compile here made is newer.
+  const generated = (p: string) => p.startsWith(`${name}.`) && GENERATED.test(p);
+  let state: Files = new Map([...[...job.files].filter(([p]) => !generated(p)), ...job.aux]);
+  for (const [p, data] of job.files) if (!generated(p)) state.set(p, data);
   const read = new Set<string>();
   let output = '';
   const step = async (program: 'pdftex' | 'bibtex' | 'makeindex', a: string[], dir = near) => {
@@ -90,39 +96,63 @@ export async function latexmk(engine: Engine, job: Job): Promise<Built> {
     log: text(state.get(`${name}.log`)),
     blg: text(state.get(`${name}.blg`)),
     output,
-    aux: new Map([...state].filter(([p]) => !job.files.has(p) && !/\.(pdf|log|synctex\.gz)$/.test(p))),
+    aux: new Map([...state].filter(([p]) => (!job.files.has(p) || generated(p)) && !/\.(pdf|log|synctex\.gz)$/.test(p))),
     read: [...read],
     part,
   });
 
-  /** What BibTeX was last asked, so that it only runs again for a new question. */
+  /** What the document asks of BibTeX, from its .aux file and those of its chapters. */
   const question = () => {
     const lines: string[] = [];
-    for (const [p, data] of state) if (p.endsWith('.aux')) lines.push(...(decode(data).match(/^\\(citation|bibdata|bibstyle)\{.*$/gm) ?? []));
+    const seen = new Set<string>();
+    const visit = (aux: string) => {
+      if (seen.has(aux) || !state.has(aux)) return;
+      seen.add(aux);
+      for (const m of decode(state.get(aux)!).matchAll(/^\\(citation|bibdata|bibstyle|@input)\{(.*)\}\s*$/gm)) {
+        if (m[1] === '@input') visit(m[2]);
+        else lines.push(m[0]);
+      }
+    };
+    visit(`${name}.aux`);
     return lines.join('\n');
   };
-  const bibStamp = () => {
-    const q = question();
-    if (!q.includes('\\bibdata')) return '';
-    return `${q}\n${[...job.files].filter(([p]) => /\.(bib|bst)$/i.test(p)).map(([p, d]) => `${p} ${d.length} ${sum(d)}`)}`;
-  };
+  const own = (rel: string) => job.files.get(near ? `${near}/${rel}` : rel) ?? job.files.get(rel);
   const stampFile = `${name}.bibstamp`;
+  /** Runs BibTeX when the document asks something new. Answers whether the list of references changed. */
+  const bibliography = async (): Promise<boolean> => {
+    const asked = question();
+    const databases = [...asked.matchAll(/^\\bibdata\{(.*)\}/gm)].flatMap((m) => m[1].split(',')).map((d) => d.trim().replace(/(\.bib)?$/, '.bib'));
+    const bbl = `${name}.bbl`;
+    const theirs = own(bbl);
+    // Papers from arXiv come with the finished list and without the database behind it.
+    const lost = databases.some((d) => !own(d) && !state.has(d) && !engine.has(d));
+    if (!databases.length || (lost && theirs)) {
+      const before = state.get(bbl);
+      for (const f of [bbl, `${name}.blg`, stampFile]) state.delete(f);
+      if (theirs) state.set(bbl, theirs);
+      return !same(before, state.get(bbl));
+    }
+    const stamp = `${asked}\n${[...job.files].filter(([p]) => /\.(bib|bst)$/i.test(p)).map(([p, d]) => `${p} ${d.length} ${sum(d)}`)}`;
+    if (stamp === text(state.get(stampFile)) && state.has(bbl)) return false;
+    await step('bibtex', [name]);
+    state.set(stampFile, new TextEncoder().encode(stamp));
+    return true;
+  };
+  // The first page of a first compile should already have its references, if the project came with them.
+  if (!state.has(`${name}.bbl`) && own(`${name}.bbl`)) state.set(`${name}.bbl`, own(`${name}.bbl`)!);
 
   for (let run = 0; run < MAX_RUNS; run++) {
     const before = state;
-    for (const ext of ['pdf', 'log', 'synctex.gz']) state.delete(`${name}.${ext}`);
+    for (const ext of ['pdf', 'log', 'synctex.gz', 'bcf']) state.delete(`${name}.${ext}`);
     await step('pdftex', args);
-    if (!state.has(`${name}.pdf`) || job.stopOnError || (part && run === 1)) break;
-    let again = /Rerun to get|Rerun LaTeX|\(re\)run/i.test(text(state.get(`${name}.log`)));
-    for (const [p, data] of state) if (/\.(aux|toc|lof|lot|loa|lol|out|nav|snm|thm)$/.test(p) && !job.files.has(p) && !same(before.get(p), data)) again = true;
+    if (!state.has(`${name}.pdf`) || (part && run === 1)) break;
+    // biblatex also asks for another run after Biber, which would never end here.
+    let again = /Rerun to get|Rerun LaTeX\./i.test(text(state.get(`${name}.log`)));
+    for (const [p, data] of state)
+      if (/\.(aux|toc|lof|lot|loa|lol|out|nav|snm|thm)$/.test(p) && (!job.files.has(p) || generated(p)) && !same(before.get(p), data)) again = true;
     if (run === 0 && again) job.onPartial?.(built());
     if (!part) {
-      const stamp = bibStamp();
-      if (stamp && (stamp !== text(state.get(stampFile)) || !state.has(`${name}.bbl`))) {
-        await step('bibtex', [name]);
-        state.set(stampFile, new TextEncoder().encode(stamp));
-        again = true;
-      }
+      if (await bibliography()) again = true;
       for (const [from, to, log, style] of INDEXES) {
         const now = state.get(`${name}.${from}`);
         if (!now?.length || (same(before.get(`${name}.${from}`), now) && state.has(`${name}.${to}`))) continue;

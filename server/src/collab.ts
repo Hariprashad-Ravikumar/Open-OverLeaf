@@ -352,7 +352,7 @@ export class DocManager {
       } catch {
         text = null;
       }
-      if (text === null) this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'File was removed');
+      if (text === null) this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'This file was deleted');
       else d.reloadFromDisk(text);
     }
   }
@@ -380,7 +380,7 @@ export class DocManager {
   }
 
   /** Drops a doc (file deleted). Clients are told so they close the tab. */
-  forget(projectId: string, relPath: string, code = CLOSE_DOC_GONE, reason = 'File was removed') {
+  forget(projectId: string, relPath: string, code = CLOSE_DOC_GONE, reason = 'This file was deleted') {
     const idx = this.readIndex(projectId);
     const prefix = relPath + '/';
     for (const [p, docId] of Object.entries(idx)) {

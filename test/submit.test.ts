@@ -62,7 +62,7 @@ test('the check names what arXiv turns papers away for', () => {
   });
   const t = titles(r.arxiv).join('\n');
   assert.match(t, /problem: 1 file name arXiv does not accept/);
-  assert.match(t, /problem: The bibliography has not been built/);
+  assert.match(t, /advice: The bibliography has not been built/);
   assert.match(t, /problem: 1 reference points nowhere/);
   assert.match(t, /problem: minted/);
   assert.match(t, /advice: The date will change/);
@@ -128,4 +128,25 @@ test('the package holds what the paper needs, its bibliography, and no comments'
   const all = unzipSync(new Uint8Array(await (await ada.fetchRaw(`/api/projects/${id}/submission.zip?comments=1&all=1`)).arrayBuffer()));
   assert.match(strFromU8(all['main.tex']), /SECRET/);
   assert.ok(all['notes/ideas.txt']);
+});
+
+test('two people who check at the same time get the same right answer', async () => {
+  await ada.call('PUT', `/api/projects/${id}/upload?path=extra.txt`, String(Date.now()), true);
+  const url = `/api/projects/${id}/submission`;
+  const first = ada.call('GET', url);
+  await new Promise((r) => setTimeout(r, 300));
+  const [a, b] = await Promise.all([first, ada.call('GET', url)]);
+  assert.equal(a.status, 'success');
+  assert.deepEqual(a, b);
+});
+
+test('files in an old encoding and style files go into the package as they are', async () => {
+  const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Old', template: 'blank' })).id}`;
+  const old = Buffer.from('\\documentclass{article}\\usepackage[latin1]{inputenc}\\usepackage{mine}\\begin{document}caf\xe9 % x\n\\end{document}\n', 'latin1');
+  const sty = '{\\catcode`\\%=12 \\gdef\\mypct{%}}\n';
+  await ada.call('PUT', `${p}/upload?path=main.tex`, old as unknown as string, true);
+  await ada.call('PUT', `${p}/upload?path=mine.sty`, sty, true);
+  const zip = unzipSync(new Uint8Array(await (await ada.fetchRaw(`${p}/submission.zip`)).arrayBuffer()));
+  assert.deepEqual(Buffer.from(zip['main.tex']), old);
+  assert.equal(Buffer.from(zip['mine.sty']).toString(), sty);
 });

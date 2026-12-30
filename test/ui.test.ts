@@ -14,6 +14,8 @@ let dom: JSDOM;
 let w: any;
 let cookie = '';
 const errors: string[] = [];
+const sockets: WebSocket[] = [];
+let offline = false;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(fn: () => T | null | undefined | false, what: string, ms = 15000): Promise<T> {
@@ -71,7 +73,8 @@ before(async () => {
   };
   w.WebSocket = class extends WebSocket {
     constructor(url: string, protocols?: string | string[]) {
-      super(url, protocols, { headers: { cookie } });
+      super(offline ? 'ws://127.0.0.1:9' : url, protocols, { headers: { cookie } });
+      sockets.push(this);
     }
   };
   w.ResizeObserver = class {
@@ -259,13 +262,60 @@ test('a table and a picture can be pasted into the text', async () => {
   view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('\\end{document}') } });
   paste({ 'text/plain': 'a\tb\n1\t2\n' });
   assert.match(view.state.doc.toString(), /\\begin\{tabular\}\{rr\}/);
+  const doc = view.state.doc.toString();
+  paste({ 'text/html': '<p>Before</p><table><tr><td>1</td><td>2</td></tr><tr><td>3</td><td>4</td></tr></table>', 'text/plain': 'Before 1 2 3 4' });
+  assert.doesNotMatch(view.state.doc.toString(), /3 & 4/);
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
+  view.dispatch({ selection: { anchor: doc.indexOf('\\caption{}\n  \\label{tab:}') + 9 } });
   assert.equal(view.state.sliceDoc(view.state.selection.main.head - 9, view.state.selection.main.head + 1), '\\caption{}');
   view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('\\end{document}') } });
   const png = new dom.window.File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' });
   paste({}, [png]);
-  await until(() => /\\includegraphics\[width=0\.8\\linewidth\]\{figures\/image-1\.png\}/.test(view.state.doc.toString()), 'the figure');
+  paste({}, [png]);
+  for (const n of [1, 2])
+    await until(() => view.state.doc.toString().includes(`\\includegraphics[width=0.8\\linewidth]{figures/image-${n}.png}`), `picture ${n}`);
   if (!$('.tree-row')) $('[data-rail="files"]').click();
   await until(() => $$('.tree-row').some((r: any) => /figures/.test(r.textContent)), 'the picture in the file list');
+});
+
+test('jumping to a line and deciding on a suggestion work with only the PDF on screen', async () => {
+  const view = () => w.__oolView;
+  const command = async (name: string) => {
+    w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+    type(await until(() => $('.palette input'), 'command box'), `>${name}`);
+    await until(() => new RegExp(name).test($('.palette [aria-selected="true"]')?.textContent ?? ''), name);
+    $('.palette input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  };
+  const line = () => view().state.doc.lineAt(view().state.selection.main.head).number;
+  await command('PDF only');
+  await until(() => !$('.cm-content'), 'the text to go');
+  if (!$('.tree-row')) await rail('files');
+  const heading = await until(() => byText('.outline-item', 'Conclusion'), 'outline');
+  click(heading);
+  await until(() => $('.cm-content'), 'the text to come back');
+  await until(() => /Conclusion/.test(view().state.doc.line(line()).text), 'the cursor at the heading');
+  // Coming back to a file, the cursor is where it was.
+  const was = line();
+  click(await until(() => byText('.tree-name', 'references.bib'), 'the other file'));
+  await until(() => /@/.test(view().state.doc.toString().slice(0, 200)) && !/documentclass/.test(view().state.doc.toString()), 'references.bib');
+  await until(() => /Line 1,/.test($('.editor-foot').textContent), 'line 1 in the footer');
+  click(byText('.tree-name', 'main.tex'));
+  await until(() => /documentclass/.test(view().state.doc.toString()), 'main.tex');
+  assert.equal(line(), was);
+  await until(() => $('.editor-foot').textContent.includes(`Line ${was},`), 'its line in the footer');
+});
+
+test('what someone types without a connection survives a look at another file', async () => {
+  offline = true;
+  for (const s of sockets) s.terminate();
+  await until(() => $('.banner.info'), 'the offline note');
+  w.__oolView.dispatch({ changes: { from: 0, insert: '% typed on a train\n' } });
+  click(byText('.tree-name', 'references.bib'));
+  await sleep(100);
+  offline = false;
+  await until(() => /@/.test(w.__oolView.state.doc.toString().slice(0, 200)), 'references.bib');
+  click(byText('.tree-name', 'main.tex'));
+  await until(() => /typed on a train/.test(w.__oolView.state.doc.toString()), 'the text typed offline');
 });
 
 test('share links and word count work', async () => {

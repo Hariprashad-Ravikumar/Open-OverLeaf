@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +13,13 @@ const offline: Plugin = {
   generateBundle(_options, bundle) {
     const files = Object.keys(bundle).filter((f) => !/\.(ttf|woff)$/.test(f));
     const sw = fs.readFileSync(new URL('../browser/sw.js', import.meta.url), 'utf8');
-    this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw.replace('self.SHELL;', `${JSON.stringify(['./', 'favicon.svg', 'theme.js', ...files])};`) });
+    this.emitFile({
+      type: 'asset',
+      fileName: 'sw.js',
+      source: sw
+        .replace('self.VERSION', JSON.stringify(createHash('sha1').update(files.join()).digest('hex').slice(0, 10)))
+        .replace('self.SHELL;', `${JSON.stringify(['./', 'favicon.svg', 'theme.js', ...files])};`),
+    });
   },
 };
 
