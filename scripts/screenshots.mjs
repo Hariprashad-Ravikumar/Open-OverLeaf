@@ -100,7 +100,7 @@ await ada.click('.project-title');
 await ada.click('.menu button:has-text("Check before")');
 await ada.waitForSelector('.finding', { timeout: 60_000 });
 await ada.shot('check');
-await ada.keyboard.press('Escape');
+await ada.click('[data-rail=files]');
 await ada.click('.project-title');
 await ada.click('.menu button:has-text("Work in your own")');
 await ada.waitForSelector('.modal');

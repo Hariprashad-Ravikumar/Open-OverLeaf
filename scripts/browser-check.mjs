@@ -106,9 +106,10 @@ await step('the submission check compiles from scratch', async () => {
   await page.keyboard.press('Control+k');
   await page.locator('.palette input').fill('Check before');
   await page.keyboard.press('Enter');
-  await page.getByText('It compiles from scratch').waitFor({ timeout: 60_000 });
+  await page.locator('.findings.fine summary').click({ timeout: 60_000 });
+  await page.getByText('It compiles from scratch').waitFor();
   await picture('submit');
-  await page.keyboard.press('Escape');
+  await page.locator('[data-rail=files]').click();
 });
 await step('the source and the PDF can be downloaded', async () => {
   await page.locator('.project-title').click();

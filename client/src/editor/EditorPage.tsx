@@ -38,7 +38,7 @@ import { ReferencesDialog } from './ReferencesDialog';
 import { SearchPanel, type SearchHit } from './SearchPanel';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { ShareDialog } from './ShareDialog';
-import { SubmitDialog } from './SubmitDialog';
+import { SubmitView, type SubmitPart } from './SubmitView';
 import { SymbolPalette } from './SymbolPalette';
 import { SyncDialog } from './SyncDialog';
 import { Tabs } from './Tabs';
@@ -48,7 +48,6 @@ import { useWriting } from './WritingTools';
 import { dragger, usePersisted, usePhone } from './hooks';
 import { usePlace } from './place';
 import { parseOutline } from './latex';
-import { Reply } from '../reply/Reply';
 import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
 
@@ -80,7 +79,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 14, vim: false, wrap: true });
   const [autoCompile, setAutoCompile] = usePersisted('ool.autoCompile', true);
   const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
-  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'refs' | 'access' | 'submit'>(null);
+  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'refs' | 'access'>(null);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [commands, setCommands] = useState<null | 'all' | 'only'>(null);
   const [visual, setVisual] = usePersisted('ool.visual', false);
@@ -90,7 +89,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
   const [assist, setAssist] = useState<{ text: string; from: number; to: number } | null>(null);
   const [explain, setExplain] = useState<{ entry: LogEntry; from: number; to: number; text: string } | null>(null);
   /** What stands in place of the text and the PDF. */
-  const [full, setFull] = useState<null | 'history' | 'reply'>(null);
+  const [full, setFull] = useState<null | 'history' | SubmitPart>(null);
   const showHistory = full === 'history';
   const setShowHistory = (on: boolean) => setFull(on ? 'history' : null);
   const [replyVersion, setReplyVersion] = useState(0);
@@ -753,7 +752,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       icon: 'shield',
       label: 'Check before you submit',
       words: 'arxiv journal package accessibility alt text',
-      run: () => setDialog('submit'),
+      run: () => setFull('check'),
     },
     {
       id: 'reply',
@@ -1144,7 +1143,7 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
               </button>
             )}
             <hr />
-            <button onClick={() => (close(), setDialog('submit'))}>
+            <button onClick={() => (close(), setFull('check'))}>
               <Icon name="shield" /> Check before you submit
             </button>
             <button onClick={() => (close(), setFull('reply'))}>
@@ -1185,8 +1184,8 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
 
       <div className="ed-body" ref={bodyRef}>
         {!phone && <Rail top={railTop} bottom={railBottom} />}
-        {full === 'reply' ? (
-          <Reply projectId={projectId} version={replyVersion} readOnly={locked} onOpen={goTo} onClose={() => setFull(null)} />
+        {full === 'reply' || full === 'check' ? (
+          <SubmitView projectId={projectId} start={full} replyVersion={replyVersion} readOnly={locked} onOpen={goTo} />
         ) : showHistory ? (
           <HistoryView projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} />
         ) : (
@@ -1318,7 +1317,6 @@ export default function EditorPage({ projectId, session }: { projectId: string; 
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
       {links.dialog}
-      {dialog === 'submit' && <SubmitDialog projectId={projectId} onOpen={(f, l) => (setDialog(null), goTo(f, l))} onClose={() => setDialog(null)} />}
       {dialog === 'words' && (
         <WordCountWindow projectId={projectId} goal={project.wordGoal} canEdit={!locked} onSaved={loadProject} onClose={() => setDialog(null)} />
       )}

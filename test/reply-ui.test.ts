@@ -104,6 +104,6 @@ test('a passage is linked, quoted, opened, and lands in the letter', async () =>
   const tex = await (await ada.fetchRaw(`${p}/raw?path=response-to-reviewers.tex`)).text();
   assert.match(tex, /The new error analysis\ncovers all runs\./);
   page.click(page.byText('.point-links button.link', /main\.tex, line 5/));
-  await page.until(() => !page.$('.reply-view') && page.w.__oolView, 'the paper');
+  await page.until(() => !page.$('.submit-view') && page.w.__oolView, 'the paper');
   assert.deepEqual(page.errors, []);
 });

@@ -1,70 +1,222 @@
-/* The rules of one journal, at the top of "Check before you submit". */
-.journal {
-  margin: 14px 0 4px;
-  padding: 4px 14px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-l);
-  background: var(--surface-2);
+/* Submit: the check before a paper goes out and the reply to its reviewers, on one sheet that takes the whole width. */
+.submit-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.journal-row {
+.submit-parts {
+  display: flex;
+  justify-content: center;
+  padding: 8px 16px;
+}
+.submit-parts .seg {
+  margin: 0;
+}
+.submit-sheet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface);
+  box-shadow: var(--shadow-pane);
+}
+.submit-page {
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+}
+.submit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+  margin-bottom: 24px;
+}
+.submit-head > div:first-child {
+  flex: 1 1 320px;
+}
+.submit-head h1 {
+  margin: 0 0 4px;
+}
+.submit-head p {
+  margin: 0;
+}
+.submit-again {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-  padding: 9px 0;
+  gap: 12px;
 }
-.journal-row + .journal-row {
-  border-top: 1px solid var(--line);
-}
-.journal-row > span {
-  flex: 1;
-  font-weight: 500;
-}
-.journal-row label {
+
+/* What one journal asks for, in one row. */
+.journal {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.journal label {
+  display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   margin: 0;
+  font-weight: 450;
+  white-space: nowrap;
 }
-.journal-row label input:not([type='checkbox']) {
-  width: 72px;
+.journal label input:not([type='checkbox']) {
+  width: 64px;
+  font-variant-numeric: tabular-nums;
 }
 .journal-has {
+  flex: 1 0 100%;
   margin: 0;
+}
+
+/* ------------------------------------------------------------------ what was found */
+.findings {
+  margin-top: 24px;
+}
+.findings > h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.finding {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+}
+.finding + .finding {
+  border-top: 1px solid var(--line);
+}
+.finding > .icon {
+  margin-top: 1px;
+  color: var(--amber);
+}
+.finding.problem > .icon {
+  color: var(--red);
+}
+.finding.ok > .icon {
+  color: var(--green);
+}
+.finding > div {
+  flex: 1;
+  min-width: 0;
+}
+.finding b {
+  font-weight: 600;
+}
+.finding p {
+  max-width: 68ch;
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.finding-area {
+  flex-shrink: 0;
+  color: var(--ink-3);
+  font-size: 13px;
 }
 .finding-names {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px 12px;
 }
-.finding-names code {
-  overflow-wrap: anywhere;
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
 }
-.finding .finding-names code + code {
-  margin-left: 0;
+.findings.fine > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  color: var(--ink-2);
+  list-style: none;
+}
+.findings.fine > summary::-webkit-details-marker {
+  display: none;
+}
+.findings.fine > summary::after {
+  content: 'Show';
+  color: var(--accent-ink);
+}
+.findings.fine[open] > summary::after {
+  content: 'Hide';
+}
+.findings.fine > summary .icon {
+  color: var(--green);
+}
+.findings.fine .finding {
+  padding: 8px 0;
+}
+.findings.fine .finding b {
+  font-weight: 450;
 }
 .blind-note {
-  margin-top: 6px;
-  padding: 10px 14px;
-  border-radius: var(--r-m);
-  background: var(--surface-2);
+  margin-top: 16px;
   color: var(--ink-2);
-  font-size: 13px;
 }
-.blind-note p {
-  display: flex;
-  gap: 8px;
-  margin: 4px 0;
-}
-.blind-note p .icon {
-  flex-shrink: 0;
-  margin-top: 2px;
+.blind-note p,
+.blind-note ul {
+  max-width: 68ch;
+  margin: 8px 0 0;
 }
 .blind-note ul {
-  margin: 8px 0;
   padding-left: 20px;
 }
 .blind-note li {
-  margin: 3px 0;
+  margin: 4px 0;
   overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ the package */
+.submit-pack {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.submit-pack h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.submit-pack p {
+  max-width: 68ch;
+  margin: 0 0 12px;
+}
+.submit-options {
+  margin-bottom: 12px;
+}
+.submit-options label {
+  margin: 0 0 8px;
+}
+
+@media (max-width: 720px) {
+  .submit-page {
+    padding: 20px 16px 48px;
+  }
+  .journal label:not(.check) {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .journal .journal-blind {
+    flex-direction: row-reverse;
+  }
+  .finding-area {
+    display: none;
+  }
+  .submit-pack a.button {
+    width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .submit-parts .seg button,
+  .finding .places button,
+  .findings.fine > summary {
+    min-height: 38px;
+  }
 }
