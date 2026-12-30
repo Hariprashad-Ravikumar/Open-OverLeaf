@@ -661,7 +661,8 @@ export class Backend {
       .map((p) => ({
         id: p.id,
         name: p.name,
-        role: p.shared ?? 'owner',
+        // Everybody has a copy of their own here, to put in the trash or an archive as they like.
+        role: 'owner',
         owner: this.person.name,
         updatedAt: p.updatedAt,
         createdAt: p.createdAt,

@@ -208,10 +208,10 @@ function Links({ project, s, onChanged }: { project: ProjectInfo; s: SharingStat
         {[{ ...project.me, name: `${project.me.name} (you)` }, ...s.here].map((p) => (
           <div key={p.id} className="member-row">
             <Avatar name={p.name} color={p.color} />
-            <span className="member-name">
+            <div className="member-name">
               <b>{p.name}</b>
               <span className="muted small">{'file' in p && p.file ? `Is in ${p.file}` : 'Is here now'}</span>
-            </span>
+            </div>
           </div>
         ))}
       </div>

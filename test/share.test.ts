@@ -59,6 +59,7 @@ async function browser(name: string, store: Store = memoryStore()) {
     off: () => {},
     at: (rest = '') => `/api/projects/${me.id}${rest}`,
     async open(id: string) {
+      me.off();
       me.id = id;
       me.off = b.listen(id, (e) => me.news.push(e));
       await b.connect(id);

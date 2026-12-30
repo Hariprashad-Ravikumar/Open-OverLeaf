@@ -67,7 +67,9 @@ async function person(name, size = { width: 1440, height: 860 }) {
       ),
   });
 }
-const picture = async (p, name) => outDir && (await p.screenshot({ path: path.join(outDir, `share-${which}-${String(++n).padStart(2, '0')}-${name}.png`) }));
+// Windows take a moment to come up.
+const picture = async (p, name) =>
+  outDir && (await p.waitForTimeout(400), await p.screenshot({ path: path.join(outDir, `share-${which}-${String(++n).padStart(2, '0')}-${name}.png`) }));
 const step = async (name, fn) => {
   const at = Date.now();
   try {
@@ -136,7 +138,9 @@ await step('both type in one paragraph at once', async () => {
   await ada.has('wombat');
   await bob.has('numbat');
   await ada.locator('.presence [aria-label^="Bob Nib"]').waitFor();
-  await bob.evaluate(() => (window.__oolView.focus(), window.__oolView.dispatch({ selection: { anchor: 40 } })));
+  await bob.bringToFront();
+  await bob.locator('.cm-line', { hasText: 'numbat' }).click();
+  await ada.locator('.cm-ySelectionCaret').waitFor({ state: 'attached' });
   await picture(ada, 'together');
 });
 await step('a picture and a comment arrive', async () => {

@@ -479,6 +479,8 @@ export function ReadView(p: Props) {
               </Menu>
             )}
             {readers &&
+              // Telling somebody takes a server.
+              !(__BROWSER_EDITION__ && role !== 'owner') &&
               (role === 'owner' ? (
                 <WhoRead readers={readers} tools={tools} />
               ) : (
