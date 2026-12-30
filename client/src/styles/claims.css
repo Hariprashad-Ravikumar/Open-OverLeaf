@@ -13,6 +13,7 @@
   overflow-wrap: anywhere;
 }
 .claims sup {
+  font-size: 0.75em;
   line-height: 0;
 }
 .claim-quote mark {

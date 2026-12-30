@@ -94,14 +94,20 @@
   gap: 12px;
   padding: 12px 0;
 }
+/* The list of LaTeX errors has rows of the same name, which answer to a pointer. */
+.finding.problem:hover {
+  background: none;
+}
 .finding + .finding {
   border-top: 1px solid var(--line);
 }
 .finding > .icon {
+  align-self: flex-start;
   margin-top: 1px;
   color: var(--amber);
 }
 .finding.problem > .icon {
+  align-self: flex-start;
   color: var(--red);
 }
 .finding.ok > .icon {
