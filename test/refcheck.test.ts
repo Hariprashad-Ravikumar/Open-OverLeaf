@@ -1,7 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { arxivIn, doiIn, niceKey, parseBib, samePaper, tidy } from '../shared/bibtex.js';
-import { checkReferences, citationsIn, fixReferences, likeness, pickRecord, reportText, type CheckInput, type CrossrefRecord } from '../shared/refcheck.js';
+import {
+  checkReferences,
+  citationsIn,
+  citedEntries,
+  fixReferences,
+  likeness,
+  pickRecord,
+  reportText,
+  type CheckInput,
+  type CrossrefRecord,
+} from '../shared/refcheck.js';
 
 const input = (tex: string, bib: string, more: Partial<CheckInput> = {}): CheckInput => ({
   files: [
@@ -162,7 +172,11 @@ test('all unused entries go at once, and comments between them stay', () => {
 test('a file that another library fills is not changed', () => {
   const i = input('\\cite{a}', `${paper('a', 'QCD at work')}${paper('b')}`, { linked: ['refs.bib'] });
   const { findings } = checkReferences(i);
-  assert.equal(findings.length, 2);
+  // What the paper doesn't cite from it is none of its business.
+  assert.deepEqual(
+    findings.map((f) => `${f.kind} ${f.key}`),
+    ['capitals a'],
+  );
   assert.ok(findings.every((f) => !f.fix));
   assert.equal(
     fixReferences(
@@ -170,6 +184,25 @@ test('a file that another library fills is not changed', () => {
       findings.map((f) => f.id),
     ).edits.size,
     0,
+  );
+});
+
+test('a .bib file that the paper does not load is left out, and named', () => {
+  const files = [
+    { path: 'main.tex', text: '\\cite{a,old}% \\bibliography{old}\n\\bibliography{refs}' },
+    { path: 'refs.bib', text: paper('a') + paper('b') },
+    { path: 'old.bib', text: paper('a') + paper('old') },
+  ];
+  const r = checkReferences({ files });
+  assert.deepEqual([r.files, r.skipped, r.entries], [['refs.bib'], ['old.bib'], 2]);
+  assert.deepEqual(
+    r.findings.map((f) => `${f.kind} ${f.key}`),
+    ['missing old', 'unused b'],
+  );
+  assert.match(r.findings[0].text, /Its entry is in old\.bib/);
+  assert.deepEqual(
+    citedEntries({ files }).map((e) => e.key),
+    ['a'],
   );
 });
 

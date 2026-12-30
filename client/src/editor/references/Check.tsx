@@ -58,8 +58,8 @@ export function Check() {
           (o) => {
             if (!alive.current) return;
             // Every now and then the findings so far, and all of them at the end.
+            setOnline({ ...o });
             if (!o.running || Math.floor(o.done / 10) !== Math.floor(online.done / 10)) void check();
-            else setOnline({ ...o });
           },
           () => alive.current && setOnline({ ...online }),
         ),
@@ -138,6 +138,11 @@ export function Check() {
         </button>
       </div>
       {!__BROWSER_EDITION__ && canFix && report.entries > 0 && <Online online={online} busy={busy === 'online'} onPress={lookUp} />}
+      {report.skipped.length > 0 && (
+        <p className="muted small">
+          The paper does not load {report.skipped.join(' or ')}, so {report.skipped.length === 1 ? 'that file is' : 'those files are'} left out here.
+        </p>
+      )}
       {error && <Failed message={error} onRetry={() => void check()} />}
       {grouped(report.findings).map(([kind, list]) => {
         const many = TOGETHER.map((t) => ({ ...t, list: list.filter((f) => f.fix && t.is(f)) })).find((t) => t.list.length > 1);
@@ -191,7 +196,7 @@ function Online({ online, busy, onPress }: { online: LookupProgress | null; busy
       <p className="small muted">
         {online?.at
           ? `Asked Crossref ${timeAgo(online.at)}. Its answers are kept for a week, so only new entries are asked about.`
-          : 'Crossref knows whether a paper was retracted or corrected, and which DOI it has. Titles, authors, years and DOIs from your entries are sent there when you press the button.'}
+          : 'Crossref knows whether a paper was retracted or corrected, and which DOI it has. The title, first author, year and DOI of each cited entry are sent there when you press the button.'}
       </p>
       {online?.error && (
         <p className="small danger-text" role="alert">

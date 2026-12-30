@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { arxivIn, doiIn, niceKey, parseBib, plain, shortAuthors, tidy, type BibEntry } from '../../shared/bibtex.js';
-import { checkReferences, fixReferences, readsRefs, type CheckInput, type LookedUp, type LookupProgress as Progress } from '../../shared/refcheck.js';
+import {
+  checkReferences,
+  citedEntries,
+  fixReferences,
+  readsRefs,
+  type CheckInput,
+  type LookedUp,
+  type LookupProgress as Progress,
+} from '../../shared/refcheck.js';
 import { bibFiles, planAdd } from '../../shared/references.js';
 import type { Config } from './config.js';
 import { Papers } from './crossref.js';
@@ -172,17 +180,15 @@ export class References {
     return { running: false, done: 0, total: 0, error: null, at: at || null };
   }
 
-  /** Asks Crossref about every entry it hasn't been asked about this week. The answer says how far it is; the rest goes on by itself. */
+  /** Asks Crossref about every cited entry it hasn't been asked about this week. The answer says how far it is; the rest goes on by itself. */
   lookUpAll(projectId: string): Progress {
     if (this.jobs.get(projectId)?.running) return this.progress(projectId);
     const known = this.known(projectId);
     const todo = new Map<string, BibEntry>();
-    for (const { path: file, text } of this.input(projectId).files)
-      if (/\.bib$/i.test(file))
-        for (const e of parseBib(text)) {
-          const key = Papers.key(e);
-          if (key && !known[key]) todo.set(key, e);
-        }
+    for (const e of citedEntries(this.input(projectId))) {
+      const key = Papers.key(e);
+      if (key && !known[key]) todo.set(key, e);
+    }
     const job: Job = { running: true, stop: false, done: 0, total: todo.size, error: null, at: Date.now() };
     this.jobs.set(projectId, job);
     void this.work(projectId, job, todo, known);

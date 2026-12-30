@@ -26,7 +26,9 @@ export interface RefFinding {
 export interface RefReport {
   entries: number;
   cited: number;
+  /** The .bib files that were checked, and those the paper does not load. */
   files: string[];
+  skipped: string[];
   findings: RefFinding[];
 }
 
@@ -130,8 +132,23 @@ export function citationsIn(file: string, text: string): CiteGroup[] {
   return out;
 }
 
+/** The .bib files that some \\bibliography or \\addbibresource names. */
+export const bibNames = (sources: string[]): string[] =>
+  sources
+    .flatMap((text) => [...codeOnly(text).matchAll(/\\(?:no)?(?:bibliography|addbibresource)\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g)])
+    .flatMap((m) => m[1].split(','))
+    .map((n) => n.trim().replace(/(\.bib)?$/i, '.bib'))
+    .filter((n) => n !== '.bib' && !/[\\#]/.test(n));
+export const isLoaded = (path: string, names: string[]) => names.some((n) => path === n || path.endsWith(`/${n.replace(/^(\.\.?\/)+/, '')}`));
+
 interface Read {
   entries: Placed[];
+  /** Entries in .bib files that the paper does not load, when it does load others. */
+  aside: Placed[];
+  skipped: string[];
+  cited: Map<string, Cited>;
+  /** The entry is cited, or a cited one leans on it. */
+  used: (e: BibEntry) => boolean;
   groups: CiteGroup[];
   texts: Map<string, string>;
 }
@@ -149,7 +166,34 @@ function readAll(files: CheckInput['files']): Read {
       }
     } else if (SOURCE.test(path)) groups.push(...citationsIn(path, text));
   }
-  return { entries, groups, texts: new Map(files.map((f) => [f.path, f.text])) };
+  const paths = files.map((f) => f.path).filter((p) => /\.bib$/i.test(p));
+  const names = bibNames(files.filter((f) => SOURCE.test(f.path)).map((f) => f.text));
+  // When none of them is found, the paper loads its bibliography in a way that can't be read from here.
+  const skipped = paths.some((p) => isLoaded(p, names)) ? paths.filter((p) => !isLoaded(p, names)) : [];
+  const [kept, aside] = [entries.filter((e) => !skipped.includes(e.file)), entries.filter((e) => skipped.includes(e.file))];
+  const cited = new Map<string, Cited>();
+  for (const c of groups.flat()) if (!cited.has(c.key)) cited.set(c.key, c);
+  return { entries: kept, aside, skipped, cited, used: usedIn(kept, cited), groups, texts: new Map(files.map((f) => [f.path, f.text])) };
+}
+
+function usedIn(entries: Placed[], cited: Map<string, Cited>): (e: BibEntry) => boolean {
+  if (cited.has('*')) return () => true;
+  const used = new Set(cited.keys());
+  // An entry can be there for another one: its proceedings, or a set.
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const e of entries)
+      if (used.has(e.key) || listed(e.fields.ids).some((k) => used.has(k)))
+        for (const k of [e.key, ...POINTERS.flatMap((p) => listed(e.fields[p]))]) if (!used.has(k)) grew = !!used.add(k);
+  }
+  return (e) => used.has(e.key);
+}
+
+/** The entries worth asking Crossref about: the cited ones, or all of them before anything is cited. */
+export function citedEntries(input: CheckInput): BibEntry[] {
+  const { entries, used } = readAll(input.files);
+  const list = entries.filter(used);
+  return list.length ? list : entries;
 }
 
 /** Fields that name other entries. */
@@ -249,12 +293,12 @@ const ORDER: RefKind[] = ['retracted', 'missing', 'duplicate', 'identifier', 're
 
 function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
   const read = readAll(input.files);
-  const { entries, groups, texts } = read;
+  const { entries: all, aside, skipped, groups, texts, used } = read;
   const linked = new Set(input.linked ?? []);
-  const cited = new Map<string, Cited>();
-  for (const c of groups.flat()) if (!cited.has(c.key)) cited.set(c.key, c);
-  const everything = cited.has('*');
+  const cited = new Map(read.cited);
   cited.delete('*');
+  // A linked library can hold thousands of papers that this one has no use for.
+  const entries = all.filter((e) => !linked.has(e.file) || used(e));
   const findings: Fixable[] = [];
 
   const add = (kind: RefKind, level: RefFinding['level'], e: Placed, text: string, more: Partial<Fixable> & { tag?: string } = {}) => {
@@ -278,10 +322,11 @@ function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
   };
 
   // Cited and not there.
-  const known = new Set(entries.flatMap((e) => [e.key, ...listed(e.fields.ids)]));
+  const known = new Set(all.flatMap((e) => [e.key, ...listed(e.fields.ids)]));
   for (const { text } of input.files)
     if (text.includes('\\bibitem')) for (const m of text.matchAll(/\\bibitem\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}/g)) known.add(m[1].trim());
-  const nearly = new Map(entries.map((e) => [bare(e.key), e.key]));
+  const nearly = new Map(all.map((e) => [bare(e.key), e.key]));
+  const elsewhere = new Map(aside.map((e) => [e.key, e.file]));
   for (const [key, at] of cited) {
     if (known.has(key)) continue;
     const near = nearly.get(bare(key));
@@ -293,7 +338,11 @@ function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
       title: '',
       file: at.file,
       line: at.line,
-      text: near ? `No .bib file has this key. There is one called ${near}.` : 'No .bib file has this key, so it prints as a question mark.',
+      text: elsewhere.has(key)
+        ? `Its entry is in ${elsewhere.get(key)}, and the paper does not load that file.`
+        : near
+          ? `No .bib file has this key. There is one called ${near}.`
+          : 'No .bib file has this key, so it prints as a question mark.',
       ...(near ? { fix: `Cite ${near}`, edits: () => renameCites(groups, key, near) } : {}),
     });
   }
@@ -334,22 +383,11 @@ function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
     });
   }
 
-  // Never cited.
-  if (!everything) {
-    const used = new Set(cited.keys());
-    // An entry can be there for another one: its proceedings, or a set.
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const e of entries)
-        if (used.has(e.key) || listed(e.fields.ids).some((k) => used.has(k)))
-          for (const k of [e.key, ...POINTERS.flatMap((p) => listed(e.fields[p]))]) if (!used.has(k)) grew = !!used.add(k);
-    }
-    for (const e of entries)
-      if (!used.has(e.key) && !doubled.has(e))
-        add('unused', 'hint', e, 'Nothing in this project cites it.', {
-          ...(linked.has(e.file) || !e.closed ? {} : { fix: 'Remove this entry', edits: () => new Map([[e.file, [removal(e, texts.get(e.file)!)]]]) }),
-        });
-  }
+  for (const e of entries)
+    if (!used(e) && !doubled.has(e))
+      add('unused', 'hint', e, 'Nothing in this project cites it.', {
+        ...(e.closed ? { fix: 'Remove this entry', edits: () => new Map([[e.file, [removal(e, texts.get(e.file)!)]]]) } : {}),
+      });
 
   for (const e of entries) {
     const f = e.fields;
@@ -426,9 +464,10 @@ function look(input: CheckInput): { report: RefReport; findings: Fixable[] } {
   return {
     findings,
     report: {
-      entries: entries.length,
+      entries: all.length,
       cited: cited.size,
-      files: input.files.map((f) => f.path).filter((p) => /\.bib$/i.test(p)),
+      files: input.files.map((f) => f.path).filter((p) => /\.bib$/i.test(p) && !skipped.includes(p)),
+      skipped,
       findings: findings.map(({ edits: _edits, ...f }) => f),
     },
   };
@@ -685,6 +724,7 @@ export function grouped<T extends { kind: RefKind; level: RefFinding['level'] }>
 
 export function reportText(report: RefReport): string {
   const out = [`References: ${report.entries} entries, ${report.cited} cited`];
+  if (report.skipped.length) out.push(`Left out, because the paper does not load it: ${report.skipped.join(', ')}`);
   for (const [kind, list] of grouped(report.findings)) {
     out.push('', `${KINDS[kind]} (${list.length})`);
     for (const f of list) out.push(`- ${f.key} (${f.file}, line ${f.line}): ${f.text}${f.doi ? ` https://doi.org/${f.doi}` : ''}`);

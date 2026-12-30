@@ -94,7 +94,7 @@ before(async () => {
   bob = await signedIn(srv.base, 'bob', false);
   ({ id } = await ada.call('POST', '/api/projects', { name: 'Paper', template: 'blank' }));
   p = `/api/projects/${id}`;
-  await ada.call('PUT', `${p}/upload?path=main.tex`, '\\cite{good,bad,pre,waves,nowhere,typo,onarxiv}\n\\bibliography{refs}', true);
+  await ada.call('PUT', `${p}/upload?path=main.tex`, '\\cite{good,bad,pre,waves,nowhere,typo,onarxiv,x}\n\\bibliography{refs,more}', true);
   await ada.call('PUT', `${p}/upload?path=refs.bib`, BIB, true);
 });
 after(async () => {
@@ -105,7 +105,10 @@ after(async () => {
 test('the check works without asking anyone', async () => {
   const r = await ada.call('GET', `${p}/refs/check`);
   assert.equal(r.entries, 7);
-  assert.deepEqual(r.findings, []);
+  assert.deepEqual(
+    r.findings.map((f: any) => f.key),
+    ['x'],
+  );
   assert.equal(r.online.at, null);
   assert.equal(asked.length, 0);
 });
@@ -136,7 +139,7 @@ test('looking entries up at Crossref, with progress, and only once a week', asyn
   const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
   for (const k of Object.values(kept) as any[]) k.at -= 8 * 86_400_000;
   fs.writeFileSync(file, JSON.stringify(kept));
-  assert.equal((await ada.call('GET', `${p}/refs/check`)).findings.length, 0);
+  assert.equal((await ada.call('GET', `${p}/refs/check`)).findings.length, 1);
   slow = 30;
   assert.equal((await ada.call('POST', `${p}/refs/online`)).total, 6);
   // It can be stopped, and keeps what it has.

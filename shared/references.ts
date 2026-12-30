@@ -1,7 +1,6 @@
 import { arxivIn, bare, doiIn, firstAuthor, identities, parseBib, plain, samePaper, tidy, toCitation, type BibEntry, type Citation } from './bibtex.js';
 import { HttpError } from './errors.js';
-import { codeOnly } from './submit.js';
-import type { TextEdit } from './refcheck.js';
+import { bibNames, isLoaded, type TextEdit } from './refcheck.js';
 
 /** Adding entries to a project and to a person's library, for the server and for the browser edition. */
 type Read = (rel: string) => string | null;
@@ -16,19 +15,12 @@ export interface BibFile {
 
 /** The .bib files of a project, and the one a new entry goes into unless someone picks another. */
 export function bibFiles(mainFile: string, files: string[], read: Read, linked: string[]): { files: BibFile[]; pick: string } {
-  const names = files
-    .filter((f) => /\.(tex|ltx)$/i.test(f))
-    .flatMap((f) => [...codeOnly(read(f) ?? '').matchAll(/\\(?:no)?(?:bibliography|addbibresource)\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g)])
-    .flatMap((m) => m[1].split(','))
-    .map((n) => n.trim().replace(/(\.bib)?$/i, '.bib'))
-    .filter((n) => n !== '.bib' && !/[\\#]/.test(n));
-  const list = files
-    .filter((f) => /\.bib$/i.test(f))
-    .map((path) => ({ path, linked: linked.includes(path), loaded: names.some((n) => path === n || path.endsWith(`/${n}`)) }));
+  const names = bibNames(files.filter((f) => /\.(tex|ltx)$/i.test(f)).map((f) => read(f) ?? ''));
+  const list = files.filter((f) => /\.bib$/i.test(f)).map((path) => ({ path, linked: linked.includes(path), loaded: isLoaded(path, names) }));
   const own = list.filter((f) => !f.linked);
   const beside = mainFile.includes('/') ? mainFile.slice(0, mainFile.lastIndexOf('/') + 1) : '';
   // The paper may ask for a file that nobody has made yet.
-  const wanted = names.find((n) => /^[\w./ -]+$/.test(n) && !n.includes('..') && !list.some((f) => f.path === n || f.path.endsWith(`/${n}`)));
+  const wanted = names.find((n) => /^[\w./ -]+$/.test(n) && !n.includes('..') && !list.some((f) => isLoaded(f.path, [n])));
   const free = ['references.bib', 'more-references.bib'].map((n) => beside + n).find((n) => !linked.includes(n))!;
   return { files: list, pick: (own.find((f) => f.loaded) ?? (wanted ? { path: beside + wanted } : own[0]) ?? { path: free }).path };
 }
