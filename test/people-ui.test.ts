@@ -150,7 +150,11 @@ test('typing @ offers people, and a mention shows as a chip for both', async () 
 });
 
 test('a guest asks to suggest, and the owner says yes on the projects page', async () => {
-  await guest.press('.topbar button', /^\s*Share$/);
+  assert.ok(!guest.byText('.topbar button', /^(Share|People)$/), 'they have nothing to share');
+  guest.click(guest.$('.project-title'));
+  await guest.until(() => guest.$('.menu'), 'the menu');
+  assert.ok(!guest.byText('.menu a, .menu button', /source|Submit|GitHub|own tools|copy/i), 'only what a reader has a use for');
+  await guest.press('.menu button', 'Who is in the project');
   await guest.until(() => guest.byText('.modal button', 'Make an account to edit'), 'the way to edit');
   await guest.press('.modal button', 'Ask to suggest');
   await guest.until(() => guest.byText('.modal .requests', /You asked to suggest changes/), 'the open request');

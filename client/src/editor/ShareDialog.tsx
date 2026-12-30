@@ -101,7 +101,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
   };
 
   return (
-    <Modal title="Share" onClose={onClose}>
+    <Modal title={isOwner ? 'Share' : 'Who is in the project'} onClose={onClose}>
       {requests.length > 0 && (
         <section className="requests" aria-label="Requests for more access">
           {requests.map((r) => (
@@ -123,7 +123,7 @@ export function ShareDialog({ project, members, onClose, onSaved }: { project: P
           ))}
         </section>
       )}
-      <h3>Who can get in</h3>
+      {isOwner && <h3>Who can get in</h3>}
       {!isOwner && <AskForMore project={project} onSaved={onSaved} />}
       {isOwner && (
         <form
