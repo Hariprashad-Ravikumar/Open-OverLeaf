@@ -133,7 +133,6 @@ test('two columns, a long line of source and words broken at the end of a line',
 });
 
 test('a thesis in several files, and French with accents as commands and as letters', async (t) => {
-  if (!spawnSync('kpsewhich', ['french.ldf']).stdout?.toString().trim()) return t.skip('French is not installed for babel');
   const p = await paper({
     'main.tex': `\\documentclass{report}
 \\usepackage[T1]{fontenc}
@@ -150,7 +149,11 @@ L'\\'energie du \\champ{jauge} est \\emph{conserv\\'ee} : c'est l'hypoth\\\`ese 
 l'\\oe uvre de No\\"ether. \\og Tr\\\`es bien \\fg{}, dit-elle.
 `,
     'ch/deux.tex': `\\chapter{Résultats}\n\\section{Où l'été revient}\nL'été dernier, nous avons mesuré la même énergie que le flux efficace.\n`,
+  }).catch((e) => {
+    // Newer versions of babel stop where French is not installed.
+    if (spawnSync('kpsewhich', ['french.ldf']).stdout?.toString().trim()) throw e;
   });
+  if (!p) return t.skip('French is not installed for babel');
   assert.deepEqual(find(p, 'conserv', 'centrale').text, "conserv\\'ee} : c'est l'hypoth\\`ese centrale,");
   assert.equal(find(p, 'champ', 'jauge').text, '\\champ{jauge}');
   assert.equal(find(p, 'uvre', 'ther.').text, `l'\\oe uvre de No\\"ether.`);

@@ -291,6 +291,7 @@ label.inline {
 }
 .count.error {
   background: var(--red-solid);
+  color: #fff;
 }
 .count.warning {
   background: var(--amber-solid);

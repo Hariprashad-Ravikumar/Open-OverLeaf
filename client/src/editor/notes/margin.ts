@@ -131,6 +131,8 @@ export class NoteMargin {
     this.dom.className = `cm-notes ${next.layout}`;
     this.dom.style.width = `${next.width}px`;
     this.watchers.forEach((fn) => fn());
+    // Another width breaks the lines anew, and the numbers beside them have to follow.
+    if (was.layout !== next.layout || was.width !== next.width) requestAnimationFrame(() => this.view.dom.isConnected && this.view.requestMeasure());
   }
 }
 
