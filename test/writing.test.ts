@@ -221,6 +221,22 @@ test('a mistake in a cell is said and nothing is written, and Escape puts the ce
   assert.equal(page.text(), before);
 });
 
+test('a cell that is open stays with its row when someone adds one above', async () => {
+  const { w, $, key, type } = page;
+  page.down(page.byText('.tg td', 'New'));
+  const box = $('.tg textarea');
+  type(box, 'Newish');
+  const at = page.text().indexOf('    5\\% ');
+  w.__oolView.dispatch({ changes: { from: at, insert: '    Other & 1 \\\\\n' } });
+  assert.equal($('.tg textarea').value, 'Newish');
+  assert.equal(w.document.activeElement, $('.tg textarea'));
+  key($('.tg textarea'), 'Enter');
+  assert.match(page.text(), /Other & 1 \\\\\n {4}5.*\n {4}Newish & \\\\/);
+  page.down(page.byText('.tg td', 'Newish'));
+  type($('.tg textarea'), 'New');
+  key($('.tg textarea'), 'Enter');
+});
+
 test('the buttons change rows, columns, lines and the caption, and undo takes one step at a time', async () => {
   const { w, $, key } = page;
   const press = (label: string) => page.click($(`.tg-bar [aria-label="${label}"]`));

@@ -87,6 +87,8 @@
   color: var(--ink);
   font: 0.82em/1.7 var(--mono);
   text-align: inherit;
+  /* The editor hides the caret of the page and draws its own, which this field doesn't have. */
+  caret-color: var(--accent) !important;
 }
 .tg-edit:focus {
   outline: 0;
@@ -178,6 +180,7 @@
   font: inherit;
 }
 .tg-field {
+  caret-color: var(--accent) !important;
   width: 9em;
   height: 28px;
   padding: 0 8px;
@@ -217,6 +220,9 @@
   margin: 12px 0 0;
   text-align: center;
   color: var(--ink-2);
+}
+.tg-inline .tg-bar {
+  max-width: min(46em, 80vw);
 }
 .tg-inline {
   display: inline-block;

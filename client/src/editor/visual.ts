@@ -1,5 +1,6 @@
 import { EditorSelection, Prec, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from '@codemirror/view';
+import { resolvePicture } from '../../../shared/project';
 import { live } from '../live';
 import { closeOf } from '../../../shared/latex';
 import { el, math, STYLE, tidy } from './render';
@@ -343,8 +344,7 @@ function parse(src: string, ctx: VisualContext): { setup: { from: number; to: nu
       }
       i = at;
     } else if (cmd === 'includegraphics' && end > 0) {
-      const files = ctx.files();
-      const file = files.find((f) => f === arg) ?? files.find((f) => f.replace(/\.\w+$/, '') === arg) ?? files.find((f) => f.endsWith(`/${arg}`));
+      const file = resolvePicture(ctx.files(), arg, ctx.symbols()?.graphics);
       add(i, end, [
         inline(i, end, `g${arg}${file}`, () => {
           if (file && /\.(png|jpe?g|gif|webp)$/i.test(file)) {

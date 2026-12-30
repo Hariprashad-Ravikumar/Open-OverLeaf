@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   addColumn,
   addRow,
@@ -378,4 +382,44 @@ test('comments, verbatim text and addresses are blanked, and nothing moves', () 
   assert.doesNotMatch(m, /\$|http|begin\{x\}| end/);
   assert.match(m, /5\\% c\n\\begin\{verbatim\}/);
   assert.equal(m.split('\n').length, src.split('\n').length);
+});
+
+test('TeX takes every table that the grid writes', () => {
+  const two = '\\begin{tabular}{ll}\n  a & b \\\\\n  c & d\n\\end{tabular}';
+  const x =
+    '\\begin{tabularx}{\\linewidth}{lXr}\n  \\toprule\n  One & a long text that goes over the end of a line and then some & 2 \\\\\n  \\bottomrule\n\\end{tabularx}';
+  const out = [newTable(3, 4, true), newTable(2, 1, false), SAMPLE, run(two, (s, t) => setCaption(s, t, 'above', 'A \\& B'))];
+  for (const src of [SAMPLE, two, x, ODD.replace('\\cellcolor{red} ', '').replace('\\rowcolor[gray]{0.9} ', '')]) {
+    const steps: ((s: string, t: Table) => Edit)[] = [
+      (s, t) => setLines(s, t, 'all'),
+      (s, t) => addRow(s, t, 0, 'below'),
+      (s, t) => addColumn(s, t, 1),
+      (s, t) => setCell(s, t, 1, 0, '{[}x] 5\\%'),
+      (s, t) => merge(s, t, t.rows.length - 1, 0),
+      (s, t) => setLines(s, t, 'booktabs'),
+      (s, t) => addColumn(s, t, t.width),
+      (s, t) => moveRow(s, t, 1, 1),
+      (s, t) => split(s, t, t.rows.length - 1, 0),
+      (s, t) => setLines(s, t, 'none'),
+      (s, t) => moveColumn(s, t, t.width - 2, 1),
+      (s, t) => deleteColumn(s, t, 0),
+      (s, t) => deleteRow(s, t, 0),
+    ];
+    let now = src;
+    for (const step of steps) {
+      const edit = step(now, read(now));
+      // An edit that says why it can't be made is fine too.
+      if (typeof edit !== 'string') now = apply(now, edit);
+      out.push(now);
+    }
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ool-table-'));
+  fs.writeFileSync(
+    path.join(dir, 'a.tex'),
+    `\\documentclass{article}\\usepackage{booktabs,tabularx,multirow,siunitx,colortbl}\\extrafloats{100}\\begin{document}\n${out.map((t) => `${t}\n\n\\clearpage\n`).join('')}\\end{document}\n`,
+  );
+  const r = spawnSync('pdflatex', ['-interaction=nonstopmode', '-no-shell-escape', 'a.tex'], { cwd: dir, encoding: 'latin1', timeout: 60_000 });
+  assert.equal(r.error, undefined);
+  const wrong = r.stdout.split('\n').filter((l) => l.startsWith('!'));
+  assert.deepEqual(wrong, [], r.stdout.slice(Math.max(0, r.stdout.indexOf('\n!')), r.stdout.indexOf('\n!') + 600));
 });
