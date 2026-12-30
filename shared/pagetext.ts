@@ -261,11 +261,15 @@ class Reader {
     if (c === '$') {
       const sign = s[i + 1] === '$' ? '$$' : '$';
       let e = i + sign.length;
-      while (e < to && !s.startsWith(sign, e)) e += s[e] === '\\' ? 2 : 1;
+      while (e < to && !s.startsWith(sign, e)) {
+        // TeX ends a formula that isn't closed with its paragraph.
+        if (s[e] === '\n' && /^\n[ \t\r]*\n/.test(s.slice(e, e + 200))) break;
+        e += s[e] === '\\' ? 2 : 1;
+      }
       if (sign === '$$') this.say(f, ' ', i, i);
       this.read(f, i + sign.length, Math.min(e, to), true, depth + 1);
       if (sign === '$$') this.say(f, ' ', e, e);
-      return e + sign.length;
+      return s.startsWith(sign, e) ? e + sign.length : e;
     }
     if (/\s/.test(c)) {
       let e = i + 1;
@@ -361,6 +365,12 @@ class Reader {
     if (name === 'footnotemark') {
       this.unknown(f, i, p);
       return this.pass(f, p, 0);
+    }
+    // In an exam, a part is a question and has no title.
+    if (name === 'part' && /^\s+[^\s{[]/.test(s.slice(p, p + 40))) {
+      this.broken(f, i);
+      this.unknown(f, i, p);
+      return p;
     }
     if (/^(sub)?caption(of)?$/.test(name) || (HEADERS.has(name) && !math)) {
       p = this.pass(f, p, name === 'captionof' ? 1 : 0);
