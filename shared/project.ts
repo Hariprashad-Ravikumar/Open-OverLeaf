@@ -160,7 +160,7 @@ export function labelsOf(src: string, file: string, files: string[], folders: st
   let heading = '';
   let lineOf = lineCounter(src);
   const token =
-    /\\(?:begin\s*\{([^}]{1,500})\}|end\s*\{([^}]{1,500})\}|label\s*(?:\[[^\]]{0,500}\])?\{([^}]{1,500})\}|(?:part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{))/g;
+    /\\(?:begin\s*\{([^}]{1,500})\}|end\s*\{([^}]{1,500})\}|label\s*(?:<[^>\n]{0,40}>|\[[^\]]{0,500}\])?\{([^}]{1,500})\}|(?:part|chapter|section|subsection|subsubsection|paragraph)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{))/g;
   for (const m of text.matchAll(token)) {
     const end = m.index + m[0].length;
     if (m[1]) {
@@ -236,11 +236,12 @@ export function symbolsOf(list: { path: string; size: number }[], read: Read, au
   const files = list.map((e) => e.path);
   const tex: [string, string][] = [];
   const graphics: string[] = [];
-  let partial = false;
+  /** When true, a name that is not found may still exist: in a file too long to read, another document or a macro. */
+  const unsure = { labels: false, cites: false };
   for (const e of list) {
     if (!/\.(tex|sty|cls|ltx|bib)$/i.test(e.path)) continue;
     if (e.size > 2_000_000) {
-      partial = true;
+      unsure[/\.bib$/i.test(e.path) ? 'cites' : 'labels'] = true;
       continue;
     }
     const src = read(e.path) ?? '';
@@ -262,6 +263,12 @@ export function symbolsOf(list: { path: string; size: number }[], read: Read, au
     const lineOf = lineCounter(text);
     for (const m of text.matchAll(/\\bibitem\s*(?:\[[^\]]{0,500}\])?\s*\{([^}]{1,500})\}([^]{0,300})/g))
       cites.push(bibItem(m[1].trim(), m[2].split(/\\bibitem|\\end\{/)[0], e.path, lineOf(m.index)));
+    if (/\\externaldocument|\\label\s*\{[^}\n]{0,200}#\d/.test(text)) unsure.labels = true;
+    for (const m of text.matchAll(/\\(?:bibliography|addbibresource)\s*(?:\[[^\]]{0,500}\])?\s*\{([^}]{0,2000})\}/g))
+      for (const b of m[1].split(',')) {
+        const bib = b.trim().replace(/^\.\//, '');
+        if (bib && !files.some((f) => f === bib || f === `${bib}.bib` || f.endsWith(`/${bib}`) || f.endsWith(`/${bib}.bib`))) unsure.cites = true;
+      }
     if (!/\.(sty|cls)$/i.test(e.path)) Object.assign(macros, macrosOf(text));
   }
   const numbers = numbersOf(aux);
@@ -276,8 +283,7 @@ export function symbolsOf(list: { path: string; size: number }[], read: Read, au
     packages: [...packages],
     macros,
     graphics,
-    /** Some files were too long to read, so a name that is missing here may still exist. */
-    partial,
+    unsure,
   };
 }
 

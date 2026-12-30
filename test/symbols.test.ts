@@ -66,8 +66,12 @@ test('references say who wrote them and where they are', () => {
   assert.deepEqual([old.title, old.file, old.line], ['A. Author, Old book, 1950.', 'main.tex', 22]);
   assert.deepEqual(s.packages, ['amsmath', 'booktabs']);
   assert.deepEqual(s.macros, { '\\R': '\\mathbb{R}' });
-  assert.equal(s.partial, false);
-  assert.equal(symbolsOf([{ path: 'big.bib', size: 3_000_000 }], () => null).partial, true);
+  assert.deepEqual(s.unsure, { labels: false, cites: false });
+  assert.equal(symbolsOf([{ path: 'big.bib', size: 3_000_000 }], () => null).unsure.cites, true);
+  const one = (text: string) => symbolsOf([{ path: 'a.tex', size: 1 }], () => text).unsure;
+  assert.deepEqual(one('\\bibliography{refs}'), { labels: false, cites: true });
+  assert.deepEqual(one('\\newcommand{\\eqn}[1]{\\label{eq:#1}}'), { labels: true, cites: false });
+  assert.deepEqual(one('\\externaldocument{other}'), { labels: true, cites: false });
 });
 
 test('a picture is found the way LaTeX finds it', () => {
