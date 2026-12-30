@@ -257,6 +257,7 @@ test('words picked on the page become a remark, or a change to their source', as
     file: 'main.tex',
     from: 0,
     to: 10,
+    version: 1,
     old: 'Clock makers have known for centuries that wide swings run slow.',
     text: 'Clock makers have known for ages that wide swings run slow.',
     suggest: false,
