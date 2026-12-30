@@ -1,24 +1,14 @@
-import { forEachDiagnostic, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import { forEachDiagnostic, type Diagnostic } from '@codemirror/lint';
 import type { EditorState, Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { LogEntry, Symbols } from '../api';
 import { check, settled, type Known, type Problem } from './checks';
+import { replaceDiagnostics, type Source } from './diagnostics';
 import type { WritingHost } from './host';
 import { labelsNow } from './lookup';
 
-/** Who made a mark: the checks while someone types, the compile, or the writing checker. */
-export type Source = 'check' | 'compile' | 'prose';
 const SOURCE: Source = 'check';
 const WAIT = 600;
-
-/** Puts new marks in place of the ones from the same source, and leaves the others where they are now. */
-export function replaceDiagnostics(state: EditorState, source: Source, list: Diagnostic[]) {
-  const rest: Diagnostic[] = [];
-  forEachDiagnostic(state, (d, from, to) => {
-    if (d.source !== source) rest.push({ ...d, from, to });
-  });
-  return setDiagnostics(state, [...rest, ...list]);
-}
 
 /** A mark in the text as it stands now, with a way to put it right if there is one. */
 export interface Mark extends LogEntry {

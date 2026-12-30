@@ -1,6 +1,9 @@
 /** The writing checker as a whole, with the real Harper: what it says about a paper, and what it keeps quiet about. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { forEachDiagnostic, type Diagnostic } from '@codemirror/lint';
+import { EditorState } from '@codemirror/state';
+import { cardsStay, closesCard, replaceDiagnostics, type Source } from '../client/src/editor/diagnostics.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Desk, toLatex, type FromWorker, type PaperMark } from '../client/src/editor/prose/lint.js';
@@ -160,4 +163,18 @@ test('in the templates, the example and the demo paper next to nothing is marked
   }
   console.log(`# ${words} words of source, ${all.length} marks`);
   assert.ok(all.length <= (words / 1000) * 5, all.join('\n'));
+});
+
+test('a card stays open and its buttons work when marks of another kind come', () => {
+  const mark = (from: number, to: number, source: Source): Diagnostic => ({ from, to, source, severity: 'hint', message: source });
+  const start = EditorState.create({ doc: 'It was recieved here, and there.', extensions: cardsStay });
+  const wrong = mark(7, 15, 'prose');
+  const one = start.update(replaceDiagnostics(start, 'prose', [wrong])).state;
+  const compiled = one.update(replaceDiagnostics(one, 'compile', [mark(22, 25, 'compile')]));
+  assert.equal(closesCard(compiled, 7, 15), false, 'the same mark is still there');
+  const now: Diagnostic[] = [];
+  forEachDiagnostic(compiled.state, (d) => void now.push(d));
+  assert.ok(now.includes(wrong), 'a button looks for its own mark');
+  assert.equal(closesCard(one.update(replaceDiagnostics(one, 'prose', [])), 7, 15), null, 'the mark is gone, so its card goes');
+  assert.equal(closesCard(one.update({ changes: { from: 0, insert: 'x' } }), 7, 15), null, 'the text changed');
 });

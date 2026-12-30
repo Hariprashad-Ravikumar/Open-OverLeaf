@@ -1,7 +1,7 @@
 import { forEachDiagnostic, type Diagnostic } from '@codemirror/lint';
 import { StateEffect, type EditorState, type Extension, type Text } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { replaceDiagnostics } from '../typingchecks';
+import { replaceDiagnostics } from '../diagnostics';
 import type { Answer, Checker } from './checker';
 import type { PaperMark } from './lint';
 

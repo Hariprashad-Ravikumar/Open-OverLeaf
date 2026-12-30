@@ -43,7 +43,8 @@ import { noteMargin, setActive, setAnchors, type Anchor, type NoteMargin } from 
 import { pasteTools } from './paste';
 import { allMacros } from './tablehost';
 import { collab, REVIEW_ORIGIN } from './tracked';
-import { marksIn, replaceDiagnostics, typingChecks, type Mark } from './typingchecks';
+import { cardsStay, replaceDiagnostics } from './diagnostics';
+import { marksIn, typingChecks, type Mark } from './typingchecks';
 import { openText } from './opentext';
 import type { ProsePrefs } from './prose/useProse';
 import { proseMarks, refreshProse, type ProseHost } from './prose/marks';
@@ -611,6 +612,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
             }
           },
         ),
+        // Last, so that a mark is drawn around suggestions and cursors as it was before.
+        cardsStay,
       ];
       view = new EditorView({ state: EditorState.create({ doc: ytext.toString(), extensions }), parent: host.current! });
       viewRef.current = view;
