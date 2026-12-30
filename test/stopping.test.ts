@@ -1,19 +1,19 @@
 /** What runs for a request ends with the server and with the project, and leaves nothing behind. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { start } from '../server/src/index.js';
-import { signedIn, sleep, startServer, waitFor, type Client } from './helpers.js';
+import { processes, signedIn, sleep, startServer, waitFor, type Client } from './helpers.js';
 
 const LOOP = '\\documentclass{article}\\begin{document}\\def\\x{\\x}\\x\\end{document}';
 /** Processes that work in this data folder. */
 const running = (what: string, dataDir: string) =>
-  execFileSync('ps', ['-eo', 'pid,args'], { encoding: 'utf8', maxBuffer: 1e8 })
-    .split('\n')
-    .filter((l) => l.includes(dataDir) && new RegExp(`\\d+ \\S*${what}`).test(l));
+  processes()
+    // Windows writes the programs with .exe and in quotes, and LaTeX turns the strokes of a path around.
+    .map((l) => l.replaceAll('\\', '/').replace(/^(\s*\d+) "?([^"\s]*?)(\.exe)?"?(?=\s|$)/i, '$1 $2'))
+    .filter((l) => l.includes(dataDir.replaceAll('\\', '/')) && new RegExp(`\\d+ \\S*${what}`).test(l));
 const folders = (dataDir: string) => fs.readdirSync(path.join(dataDir, 'builds')).filter((f) => !f.startsWith('.'));
 
 async function project(ada: Client, text: string) {
@@ -64,10 +64,7 @@ test('a remote that never answers does not hold up a server that stops', async (
   const remote = `http://127.0.0.1:${port}/paper.git`;
   const asked = [ada.call('POST', `/api/projects/${id}/sync/link`, { remote, branch: 'main' }), ada.call('POST', '/api/projects/import-git', { url: remote })];
   for (const a of asked) a.catch(() => {});
-  const remotes = () =>
-    execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' })
-      .split('\n')
-      .filter((l) => l.includes(`127.0.0.1:${port}`));
+  const remotes = () => processes().filter((l) => l.includes(`127.0.0.1:${port}`));
   await waitFor(() => remotes().length > 2, 10_000);
   await waitFor(() => srv.core.project(id).remote_url === remote);
   const said = srv.core.sync(id, srv.db.prepare('SELECT * FROM users').get() as any, 'x').then(

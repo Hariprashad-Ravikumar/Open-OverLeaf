@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -9,7 +9,13 @@ import { start } from '../server/src/index.js';
 const made: string[] = [];
 // Each test file has a process of its own, so this takes away what that file made, whether it passed or not.
 process.on('exit', () => {
-  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  for (const dir of made)
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    } catch (e) {
+      // Windows keeps a folder for as long as some program that is just ending has a file of it open.
+      if (process.platform !== 'win32') throw e;
+    }
 });
 
 /** A folder that is gone when the tests of this file have ended. */
@@ -34,6 +40,15 @@ export async function startServer(extra: Record<string, unknown> = {}) {
   return { ...srv, base, dataDir };
 }
 
+/** What runs on this computer, each with its number and its arguments. */
+export const processes = () => {
+  const [cmd, args] =
+    process.platform === 'win32'
+      ? ['powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }']]
+      : ['ps', ['-eo', 'pid,args']];
+  return execFileSync(cmd as string, args as string[], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n');
+};
+
 /** A port that nobody uses right now. */
 export const freePort = () =>
   new Promise<number>((r) => {
@@ -52,9 +67,15 @@ export async function startProcess(extra: Record<string, string> = {}) {
     OPEN_OVERLEAF_PORT: String(await freePort()),
     ...extra,
   };
-  const child = spawn(process.execPath, ['--import', 'tsx', 'server/src/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Windows has no signal that asks a program to end. There a message does it.
+  const windows = process.platform === 'win32';
+  const asks = 'data:text/javascript,process.on("message",()=>process.emit("SIGTERM"));process.channel.unref()';
+  const child = spawn(process.execPath, [...(windows ? ['--import', asks] : []), '--import', 'tsx', 'server/src/index.ts'], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe', ...(windows ? (['ipc'] as const) : [])],
+  });
   const out = { log: '', ended: false };
-  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (out.log += d));
+  for (const s of [child.stdout!, child.stderr!]) s.on('data', (d) => (out.log += d));
   const end = new Promise<number | null>((r) => child.on('close', (code) => ((out.ended = true), r(code))));
   process.on('exit', () => child.kill('SIGKILL'));
   await waitFor(() => out.ended || /is running at/.test(out.log), 20_000);
@@ -64,7 +85,7 @@ export async function startProcess(extra: Record<string, string> = {}) {
     dataDir,
     out,
     child,
-    stop: () => (child.kill('SIGTERM'), end),
+    stop: () => (windows ? child.send('stop') : child.kill('SIGTERM'), end),
   };
 }
 
