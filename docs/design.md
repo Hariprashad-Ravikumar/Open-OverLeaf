@@ -1,0 +1,60 @@
+# How Open-OverLeaf looks, and why
+
+This page is for anyone who changes a screen. The values live in `client/src/styles/tokens.css`.
+
+## Who it is for
+
+People who write papers: a student with a thesis in twelve files, co-authors in three time zones, a supervisor who has never seen LaTeX and only wants to leave remarks. They look at this app for eight hours, or for five minutes from a link in an email. It should feel like a clean desk with the paper on it.
+
+## The idea
+
+The app takes its forms from a typeset paper and its proof.
+
+- **The contents list is a contents list.** Section numbers, dotted leaders, page numbers, set in Latin Modern, the face LaTeX uses. It is the one ornament the app has, and it is also how you get around.
+- **Remarks stand in the margin**, beside the words they are about, on the source and on the page alike.
+- **The stages of a paper are the modes of the app**: Write, Read, History, Submit. Tools belong to a stage, so nobody sees all of them at once.
+
+Everything else stays quiet so that these three carry the look.
+
+## Type
+
+| Voice      | Font                                | Where                                                                           |
+| ---------- | ----------------------------------- | ------------------------------------------------------------------------------- |
+| The paper  | Latin Modern (`--title`, `--serif`) | Its title, its contents, the heading of a screen or a window, the visual editor |
+| The app    | Inter (`--sans`)                    | Everything you press, and running text                                          |
+| The source | JetBrains Mono (`--mono`)           | LaTeX, file contents, commands                                                  |
+
+Latin Modern has thin strokes. Never set it under 16px, give it `font-weight: var(--serif-weight)` (heavier in the dark theme), and use `--title` only from 20px up. Never use it for a button, a label or a number that changes.
+
+Sizes: 12 (status line only), 13 (secondary), 14 (base), 16, 20, 28, 34. Two weights for Inter: 450 for text and 600 for emphasis. Sentence case everywhere, no capitals for labels.
+
+## Color
+
+| Token               | Means                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `--canvas`          | The desk. Contents, files and the header lie on it without a box                                                                     |
+| `--surface`         | A sheet: the source, a page, a window                                                                                                |
+| `--brand`           | Ink. The one thing to press on a screen, and the mark of the current mode                                                            |
+| `--accent`          | Blue: the focus ring, links, selected things. Nothing decorative                                                                     |
+| `--green` / `--red` | Put in or done / taken out or wrong. Insertions are underlined and deletions struck through as well, so color is never the only sign |
+| `--amber`           | A remark, or a warning                                                                                                               |
+
+One accent at a time. No gradients, no colored cards. Text needs a contrast of 4.5 to 1 on its background, marks and lines that carry meaning 3 to 1; `scripts/tour.mjs` checks the text on every screen in both themes.
+
+## Space and depth
+
+Everything sits on a 4px grid: 4, 8, 12, 16, 24, 32, 48. Related things are 8 apart, groups 24.
+
+Depth has two levels. Sheets have a hairline (`--shadow-pane`). Things that float for a moment, like menus and windows, have `--shadow-pop`. Nothing else casts a shadow. Corners: 4 for controls, 6 for fields and cards, 10 for windows. Panes run edge to edge and have none.
+
+## Controls
+
+- One `primary` button per screen or window, in ink. Others are outlined or plain.
+- Buttons are 32px high, 28 in bars, and at least 38 where a finger presses them.
+- A button says what it does: "Add to references". An icon alone needs a label and a tooltip, and only stands where people meet it all day.
+- Every control has a hover, a pressed, a focused and a disabled look. Every list has a look for loading, for empty and for failed, and the empty one says what to do.
+- Things you do all day don't move. Menus and windows may fade in within 150ms. People who ask for less motion get none.
+
+## Words
+
+Short, plain, in sentence case. Say what happened and what to do next. "Remark" is a comment on the paper. "Suggestion" is an edit that waits for a decision. No exclamation marks.

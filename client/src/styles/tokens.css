@@ -1,114 +1,133 @@
-/* Colors, sizes and shadows. Every other stylesheet uses these names, so light and dark stay in step. */
+/* Colors, type, sizes and shadows. Every other stylesheet uses these names, so light and dark stay in step.
+   What they are for, and why, is in docs/design.md. */
 :root {
-  --sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
-  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Source Serif 4', Georgia, serif;
+  --sans: 'Inter UI', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'JetBrains Code', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  /* The paper's own voice: its title, its contents, the headings of a screen. */
+  --title: 'LM Title', 'Latin Modern Roman 17', Georgia, serif;
+  --serif: 'LM Text', 'Latin Modern Roman', Georgia, serif;
+  --serif-weight: 400;
 
-  --r-s: 6px;
-  --r-m: 8px;
-  --r-l: 12px;
+  --r-s: 4px;
+  --r-m: 6px;
+  --r-l: 10px;
   --gap: 8px;
 
-  /* The frame behind the panes, the panes, and quiet areas inside a pane. */
-  --canvas: #eef0f4;
+  /* The desk, the sheets on it, and quiet areas on a sheet. */
+  --canvas: #ecedeb;
   --surface: #ffffff;
-  --surface-2: #f6f7f9;
-  --hover: rgba(24, 32, 56, 0.055);
-  --pressed: rgba(24, 32, 56, 0.09);
-  --line: #e3e6ec;
-  --line-strong: #cdd2dc;
+  --surface-2: #f6f6f4;
+  --hover: rgba(27, 29, 34, 0.055);
+  --pressed: rgba(27, 29, 34, 0.095);
+  --line: #dcddd9;
+  --line-strong: #c3c5bf;
 
-  --ink: #191c24;
-  --ink-2: #4d5464;
-  --ink-3: #636a7a;
+  --ink: #1b1d22;
+  --ink-2: #484c55;
+  --ink-3: #5f636b;
 
-  --accent: #4150d0;
-  --accent-hover: #3542b6;
-  --accent-ink: #3642b0;
-  --accent-soft: #eceefb;
-  --accent-line: #c3c9f3;
+  /* Ink for the one thing to press. Blue only for where you are and what you can follow. */
+  --brand: #1b2a4e;
+  --brand-hover: #2a3d6c;
+  --on-brand: #ffffff;
+  --logo-fold: #8d9cc4;
+  --accent: #1d56b8;
+  --accent-hover: #17479a;
+  --accent-ink: #1a4c9f;
+  --accent-soft: #e5ecf7;
+  --accent-line: #b3c7e8;
   --on-accent: #ffffff;
 
-  --red: #c02f3b;
-  --red-solid: #c02f3b;
-  --red-soft: #fcedee;
-  --amber: #8d5a00;
-  --amber-solid: #a86b00;
-  --amber-soft: #fdf3df;
-  --green: #18743f;
-  --green-solid: #18743f;
-  --green-soft: #e6f5ec;
+  /* Red pencil: taken out, or wrong. Green: put in, or done. Ochre: a remark. */
+  --red: #a8261c;
+  --red-solid: #b02a20;
+  --red-soft: #f9e9e6;
+  --amber: #765400;
+  --amber-solid: #946c00;
+  --amber-soft: #fbf1d6;
+  --green: #0b6438;
+  --green-solid: #0b6b3a;
+  --green-soft: #e2f1e8;
 
-  --shadow-pane: 0 0 0 1px var(--line), 0 1px 2px rgba(20, 26, 46, 0.04);
-  --shadow-pop: 0 0 0 1px rgba(20, 26, 46, 0.07), 0 4px 10px rgba(20, 26, 46, 0.06), 0 14px 34px rgba(20, 26, 46, 0.13);
+  --shadow-pane: 0 0 0 1px var(--line);
+  --shadow-sheet: 0 0 0 1px rgba(27, 29, 34, 0.09), 0 1px 3px rgba(27, 29, 34, 0.12);
+  --shadow-pop: 0 0 0 1px rgba(27, 29, 34, 0.1), 0 6px 14px rgba(27, 29, 34, 0.08), 0 18px 44px rgba(27, 29, 34, 0.16);
 
-  --editor-active: rgba(65, 80, 208, 0.045);
-  --editor-selection: rgba(65, 80, 208, 0.17);
-  --editor-match: rgba(65, 80, 208, 0.13);
-  --search-match: rgba(255, 190, 0, 0.36);
-  --comment-bg: rgba(255, 197, 0, 0.22);
-  --comment-line: #dda200;
-  --cm-command: #2446c8;
-  --cm-keyword: #8527c9;
-  --cm-atom: #a04a06;
-  --cm-number: #0b6b64;
-  --cm-comment: #6a7180;
-  --cm-bracket: #6a7180;
-  --cm-env: #08704f;
-  --cm-string: #b3173a;
-  --cm-error: #c62828;
-  --pdf-bg: #e3e6eb;
+  --editor-active: rgba(27, 29, 34, 0.035);
+  --editor-selection: rgba(29, 86, 184, 0.18);
+  --editor-match: rgba(29, 86, 184, 0.14);
+  --search-match: rgba(236, 178, 0, 0.36);
+  --comment-bg: rgba(236, 184, 20, 0.26);
+  --comment-line: #946c00;
+  --cm-command: #1f4796;
+  --cm-keyword: #1b2a4e;
+  --cm-atom: #7a2a6b;
+  --cm-number: #6b4a12;
+  --cm-comment: #666a72;
+  --cm-bracket: #666a72;
+  --cm-env: #6b4a12;
+  --cm-string: #7a2a6b;
+  --cm-error: #a8261c;
+  --pdf-bg: #e0e1de;
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --canvas: #0d0f14;
-  --surface: #16191f;
-  --surface-2: #1c2028;
-  --hover: rgba(214, 222, 255, 0.065);
-  --pressed: rgba(214, 222, 255, 0.11);
-  --line: #272c37;
-  --line-strong: #3b4250;
+  /* Thin letters look thinner on dark. */
+  --serif-weight: 600;
 
-  --ink: #e7e9ef;
-  --ink-2: #aeb4c2;
-  --ink-3: #8c93a3;
+  --canvas: #15171b;
+  --surface: #1c1f24;
+  --surface-2: #23272d;
+  --hover: rgba(226, 229, 220, 0.07);
+  --pressed: rgba(226, 229, 220, 0.12);
+  --line: #30343b;
+  --line-strong: #474c55;
 
-  --accent: #5a69e8;
-  --accent-hover: #6a78f0;
-  --accent-ink: #a5b0ff;
-  --accent-soft: #232845;
-  --accent-line: #424c86;
-  --on-accent: #ffffff;
+  --ink: #dfe1dc;
+  --ink-2: #b0b4b6;
+  --ink-3: #989ca2;
 
-  --red: #ff8790;
-  --red-solid: #cf3f4c;
-  --red-soft: #3a1d22;
-  --amber: #f0b957;
-  --amber-solid: #a56a05;
-  --amber-soft: #372b15;
-  --green: #62cf92;
-  --green-solid: #1f7f4a;
-  --green-soft: #15301f;
+  --brand: #a9bde8;
+  --brand-hover: #bccbee;
+  --on-brand: #131a2b;
+  --logo-fold: #5d72a6;
+  --accent: #7ea2e6;
+  --accent-hover: #93b2ec;
+  --accent-ink: #a6c0f0;
+  --accent-soft: #26324a;
+  --accent-line: #45597f;
+  --on-accent: #10151f;
+
+  --red: #f0958b;
+  --red-solid: #c9493c;
+  --red-soft: #3a2320;
+  --amber: #e2b95a;
+  --amber-solid: #b98900;
+  --amber-soft: #37301c;
+  --green: #7fcb9c;
+  --green-solid: #2c8a57;
+  --green-soft: #1d3327;
 
   --shadow-pane: 0 0 0 1px var(--line);
-  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-sheet: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 16px 40px rgba(0, 0, 0, 0.55);
 
-  --editor-active: rgba(140, 154, 255, 0.06);
-  --editor-selection: rgba(120, 136, 255, 0.3);
-  --editor-match: rgba(140, 154, 255, 0.22);
-  --search-match: rgba(255, 190, 0, 0.32);
-  --comment-bg: rgba(255, 197, 0, 0.17);
+  --editor-active: rgba(226, 229, 220, 0.04);
+  --editor-selection: rgba(126, 162, 230, 0.3);
+  --editor-match: rgba(126, 162, 230, 0.24);
+  --search-match: rgba(226, 178, 40, 0.34);
+  --comment-bg: rgba(226, 178, 40, 0.2);
   --comment-line: #c99a10;
-  --cm-command: #8eb0ff;
-  --cm-keyword: #cf9bf2;
-  --cm-atom: #f3a27a;
-  --cm-number: #7fd6cf;
-  --cm-comment: #8a92a3;
-  --cm-bracket: #98a0b1;
-  --cm-env: #9fd68a;
-  --cm-string: #f58a92;
-  --cm-error: #ff6b78;
-  --pdf-bg: #0a0c10;
+  --cm-command: #9db9f0;
+  --cm-keyword: #c4d2f4;
+  --cm-atom: #dda3d0;
+  --cm-number: #d9b57c;
+  --cm-comment: #9095a0;
+  --cm-bracket: #9095a0;
+  --cm-env: #d9b57c;
+  --cm-string: #dda3d0;
+  --cm-error: #f0958b;
+  --pdf-bg: #101215;
   color-scheme: dark;
 }

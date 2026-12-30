@@ -101,9 +101,9 @@ export function Icon({ name, size = 16, className, title }: { name: keyof typeof
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="logo">
-      <path d="M9.5 3H19l7 7v16.5a2.5 2.5 0 0 1-2.5 2.5h-14A2.5 2.5 0 0 1 7 26.5v-21A2.5 2.5 0 0 1 9.5 3z" fill="var(--accent)" />
-      <path d="M19 3v4.5A2.5 2.5 0 0 0 21.5 10H26z" fill="#aab4f5" />
-      <circle cx="16.5" cy="18.5" r="4.4" fill="none" stroke="#fff" strokeWidth={2.4} />
+      <path d="M9.5 3H19l7 7v16.5a2.5 2.5 0 0 1-2.5 2.5h-14A2.5 2.5 0 0 1 7 26.5v-21A2.5 2.5 0 0 1 9.5 3z" fill="var(--brand)" />
+      <path d="M19 3v4.5A2.5 2.5 0 0 0 21.5 10H26z" fill="var(--logo-fold)" />
+      <circle cx="16.5" cy="18.5" r="4.4" fill="none" stroke="var(--on-brand)" strokeWidth={2.4} />
     </svg>
   );
 }
