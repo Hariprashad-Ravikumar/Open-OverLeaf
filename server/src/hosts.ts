@@ -1,5 +1,5 @@
 import { HttpError } from '../../shared/errors.js';
-import { GITHUB, KNOWN_HOSTS, nameOf, originOf, typedOrigin, type HostKind, type HostLogin, type Repo } from '../../shared/githosts.js';
+import { GITHUB, KNOWN_HOSTS, madeBy, nameOf, originOf, typedOrigin, type HostKind, type HostLogin, type Repo, type Repos } from '../../shared/githosts.js';
 import type { Config } from './config.js';
 import type { DB, UserRow } from './db.js';
 import { scrubSecrets, type SignIn } from './git.js';
@@ -13,7 +13,7 @@ export interface GitHost {
   /** Whose token it is. */
   user(origin: string, token: string): Promise<{ login: string; name: string | null }>;
   /** The repositories to choose from, the last changed ones first. */
-  repos(origin: string, token: string): Promise<Repo[]>;
+  repos(origin: string, token: string): Promise<Repos>;
   create(origin: string, token: string, name: string, isPrivate: boolean): Promise<Repo>;
 }
 
@@ -32,7 +32,10 @@ const PRODUCT: Record<HostKind, string> = { github: 'GitHub', gitlab: 'GitLab', 
 
 const github: GitHost = {
   user: (_o, token) => GH.getUser(token),
-  repos: async (_o, token) => (await GH.listRepos(token)).map(fromGitHub),
+  repos: async (_o, token) => {
+    const all = await GH.listRepos(token);
+    return { repos: all.map(fromGitHub), more: all.length >= GH.MOST_REPOS };
+  },
   create: async (_o, token, name, isPrivate) => fromGitHub(await GH.createRepo(token, name, isPrivate, ABOUT)),
 };
 const fromGitHub = (r: GH.GitHubRepo): Repo => ({
@@ -66,7 +69,7 @@ function gitlab(ask: Ask): GitHost {
       pages(100, async (page) => {
         const { data, more } = await ask(o, token, `/projects?membership=true&min_access_level=30&order_by=last_activity_at&per_page=100&page=${page}`);
         return { list: data, more };
-      }).then((all) => all.flatMap((p) => read(o, p) ?? [])),
+      }).then(({ list, more }) => ({ repos: list.flatMap((p) => read(o, p) ?? []), more })),
     create: async (o, token, name, isPrivate) => {
       const { data } = await ask(o, token, '/projects', { name, path: name, description: ABOUT, visibility: isPrivate ? 'private' : 'public' });
       return made(read(o, data), o);
@@ -82,13 +85,18 @@ function forgejo(ask: Ask): GitHost {
       return { login: data?.login, name: data?.full_name || null };
     },
     repos: async (o, token) => {
-      const all = await pages(50, async (page) => {
-        const { data, more } = await ask(o, token, `/user/repos?limit=50&page=${page}`);
-        return { list: data, more };
+      const from = (order: string) =>
+        pages(50, async (page) => {
+          const { data, more } = await ask(o, token, `/user/repos?limit=50&page=${page}${order}`);
+          return { list: data, more };
+        });
+      // Forgejo before version 11 refuses this order, and Gitea passes over it. Both then give them by name.
+      const { list, more } = await from('&order_by=recentupdate').catch((e) => {
+        if (e instanceof Refused && e.answer === 422) return from('');
+        throw e;
       });
-      // They come by name.
       const at = (r: any) => Date.parse(r?.updated_at) || 0;
-      return all.sort((a, b) => at(b) - at(a)).flatMap((r) => read(o, r) ?? []);
+      return { repos: list.sort((a, b) => at(b) - at(a)).flatMap((r) => read(o, r) ?? []), more };
     },
     create: async (o, token, name, isPrivate) => {
       const { data } = await ask(o, token, '/user/repos', { name, private: isPrivate, description: ABOUT, auto_init: false });
@@ -103,15 +111,33 @@ function made(r: Repo | null, origin: string): Repo {
 }
 
 /** A server may give fewer at a time than it was asked for, so what it says about a next page counts first. */
-async function pages(size: number, get: (page: number) => Promise<{ list: unknown; more: boolean | null }>): Promise<any[]> {
+async function pages(size: number, get: (page: number) => Promise<{ list: unknown; more: boolean | null }>): Promise<{ list: any[]; more: boolean }> {
   const out: any[] = [];
   for (let page = 1; page <= MOST_PAGES; page++) {
     const { list, more } = await get(page);
     if (!Array.isArray(list)) break;
     out.push(...list);
     if (!list.length || !(more ?? list.length >= size)) break;
+    if (page === MOST_PAGES) return { list: out, more: true };
   }
-  return out;
+  return { list: out, more: false };
+}
+
+/** A host said no, and this is its answer. */
+class Refused extends HttpError {
+  constructor(
+    public answer: number,
+    message: string,
+  ) {
+    super(answer >= 500 ? 502 : 400, message);
+  }
+}
+
+/** Keeps a token from being sent to a host that can't have made it. */
+export function refuseForeign(kind: HostKind, token: string, name: string) {
+  const from = madeBy(token);
+  if (from && from !== kind)
+    throw new HttpError(400, `That is a token from ${PRODUCT[from]}. It was not sent to ${name}. Paste one that you made there.`, 'token');
 }
 
 /** The text of an error, which each server puts somewhere else. */
@@ -189,11 +215,12 @@ export class GitHosts {
     try {
       origin = typedOrigin(address);
     } catch (e) {
-      throw new HttpError(400, (e as Error).message);
+      throw new HttpError(400, (e as Error).message, 'address');
     }
     const known = KNOWN_HOSTS.find((h) => h.origin === origin);
-    if (known && known.kind !== kind) throw new HttpError(400, `That is ${known.name}. Connect it under its own name.`);
-    if (!/^[\x21-\x7e]{1,1000}$/.test(token)) throw new HttpError(400, 'That does not look like a token. Copy it again.');
+    if (known && known.kind !== kind) throw new HttpError(400, `That is ${known.name}. Connect it under its own name.`, 'address');
+    refuseForeign(kind, token, nameOf(origin));
+    if (!/^[\x21-\x7e]{1,1000}$/.test(token)) throw new HttpError(400, 'That does not look like a token. Copy it again.', 'token');
     const { login } = await this.hosts[kind].user(origin, token);
     // It becomes the user name for git, where a colon would end it.
     if (typeof login !== 'string' || !/^[\w.@-]{1,255}$/.test(login)) throw notThere(kind, origin);
@@ -218,7 +245,7 @@ export class GitHosts {
     return { host: this.hosts[found.kind], token: found.token };
   }
 
-  repos(user: UserRow, origin: string): Promise<Repo[]> {
+  repos(user: UserRow, origin: string): Promise<Repos> {
     const { host, token } = this.connected(user, origin);
     return host.repos(origin, token);
   }
@@ -243,20 +270,21 @@ export class GitHosts {
           timeoutMs: 20_000,
         });
       } catch (e) {
-        throw new HttpError(502, `Could not reach ${name}. ${why(e as NodeJS.ErrnoException, hostname)}`);
+        throw new HttpError(502, `Could not reach ${name}. ${why(e as NodeJS.ErrnoException, hostname)}`, 'address');
       }
       if (r.status >= 300 && r.status < 400) {
         const to = r.headers.location && URL.canParse(r.headers.location, origin) ? new URL(r.headers.location, origin).origin : null;
         throw to && to !== origin && to.startsWith('https:')
-          ? new HttpError(400, `${name} sends on to ${to}. If that is your server too, enter that address.`)
+          ? new HttpError(400, `${name} sends on to ${to}. If that is your server too, enter that address.`, 'address')
           : notThere(kind, origin);
       }
       const words = r.status >= 400 ? said(r.body) : '';
       const quote = words && ` It says: ${words.replace(/\.$/, '')}.`;
-      if (r.status === 401) throw new HttpError(400, `${name} did not accept the token. It may have expired, or a part is missing. Copy it again.`);
-      if (r.status === 403) throw new HttpError(400, `${name} refused this. The token needs ${TOKEN_NEEDS[kind]}.${quote}`);
+      if (r.status === 401)
+        throw new HttpError(400, `${name} did not accept the token. It may have expired, or a part is missing. Copy it again, or make a new one.`, 'token');
+      if (r.status === 403) throw new HttpError(400, `${name} refused this. The token needs ${TOKEN_NEEDS[kind]}.${quote}`, 'token');
       if (r.status === 404 && !body) throw notThere(kind, origin);
-      if (r.status >= 400) throw new HttpError(r.status >= 500 ? 502 : 400, `${name} answered with an error (${r.status}).${quote}`);
+      if (r.status >= 400) throw new Refused(r.status, `${name} answered with an error (${r.status}).${quote}`);
       try {
         const link = r.headers.link;
         return { data: JSON.parse(r.body), more: link ? /rel="?next"?/.test(String(link)) : null };
@@ -268,7 +296,7 @@ export class GitHosts {
 }
 
 const notThere = (kind: HostKind, origin: string) =>
-  new HttpError(400, `There is no ${PRODUCT[kind]} at ${origin}. Check the address, and which kind of server it is.`);
+  new HttpError(400, `There is no ${PRODUCT[kind]} at ${origin}. Check the address, and which kind of server it is.`, 'address');
 
 function why(e: NodeJS.ErrnoException, host: string): string {
   if (e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN') return `There is no server called ${host}, or this one is not online.`;

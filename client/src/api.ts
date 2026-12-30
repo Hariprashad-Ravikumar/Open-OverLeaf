@@ -17,6 +17,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** The field in the form that it is about, if the server says so. */
+    public field?: string,
   ) {
     super(message);
   }
@@ -61,7 +63,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
     if (res.status === 401 && !url.startsWith('/api/login') && !location.pathname.startsWith('/login')) {
       location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
     }
-    throw new ApiError(msg, res.status);
+    throw new ApiError(msg, res.status, data?.field);
   }
   return data as T;
 }
