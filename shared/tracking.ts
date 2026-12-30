@@ -66,11 +66,14 @@ function push(runs: Run[], s: string, ins?: Mark) {
   else runs.push(ins ? { s, ins } : { s });
 }
 
+/** A mark as this program writes it. Whoever may write can put anything there, and what is none counts as plain text. */
+const isMark = (m: unknown): m is Mark => !!m && typeof (m as Mark).id === 'string' && typeof (m as Mark).u === 'string';
+
 /** The text as runs that share the same insertion mark. */
 export function readRuns(doc: Y.Doc): Run[] {
   const runs: Run[] = [];
   for (const d of content(doc).toDelta() as { insert: unknown; attributes?: { ins?: Mark } }[]) {
-    if (typeof d.insert === 'string') push(runs, d.insert, d.attributes?.ins ?? undefined);
+    if (typeof d.insert === 'string') push(runs, d.insert, isMark(d.attributes?.ins) ? d.attributes.ins : undefined);
   }
   return runs;
 }
@@ -90,7 +93,7 @@ export function readDeletions(doc: Y.Doc): Struck[] {
   const out: (Struck & { rank: number })[] = [];
   const place = deletionMap(doc).size > 1 ? placer(doc) : (pos: unknown) => ({ index: placeOf(doc, pos), rank: 0 });
   deletionMap(doc).forEach((del, id) => {
-    if (!del || !Array.isArray(del.runs)) return;
+    if (!del || !Array.isArray(del.runs) || !del.runs.every((r) => typeof r?.s === 'string')) return;
     out.push({ id, del, ...place(del.pos) });
   });
   return out.sort((a, b) => a.index - b.index || a.rank - b.rank || (a.id < b.id ? -1 : 1)).map(({ id, index, del }) => ({ id, index, del }));

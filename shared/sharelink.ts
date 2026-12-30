@@ -1,6 +1,10 @@
 import { b64, unb64 } from './room.js';
 import { isRoom } from './relay.js';
 
+/** 32 bytes, written in the only way there is. The last letter could otherwise be another one and mean the same. */
+const KEY = '[\\w-]{42}[AEIMQUYcgkosw048]';
+const SECRET = new RegExp(`^(w\\.${KEY}\\.${KEY}|r\\.${KEY})$`);
+
 /**
  * The link to a shared project: #/shared/<room>/<secret>/<address of the relay, base64url>. Everything stands after the #,
  * which a browser sends to nobody.
@@ -54,7 +58,7 @@ export function readLink(path: string): SharedLink | null {
   if (!m) return null;
   const broken = new Error('This link is not complete. Ask for it again.');
   const [, room, secret, at] = m;
-  if (!isRoom(room) || !/^(w\.[\w-]{43}\.[\w-]{43}|r\.[\w-]{43})$/.test(secret) || !at) throw broken;
+  if (!isRoom(room) || !SECRET.test(secret) || !at) throw broken;
   let address: string;
   try {
     address = new TextDecoder('utf-8', { fatal: true }).decode(unb64(at));

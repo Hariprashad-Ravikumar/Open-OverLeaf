@@ -30,6 +30,9 @@ export interface RoomKeys {
   /** Missing for someone who may only read. */
   sign?: CryptoKey;
   verify: CryptoKey;
+  /** What everybody with a link shows the relay to be let in, and the public half of it, by which the relay knows them. */
+  enter: CryptoKey;
+  readers: string;
 }
 
 export const b64 = (b: Uint8Array) =>
@@ -76,8 +79,17 @@ export async function openRoom(room: string, secret: string): Promise<RoomKeys> 
   const raw = unb64(room);
   const key = unb64(content ?? '');
   if (raw.length !== 32 || key.length !== 32 || (what !== 'r' && what !== 'w')) throw new Error('This link is not complete. Ask for it again.');
+  const enter = (await subtle.importKey(
+    'pkcs8',
+    join(PKCS8, new Uint8Array(await subtle.digest('SHA-256', join(utf8('open-overleaf readers'), key)))),
+    'Ed25519',
+    true,
+    ['sign'],
+  )) as CryptoKey;
   const keys: RoomKeys = {
     room,
+    enter,
+    readers: ((await subtle.exportKey('jwk', enter)) as JsonWebKey).x!,
     content: await subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']),
     names: await subtle.importKey(
       'raw',
@@ -107,16 +119,18 @@ export const readOnly = (secret: string) => `r.${secret.split('.')[1]}`;
 export const fileName = async (keys: RoomKeys, data: Uint8Array) => b64(new Uint8Array(await subtle.sign('HMAC', keys.names, data as Bytes)));
 
 /**
- * Shows the relay that this person may write, without giving away more than that. A frame begins with a byte from 1 to 4
- * and this with 255, so a relay can't get a frame signed by asking for a proof.
+ * Shows the relay that this person may write, or may read, without giving away more than that. A frame begins with a byte
+ * from 1 to 4 and this with 255, so a relay can't get a frame signed by asking for a proof.
  */
-const claim = (room: string, nonce: string) => join(Uint8Array.of(255), utf8(`open-overleaf may write\n${room}\n${nonce}`));
-export async function prove(keys: RoomKeys, nonce: string): Promise<string> {
-  if (!keys.sign) throw new Error('This link is for reading');
-  return b64(new Uint8Array(await subtle.sign('Ed25519', keys.sign, claim(keys.room, nonce))));
+const claim = (what: 'write' | 'read', room: string, nonce: string) => join(Uint8Array.of(255), utf8(`open-overleaf may ${what}\n${room}\n${nonce}`));
+export async function prove(keys: RoomKeys, nonce: string, what: 'write' | 'read' = 'write'): Promise<string> {
+  const key = what === 'write' ? keys.sign : keys.enter;
+  if (!key) throw new Error('This link is for reading');
+  return b64(new Uint8Array(await subtle.sign('Ed25519', key, claim(what, keys.room, nonce))));
 }
-export async function proven(verify: CryptoKey, room: string, nonce: string, proof: string): Promise<boolean> {
-  return /^[\w-]{86}$/.test(proof) && subtle.verify('Ed25519', verify, unb64(proof), claim(room, nonce));
+/** `verify` is the key of the room for a proof about writing, and the key of its readers for one about reading. */
+export async function proven(verify: CryptoKey, room: string, nonce: string, proof: string, what: 'write' | 'read' = 'write'): Promise<boolean> {
+  return /^[\w-]{86}$/.test(proof) && subtle.verify('Ed25519', verify, unb64(proof), claim(what, room, nonce));
 }
 
 const SIG = 64;
@@ -144,11 +158,35 @@ export async function signed(verify: CryptoKey, frame: Uint8Array): Promise<bool
   if (kindOf(frame) === Kind.LIVE || frame.length < least) return false;
   return subtle.verify('Ed25519', verify, frame.slice(-SIG), frame.slice(0, -SIG));
 }
+
+/**
+ * Points of the curve that are no key: a signature that anybody can make fits them. Written as y, without the sign, which is
+ * the first bit of the last byte.
+ */
+const NO_KEYS = new Set([
+  '0000000000000000000000000000000000000000000000000000000000000000',
+  '0100000000000000000000000000000000000000000000000000000000000000',
+  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05',
+  'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a',
+]);
+/** Whether this is the name of a key, 32 bytes in the one way that base64url writes them. */
+export function isKey(s: unknown): s is string {
+  if (typeof s !== 'string' || !/^[\w-]{42}[AEIMQUYcgkosw048]$/.test(s)) return false;
+  const y = unb64(s);
+  y[31] &= 127;
+  return !NO_KEYS.has(Array.from(y, (b) => b.toString(16).padStart(2, '0')).join(''));
+}
 export const roomKey = (room: string) => subtle.importKey('raw', unb64(room), 'Ed25519', true, ['verify']);
 
-/** Opens a frame, or answers null when it is not from this room, was changed on the way, or is not signed. */
-export async function open(keys: RoomKeys, frame: Uint8Array): Promise<Uint8Array | null> {
-  if (frame.length < 3 + NONCE + 16) return null;
+/**
+ * Opens a frame of one of these kinds, or answers null when it is of another, is not from this room, was changed on the
+ * way, or is not signed. Only LIVE frames never are, so whoever wants one has to say so.
+ */
+export async function open(keys: RoomKeys, frame: Uint8Array, ...kinds: Kind[]): Promise<Uint8Array | null> {
+  if (frame.length < 3 + NONCE + 16 || !kinds.includes(kindOf(frame))) return null;
   const live = kindOf(frame) === Kind.LIVE;
   if (!live && !(await signed(keys.verify, frame))) return null;
   const at = 3 + headerOf(frame).length;

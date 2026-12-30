@@ -6,7 +6,7 @@ export interface Present {
   color: string;
   file?: string;
 }
-export type Trouble = 'full' | 'spent' | 'people' | 'busy' | 'unreadable' | 'empty';
+export type Trouble = 'full' | 'spent' | 'people' | 'busy' | 'unreadable' | 'key' | 'empty';
 export interface SharingState {
   role: 'owner' | 'editor' | 'viewer';
   state: 'connecting' | 'shared' | 'offline';
@@ -30,5 +30,6 @@ export const SAY: Record<Trouble, string> = {
   people: 'This project has as many people in it as it takes. Try again when somebody has left.',
   busy: 'The relay does not take more right now. Your text is safe in this browser and goes out later.',
   unreadable: 'Some changes could not be read. Ask for a new link.',
+  key: 'This link has a mistake in it, so nothing can be read or sent with it. Ask for it again.',
   empty: 'There is nothing at this link any more. Ask for a new one.',
 };

@@ -268,11 +268,12 @@ What to know before you send a link:
 
 - **What is encrypted:** the text, the pictures, the comments, and the names of files and people. This happens in the browser (AES-GCM), with a key that is only in the link, after the `#`. Browsers don't send that part to any server.
 - **What the relay still sees:** when something is sent and how large it is, the internet addresses, and how many people are there.
-- **What a bad relay can do:** hold back changes, or send old ones again. It can't read them, and it can't make up new ones, because every change that is kept is signed with a key from the link to edit.
+- **What a bad relay can do:** hold back changes, or send old ones again. It can't read them, and it can't make up new ones, because every change that is kept is signed with a key from the link to edit. A bad relay that somebody reaches through a changed link can also use their visit to put older changes in the place of what your own relay keeps. The copies in the browsers stay as they are.
+- **Who can come in:** the relay sends nothing to anyone who doesn't show that they have a link. Knowing the address of the relay and the name of the project is not enough.
 - **Whoever has a link has the paper.** Someone with the link to edit can change and delete everything, and can give any name. Names are what people typed. Someone with the link to read can't change anything and can't comment. You can't put out one person: stop sharing, share again and send the new link to the others.
-- **What you trust besides:** the web page itself. Whoever hosts the page that you and the others open could change its code. Someone with the link to read can also show a false name or cursor while they are there.
+- **What you trust besides:** the web page itself. Whoever hosts the page that you and the others open could change its code. Someone with the link to read can also show a false name or cursor while they are there, and they and the relay can show an old one again.
 - **After 30 days** without a visit the relay deletes its copy. Everyone who opened the project still has theirs, and the next one who may edit sends it to the relay again.
-- Files can have up to 50 MB, and 30 people can be there at once. Each browser makes its own PDF and keeps its own history. The answers to reviewers stay in the browser where they were written.
+- Files can have up to 50 MB, and 30 people can be there at once. A path can have 500 letters and be 30 folders deep. When two people change the same picture at the same time, one of the two stays, and the other is in the History of whoever made it. Each browser makes its own PDF and keeps its own history. The answers to reviewers stay in the browser where they were written.
 - Sharing needs Chrome or Edge 137, Firefox 129 or Safari 17, or newer.
 
 ## Git access
@@ -337,10 +338,13 @@ Set these as environment variables (or the matching `bin/open-overleaf.js` flags
 | `OPEN_OVERLEAF_GIT_HOSTS`                                                | none               | Git servers on your own network that projects may sync with, for example `git.lab.example,10.0.0.5`                                   |
 | `OPEN_OVERLEAF_LOCAL_GIT`                                                | `false`            | Let people import from and sync with git folders on the server itself. Only for trusted users (on in single-user mode on `127.0.0.1`) |
 | `OPEN_OVERLEAF_RELAY`                                                    | `false`            | `1` makes this server a relay for shared projects of the browser edition                                                              |
+| `OPEN_OVERLEAF_TRUST_PROXY`                                              | none               | Reverse proxies that are not on this machine, each as an address or a range such as `172.16.0.0/12`                                   |
 | `OPEN_OVERLEAF_RELAY_MB`                                                 | `2000`             | How much the relay keeps, for all shared projects together                                                                            |
 | `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses                                                       |
 
 To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`, and on `/relay/` if this server is a relay.
+
+Some limits count for each address that visitors come from. The proxy says which one that is, and Open-OverLeaf believes a proxy on the same machine. In Docker, even a proxy on the same machine has an address of Docker's network, so all visitors look like one person and share those limits. Name that network then, for example `OPEN_OVERLEAF_TRUST_PROXY=172.16.0.0/12`, but only if nobody can reach the server past the proxy. `docker network inspect` shows the network.
 
 ## Security
 
@@ -351,7 +355,7 @@ Open-OverLeaf is built for people who trust each other enough to share a server,
 - Documents compile with shell escape off and project `latexmkrc` files ignored, so a document can't run programs. The server's settings and keys are kept out of its environment.
 - The server checks every edit against the person's role, so a viewer can't write and a reviewer can only suggest.
 - Guests come in only through a link whose owner allowed it. They reach that one project and get no projects of their own, git access, tokens or AI help. If documents may run programs (shell escape), guests can only view. If compiles run without the sandbox, they can view or suggest.
-- A link to edit without an account is off until the owner turns it on. Anyone with this link can change and delete files, add references and choose the main file. They can't change the other settings, restore a version, invite people, or link files from elsewhere. The versions from before stay in History. If the project syncs with GitHub or a folder, what a guest changes goes there with the next sync, like everybody's changes, and that includes files that GitHub acts on, such as workflows.
+- A link to edit without an account is off until the owner turns it on. Anyone with this link can change and delete files, add references and choose the main file. They can't change the other settings, restore a version, invite people, or link files from elsewhere. The versions from before stay in History. If the project syncs with GitHub or a folder, what a guest changes goes there with the next sync, like everybody's changes. The files that a git host runs by itself, such as the workflows under `.github/`, are closed to guests. All guests of a project together can add 300 MB a day.
 - The relay for the browser edition is off until you turn it on. It then takes connections from any web page, because the keys in a link are the whole permission. It reads no cookie, touches no project or account, and keeps its data in a file of its own (`relay.db`). It allows 20 connections and 10 new shared projects an hour for each address, and deletes what nobody opened for 30 days.
 - Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
 - Every state-changing request needs a custom header, which blocks cross-site request forgery. Websockets check the page origin, and a content security policy blocks outside scripts.

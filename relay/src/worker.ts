@@ -3,17 +3,11 @@
  * What it passes on and keeps is sealed in the browsers. The rules are in shared/relay.ts, the same as behind a server.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { CLOSE, idOf, isRoom, Relay, type Peer, type RelayStore } from '../../shared/relay.js';
+import { CLOSE, idOf, isRoom, Relay, type Peer, type RelayStore, type Seat } from '../../shared/relay.js';
 
 interface Env {
   ROOMS: DurableObjectNamespace<Room>;
 }
-/** What a connection has to remember while the object sleeps. */
-interface Seat {
-  nonce: string;
-  writer: boolean;
-}
-
 const MONTH = 30 * 86400_000;
 /** An object has 128 MB of memory, and what goes to someone who just came in has to fit in it. */
 const ROOM_SIZE = 60 * 1024 * 1024;
@@ -47,14 +41,21 @@ function storeOf(storage: DurableObjectStorage): RelayStore {
   // The tables come with the first thing to keep, so that a room nobody wrote into costs nothing.
   const there = () => sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'room'").toArray().length > 0;
   let made = there();
-  const row = made ? sql.exec<{ epoch: string; tidied: number }>('SELECT epoch, tidied FROM room').one() : { epoch: random(), tidied: 0 };
+  const row = made
+    ? sql.exec<{ epoch: string; tidied: number; readers: string | null }>('SELECT epoch, tidied, readers FROM room').one()
+    : { epoch: random(), tidied: 0, readers: null };
   let last = made ? sql.exec<{ n: number }>('SELECT COALESCE(MAX(n), 0) AS n FROM frames').one().n : 0;
+  // The size of the database doesn't get smaller when something is deleted.
+  const sum = (table: string, where: string, ...args: (string | number)[]) =>
+    sql.exec<{ n: number }>(`SELECT COALESCE(SUM(LENGTH(frame)), 0) AS n FROM ${table} WHERE ${where}`, ...args).one().n;
+  let size = made ? sum('frames', '1') + sum('files', '1') : 0;
   const bytes = (b: ArrayBuffer) => new Uint8Array(b);
   const store: RelayStore = {
     epoch: () => row.epoch,
     last: () => last,
     tidied: () => row.tidied,
-    size: () => (made ? sql.databaseSize : 0),
+    readers: () => row.readers,
+    size: () => size,
     // Rows that are read count too, so only the newest are looked at. An older frame changes nothing when it comes twice.
     has: (id) =>
       made &&
@@ -78,18 +79,22 @@ function storeOf(storage: DurableObjectStorage): RelayStore {
     },
     blob: (id) =>
       store.holds(id)
-        ? sql
-            .exec<{ frame: ArrayBuffer }>('SELECT frame FROM files WHERE id = ? ORDER BY part', id)
-            .toArray()
-            .map((f) => bytes(f.frame))
+        ? (function* () {
+            for (let k = 0; ; k++) {
+              const f = sql.exec<{ frame: ArrayBuffer }>('SELECT frame FROM files WHERE id = ? AND part = ?', id, k).toArray()[0];
+              if (!f) return;
+              yield bytes(f.frame);
+            }
+          })()
         : null,
-    write({ add = [], dropUpTo = 0, blobs = [], dropBlobs = [] }) {
+    write({ add = [], dropUpTo = 0, blobs = [], dropBlobs = [], readers }) {
       if (!made) {
-        sql.exec(`CREATE TABLE room (epoch TEXT NOT NULL, tidied INTEGER NOT NULL);
+        sql.exec(`CREATE TABLE room (epoch TEXT NOT NULL, tidied INTEGER NOT NULL, readers TEXT);
           CREATE TABLE frames (n INTEGER PRIMARY KEY, id TEXT NOT NULL, frame BLOB NOT NULL);
           CREATE TABLE files (id TEXT NOT NULL, part INTEGER NOT NULL, parts INTEGER NOT NULL, frame BLOB NOT NULL, PRIMARY KEY (id, part)) WITHOUT ROWID;`);
         sql.exec('INSERT INTO room (epoch, tidied) VALUES (?, 0)', row.epoch);
       }
+      if (readers) sql.exec('UPDATE room SET readers = ?', readers);
       if (dropUpTo) {
         sql.exec('DELETE FROM frames WHERE n <= ?', dropUpTo);
         sql.exec('UPDATE room SET tidied = MAX(tidied, ?)', dropUpTo);
@@ -105,9 +110,20 @@ function storeOf(storage: DurableObjectStorage): RelayStore {
   return {
     ...store,
     write(change) {
+      const { add = [], blobs = [], dropBlobs = [], dropUpTo = 0 } = change;
+      let now = size + [...add, ...blobs].reduce((n, f) => n + f.frame.length, 0);
       // Everything in it, or nothing.
-      storage.transactionSync(() => store.write(change));
+      storage.transactionSync(() => {
+        if (made) {
+          if (dropUpTo) now -= sum('frames', 'n <= ?', dropUpTo);
+          for (const id of dropBlobs) now -= sum('files', 'id = ?', id);
+          for (const b of blobs) now -= sum('files', 'id = ? AND (part = ? OR parts != ?)', b.id, b.part, b.of);
+        }
+        store.write(change);
+      });
       made = true;
+      size = now;
+      row.readers = change.readers ?? row.readers;
       last = Math.max(last, ...(change.add ?? []).map((a) => a.n));
       row.tidied = Math.max(row.tidied, change.dropUpTo ?? 0);
     },
@@ -128,9 +144,12 @@ export class Room extends DurableObject<Env> {
     if (this.relay) return this.relay;
     const relay = (this.relay = new Relay(room, storeOf(this.ctx.storage), { room: ROOM_SIZE }));
     relay.why = (e) => (SPENT.test((e as Error).message) ? 'spent' : 'not-stored');
+    relay.seated = (peer, seat) => {
+      for (const [ws, p] of this.peers) if (p === peer) ws.serializeAttachment(seat);
+    };
     for (const ws of this.ctx.getWebSockets()) {
       const seat = ws.deserializeAttachment() as Seat | null;
-      if (seat && ws.readyState === WebSocket.OPEN) relay.adopt(this.peer(ws), seat.nonce, seat.writer);
+      if (seat && ws.readyState === WebSocket.OPEN) relay.adopt(this.peer(ws), seat);
     }
     return relay;
   }
@@ -162,17 +181,15 @@ export class Room extends DurableObject<Env> {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [room]);
     const nonce = random();
-    server.serializeAttachment({ nonce, writer: false } satisfies Seat);
-    relay.join(this.peer(server), Number(url.searchParams.get('from')), url.searchParams.get('epoch'), nonce);
+    const peer = this.peer(server);
+    relay.join(peer, Number(url.searchParams.get('from')), url.searchParams.get('epoch'), nonce);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
     const relay = this.open(this.ctx.getTags(ws)[0]);
     const peer = this.peer(ws);
-    const before = relay.isWriter(peer);
     await relay.hear(peer, typeof data === 'string' ? data : new Uint8Array(data));
-    if (!before && relay.isWriter(peer)) ws.serializeAttachment({ ...(ws.deserializeAttachment() as Seat), writer: true });
   }
 
   override webSocketClose(ws: WebSocket) {

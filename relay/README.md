@@ -22,6 +22,10 @@ Nothing on the free plan. When a limit of the day is reached, sharing stops unti
 
 Cloudflare can change this. The current numbers are on its [pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 
+## Who can use it
+
+Everyone who knows its address can have projects of their own on it, and so use up what your account may use in a day. Nobody can get into a project without its link. The address is in every link you send, so give the links only to people you trust with that. If somebody uses it up, `npx wrangler delete` takes the relay down, and another name in `wrangler.jsonc` gives it another address.
+
 ## What was tested
 
 The tests of Open-OverLeaf run this relay in Cloudflare's local runtime on one computer. Nobody has run it on Cloudflare itself yet.

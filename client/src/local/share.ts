@@ -1,6 +1,6 @@
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
-import { applyAwarenessUpdate, encodeAwarenessUpdate, modifyAwarenessUpdate, type Awareness } from 'y-protocols/awareness';
+import { applyAwarenessUpdate, encodeAwarenessUpdate, modifyAwarenessUpdate, removeAwarenessStates, type Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { colorFor } from '../../../shared/colors';
 import { CLOSE, idOf, type Refusal } from '../../../shared/relay';
@@ -43,6 +43,8 @@ export interface RoomRecord {
   ever: string[];
   /** Files that the relay doesn't have yet. */
   up: string[];
+  /** The ids of files whose contents here are newer than what the others were told. */
+  fresh: string[];
   /** Frames that could not be read. */
   broken: number;
 }
@@ -57,6 +59,7 @@ export const newRecord = (room: string, secret: string, address: string, joined:
   blobs: {},
   ever: [],
   up: [],
+  fresh: [],
   broken: 0,
 });
 
@@ -76,6 +79,8 @@ export interface Host {
   meta(meta: Settings): void;
   comments(list: Comment[]): void;
   save(changes: Record<string, unknown>): void;
+  /** From now on this tab keeps the project. Before that it only looked at it, and nothing is written. */
+  begin(): void;
   tell(event: Record<string, unknown>): void;
   /** Somebody else changed something. */
   changedBy(name: string): void;
@@ -116,6 +121,12 @@ const later = (fn: () => void, ms: number) => {
   return t;
 };
 
+/** A file whose contents here are newer than what the others were told. */
+interface Held {
+  file: SharedFile;
+  /** What the relay calls the contents it had before. */
+  before: string | undefined;
+}
 /** Changes that are out and not confirmed. */
 interface Flight {
   frames: Set<string>;
@@ -128,8 +139,10 @@ export class Shared {
   private keys!: RoomKeys;
   private texts = new Map<string, { doc: Y.Doc; off: () => void }>();
   private at: Map<string, string>;
-  /** Files whose name for the relay is still being worked out. */
-  private held = new Map<string, SharedFile>();
+  /** Files that are being kept here, or whose name for the relay is still being worked out. */
+  private held = new Map<string, Held>();
+  /** Files that the others were not told of before the page closed. */
+  private untold: string[];
   /** Text of files that the manifest doesn't know yet. */
   private strays = new Map<string, Uint8Array>();
   private waiting = new Map<string, Uint8Array[]>();
@@ -153,7 +166,9 @@ export class Shared {
   private trouble: Trouble | null = null;
   /** The whole project has to go out: it is new to the relay, or the relay lost it. */
   private whole = false;
-  private tidying: { frames: Set<string>; ever: string[] } | null = null;
+  private tidying: { frames: Set<string>; ever: string[]; since: number } | null = null;
+  /** What is left of a snapshot that was turned away. */
+  private dropped = new Set<string>();
 
   private others = new Map<string, Present & { heard: number }>();
   private me = randomId();
@@ -180,10 +195,24 @@ export class Shared {
     private person: { id: string; name: string },
   ) {
     this.at = new Map(Object.entries(record.at));
+    this.untold = [...record.fresh];
   }
 
   get canWrite() {
     return this.record.secret.startsWith('w.');
+  }
+  get role(): SharingState['role'] {
+    return !this.canWrite ? 'viewer' : this.record.joined ? 'editor' : 'owner';
+  }
+  /** Goes on with the key to write, for someone who could only read. */
+  async upgrade(secret: string) {
+    if (this.canWrite || !secret.startsWith('w.')) return;
+    this.keys = await openRoom(this.record.room, secret);
+    this.record.secret = secret;
+    this.keep();
+    this.say();
+    // The relay lets someone in as one or the other.
+    if (this.running) (this.ws?.close(), this.lost(0), this.wake());
   }
 
   async load(kept: Kept) {
@@ -194,21 +223,47 @@ export class Shared {
       if (origin !== 'remote') this.out('', u);
     });
     for (const [doc, u] of kept.stray) this.strays.set(doc, u);
-    for (const [id, path] of this.at) {
+    const files = this.host.files();
+    const texts = new Set([...this.manifest.list().values()].filter((f) => f.kind === 'text').map((f) => f.id));
+    for (const [id, path] of [...this.at]) {
       const doc = this.host.doc(path);
-      if (doc) this.attach(id, doc);
+      if (files.has(path) && (doc || !texts.has(id))) {
+        if (doc && texts.has(id)) this.attach(id, doc);
+        continue;
+      }
+      // The disk had no room for it, or lost it. It is fetched again, and for a text the relay has to send everything again.
+      this.at.delete(id);
+      delete this.record.blobs[id];
+      if (texts.has(id)) this.record.seen = 0;
     }
     for (const [doc, u] of kept.out) this.waiting.set(doc === '-' ? '' : doc, [u]);
     this.groups = kept.out.length;
     this.reconcile(null);
-    // The page closed before these had a name for the relay.
+  }
+  /** The page closed before the others were told of these. */
+  private tellRest() {
+    const files = this.host.files();
+    const fresh = this.untold.splice(0).flatMap((id) => {
+      const path = this.at.get(id);
+      const data = path === undefined ? undefined : files.get(path)?.data;
+      return data instanceof Uint8Array ? [this.hold(path!, data)] : [];
+    });
     const known = new Set(this.at.values());
-    if (this.canWrite && this.manifest.meta().name) for (const [path, { data }] of [...this.host.files()]) if (!known.has(path)) void this.put(path, data);
+    if (this.manifest.meta().name)
+      for (const [path, { data }] of [...files]) {
+        if (known.has(path)) continue;
+        if (typeof data === 'string') this.putText(path);
+        else fresh.push(this.hold(path, data));
+      }
+    for (const f of fresh) void f.done();
   }
 
   /** Fills a new room with the project as it is. */
   async fill(meta: Settings, comments: Comment[]) {
-    for (const [path, { data }] of this.host.files()) await this.put(path, data);
+    for (const [path, { data }] of [...this.host.files()]) {
+      if (typeof data === 'string') this.putText(path);
+      else await this.hold(path, data).done();
+    }
     this.manifest.change(() => {
       this.meta(meta);
       this.comments(comments);
@@ -228,39 +283,79 @@ export class Shared {
     this.texts.get(id)?.off();
     this.texts.delete(id);
   }
-  private list = () => this.manifest.list(this.held.values());
+  private list = () =>
+    this.manifest.list(
+      // Its name is what everybody calls it, and its contents are the ones here.
+      [...this.held.values()].map(({ file }) => ({ ...file, path: this.manifest.pathOf(file.id) ?? file.path })),
+    );
   private idAt(path: string): SharedFile | undefined {
     for (const f of this.list().values()) if (f.path === path) return f;
     return undefined;
   }
 
-  /** A file is new here, or has other contents. The text of one that was there comes through its document. */
-  async put(path: string, data: string | Uint8Array) {
-    const was = this.idAt(path);
-    const kind = typeof data === 'string' ? 'text' : 'blob';
+  /** The id of the file that is at this path here, to tell later whether it is still the same one. */
+  idHere(path: string): string | undefined {
+    for (const [id, p] of this.at) if (p === path) return id;
+    return undefined;
+  }
+  /** Every file at this path or in this folder, also those that haven't arrived yet. */
+  under(rel: string): Set<string> {
+    return new Set([...this.list().values()].filter((f) => f.path === rel || f.path.startsWith(`${rel}/`)).map((f) => f.id));
+  }
+
+  /** A text is new here. What changes in one that was there comes through its document. */
+  putText(path: string) {
+    const was = this.idHere(path);
+    if (was !== undefined && this.texts.has(was)) return;
     // Two people who turn a picture into text would both begin its document, and then it would be there twice.
-    const id = was?.kind === kind ? was.id : randomId();
-    if (was && was.kind !== kind) this.forget(was.id);
-    if (typeof data === 'string') {
-      if (this.texts.has(id)) return;
-      const doc = this.host.doc(path)!;
-      this.at.set(id, path);
-      this.manifest.change(() => this.manifest.set({ id, path, kind }));
-      this.out(id, Y.encodeStateAsUpdate(doc));
-      this.attach(id, doc);
-    } else {
-      this.at.set(id, path);
-      this.held.set(id, { id, path, kind });
-      const blob = await fileName(this.keys, data);
-      this.held.delete(id);
-      // It may have moved, or gone, or been replaced meanwhile.
-      const now = this.at.get(id);
-      if (now === undefined || this.host.files().get(now)?.data !== data) return;
-      this.record.blobs[id] = blob;
-      this.upload(blob);
-      this.manifest.change(() => this.manifest.set({ id, path: now, kind, blob, size: data.length }));
-    }
+    if (was !== undefined) this.forget(was);
+    const id = randomId();
+    const doc = this.host.doc(path)!;
+    this.at.set(id, path);
+    this.manifest.change(() => this.manifest.set({ id, path, kind: 'text' }));
+    this.out(id, Y.encodeStateAsUpdate(doc));
+    this.attach(id, doc);
     this.reconcile(null);
+  }
+
+  /**
+   * A file that is no text is new here, or has other contents. From now on it is this one, whatever others do with its name.
+   * They hear of it with `done`, once it is kept here and has a name for the relay.
+   */
+  hold(path: string, data: Uint8Array): { done(): Promise<void>; refused(): void } {
+    const was = this.idHere(path);
+    if (was !== undefined && this.texts.has(was)) this.forget(was);
+    const id = was !== undefined && this.at.has(was) ? was : randomId();
+    const before = this.held.get(id)?.before ?? this.record.blobs[id];
+    this.host.begin();
+    const mine: Held = { file: { id, path, kind: 'blob' }, before };
+    this.at.set(id, path);
+    this.held.set(id, mine);
+    // What is here is no longer what the others know it as.
+    delete this.record.blobs[id];
+    this.reconcile(null);
+    return {
+      done: async () => {
+        const blob = await fileName(this.keys, data);
+        // It may be gone or have been replaced meanwhile.
+        if (this.held.get(id) !== mine) return;
+        this.held.delete(id);
+        this.record.blobs[id] = blob;
+        this.upload(blob);
+        this.manifest.change(() => {
+          if (this.manifest.has(id)) this.manifest.fill(id, blob, data.length);
+          else this.manifest.set({ id, path: this.at.get(id)!, kind: 'blob', blob, size: data.length });
+        });
+        this.reconcile(null);
+      },
+      refused: () => {
+        if (this.held.get(id) !== mine) return;
+        this.held.delete(id);
+        if (before === undefined) this.at.delete(id);
+        else this.record.blobs[id] = before;
+        this.reconcile(null);
+      },
+    };
   }
   private forget(id: string) {
     this.detach(id);
@@ -270,9 +365,9 @@ export class Shared {
     this.manifest.change(() => this.manifest.remove(id));
   }
   /** A file or a folder was deleted, with what in it hasn't arrived yet. */
-  drop(rel: string) {
+  drop(ids: Set<string>) {
     this.manifest.change(() => {
-      for (const f of this.list().values()) if (f.path === rel || f.path.startsWith(`${rel}/`)) this.forget(f.id);
+      for (const id of ids) this.forget(id);
     });
     this.reconcile(null);
   }
@@ -282,8 +377,9 @@ export class Shared {
       for (const f of this.list().values()) {
         if (f.path !== from && !f.path.startsWith(`${from}/`)) continue;
         const path = to + f.path.slice(from.length);
-        if (this.held.has(f.id)) this.held.set(f.id, { ...f, path });
-        else this.manifest.move(f.id, path);
+        const held = this.held.get(f.id);
+        if (held) held.file = { ...held.file, path };
+        this.manifest.move(f.id, path);
         if (this.at.has(f.id)) this.at.set(f.id, path);
         if (this.manifest.meta().main === f.id) this.manifest.setMeta({ mainPath: path });
       }
@@ -343,7 +439,7 @@ export class Shared {
       moves.push([path, to]);
       this.at.set(id, to);
       const held = this.held.get(id);
-      if (held) this.held.set(id, { ...held, path: to });
+      if (held) held.file = { ...held.file, path: to };
     }
     if (moves.length) this.host.move(moves);
     for (const f of list.values()) {
@@ -400,6 +496,7 @@ export class Shared {
   // ---------------------------------------------------------------- on its way out
   private out(doc: string, update: Uint8Array) {
     if (!this.canWrite) return;
+    this.host.begin();
     const list = this.waiting.get(doc);
     if (list) list.push(update);
     else this.waiting.set(doc, [update]);
@@ -471,6 +568,8 @@ export class Shared {
       if (this.tidying?.frames.delete(id) && !this.tidying.frames.size) {
         this.record.ever = this.tidying.ever;
         this.tidying = null;
+        // There may be room again.
+        if (this.trouble === 'full') ((this.editor = this.canWrite), this.sending());
       }
     }
     if (!this.flights.size && !this.waiting.size) {
@@ -535,7 +634,7 @@ export class Shared {
     const now = this.fetching;
     const { id, part, of } = parse(headerOf(frame));
     if (!now || kindOf(frame) !== Kind.BLOB || id !== now.id || part !== now.parts.length || !Number.isInteger(of) || (of as number) > 64) return;
-    const data = await unseal(this.keys, frame);
+    const data = await unseal(this.keys, frame, Kind.BLOB);
     if (data) now.parts.push(data);
     now.at = Date.now();
     if (data && now.parts.length < (of as number)) return;
@@ -567,6 +666,8 @@ export class Shared {
   start() {
     if (this.running) return;
     this.running = true;
+    this.host.begin();
+    if (this.canWrite) this.tellRest();
     globalThis.addEventListener?.('online', this.wake);
     globalThis.document?.addEventListener('visibilitychange', this.wake);
     this.beat = setInterval(() => this.tick(), 5000);
@@ -575,12 +676,13 @@ export class Shared {
   }
   stop() {
     if (!this.running) return;
-    const bye = this.live({ bye: this.me });
+    const bye = this.live({ bye: true });
     this.running = false;
     globalThis.removeEventListener?.('online', this.wake);
     globalThis.document?.removeEventListener('visibilitychange', this.wake);
     if (this.beat) clearInterval(this.beat);
     if (this.again) clearTimeout(this.again);
+    if (this.answering) clearTimeout(this.answering);
     if (this.sendTimer) clearTimeout(this.sendTimer);
     this.sendTimer = this.again = null;
     // What was typed in the last moment goes out before the door closes, if it can.
@@ -654,6 +756,13 @@ export class Shared {
     this.again = later(() => this.connect(), wait);
     if (this.trouble && this.trouble !== 'unreadable') this.waiters.slice().forEach((w) => w.fail(new Error(SAY[this.trouble!])));
     this.host.tell({ type: 'presence', users: [] });
+    // Where they stand is no longer known.
+    for (const a of this.cursors.values())
+      removeAwarenessStates(
+        a,
+        [...a.getStates().keys()].filter((k) => k !== a.clientID),
+        'remote',
+      );
     this.say();
   }
   private ask(what: object) {
@@ -666,10 +775,10 @@ export class Shared {
     const n = new DataView(data.buffer, data.byteOffset).getUint32(1);
     const frame = data.slice(5);
     if (type === 3) return this.part(frame);
-    const plain = await unseal(this.keys, frame);
+    const plain = await (type === 2 ? unseal(this.keys, frame, Kind.LIVE) : unseal(this.keys, frame, Kind.LOG, Kind.SNAPSHOT));
     if (type === 2) {
       try {
-        if (plain && kindOf(frame) === Kind.LIVE) this.heard(plain);
+        if (plain) this.heard(plain);
       } catch {
         // Whoever has a link can send these, and nothing depends on them.
       }
@@ -678,7 +787,7 @@ export class Shared {
     if (type !== 1) return;
     const kind = kindOf(frame);
     let upTo = 0;
-    if (!plain || (kind !== Kind.LOG && kind !== Kind.SNAPSHOT)) this.unreadable();
+    if (!plain) this.unreadable();
     else {
       try {
         const head = headerOf(frame).length ? parse(headerOf(frame)) : null;
@@ -728,8 +837,9 @@ export class Shared {
         this.early.clear();
       }
       this.snapshots.clear();
-      if (this.trouble !== 'unreadable') this.trouble = null;
-      if (this.canWrite) this.ask({ edit: await prove(this.keys, some(hello.nonce, 200)) });
+      if (this.trouble !== 'unreadable' && this.trouble !== 'key') this.trouble = null;
+      const nonce = some(hello.nonce, 200);
+      this.ask(this.canWrite ? { edit: await prove(this.keys, nonce), readers: this.keys.readers } : { read: await prove(this.keys, nonce, 'read') });
     } else if (typeof m.ready === 'number') {
       this.ready = true;
       this.tries = 0;
@@ -763,13 +873,25 @@ export class Shared {
     this.say();
   }
   private refused(why: Refusal, id: string) {
+    if (why === 'other-key') {
+      // The room is there, and what is in it can't be read with this link.
+      this.trouble = 'key';
+      this.waiters.slice().forEach((w) => w.fail(new Error(SAY.key)));
+      return this.say();
+    }
+    if (this.dropped.delete(id)) return;
     for (const f of [...this.flights]) if (f.frames.has(id)) this.back(f);
     for (const [blob, frames] of this.uploads)
       if (frames.has(id)) {
         this.uploads.delete(blob);
         this.uploading = false;
       }
-    if (this.tidying?.frames.has(id)) return void (this.tidying = null);
+    if (this.tidying?.frames.has(id)) {
+      // Somebody else is making one, or this one came too late. The rest of it is turned away too.
+      this.dropped = this.tidying.frames;
+      this.dropped.delete(id);
+      return void (this.tidying = null);
+    }
     this.trouble = why === 'full' || why === 'spent' ? why : 'busy';
     this.waiters
       .slice()
@@ -784,7 +906,10 @@ export class Shared {
 
   /** Puts one snapshot in the place of the log, but only from someone who could read all of it. */
   private async snapshot() {
-    if (this.tidying || this.record.broken || !this.online || !this.record.seen) return;
+    // An answer that never comes must not be the end of all snapshots.
+    const busy = this.tidying && Date.now() - this.tidying.since < 60_000;
+    // This has to work when nothing else is taken any more, because it is what makes room.
+    if (busy || this.record.broken || !this.canWrite || !this.ready || this.ws?.readyState !== 1 || !this.record.seen) return;
     const ws = this.ws!;
     const changes: [string, Uint8Array][] = [['', Y.encodeStateAsUpdate(this.manifest.doc)]];
     for (const [id, { doc }] of this.texts) changes.push([id, Y.encodeStateAsUpdate(doc)]);
@@ -806,27 +931,58 @@ export class Shared {
         ),
       );
     if (this.ws !== ws) return;
-    this.tidying = { frames: new Set(frames.map(idOf)), ever: this.record.ever.filter((b) => used.has(b)) };
+    this.tidying = { frames: new Set(frames.map(idOf)), ever: this.record.ever.filter((b) => used.has(b)), since: Date.now() };
     for (const f of frames) ws.send(f as Uint8Array<ArrayBuffer>);
   }
 
   // ---------------------------------------------------------------- who is here
   private live(what: object) {
-    const enc = encoding.createEncoder();
-    encoding.writeVarUint(enc, SAYS);
-    encoding.writeVarString(enc, JSON.stringify(what));
-    return this.whisper(encoding.toUint8Array(enc));
+    return this.whisper((enc, n) => {
+      encoding.writeVarUint(enc, SAYS);
+      encoding.writeVarString(enc, JSON.stringify({ ...what, from: this.me, n }));
+    });
   }
-  private async whisper(plain: Uint8Array) {
+  private said = 0;
+  private whispers: Promise<unknown> = Promise.resolve();
+  /** One after the other, each with a number, so that nobody can say again later what was said here. */
+  private whisper(write: (enc: encoding.Encoder, n: number) => void) {
     const ws = this.ws;
-    if (!ws || !this.ready || ws.readyState !== 1) return;
-    const frame = await seal(this.keys, Kind.LIVE, none, plain);
-    if (ws.readyState === 1) ws.send(frame);
+    if (!ws || !this.ready || ws.readyState !== 1) return Promise.resolve();
+    const enc = encoding.createEncoder();
+    write(enc, ++this.said);
+    const next = this.whispers.then(async () => {
+      const frame = await seal(this.keys, Kind.LIVE, none, encoding.toUint8Array(enc));
+      if (ws.readyState === 1) ws.send(frame);
+    });
+    this.whispers = next.catch(() => {});
+    return next;
+  }
+  /** The last number of everybody who was heard here, also of those who left. */
+  private numbers = new Map<string, number>();
+  private isNew(from: string, n: unknown): boolean {
+    if (!from || from === this.me || !Number.isSafeInteger(n) || (n as number) <= (this.numbers.get(from) ?? 0)) return false;
+    if (this.numbers.size > 1000) for (const k of this.numbers.keys()) if (!this.others.has(k)) this.numbers.delete(k);
+    this.numbers.set(from, n as number);
+    return true;
   }
   private saidAt = 0;
   private sayHere() {
     this.saidAt = Date.now();
-    void this.live({ here: this.me, id: this.person.id, name: this.person.name, file: this.file });
+    void this.live({ here: true, id: this.person.id, name: this.person.name, file: this.file });
+  }
+  private answering: ReturnType<typeof setTimeout> | null = null;
+  private answeredAt = 0;
+  /** Tells somebody new who is here. However many come, once in a while is enough. */
+  private answer() {
+    this.answering ??= later(
+      () => {
+        this.answering = null;
+        this.answeredAt = Date.now();
+        this.sayHere();
+        this.sendCursors(true);
+      },
+      Math.max(0, this.answeredAt + 3000 - Date.now()),
+    );
   }
   focus(file: string | null) {
     if (file === this.file) return;
@@ -864,14 +1020,17 @@ export class Shared {
     const dec = decoding.createDecoder(plain);
     const type = decoding.readVarUint(dec);
     if (type === CURSORS) {
+      const from = some(decoding.readVarString(dec), 40);
+      if (!this.isNew(from, decoding.readVarUint(dec))) return;
       const awareness = this.cursors.get(decoding.readVarString(dec));
       if (awareness) applyAwarenessUpdate(awareness, tame(decoding.readVarUint8Array(dec), awareness), 'remote');
       return;
     }
     if (type !== SAYS) return;
     const m = parse(decoding.readVarString(dec));
-    const key = some(m.here, 40);
-    if (key && key !== this.me) {
+    const key = some(m.from, 40);
+    if (!this.isNew(key, m.n)) return;
+    if (m.here) {
       const id = some(m.id, 64);
       const name = some(m.name, 80).trim();
       if (!id || !name || (this.others.size > 60 && !this.others.has(key))) return;
@@ -879,13 +1038,10 @@ export class Shared {
       const list = this.list();
       const file = list.has(some(m.file, 64)) ? list.get(some(m.file, 64))!.path : undefined;
       this.others.set(key, { id, name, color: colorFor(id), file, heard: Date.now() });
-      if (!known) {
-        this.sayHere();
-        this.sendCursors(true);
-      }
+      if (!known) this.answer();
       if (!known || known.file !== file || known.name !== name) this.sayPresence();
-    } else if (typeof m.bye === 'string') {
-      if (this.others.delete(m.bye)) this.sayPresence();
+    } else if (m.bye) {
+      if (this.others.delete(key)) this.sayPresence();
     } else if (typeof m.want === 'string') {
       // Several people may have it. The first one to send it saves the others the trouble.
       const blob = m.want;
@@ -935,31 +1091,34 @@ export class Shared {
     }
     for (const [id, awareness] of this.cursors) {
       if (!awareness.meta.has(awareness.clientID)) continue;
-      const enc = encoding.createEncoder();
-      encoding.writeVarUint(enc, CURSORS);
-      encoding.writeVarString(enc, id);
-      encoding.writeVarUint8Array(enc, encodeAwarenessUpdate(awareness, [awareness.clientID]));
-      void this.whisper(encoding.toUint8Array(enc));
+      void this.whisper((enc, n) => {
+        encoding.writeVarUint(enc, CURSORS);
+        encoding.writeVarString(enc, this.me);
+        encoding.writeVarUint(enc, n);
+        encoding.writeVarString(enc, id);
+        encoding.writeVarUint8Array(enc, encodeAwarenessUpdate(awareness, [awareness.clientID]));
+      });
     }
   }
 
   // ---------------------------------------------------------------- what the screen shows
   private keep() {
+    this.host.save({ [`room/${this.projectId}`]: this.kept() });
+  }
+  /** What is written down about the room. */
+  kept(): RoomRecord {
     const first = this.pieces.first() ?? this.snapshots.first();
     const seen = first === null ? this.record.seen : Math.min(this.record.seen, first - 1);
     this.record.at = Object.fromEntries(this.at);
-    // A file that has no name on the relay yet is given one again if the page closes now.
-    for (const id of this.held.keys()) delete this.record.at[id];
-    this.host.save({
-      [`room/${this.projectId}`]: { ...this.record, seen, blobs: { ...this.record.blobs }, up: [...this.record.up], ever: [...this.record.ever] },
-    });
+    this.record.fresh = [...new Set([...this.untold, ...this.held.keys()])];
+    return { ...this.record, seen, blobs: { ...this.record.blobs }, up: [...this.record.up], ever: [...this.record.ever] };
   }
 
   state(): SharingState {
-    const { room, secret, address, joined } = this.record;
+    const { room, secret, address } = this.record;
     const link = (s: string) => linkPath({ room, secret: s, address });
     return {
-      role: !this.canWrite ? 'viewer' : joined ? 'editor' : 'owner',
+      role: this.role,
       state: this.ready ? 'shared' : this.ws ? 'connecting' : 'offline',
       trouble: this.trouble,
       host: relayHost(address),

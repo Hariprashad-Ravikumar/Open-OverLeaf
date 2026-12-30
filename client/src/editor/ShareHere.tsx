@@ -250,6 +250,7 @@ function Links({ project, s, onChanged }: { project: ProjectInfo; s: SharingStat
 export function sharingSays(s: SharingState): string {
   if (s.trouble === 'spent') return 'Sharing is full for today';
   if (s.trouble === 'full') return 'The shared project is full';
+  if (s.trouble === 'key') return 'Not shared, the link has a mistake';
   if (s.trouble === 'unreadable') return 'Some changes could not be read';
   if (s.state === 'shared' && !s.trouble) return s.missing ? `Shared, ${s.missing === 1 ? '1 file is' : `${s.missing} files are`} on the way` : 'Shared';
   if (s.state === 'connecting') return 'Connecting';

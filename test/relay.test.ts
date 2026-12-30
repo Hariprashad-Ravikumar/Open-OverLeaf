@@ -7,8 +7,10 @@ import { DatabaseSync } from 'node:sqlite';
 import WebSocket from 'ws';
 import { CLOSE } from '../shared/relay.js';
 import { fileName, Kind, newRoom, open, openRoom, prove, seal, type RoomKeys } from '../shared/room.js';
+import { loadConfig } from '../server/src/config.js';
 import { addressOf } from '../server/src/relay.js';
-import { signedIn, startServer, waitFor } from './helpers.js';
+import { trusted } from '../server/src/security.js';
+import { signedIn, sleep, startServer, waitFor } from './helpers.js';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const none = new Uint8Array();
@@ -47,8 +49,9 @@ async function connect(base: string, room: string, keys: RoomKeys | null = null,
   stops.push(() => ws.terminate());
   await waitFor(() => !!c.last('hello') || !!c.code || !!c.status);
   if (keys && c.last('hello')) {
-    ws.send(JSON.stringify({ edit: await prove(keys, c.last('hello').nonce) }));
-    await waitFor(() => c.last('editor'));
+    const { nonce } = c.last('hello');
+    ws.send(JSON.stringify(keys.sign ? { edit: await prove(keys, nonce), readers: keys.readers } : { read: await prove(keys, nonce, 'read') }));
+    await waitFor(() => (keys.sign ? c.last('editor') : c.last('ready') !== undefined));
   }
   return c;
 }
@@ -66,11 +69,12 @@ test('two browsers on any web page exchange frames, and a server that starts aga
   const r = await newRoom();
   const keys = await openRoom(r.room, r.edit);
   const a = await connect(srv.ws, r.room, keys);
-  const b = await connect(srv.ws, r.room);
+  const reading = await openRoom(r.room, r.read);
+  const b = await connect(srv.ws, r.room, reading);
   const frame = await seal(keys, Kind.LOG, none, enc('One.'));
   a.send(frame);
   await waitFor(() => b.got.length === 1 && a.last('stored'));
-  assert.deepEqual(await open(await openRoom(r.room, r.read), b.got[0].frame), enc('One.'));
+  assert.deepEqual(await open(reading, b.got[0].frame, Kind.LOG), enc('One.'));
   // A file goes to those who ask for it.
   const id = await fileName(keys, enc('picture'));
   b.send(JSON.stringify({ get: id }));
@@ -88,11 +92,11 @@ test('two browsers on any web page exchange frames, and a server that starts aga
   assert.equal(b.last('hello').epoch, epoch);
   await srv.stop();
   const again = await relay({ dataDir: srv.dataDir });
-  const c = await connect(again.ws, r.room);
+  const c = await connect(again.ws, r.room, reading);
   await waitFor(() => c.last('ready') === 1);
   assert.equal(c.last('hello').epoch, epoch);
   assert.equal(c.got.length, 1);
-  const known = await connect(again.ws, r.room, null, `from=1&epoch=${epoch}`);
+  const known = await connect(again.ws, r.room, reading, `from=1&epoch=${epoch}`);
   await waitFor(() => known.last('ready') === 1);
   assert.equal(known.got.length, 0);
 });
@@ -103,7 +107,7 @@ test('what is no room, has no signature or comes from another room is refused', 
   for (const bad of ['x', `${r.room}x`, '..%2f..%2fetc', encodeURIComponent('é'.repeat(20))]) assert.equal((await connect(srv.ws, bad)).status, 404, bad);
   const keys = await openRoom(r.room, r.edit);
   const other = await openRoom(q.room, q.edit);
-  const reader = await connect(srv.ws, r.room);
+  const reader = await connect(srv.ws, r.room, await openRoom(r.room, r.read));
   const real = await seal(keys, Kind.LOG, none, enc('real'));
   reader.send(real);
   await waitFor(() => reader.last('no') === 'read-only');
@@ -148,27 +152,71 @@ test('a room goes after a month, the relay has a size, and one address makes onl
   assert.equal(await make(2000), 'not-stored');
   const { db } = srv.relay!;
   db.sweep(Date.now() + 1);
-  const after = await connect(srv.ws, rooms[0]);
-  await waitFor(() => after.last('ready') === 0);
+  assert.deepEqual([...db.room(rooms[0], () => {}).frames(0)], []);
   const answers: string[] = [];
   for (let i = 0; i < 10; i++) answers.push(await make(10));
   assert.equal(answers.filter((x) => x === 'stored').length, 8);
   assert.equal(answers.at(-1), 'too-many-rooms');
 });
 
-test('the 21st connection from one address is turned away, and a proxy on this machine says who comes', async () => {
+test('one address has so many connections and no more, and only a proxy that is trusted says who comes', async () => {
   const srv = await relay();
-  const { room } = await newRoom();
-  const all = await Promise.all(Array.from({ length: 20 }, () => connect(srv.ws, room)));
-  assert.ok(all.every((c) => c.last('hello')));
+  const rooms = [(await newRoom()).room, (await newRoom()).room, (await newRoom()).room];
+  const [room] = rooms;
+  const all = await Promise.all(Array.from({ length: 64 }, (_, i) => connect(srv.ws, rooms[i % 3])));
+  assert.equal(all.filter((c) => c.last('hello')).length, 64);
   const late = await connect(srv.ws, room);
   await waitFor(() => late.code === CLOSE.busy);
   const elsewhere = await connect(srv.ws, room, null, 'from=0', { 'x-forwarded-for': '203.0.113.9' });
   assert.ok(elsewhere.last('hello'));
   const req = (remoteAddress: string, forwarded?: string) => ({ socket: { remoteAddress }, headers: { 'x-forwarded-for': forwarded } }) as any;
-  assert.equal(addressOf(req('127.0.0.1', '1.2.3.4, 203.0.113.9')), '203.0.113.9');
-  assert.equal(addressOf(req('198.51.100.1', '1.2.3.4')), '198.51.100.1', 'from outside, nobody can name another address');
-  assert.equal(addressOf(req('127.0.0.1')), '127.0.0.1');
+  const local = trusted([]);
+  assert.equal(addressOf(req('127.0.0.1', '1.2.3.4, 203.0.113.9'), local), '203.0.113.9');
+  assert.equal(addressOf(req('198.51.100.1', '1.2.3.4'), local), '198.51.100.1', 'from outside, nobody can name another address');
+  assert.equal(addressOf(req('127.0.0.1'), local), '127.0.0.1');
+  // In a container, a proxy on the same machine has an address of the container's network.
+  assert.equal(addressOf(req('::ffff:172.18.0.1', '203.0.113.9'), local), '172.18.0.1');
+  const { trustProxy } = loadConfig({ OPEN_OVERLEAF_TRUST_PROXY: '172.16.0.0/12, 10.0.0.7' });
+  const named = trusted(trustProxy);
+  assert.equal(addressOf(req('::ffff:172.18.0.1', '1.2.3.4, 203.0.113.9'), named), '203.0.113.9');
+  assert.equal(addressOf(req('10.0.0.7', '203.0.113.9'), named), '203.0.113.9');
+  assert.equal(addressOf(req('10.0.0.8', '203.0.113.9'), named), '10.0.0.8');
+  assert.throws(() => trusted(['caddy']), /caddy/);
+  // One line has all addresses that begin alike.
+  assert.equal(addressOf(req('2001:db8:1:2::5'), local), addressOf(req('2001:0db8:1:2:ffff:1:2:3'), local));
+  assert.notEqual(addressOf(req('2001:db8:1:2::5'), local), addressOf(req('2001:db8:1:3::5'), local));
+});
+
+test('people who ask for much and read nothing fill no memory and keep nobody out', async () => {
+  const srv = await relay();
+  const r = await newRoom();
+  const keys = await openRoom(r.room, r.edit);
+  const a = await connect(srv.ws, r.room, keys);
+  const big = new Uint8Array(1_000_000);
+  for (let i = 0; i < 60; i++) a.send(await seal(keys, Kind.LOG, none, big));
+  await waitFor(() => a.last('last') === 60, 20_000);
+  a.close();
+  const deaf = [];
+  for (let i = 0; i < 12; i++) {
+    const c = await connect(srv.ws, r.room);
+    c.ws.pause();
+    c.send(JSON.stringify({ read: await prove(keys, c.last('hello').nonce, 'read') }));
+    deaf.push(c);
+  }
+  await sleep(1500);
+  assert.ok(srv.relay!.waiting > 1_000_000, 'they are being sent something');
+  assert.ok(srv.relay!.waiting < 50 * 1024 * 1024, `${srv.relay!.waiting} bytes wait`);
+  // Somebody else at the same address, and one from elsewhere, get everything.
+  for (const headers of [{}, { 'x-forwarded-for': '203.0.113.9' }]) {
+    const c = await connect(srv.ws, r.room, null, 'from=0', headers);
+    c.send(JSON.stringify({ read: await prove(keys, c.last('hello').nonce, 'read') }));
+    await waitFor(() => c.last('ready') === 60, 20_000);
+    assert.equal(c.got.length, 60);
+    c.close();
+  }
+  // An answer to a ping is no sign that they read.
+  srv.relay!.endStalled(Date.now() + 1);
+  await waitFor(() => srv.relay!.waiting === 0);
 });
 
 test('the rest of the server still asks where a page comes from', async () => {

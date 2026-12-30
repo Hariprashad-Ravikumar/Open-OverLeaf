@@ -47,7 +47,10 @@ export interface SharedComment {
   spot?: string;
 }
 
-const ID = /^[\w-]{1,64}$/;
+/** An id of ours. Plain objects have names of their own, such as `__proto__`, and those are none. */
+const isId = (s: string) => /^[\w-]{1,64}$/.test(s) && !(s in Object.prototype);
+/** Whether a path is one that a shared project takes. Everybody has to draw a tree of them, so one long path could stop all. */
+export const sharedPath = (path: string) => path.length <= 500 && path.split('/', 32).length <= 31;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -117,13 +120,14 @@ export class Manifest {
   list(more: Iterable<SharedFile> = []): Map<string, SharedFile> {
     const out: SharedFile[] = [];
     for (const [id, f] of this.files) {
-      if (!ID.test(id) || !(f instanceof Y.Map)) continue;
+      if (!isId(id) || !(f instanceof Y.Map)) continue;
       let path: string;
       try {
-        path = cleanRelPath(f.get('path'));
+        path = cleanRelPath(str(f.get('path'), 501));
       } catch {
         continue;
       }
+      if (!sharedPath(path)) continue;
       if (f.get('kind') === 'text') out.push({ id, path, kind: 'text' });
       else if (/^[\w-]{43}$/.test(str(f.get('blob'), 100))) out.push({ id, path, kind: 'blob', blob: str(f.get('blob'), 100), size: num(f.get('size')) });
     }
@@ -138,6 +142,22 @@ export class Manifest {
     let f = this.files.get(id);
     if (!f) this.files.set(id, (f = new Y.Map()));
     for (const [k, v] of Object.entries({ path, kind, blob, size })) if (v !== undefined && f.get(k) !== v) f.set(k, v);
+  }
+  /** Gives a file that is no text other contents, and leaves its name alone. */
+  fill = (id: string, blob: string, size: number) => {
+    const f = this.files.get(id);
+    f?.set('blob', blob);
+    f?.set('size', size);
+  };
+  has = (id: string) => this.files.get(id) instanceof Y.Map;
+  pathOf(id: string): string | null {
+    const f = this.files.get(id);
+    const path = f instanceof Y.Map ? str(f.get('path'), 501) : '';
+    try {
+      return sharedPath(path) ? cleanRelPath(path) : null;
+    } catch {
+      return null;
+    }
   }
   /** Gives a file another name, and leaves what else somebody changes in it alone. */
   move = (id: string, path: string) => void this.files.get(id)?.set('path', path);
@@ -166,10 +186,10 @@ export class Manifest {
   comments(): SharedComment[] {
     const out: SharedComment[] = [];
     for (const [id, c] of this.remarks) {
-      if (!ID.test(id) || !(c instanceof Y.Map)) continue;
+      if (!isId(id) || !(c instanceof Y.Map)) continue;
       const body = str(c.get('body'), 5000);
       const threadId = str(c.get('threadId'), 64);
-      if (!body.trim() || !ID.test(threadId)) continue;
+      if (!body.trim() || !isId(threadId)) continue;
       out.push({
         id,
         threadId,
@@ -208,7 +228,7 @@ export class Manifest {
   people(): { id: string; name: string }[] {
     return [...this.persons].flatMap(([id, p]) => {
       const name = p instanceof Y.Map ? str(p.get('name'), 80).trim() : '';
-      return ID.test(id) && name ? [{ id, name }] : [];
+      return isId(id) && name ? [{ id, name }] : [];
     });
   }
   setPerson(id: string, name: string) {
