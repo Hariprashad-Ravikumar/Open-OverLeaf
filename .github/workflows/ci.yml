@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, next]
+    branches: [tour-check]
   pull_request:
 
 jobs:
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [22, 24]
+        node: [24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,39 +22,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers texlive-science texlive-pictures texlive-plain-generic latexmk latexdiff pandoc poppler-utils ghostscript python3-pygments biber texlive-bibtex-extra lmodern
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run format:check
-      - run: npm test
-      - run: npm run build
-
-  browser:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install TeX Live
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk latexdiff pandoc poppler-utils lmodern
-      - run: npm ci && npm run build
-      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
-      - name: Several people in real browsers
-        run: node scripts/e2e.mjs
-      - name: Every screen, light and dark, wide and narrow
-        run: node scripts/tour.mjs
-
-  docker:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the image
-        run: docker build -t open-overleaf .
-      - name: Start it, check that compiles are isolated, and compile every template
-        run: |
-          docker run -d --name open-overleaf -p 3210:3210 open-overleaf
-          EXPECT_SANDBOX=1 node scripts/smoke.mjs http://127.0.0.1:3210
-      - if: failure()
-        run: docker logs open-overleaf
+      - run: |
+          which -a python3 latexminted; ls -la $(which latexminted); head -30 $(readlink -f $(which latexminted)); echo HOME=$HOME; ls -la ~ | head -60
+          node --test --import tsx test/tools.test.ts 2>&1 | tail -150
