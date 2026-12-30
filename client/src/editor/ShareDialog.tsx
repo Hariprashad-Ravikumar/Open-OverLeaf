@@ -46,7 +46,7 @@ export function ShareDialog({
         sync instead. There is no limit on how many people you add. "Can suggest" lets someone comment and propose edits that an editor accepts or rejects.
       </p>
       {isOwner && (
-        <div className="row">
+        <div className="row share-add">
           <input placeholder="Their username on this server" value={username} onChange={(e) => setUsername(e.target.value)} aria-label="Username" />
           <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Role">
             {roleOptions}

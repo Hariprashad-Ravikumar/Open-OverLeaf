@@ -34,6 +34,7 @@ import { ReferencesDialog } from './ReferencesDialog';
 import { SearchPanel, type SearchHit } from './SearchPanel';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { ShareDialog } from './ShareDialog';
+import { SubmitDialog } from './SubmitDialog';
 import { SymbolPalette } from './SymbolPalette';
 import { SyncDialog } from './SyncDialog';
 import { Tabs } from './Tabs';
@@ -69,7 +70,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
   const [prefs, setPrefs] = usePersisted<EditorPrefs>('ool.prefs', { fontSize: 14, vim: false, wrap: true });
   const [autoCompile, setAutoCompile] = usePersisted('ool.autoCompile', true);
   const [stopOnError, setStopOnError] = usePersisted('ool.stopOnError', false);
-  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'refs' | 'access'>(null);
+  const [dialog, setDialog] = useState<null | 'sync' | 'share' | 'words' | 'refs' | 'access' | 'submit'>(null);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [commands, setCommands] = useState<null | 'all' | 'only'>(null);
   const [visual, setVisual] = usePersisted('ool.visual', false);
@@ -179,7 +180,9 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
   }, [projectId]);
 
   // ------------------------------------------------------------ live events
+  const loaded = !!project;
   useEffect(() => {
+    if (!loaded) return;
     let closed = false;
     let retry = 0;
     let ws: WebSocket;
@@ -268,7 +271,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
       clearInterval(ping);
       ws?.close();
     };
-  }, [projectId]);
+  }, [projectId, loaded]);
 
   useEffect(() => {
     setChanges([]);
@@ -542,7 +545,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
   const openThreads = comments.filter((c) => c.id === c.threadId && !c.resolved).length;
   const outline = useMemo(() => (file && /\.(tex|ltx)$/.test(file) ? parseOutline(text) : []), [text, file]);
   const errorCount = result?.entries.filter((e) => e.severity === 'error').length ?? 0;
-  const dirty = useMemo(() => new Set(sync?.changes.map((c) => c.path) ?? []), [sync]);
+  const dirty = useMemo(() => new Set(sync?.linked ? sync.changes.map((c) => c.path) : []), [sync]);
   const others = presence.filter((p) => p.id !== project?.me.id);
 
   const isTex = !!file && /\.(tex|ltx)$/i.test(file);
@@ -627,6 +630,14 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
     { id: 'chat', group: 'Commands', icon: 'chat', label: 'Show the chat', run: () => openPanel('chat') },
     { id: 'history', group: 'Commands', icon: 'history', label: 'Show the history', words: 'versions restore diff', run: () => setShowHistory(true) },
     { id: 'refs', group: 'Commands', icon: 'book', label: 'Search references and cite', words: 'bibliography zotero doi arxiv', run: () => setDialog('refs') },
+    {
+      id: 'submit',
+      group: 'Commands',
+      icon: 'shield',
+      label: 'Check before you submit',
+      words: 'arxiv journal package accessibility alt text',
+      run: () => setDialog('submit'),
+    },
     { id: 'words', group: 'Commands', icon: 'list', label: 'Count words', run: () => setDialog('words') },
     { id: 'share', group: 'Commands', icon: 'share', label: 'Share the project', words: 'invite people members', run: () => setDialog('share') },
     { id: 'sync', group: 'Commands', icon: 'github', label: 'Sync with GitHub', words: 'git push pull commit', run: () => setDialog('sync') },
@@ -939,6 +950,9 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
               <Icon name="terminal" /> Git clone and folder sync
             </button>
             <hr />
+            <button onClick={() => (close(), setDialog('submit'))}>
+              <Icon name="shield" /> Check before you submit
+            </button>
             <button onClick={() => (close(), setDialog('words'))}>
               <Icon name="list" /> Word count
             </button>
@@ -1096,6 +1110,7 @@ export default function EditorPage({ projectId }: { projectId: string; session: 
         />
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={loadProject} />}
+      {dialog === 'submit' && <SubmitDialog projectId={projectId} onOpen={(f, l) => (setDialog(null), goTo(f, l))} onClose={() => setDialog(null)} />}
       {dialog === 'words' && <WordCountDialog projectId={projectId} onClose={() => setDialog(null)} />}
       {assist && (
         <AssistDialog

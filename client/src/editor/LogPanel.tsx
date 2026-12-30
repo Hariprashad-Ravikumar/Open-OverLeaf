@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CompileResult, LogEntry } from '../api';
+import { plain, type CompileResult, type LogEntry } from '../api';
 import { Icon } from '../components/ui';
 
 interface Props {
@@ -108,7 +108,7 @@ function Entry({ e, onJump, onExplain }: { e: LogEntry; onJump: (file: string, l
     <div className={`log-entry ${e.severity}`}>
       <div className="log-entry-head">
         <Icon name={e.severity === 'error' ? 'alert' : 'info'} size={14} />
-        <span className="log-message">{e.message}</span>
+        <span className="log-message">{plain(e)}</span>
         {canJump && (
           <button className="link small" onClick={() => onJump(e.file!, e.line!)}>
             {e.file}:{e.line}

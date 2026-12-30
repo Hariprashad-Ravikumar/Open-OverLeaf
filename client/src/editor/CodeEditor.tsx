@@ -32,7 +32,7 @@ import { vim } from '@replit/codemirror-vim';
 import { latexCompletions, latexKeymap, latexLanguage, type SymbolSource } from './latex';
 import { collab, REVIEW_ORIGIN } from './tracked';
 import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
-import { get, type Comment, type LogEntry } from '../api';
+import { get, plain, type Comment, type LogEntry } from '../api';
 import { Spinner, toast } from '../components/ui';
 
 export interface EditorPrefs {
@@ -188,11 +188,14 @@ const errorField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+const leftText = StateEffect.define<null>();
+
 /** What to do with selected text, right where it was selected. */
 function selectionTools(actions: () => { label: string; run: () => void }[]) {
   return StateField.define<Tooltip | null>({
     create: () => null,
     update(tip, tr) {
+      if (tr.effects.some((e) => e.is(leftText))) return null;
       if (!tr.docChanged && !tr.selection) return tip;
       const s = tr.state.selection.main;
       // Only a deliberate selection by a person, not one that a jump or an undo made.
@@ -441,10 +444,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       const p = propsRef.current;
       const extensions: Extension[] = [
         c.vim.of(p.prefs.vim ? vim() : []),
+        lintGutter(),
         lineNumbers(),
         highlightActiveLineGutter(),
         foldGutter(),
-        lintGutter(),
         highlightSpecialChars(),
         drawSelection(),
         dropCursor(),
@@ -487,6 +490,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         baseTheme,
         commentField,
         errorField,
+        EditorView.domEventHandlers({
+          blur: (_e, v) => {
+            setTimeout(() => !v.hasFocus && viewRef.current === v && v.dispatch({ effects: leftText.of(null) }), 0);
+          },
+        }),
         p.readOnly
           ? []
           : selectionTools(() => [
@@ -574,9 +582,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     for (const e of props.entries) {
       if (e.file !== props.path || !e.line || e.line > view.state.doc.lines) continue;
       const line = view.state.doc.line(e.line);
+      // TeX names the command it does not know, so the mark can go on that word instead of the whole line.
+      const word = /^(\\[A-Za-z@]+) /.exec(e.hint ?? '')?.[1];
+      const at = word ? line.text.search(new RegExp(`\\${word}(?![A-Za-z@])`)) : -1;
       diags.push({
-        from: line.from,
-        to: line.to,
+        from: at >= 0 ? line.from + at : line.from,
+        to: at >= 0 ? line.from + at + word!.length : line.to,
         severity: e.severity === 'error' ? 'error' : e.severity === 'warning' ? 'warning' : 'info',
         message: e.message + (e.hint ? `\n${e.hint}` : ''),
         source: 'LaTeX',
@@ -586,7 +597,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     // One note per line: the first error on it is the one that matters.
     const notes = new Map<number, string>();
     for (const e of props.entries)
-      if (e.severity === 'error' && e.file === props.path && e.line && e.line <= view.state.doc.lines && !notes.has(e.line)) notes.set(e.line, e.message);
+      if (e.severity === 'error' && e.file === props.path && e.line && e.line <= view.state.doc.lines && !notes.has(e.line))
+        notes.set(e.line, /^Undefined control sequence/.test(e.message) && e.hint ? e.hint : plain(e));
     view.dispatch({ effects: setErrors.of([...notes].map(([line, text]) => ({ line, text }))) });
   }, [props.entries, props.path, loading]);
 

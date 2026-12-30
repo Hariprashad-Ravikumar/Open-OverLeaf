@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { CompileResult, LogEntry } from '../api';
+import { plain, type CompileResult, type LogEntry } from '../api';
 import { Icon, Menu, Spinner, keys } from '../components/ui';
 import { LogPanel } from './LogPanel';
 import { PdfViewer, type PdfBox } from './PdfViewer';
@@ -118,7 +118,7 @@ export function PdfPane(p: Props) {
             <div className="error-strip" role="alert">
               <Icon name="alert" size={16} />
               <div className="error-strip-text">
-                <b>{first.message}</b>
+                <b>{plain(first)}</b>
                 {first.hint && <span>{first.hint}</span>}
               </div>
               {first.file && first.line && (

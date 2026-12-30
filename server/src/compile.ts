@@ -23,6 +23,8 @@ export interface CompileOptions {
   only?: { file: string; dir: string };
   /** LuaLaTeX can read any file unless the sandbox stops it, so servers with several accounts need one. */
   allowUnsandboxedLua?: boolean;
+  /** For a folder that is used once: skips the work that only makes later compiles faster. */
+  once?: boolean;
   /** A PDF is ready to look at while later runs still settle references. */
   onPartial?: (buildId: string) => void;
 }
@@ -73,6 +75,22 @@ export async function detectTex(): Promise<{ latexmk: boolean; synctex: boolean;
     engines: { pdflatex: !!pdflatex, xelatex: !!xelatex, lualatex: !!lualatex },
     version: pdflatex?.split('\n')[0] ?? null,
   };
+}
+
+/** Files of the project that TeX read, from the list it writes while it runs. */
+export function filesRead(projectDir: string, buildDir: string, mainFile: string): string[] {
+  let fls = '';
+  try {
+    fls = fs.readFileSync(path.join(buildDir, `${outputBase(mainFile)}.fls`), 'utf8');
+  } catch {
+    return [];
+  }
+  const out = new Set<string>();
+  for (const m of fls.matchAll(/^INPUT (.*)$/gm)) {
+    const rel = path.relative(projectDir, path.resolve(projectDir, m[1]));
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) out.add(rel.split(path.sep).join('/'));
+  }
+  return [...out];
 }
 
 /** Where finished PDFs are kept for viewers, so nobody downloads one that TeX is still writing. */
@@ -362,7 +380,7 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
 
   if (pdf) serve(outDir, base);
   rmrf(tmp);
-  if (status === 'success' && ran && !only && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
+  if (status === 'success' && ran && !only && !opts.once && !usedFormat && opts.engine === 'pdflatex' && !opts.shellEscape && !signal?.aborted) {
     // In the background, so the person already has their PDF.
     fs.mkdirSync(tmp, { recursive: true });
     const quiet = async (cmd: string, args: string[]) => (await run(cmd, args)).code;

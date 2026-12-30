@@ -192,7 +192,7 @@ export function SearchPanel({ projectId, readOnly, suggesting, version, onOpen, 
             {!closed.has(file) &&
               hits.map((h, i) => {
                 // Long lines are shown around the match.
-                const from = Math.max(0, h.at - 24);
+                const from = Math.max(0, h.at - 12);
                 return (
                   <button key={i} className="find-hit" onClick={() => onOpen(h)} title={`${file}, line ${h.line}`}>
                     <span className="ln">{h.line}</span>

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync, strToU8 } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
+import { checkSubmission, stripComments, type SubmissionReport } from '../../shared/submit.js';
 import { finder, MAX_HITS, placeHits, type SearchHit, type SearchQuery } from './search.js';
 import { DocManager } from './collab.js';
 import { EventHub } from './events.js';
@@ -13,7 +14,18 @@ import { newId, SecretBox } from './security.js';
 import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import * as G from './git.js';
-import { compile, ENGINES, outputBase, resolveInput, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
+import {
+  compile,
+  ENGINES,
+  filesRead,
+  outputBase,
+  resolveInput,
+  servedDir,
+  synctexBackward,
+  synctexForward,
+  type CompileResult,
+  type Engine,
+} from './compile.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { parseBib, toCitation, type Citation } from '../../shared/bibtex.js';
@@ -362,6 +374,7 @@ export class Workspace {
     this.compiles.get(projectId)?.controller.abort();
     await this.lastCompile.get(projectId)?.after;
     this.lastCompile.delete(projectId);
+    this.submissions.delete(projectId);
     this.docs.closeProject(projectId);
     this.events.kick(projectId);
     this.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId);
@@ -984,6 +997,66 @@ export class Workspace {
   }
 
   // ---------------------------------------------------------------- export
+  private submissions = new Map<string, { stamp: string; report: SubmissionReport; bbl: { name: string; text: string } | null }>();
+
+  /** Builds the paper in an empty folder and looks it over. The answer holds until a file changes. */
+  async submission(projectId: string) {
+    this.docs.flushProject(projectId, true);
+    const p = this.project(projectId);
+    const dir = this.dir(projectId);
+    const list = walk(dir).filter((e) => e.type === 'file');
+    const stamp = JSON.stringify([p.main_file, p.compiler, ...list.map((e) => [e.path, e.size, e.mtime])]);
+    const known = this.submissions.get(projectId);
+    if (known?.stamp === stamp) return known;
+    const buildDir = path.join(this.config.dataDir, 'builds', `${projectId}-check`);
+    rmrf(buildDir);
+    try {
+      const r = await this.compileSlot(() =>
+        compile({
+          projectDir: dir,
+          buildDir,
+          mainFile: p.main_file,
+          engine: p.compiler as Engine,
+          timeoutSec: this.config.compileTimeout,
+          shellEscape: false,
+          once: true,
+          allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+        }),
+      );
+      const bblFile = path.join(buildDir, `${outputBase(p.main_file)}.bbl`);
+      const bbl = fs.existsSync(bblFile) ? fs.readFileSync(bblFile, 'utf8') : null;
+      const report = checkSubmission({
+        mainFile: p.main_file,
+        compiler: p.compiler,
+        status: r.status,
+        entries: r.entries,
+        files: list.map((e) => ({ path: e.path, size: e.size, text: isTextPath(e.path) ? (this.docs.readText(projectId, e.path) ?? undefined) : undefined })),
+        used: filesRead(dir, buildDir, p.main_file),
+        bbl,
+      });
+      const mainDir = path.posix.dirname(p.main_file);
+      const answer = { stamp, report, bbl: bbl ? { name: path.posix.join(mainDir, `${outputBase(p.main_file)}.bbl`), text: bbl } : null };
+      this.submissions.set(projectId, answer);
+      return answer;
+    } finally {
+      rmrf(buildDir);
+    }
+  }
+
+  /** The source as a journal or arXiv wants it. */
+  async submissionZip(projectId: string, opts: { comments?: boolean; all?: boolean }): Promise<Uint8Array> {
+    const { report, bbl } = await this.submission(projectId);
+    const dir = this.dir(projectId);
+    const files: Record<string, Uint8Array> = {};
+    for (const f of opts.all ? [...report.used, ...report.unused] : report.used) {
+      const data = fs.readFileSync(resolveInside(dir, f));
+      files[f] = !opts.comments && /\.(tex|ltx|sty|cls|tikz)$/i.test(f) ? strToU8(stripComments(data.toString('utf8'))) : data;
+    }
+    if (bbl) files[bbl.name] = strToU8(bbl.text);
+    if (!Object.keys(files).length) throw new HttpError(400, 'The paper has to compile before it can be packed');
+    return zipSync(files, { level: 6 });
+  }
+
   zipProject(projectId: string): Uint8Array {
     this.docs.flushProject(projectId, true);
     const dir = this.dir(projectId);

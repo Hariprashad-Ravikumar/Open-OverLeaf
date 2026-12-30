@@ -179,6 +179,10 @@
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
+.share-add select {
+  width: auto;
+  flex-shrink: 0;
+}
 .member-list {
   margin: 14px 0 4px;
 }
@@ -273,4 +277,65 @@ details summary {
 .row-actions {
   text-align: right;
   white-space: nowrap;
+}
+.findings {
+  margin-top: 18px;
+}
+.finding {
+  display: flex;
+  gap: 11px;
+  padding: 10px 0;
+}
+.finding + .finding {
+  border-top: 1px solid var(--line);
+}
+.finding > .icon {
+  margin-top: 1px;
+  color: var(--amber);
+}
+.finding.problem > .icon {
+  color: var(--red);
+}
+.finding.ok > .icon {
+  color: var(--green);
+}
+.finding b {
+  font-weight: 580;
+}
+.finding p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+}
+.finding code + code {
+  margin-left: 10px;
+}
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  margin-top: 5px;
+}
+.submit footer {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.submit-options label {
+  margin: 3px 0;
+}
+a.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 14px;
+  border-radius: var(--r-m);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 580;
+  white-space: nowrap;
+}
+a.button:hover {
+  background: var(--accent-hover);
+  text-decoration: none;
 }

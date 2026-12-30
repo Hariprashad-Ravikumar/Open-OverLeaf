@@ -558,6 +558,21 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }),
   );
 
+  P.get(
+    '/submission',
+    h(async (req) => (read(req), (await core.submission(pid(req))).report)),
+  );
+  P.get(
+    '/submission.zip',
+    h(async (req, res) => {
+      const { project } = read(req);
+      const data = await core.submissionZip(project.id, { comments: req.query.comments === '1', all: req.query.all === '1' });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(project.name))}-source.zip`);
+      res.end(Buffer.from(data));
+    }),
+  );
+
   P.put(
     '/tags',
     json,

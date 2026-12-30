@@ -42,6 +42,7 @@ export const INSERTS = [
   ['sigma', 'Numbered equation', '\n\\begin{equation}\n  \\label{eq:name}\n  ', '\n\\end{equation}\n'],
   ['list', 'Bulleted list', ...LIST],
   ['rows', 'Numbered list', ...NUMBERED],
+  ['sigma', 'Inline math', '$', '$'],
   ['link', 'Link', '\\href{https://}{', '}'],
   ['more', 'Footnote', '\\footnote{', '}'],
 ];
@@ -92,8 +93,8 @@ export function FormatBar({ tex, visual, palette, ai, onVisual, onWrap, onPalett
           </Menu>
           {tool(<b className="glyph">B</b>, 'Bold', () => onWrap('\\textbf{', '}'), '', 'Mod+B')}
           {tool(<i className="glyph serif">I</i>, 'Italic', () => onWrap('\\textit{', '}'), '', 'Mod+I')}
-          {tool(<i className="glyph serif">x²</i>, 'Inline math', () => onWrap('$', '$'), 'hide-xs')}
-          {tool(<Icon name="list" />, 'List', () => onWrap(LIST[0], LIST[1]), 'hide-xs')}
+          {tool(<i className="glyph serif">x²</i>, 'Inline math', () => onWrap('$', '$'), 'hide-m')}
+          {tool(<Icon name="list" />, 'List', () => onWrap(LIST[0], LIST[1]), 'hide-m')}
           <Menu
             trigger={(open, isOpen) => (
               <button

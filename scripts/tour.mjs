@@ -235,6 +235,11 @@ try {
   await p.click('.menu button:has-text("Git clone")');
   await p.shot('26-git-access');
   await p.esc();
+  await p.click('.project-title');
+  await p.click('.menu button:has-text("Check before")');
+  await p.waitForSelector('.finding', { timeout: 60_000 });
+  await p.shot('26-submit');
+  await p.esc();
   await p.click('.compile-more');
   await p.shot('27-compile-menu');
   await p.esc();

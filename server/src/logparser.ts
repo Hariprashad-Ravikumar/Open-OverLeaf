@@ -178,7 +178,11 @@ const NOISE = [/^epstopdf: Shell escape feature is not enabled/];
 
 function dedupe(entries: LogEntry[]): LogEntry[] {
   const seen = new Set<string>();
+  // What TeX says on its way out after the error that stopped it. Alone, it is all there is to go on.
+  const last = (e: LogEntry) => e.severity === 'error' && /^(==> Fatal error occurred|Emergency stop)/.test(e.message);
+  const cause = entries.some((e) => e.severity === 'error' && !last(e));
   return entries.filter((e) => {
+    if (cause && last(e)) return false;
     if (NOISE.some((re) => re.test(e.message))) return false;
     const k = `${e.severity}|${e.file}|${e.line}|${e.message}`;
     if (seen.has(k)) return false;

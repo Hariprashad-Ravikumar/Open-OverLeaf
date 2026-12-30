@@ -366,12 +366,17 @@
 .mode-select:disabled {
   opacity: 1;
 }
-@container editor (max-width: 640px) {
+@container editor (max-width: 720px) {
   .hide-s {
     display: none !important;
   }
 }
-@container editor (max-width: 520px) {
+@container editor (max-width: 610px) {
+  .hide-m {
+    display: none !important;
+  }
+}
+@container editor (max-width: 460px) {
   .hide-xs {
     display: none !important;
   }
@@ -401,11 +406,14 @@
   outline: none !important;
 }
 .cm-editor .cm-gutters {
-  padding-left: 4px;
+  padding-left: 2px;
+}
+.cm-editor .cm-tooltip {
+  z-index: 60;
 }
 .cm-editor .cm-lineNumbers .cm-gutterElement {
-  padding: 0 6px 0 8px;
-  min-width: 30px;
+  padding: 0 2px 0 4px;
+  min-width: 28px;
   font-variant-numeric: tabular-nums;
 }
 .cm-editor .cm-foldGutter span {
@@ -446,7 +454,7 @@
   padding: 0;
 }
 .cm-editor .cm-lintRange-error {
-  text-decoration: underline wavy var(--red-solid) 1px;
+  text-decoration: underline wavy var(--red-solid) 1.2px !important;
   text-underline-offset: 4px;
 }
 .cm-line-error {
