@@ -1,9 +1,10 @@
 /** Two people who strike, suggest, undo and decide in the same words at the same time. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as Y from 'yjs';
 import { Letters, mend } from '../shared/letters.js';
-import { applyTracked, deletionMap, listChanges, settle, textBefore, viewWithout, type Deletion } from '../shared/tracking.js';
+import { applyTracked, deletionMap, listChanges, settle, textBefore, viewWithout } from '../shared/tracking.js';
 import { adopt } from '../shared/adopt.js';
 import { Undo } from '../shared/undo.js';
 
@@ -157,14 +158,13 @@ test('accepting can be undone and done again, and the marks beside it stay as th
   assert.equal(text(docs[1]), LINE);
 });
 
-for (const [name, late, undos, wrong] of [
-  ['always connected', 1, false, 0],
-  ['always connected, with undo', 1, true, 4],
-  ['now and then connected', 4, false, 14],
-  ['now and then connected, with undo', 4, true, 20],
+for (const [name, late, undos] of [
+  ['always connected', 1, false],
+  ['always connected, with undo', 1, true],
+  ['now and then connected', 4, false],
+  ['now and then connected, with undo', 4, true],
 ] as const)
   test(`1000 runs in one short line, ${name}: every word is there once and in its place`, () => {
-    let spread = 0;
     for (let r = 1; r <= Number(process.env.RUNS ?? 1000); r++) {
       const rnd = seeded(r * 7919);
       const { docs, undo, meet } = two();
@@ -185,46 +185,46 @@ for (const [name, late, undos, wrong] of [
       }
       meet();
       for (const d of docs) assert.equal(known(d), LINE, `run ${r}`);
-      if (textBefore(docs[0]) !== LINE) spread++;
+      assert.equal(textBefore(docs[0]), LINE, `run ${r}: no mark on another word`);
       const all = textBefore(docs[1]);
       settle(docs[1], null, false);
       assert.equal(text(docs[1]), all, `run ${r}`);
     }
-    // The mark of a suggestion can still reach a word beside it when the words around it change at the same moment.
-    assert.ok(spread <= wrong, `${spread} runs with a mark on another word`);
   });
 
-/** Without the letters of what others struck, which old entries get by the way. */
-const adoptedView = (d: Y.Doc, who: string) => viewWithout(d, who).replace(/,\\"at\\":(\[\[.*?\]\])/g, '');
-test('suggestions from before they knew their letters go on working, also beside new ones', () => {
-  for (let r = 1; r <= 600; r++) {
-    const rnd = seeded(r * 104729);
-    const d = new Y.Doc();
-    d.getText('content').insert(0, LINE);
-    const map = deletionMap(d);
-    for (let k = 0; k < 8; k++) {
-      const words = [...text(d).matchAll(/\S+ ?/g)];
-      if (!words.length) break;
-      const i = rnd(words.length);
-      const last = words[Math.min(words.length - 1, i + rnd(3))];
-      const who = `u${rnd(2)}`;
-      const before = adoptedView(d, who);
-      applyTracked(d, [{ from: words[i].index, to: last.index + last[0].length, insert: rnd(2) ? `X${k} ` : '' }], { id: who, name: who });
-      assert.equal(adoptedView(d, who), before, `run ${r} step ${k}: nobody else's work changed`);
-      if (k < 3)
-        for (const [id, x] of [...map.entries()])
-          if (Array.isArray(x?.runs)) map.set(id, { ...x, runs: x.runs.map(({ at: _at, ...run }) => run) } satisfies Deletion);
-      if (k % 2) adopt(d);
-      assert.equal(textBefore(d), LINE, `run ${r} step ${k}`);
-      if (k > 3 && !rnd(3)) {
-        const c = listChanges(d)[0];
-        if (c) settle(d, c.ids, false);
-        assert.equal(textBefore(d), LINE, `run ${r} step ${k}, one rejected`);
+test('suggestions that 0.2.1 saved get letters, and go on as before, also beside new ones', () => {
+  const saved: [string, string][] = JSON.parse(fs.readFileSync(new URL('./fixtures/suggestions-0.2.1.json', import.meta.url), 'utf8'));
+  for (const [i, [paper, state]] of saved.entries())
+    for (let r = 1; r <= 10; r++) {
+      const rnd = seeded((i * 10 + r) * 104729);
+      const d = new Y.Doc();
+      Y.applyUpdate(d, Buffer.from(state, 'base64'));
+      const list = () =>
+        listChanges(d)
+          .map((c) => [c.user, c.deleted, c.inserted].join('|'))
+          .sort();
+      const was = list();
+      assert.ok(was.length > 1);
+      assert.equal(textBefore(d), LINE, 'read as it is');
+      if (r % 2) {
+        assert.ok(adopt(d));
+        assert.ok(!adopt(d), 'once is enough');
+        assert.deepEqual(list(), was);
       }
+      assert.equal(text(d), paper);
+      for (let k = 0; k < 6; k++) {
+        const words = [...text(d).matchAll(/\S+ ?/g)];
+        const changes = listChanges(d);
+        if (words.length && rnd(2)) {
+          const at = words[rnd(words.length)];
+          const who = `u${rnd(3)}`;
+          applyTracked(d, [{ from: at.index, to: at.index + at[0].length, insert: rnd(2) ? `X${k}n ` : '' }], { id: who, name: who });
+        } else if (changes.length) settle(d, changes[rnd(changes.length)].ids, false);
+        assert.equal(textBefore(d), LINE, `document ${i}, run ${r}, step ${k}`);
+      }
+      settle(d, null, false);
+      assert.equal(text(d), LINE);
     }
-    settle(d, null, false);
-    assert.equal(text(d), LINE);
-  }
 });
 
 test('nobody can say of somebody else’s words that they are there twice', () => {

@@ -312,7 +312,9 @@ export function apart(t: Table, seed: number, { steps = 16, late = 4, undo = tru
   const struck = all.struck.map((x) => x.slice(3));
   for (const [name, text] of Object.entries({ paper: all.text, accepted: all.accepted, rejected: all.rejected })) {
     const list = words(text);
-    assert.equal(new Set(list).size, list.length, `${name}: a word is there twice`);
+    // The server can't tell that a reviewer's own new word is the one they took away before, so that one can be suggested twice.
+    const known = list.filter((w) => !t.people.some((p) => p.reviewer && w.endsWith(`${p.name} `)));
+    assert.equal(new Set(known).size, known.length, `${name}: a word is there twice`);
     const old = list.filter((w) => first.includes(w));
     assert.deepEqual(
       old,

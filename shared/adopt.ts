@@ -101,6 +101,21 @@ function nesting(all: Struck[]): { roots: Struck[]; parent: (id: string) => Stru
   };
 }
 
+/** The same, or all of them side by side when somebody wrote down more of them inside each other than there is room to follow. */
+function nested(all: Struck[]): Pick<ReturnType<typeof nesting>, 'roots' | 'inside'> {
+  try {
+    const found = nesting(all);
+    const down = (d: Struck, depth: number) => {
+      if (depth > 500) throw new RangeError();
+      for (const [x] of found.inside(d)) down(x, depth + 1);
+    };
+    for (const d of found.roots) down(d, 0);
+    return found;
+  } catch {
+    return { roots: all, inside: () => [] };
+  }
+}
+
 /**
  * Gives letters to the suggested deletions from before 0.3, so that all of them work in one way. Each word is typed and
  * deleted at once where it was, which nobody sees. From then on the entry says which letters it took out.
@@ -109,12 +124,14 @@ function nesting(all: Struck[]): { roots: Struck[]; parent: (id: string) => Stru
 export function adopt(doc: Y.Doc, origin?: unknown): boolean {
   const map = doc.getMap<Deletion>('deletions');
   if (!map.size) return false;
-  const old = new Set(new Letters(doc).strange);
+  const l = new Letters(doc);
+  const old = new Set(l.strange);
   if (!old.size) return false;
   doc.transact((tr) => {
     const adopted: Map<string, Deletion> = tr.meta.get(ADOPTED) ?? new Map();
     tr.meta.set(ADOPTED, adopted);
-    const { roots, inside } = nesting(byPlace(doc));
+    const all = byPlace(doc);
+    const { roots, inside } = nested(all);
     const found = new Map<string, Run[]>([...old].map((id) => [id, []]));
     const made: Stretch[] = [];
     let last = { index: -1, behind: null as Id | null };
@@ -129,7 +146,7 @@ export function adopt(doc: Y.Doc, origin?: unknown): boolean {
           if (!old.has(d.id)) {
             // One that knows its letters already. What follows it stands behind them.
             const [c, k, n] = r.at!.at(-1)!;
-            left = [c, k + n - 1];
+            if (l.state([c, k + n - 1])) left = [c, k + n - 1];
             continue;
           }
           const [client, clock]: Id = putBehind(doc, left, s, undefined, true);

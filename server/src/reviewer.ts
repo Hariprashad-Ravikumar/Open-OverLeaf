@@ -54,7 +54,13 @@ export class Trial {
       const made: Uint8Array[] = [];
       const keep = (u: Uint8Array) => void made.push(u);
       this.copy.on('update', keep);
-      const fine = look(this.doc, this.copy, update, userId, late) && also(this.copy);
+      let fine = false;
+      try {
+        fine = look(this.doc, this.copy, update, userId, late) && also(this.copy);
+      } catch (e) {
+        // No editor sends what can't be read.
+        console.error('[suggest]', (e as Error).message);
+      }
       this.copy.off('update', keep);
       if (fine) return Y.mergeUpdates(made);
       this.destroy();
@@ -86,7 +92,8 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
   if (othersIn(trial, userId) !== othersIn(doc, userId) || !ownNames(trial, userId)) return false;
 
   const after = new Letters(trial);
-  if (after.foreign || after.twice().length || !honest(before, after, userId)) return false;
+  // A strike whose words are still in the text shows other words than the ones it is about.
+  if (after.foreign || after.twice().length || after.gone.some((g) => g.live.length) || !honest(before, after, userId)) return false;
   const links = sameText(doc, before, after, userId);
   if (!links) return false;
   links.push(...ownWords(doc, before, after, userId));
@@ -111,12 +118,15 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
  */
 function late(doc: Y.Doc, trial: Y.Doc, before: Letters, after: Letters, userId: string): void {
   /** The letter that one was here, and what was the case with it. */
+  const known = new Map<Id[], State | null>();
   const old = (id: Id): State | null => {
-    for (const x of after.copies(id)) {
-      const p = x[1] < Y.getState(doc.store, x[0]) ? before.state(x, 1) : null;
-      if (p) return p;
+    const copies = after.copies(id);
+    let was = known.get(copies);
+    if (was === undefined) {
+      const x = copies.find(([c, k]) => k < Y.getState(doc.store, c) && before.state([c, k], 1));
+      known.set(copies, (was = x ? before.state(x, 1) : null));
     }
-    return null;
+    return was;
   };
   const gone = (p: State) => !p.live.length && !p.by.length;
 

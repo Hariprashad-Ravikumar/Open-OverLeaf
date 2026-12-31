@@ -158,3 +158,32 @@ test('an editor and the reviewer who suggested it reject the same deletion', asy
   assert.deepEqual(closed, [], 'nobody is thrown out for it');
   assert.deepEqual(await ada.call('GET', `/api/projects/${id}/changes`), []);
 });
+
+const HERE = 'We find no strong effect here.\n';
+for (const role of ['editor', 'reviewer'])
+  test(`strike, strike, reject, undo on a real server, by a co-author who is ${role}`, async () => {
+    const { id } = await ada.call('POST', '/api/projects', { name: 'Paper' });
+    await ada.call('PUT', `/api/projects/${id}/upload?path=a.tex`, HERE, true);
+    await ada.call('POST', `/api/projects/${id}/members`, { username: 'rev', role });
+    const rev = await signedIn(srv.base, 'rev', false);
+    const [a, e] = [await join(ada, id, 'a.tex'), await join(rev, id, 'a.tex')];
+    const me = (await rev.call('GET', '/api/me')).user;
+    const undo = new Undo(e.doc, { captureTimeout: 0, trackedOrigins: new Set(['me']) });
+    const both = async (text: string) => {
+      await waitFor(() => a.text.toString() === text && e.text.toString() === text);
+      await waitFor(() => disk(srv.dataDir, id).read('a.tex') === text);
+    };
+    const strike = (w: string) => {
+      const from = e.text.toString().indexOf(w);
+      e.doc.transact(() => applyTracked(e.doc, [{ from, to: from + w.length, insert: '' }], { id: me.id, name: me.name }), 'me');
+    };
+    strike('strong ');
+    strike('no ');
+    await both('We find effect here.\n');
+    a.doc.transact(() => settle(a.doc, null, false));
+    await both(HERE);
+    undo.undo();
+    await new Promise((r) => setTimeout(r, 300));
+    await both(HERE);
+    assert.deepEqual(listChanges(a.doc), []);
+  });

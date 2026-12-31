@@ -127,6 +127,8 @@ interface Group {
   clock: number;
   n: number;
   copies: Id[];
+  /** By how far into it, since somebody can have written down thousands of copies of one letter. */
+  ids: Map<number, Id[]>;
   places: Map<number, Place | null>;
 }
 /** Where some letters stand that belong together. */
@@ -182,7 +184,7 @@ class Same {
       const made: Id[][] = cuts.map(() => []);
       for (const x of list) for (let i = at.get(x.clock)!; cuts[i] < x.clock + x.n; i++) made[i].push(from(x.id, cuts[i] - x.clock));
       for (const [i, copies] of made.entries())
-        if (copies.length) this.groups.add(client, { clock: cuts[i], n: cuts[i + 1] - cuts[i], copies, places: new Map() });
+        if (copies.length) this.groups.add(client, { clock: cuts[i], n: cuts[i + 1] - cuts[i], copies, ids: new Map(), places: new Map() });
     }
   }
 
@@ -230,7 +232,9 @@ class Same {
     const g = this.groups.at(root);
     n = Math.min(n, g.n);
     if (!g.x) return { ids: [root], n, off: 0 };
-    return { ids: [root, ...g.x.copies.map((x) => from(x, g.off))], n, places: g.x.places, off: g.off };
+    let ids = g.x.ids.get(g.off);
+    if (!ids) g.x.ids.set(g.off, (ids = [root, ...g.x.copies.map((x) => from(x, g.off))]));
+    return { ids, n, places: g.x.places, off: g.off };
   }
   isOld = (id: Id) => !!this.older.at(id).x;
   /** All letters that were brought back, by the first one they go back to. */

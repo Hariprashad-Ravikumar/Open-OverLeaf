@@ -182,9 +182,10 @@ export class Undo extends Y.UndoManager {
         act.freed.push({ ...x, back: p.live.length > 0 || p.by.length > 0 });
         if (p.live.length) for (const id of p.live) note(back, [...id, x.at[2]]);
       });
+      const seen = new Set<Id[]>();
       // Words that a suggestion took away are none that were deleted, whichever copy of them it was.
-      for (const x of [...act.struck, ...act.freed])
-        for (let i = 0; i < x.at[2]; i++) for (const id of l.copies([x.at[0], x.at[1] + i])) struck.add(String(id));
+      for (const x of [...act.struck, ...act.freed]) for (let i = 0; i < x.at[2]; i++) seen.add(l.copies([x.at[0], x.at[1] + i]));
+      for (const ids of seen) for (const id of ids) struck.add(String(id));
     }
     const bits = (item: Y.Item, except: Set<string>, into: Bit[]) => {
       if (item.parent !== text || !(item.content instanceof Y.ContentString)) return;
