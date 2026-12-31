@@ -57,6 +57,8 @@ const UNITS = [
   ['ka'],
   ['Gyr'],
   ['mCi'],
+  ['Bq', 'becquerels'],
+  ['Hz'],
   [r`$\mu$Ci`],
   [r`$^\circ$F`, r`\textdegree F`, 'degrees Fahrenheit'],
   [r`$^\circ$C`, '°C', 'degrees Celsius'],
@@ -168,8 +170,20 @@ test('two units that people use for the same thing are no difference', () => {
     ['Mbps', 'Mbit/s'],
     ['GeV/A', 'A GeV'],
     ['kt/yr', r`kt a$^{-1}$`],
+    ['Bq', r`s$^{-1}$`],
   ])
     harmless(`It rose by 42.5(3) ${a} here.`, `It rose by 42.5(3) ${b} here.`);
+  // A number below the line is a part of the unit.
+  for (const [a, b] of [
+    ['per 100,000 people', 'per 1,000 people'],
+    ['cases per 100,000 people', 'deaths per 100,000 people'],
+    ['mg per 100 g', 'mg per 10 g'],
+    ['mg/100 g', 'mg/g'],
+  ])
+    shown(`The rate rose by 3.5(2) ${a} here.`, `The rate rose by 3.5(2) ${b} here.`);
+  agrees('The rate is 3.5(2) per 100,000 people.', 'The rate is 3.5(2) per 100,000 inhabitants.');
+  agrees('It holds 3.5(2) mg/100 g.', 'It holds 3.5(2) mg per 100 g.');
+  agrees('The dose is 3.5(2) mg/kg/day.', r`The dose is 3.5(2) mg kg$^{-1}$ d$^{-1}$.`);
   // What is known stays a difference.
   for (const [a, b] of [
     ['wt\\%', 'mol\\%'],

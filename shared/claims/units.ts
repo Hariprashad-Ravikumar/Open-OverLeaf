@@ -36,7 +36,8 @@ const PREFIXED: Record<string, Atom> = {
   erg: ['M L2 T-2', '1e-4'],
   cal: ['M L2 T-2', '4184'],
   Hz: ['T-1', '1'],
-  Bq: ['T-1', '1'],
+  // Decays each second. Hertz counts turns, and s^-1 may be either.
+  Bq: ['decay T-1', '1'],
   L: ['L3', '1e-3'],
   l: ['L3', '1e-3'],
   M: ['mol L-3', '1e3'],
@@ -52,7 +53,7 @@ const PREFIXED: Record<string, Atom> = {
   Da: ['Da', '1'],
   lm: ['lm', '1'],
   lx: ['lx', '1'],
-  Ci: ['T-1', '3.7e10'],
+  Ci: ['decay T-1', '3.7e10'],
   Wh: ['M L2 T-2', '3.6e6'],
   Ry: ['E', '13.605693'],
   Ha: ['E', '27.211386'],
@@ -405,7 +406,7 @@ function goesOn(u: string, text: string, at: number): boolean {
 }
 
 /** In `mm a^{-1}` and `kg/d` it is a year and a day. Elsewhere `a` is mostly the lattice spacing. */
-const A_YEAR = /^(?:%|[kcmµ]?m(?:\^3)?|[kmµnTGMP]?g|m?L|mol|[kMG]?t)$/;
+const A_YEAR = /^(?:%|[kcmµ]?m(?:\^3)?|[kmµnTGMP]?g|m?L|[mµ]?mol|kcal|[kM]J|[kMG]?t)(?: (?:kg|g|ha|k?m|cm)\^-[123])?$/;
 const YEAR = rx(String.raw`[ \u00a0]*(?:(?:\/|(?<= )per )[ ]?(?<a>[ad])(?![\p{L}\p{N}_^{(=])|[·]?[ ]?(?<b>[ad])(?:\^\{?[-−]1\}?|⁻¹))`, 'y');
 
 /** What goes on behind a unit and can't be read. */
@@ -472,9 +473,25 @@ export interface Loose {
   /** The words, when it is no more than that: "training images". */
   phrase: string;
 }
+/** 12.3 cases per 100,000 people, 3.5 mg/100 g. A number below the line belongs to the unit. */
+const PER_NUMBER = rx(
+  String.raw`(?<what>(?:[ ][\p{L}-]{2,20}){0,2})(?:[ ]per[ ]|[ ]?\/[ ]?(?=10+(?!\d)|10[\d,]*,000))(?<n>10\^\{?\d{1,2}\}?|\d[\d,]*|hundred|thousand|million|billion)(?!\.\d)(?<of>[ ]\p{L}+)?`,
+  'y',
+);
+const SAID: Record<string, string> = { hundred: '100', thousand: '1000', million: '1000000', billion: '1000000000' };
+const amount = (n: string) => SAID[n] ?? (n.startsWith('10^') ? `1${'0'.repeat(Number(n.replace(/\D/g, '').slice(2)))}` : n.replace(/,/g, ''));
+
 /** Reads what stands behind a number and may be its unit or something else: 5 N, 7 M, 98 kb, 63.7 kt, 1204 pictures. */
 export function looseUnit(text: string, pos: number): Loose | null {
   const from = text[pos] === '-' && /^\p{L}/u.test(text.slice(pos + 1, pos + 3)) ? pos + 1 : pos;
+  const per = matchAt(PER_NUMBER, text, pos);
+  if (per && !per.groups!.what.split(' ').some((w) => w && GOING_ON.has(w))) {
+    const parts = new Parts();
+    const { what, n } = per.groups!;
+    if (what) parts.word(what.trim(), 1);
+    parts.word(amount(n), -1);
+    return { unit: parts.unit(), end: per.index + per[0].length, phrase: '' };
+  }
   const { list, end } = pieces(text, from);
   if (!list.length) return null;
   const [name, power] = list[0];
@@ -516,7 +533,7 @@ export function samePhrase(a: string, b: string): boolean {
 const alikeKind = (u: Unit) =>
   (u.kind ?? '')
     .split(' ')
-    .map((k) => k.replace(/^celsius/, 'K').replace(/^(?:rad|sr)-?\d+$/, ''))
+    .map((k) => k.replace(/^celsius/, 'K').replace(/^(?:rad|sr|decay)-?\d+$/, ''))
     .filter(Boolean)
     .sort()
     .join(' ');
@@ -658,6 +675,8 @@ export function readAnyUnit(text: string, pos: number): [Unit | null, number] {
   if (!unit || unit.rest || unit.charge) return [unit, end];
   const more = matchAt(GOES_ON, text, end) ?? (slashed || (unit.kind !== undefined && !isCounted(unit)) ? matchAt(ONE_MORE, text, end) : null);
   if (more) return [{ ...unit, rest: more[0].replace(/\s|[.)]+$/g, '') }, more.index + more[0].replace(/[.)\s]+$/, '').length];
+  const per = matchAt(PER_NUMBER, text, end);
+  if (per && !per.groups!.what) return [{ ...unit, rest: `/${amount(per.groups!.n)}${per.groups!.of ?? ''}` }, per.index + per[0].length];
   // Something with a power below the line, or behind a slash, belongs to the unit too: 42.5 mm kyr^{-1}.
   const tail = pieces(text, end);
   if (!tail.list.some(([, p]) => p < 0)) return [unit, end];
