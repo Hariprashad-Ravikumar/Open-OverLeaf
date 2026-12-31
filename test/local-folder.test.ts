@@ -30,7 +30,7 @@ const files = (dir: string) =>
     (fs.readdirSync(dir, { recursive: true }) as string[])
       .filter((f) => fs.statSync(path.join(dir, f)).isFile())
       .sort()
-      .map((f) => [f, read(dir, f)]),
+      .map((f) => [f.split(path.sep).join('/'), read(dir, f)]),
   );
 
 /** The browser's database, which keeps handles as they are. */
@@ -440,20 +440,14 @@ test('another folder in the place of this one: nothing is deleted, and people ar
 test('leftovers stay out, and a name that a project cannot have is said', async () => {
   const p = await paper();
   await p.use();
-  for (const f of [
-    'main.dvi',
-    'main.ps',
-    '_minted-main/a.pygtex',
-    '#main.tex#',
-    '.main.tex.kate-swp',
-    '.~lock.x.odt#',
-    'main.synctex.gz(busy)',
-    'back\\slash.tex',
-  ])
+  for (const f of ['main.dvi', 'main.ps', '_minted-main/a.pygtex', '#main.tex#', '.main.tex.kate-swp', '.~lock.x.odt#', 'main.synctex.gz(busy)'])
     put(path.join(p.dir, f), 'x');
+  // Windows reads a backslash as a folder, so such a name can't be had there.
+  const odd = process.platform !== 'win32';
+  if (odd) put(path.join(p.dir, 'back\\slash.tex'), 'x');
   await p.sync();
   assert.deepEqual(await p.names(), ['main.tex']);
-  assert.match((await p.info()).why, /^back\\slash\.tex is not in step\. A project cannot have a file with this name/);
+  if (odd) assert.match((await p.info()).why, /^back\\slash\.tex is not in step\. A project cannot have a file with this name/);
 });
 
 test('old files, old buffers and other disks at random: every word is in the project or in a version', async () => {
