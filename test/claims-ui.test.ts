@@ -98,12 +98,18 @@ test('papers come from arXiv after a press, and what failed says why', async () 
   assert.match(rows()[0], /^One \(2020\)The gap2 numbers On arXiv/);
   assert.match(page.text(page.$('.cited-others summary')), /^1 more paper is cited without a number beside it$/);
   assert.match(page.text(page.$('.cited-get')), /This asks arXiv for these papers by their numbers\. Your text is not sent\.$/);
+  // With the keyboard: "Stop" takes the place of the button and the focus with it, and gives both back.
+  const focused = () => page.text(page.w.document.activeElement).trim();
+  page.byText('.cited-get button', 'Get 2 papers from arXiv').focus();
   await page.press('.cited-get button', 'Get 2 papers from arXiv');
+  await page.until(() => page.byText('.cited-get button', 'Stop'), 'the button to stop');
+  await page.until(() => focused() === 'Stop', 'the focus on it');
   await page.until(() => page.byText('.cited-row', /Read from arXiv/), 'the paper that is there');
   await page.until(() => page.byText('.cited-row', /arXiv has no source for this number/), 'why the other is not');
   const found = await page.until(() => page.byText('.claim', /You write 1\.25\(3\) eV\. One \(2020\) gives 1\.52\(3\) eV/), 'what the paper says');
   assert.match(page.text(found), /The gap is 1\.52\(3\) eV\. *One \(2020\)/);
   assert.ok(page.byText('.cited-get button', 'Get 1 paper from arXiv'), 'the other can be tried again');
+  await page.until(() => focused() === 'Get 1 paper from arXiv', 'the focus on the button that came back');
 });
 
 test('the model is asked after a press, and its answer comes with the passage', async () => {

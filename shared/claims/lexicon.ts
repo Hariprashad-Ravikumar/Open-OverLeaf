@@ -27,6 +27,19 @@ export const LATTICE_QCD: Record<string, [string, string]> = {
   'hadronic vacuum polarization': [String.raw`a_\{?μ`, String.raw`(?:hadronic vacuum polari[sz]ation|HVP)`],
   'gradient flow scale': [String.raw`w_\{?0|√\(t_\{?0|t_\{?0`, String.raw`gradient[- ]flow scales?`],
 };
+/** The symbols mean these things only in a paper of this field. σ_c is a stress elsewhere, and μ_n a mobility. */
+const FIELD = /\bQCD\b|quark|nucleon|hadron|\bpions?\b|gluon|baryon/i;
+const ITS_SYMBOLS = /g_\{?A(?![a-z])|σ_\{?π ?N|[mM]_\{?π/;
+/** Some of them mean something else even beside it, like w_0 for dark energy, so the paper has to say the word somewhere. */
+const SAID: Record<string, RegExp> = {
+  'gradient flow scale': /gradient[- ]flow|flow scale|wilson[- ]flow|scale setting/i,
+  'neutron EDM': /dipole|\bn?EDM\b/i,
+  'magnetic moment': /magnetic/i,
+  'electric radius': /radius|radii/i,
+  'magnetic radius': /radius|radii/i,
+  'lattice spacing': /lattice/i,
+  'hadronic vacuum polarization': /vacuum|HVP|muon/i,
+};
 const FLAVOUR = (
   [
     ['u-d', String.raw`\^\{?u ?[-−] ?d|isovector|iso-vector`],
@@ -66,11 +79,18 @@ export class Lexicon {
     }));
   }
 
-  /** The same, with only the quantities that a paper names somewhere, so that they aren't looked for in each sentence. */
+  /**
+   * The same, with only the quantities that a paper names somewhere, so that they aren't looked for in each sentence. The
+   * symbols count only in a paper of the field. This is not in the auditor, which reads papers of one field.
+   */
   within(texts: Iterable<string>): Lexicon {
     const all = [...texts].join('\n');
     const out = new Lexicon({});
-    out.patterns = this.patterns.filter(({ any, words }) => all.search(any) >= 0 || all.search(words) >= 0);
+    const inField = FIELD.test(all) || ITS_SYMBOLS.test(all);
+    for (const p of this.patterns) {
+      const symbols = inField && (!SAID[p.name] || SAID[p.name].test(all));
+      if (all.search(p.words) >= 0 || (symbols && all.search(p.any) >= 0)) out.patterns.push(symbols ? p : { ...p, any: p.words });
+    }
     return out;
   }
 

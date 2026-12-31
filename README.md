@@ -104,14 +104,20 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 **Checking your numbers**
 
-- Open **Submit**, then **Claims**, and every result in the abstract and the conclusion is compared with the rest of the paper: `1.246(28)` in a table and `1.246(82)` in the abstract, a lost minus sign, MeV for GeV, two digits that changed places. You see both sentences, and one press opens either in the source.
+- Open **Submit**, then **Claims**, and every result with an error or a unit in the abstract and the conclusion is compared with the rest of the paper: `1.246(28)` in a table and `1.246(82)` in the abstract, a lost minus sign, MeV for GeV, two digits that changed places. You see both sentences, and one press opens either in the source.
 - Rounded values, other units and errors added in squares count as the same. `0.938 GeV` agrees with `938.3(4) MeV`.
+- A number with neither, like an AUC of 0.87 or 1204 pictures, is mostly passed over. The page says how many were not compared.
 - A number in a sentence with a citation is looked up in the paper that it cites. On a server, one press gets those papers from arXiv. In both editions you can also choose a PDF, which your browser reads and doesn't upload. The server keeps only its text, beside the project and not in it.
+- A PDF only says where its letters stand, so what is raised or lowered in it is worked out from their places and can come out wrong. What differs from a PDF is listed as worth a look and never as a difference.
 - If you have set up [your own model](#ai-help-with-your-own-model), it can look for the passage behind sentences without a number. It has to quote words that stand in the cited paper, or its answer is left out.
 - This compares numbers. It can't tell whether a claim is right, and it can't say which of two numbers to trust.
-- To see how much it finds, I changed one number at a time in the abstracts of 20 published lattice QCD papers. It showed 145 of 148 changes to results with an error bar, and 104 of 131 to numbers without one. None of 74 harmless rewrites, such as a rounded value, was called a difference, and 4 were listed as worth a look. I used the same papers while I built it, so expect it to do worse on yours. `scripts/claims-bench.ts` runs this again.
-- It misses numbers in pictures, a right number tied to the wrong thing, and changes to short numbers like 2 GeV, because those often stand somewhere else too.
-- The number checks come from [AI Research Auditor](https://github.com/Hariprashad-Ravikumar/AI-Research-Auditor). It knows the names of quantities in lattice QCD. In other fields it goes by values, errors, units and symbols.
+- To see how much it finds, I took the abstracts of 20 published lattice QCD papers. As they were published, 85 of their 98 numbers agreed with the rest of the paper, 13 were listed as worth a look and none as a difference. Then I changed one of those 85 at a time.
+  - Results with an error bar: 145 of 148 changes were shown, 111 as a difference and 34 as worth a look.
+  - Numbers with a unit and no error: 104 of 131 were shown, 55 as a difference and 49 as worth a look.
+  - Harmless rewrites, such as a rounded value: 4 of 74 were listed as worth a look, none as a difference.
+- That test leaves a lot out. It starts from text that was already read, so it says nothing about reading LaTeX or PDFs. It changes only numbers that agreed before. It doesn't test the comparison with cited papers, and all 20 papers are from one field. I used them while I built it, so expect it to do worse on yours. `scripts/claims-bench.ts` runs this again.
+- It misses numbers in pictures, a right number tied to the wrong thing (the value of another quark, for example), and changes to short numbers like 2 GeV, because those often stand somewhere else too. A number without a unit agrees with the same number that has one, because the unit may stand in the head of a table.
+- The number checks come from [AI Research Auditor](https://github.com/Hariprashad-Ravikumar/AI-Research-Auditor). It knows the names of quantities in lattice QCD and uses them only in papers of that field. In others it goes by values, errors, units and symbols.
 
 **References**
 

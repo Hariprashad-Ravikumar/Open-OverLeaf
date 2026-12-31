@@ -199,8 +199,11 @@ function unitIn(head: string): string {
     }) ?? ''
   );
 }
-const withUnit = (cell: string, head: string, row: string) => {
-  const unit = numeric(cell) && !/[A-Za-z%°µμΩÅ]\S*$/.test(cell.replace(/_\{?\w+\}?|\((?:stat|sys|syst)\.?\)/g, '')) ? unitIn(head) || unitIn(row) : '';
+/** The columns "Quantity, Value, Unit" keep the unit in a cell of its own. */
+const cellUnit = (cell: string | undefined) => (cell ? unitIn(`[${cell}]`) : '');
+const withUnit = (cell: string, head: string, row: string, beside = '') => {
+  const unit =
+    numeric(cell) && !/[A-Za-z%°µμΩÅ]\S*$/.test(cell.replace(/_\{?\w+\}?|\((?:stat|sys|syst)\.?\)/g, '')) ? unitIn(head) || unitIn(row) || beside : '';
   return unit ? `${/[±]/.test(cell) && !/^\(.*\)$/.test(cell) ? `(${cell})` : cell} ${unit}` : cell;
 };
 const clip = (s: string, most: number) => (s.length > most ? `${s.slice(0, most).replace(/\s\S*$/, '')} ...` : s);
@@ -210,6 +213,7 @@ interface Row {
   to: number;
   text: string;
 }
+const WIDE = 100;
 /** One line for each row of a table. Every cell repeats the head of its column, because `0.1184(10)` alone says nothing. */
 function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex: string) => string): Row[] {
   const grid: Cell[][] = [];
@@ -237,15 +241,20 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
   const heads: string[] = [];
   for (const row of grid.slice(0, top))
     row.forEach((c, i) => c.text && !heads[i]?.includes(c.text) && (heads[i] = heads[i] ? `${heads[i]} ${c.text}` : c.text));
-  return grid.slice(top).map((row) => ({
-    from: row[0].from,
-    to: row.at(-1)!.to,
-    text: `${row
-      .map((c, i) => [heads[i], i ? withUnit(c.text, heads[i] ?? '', row[0].text) : c.text])
-      .filter(([, text]) => text)
-      .map(([head, text]) => (head ? `${head}: ${text}` : text))
-      .join('; ')}.`,
-  }));
+  const units = heads.findIndex((h) => /^units?\.?$/i.test(h ?? ''));
+  return grid.slice(top).flatMap((row) => {
+    const cells = row
+      .map((c, i) => [heads[i], i ? withUnit(c.text, heads[i] ?? '', row[0].text, units >= 0 && i !== units ? cellUnit(row[units]?.text) : '') : c.text])
+      .map(([head, text], i) => ({ ...row[i], text: text && (head ? `${head}: ${text}` : text) }));
+    // A table that is wider than any page is read in parts, each with the name of the row.
+    const parts: Row[] = [];
+    for (let k = 0; k < cells.length; k += WIDE) {
+      const part = cells.slice(k, k + WIDE);
+      const said = [k ? cells[0].text : '', ...part.map((c) => c.text)].filter(Boolean);
+      if (said.length) parts.push({ from: part[0].from, to: part.at(-1)!.to, text: `${said.join('; ')}.` });
+    }
+    return parts;
+  });
 }
 
 // ---------------------------------------------------------------- the paper

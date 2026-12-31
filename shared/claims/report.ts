@@ -2,7 +2,7 @@
 import { arxivIn, arxivOf, parseBib, plain, shortAuthors, yearOf } from '../bibtex.js';
 import type { Finding } from '../submit.js';
 import { macrosIn } from './onetext.js';
-import { checkingCited, checkingOwn, readLibrary, readNumbers, type Found, type Level, type Library } from './own.js';
+import { checkingCited, checkingOwn, LeftOut, readLibrary, readNumbers, type Found, type Level, type Library } from './own.js';
 import { readingClaims, type Claim, type Passage, type Where } from './sentences.js';
 
 /** The text of a cited paper, as it is kept beside a project. Never one of its files. */
@@ -46,6 +46,8 @@ export interface ClaimsReport {
   own: { compared: number; agree: number; rows: ClaimRow[] };
   /** The same for numbers beside a citation of a paper that was read. */
   cited: { compared: number; agree: number; rows: ClaimRow[] };
+  /** Numbers that were not compared. */
+  left: LeftOut;
   papers: CitedState[];
   /** Sentences without a measured number that cite a paper whose text is there. A model could look at these. */
   questions: number;
@@ -182,8 +184,9 @@ export function* checkingClaims(input: ClaimsInput): Generator<void, ClaimsRepor
     for (const list of known.values()) library.set(key, list);
   }
 
-  const own = yield* checkingOwn(numbers, names);
-  const cited = yield* checkingCited(numbers, library, names);
+  const left = new LeftOut();
+  const own = yield* checkingOwn(numbers, names, left);
+  const cited = yield* checkingCited(numbers, library, names, left);
 
   const line = new Map<string, (pos: number) => number>();
   const spot = (c: Claim, number: string): Spot => {
@@ -210,6 +213,7 @@ export function* checkingClaims(input: ClaimsInput): Generator<void, ClaimsRepor
     questions: claims.reduce((n, c) => n + (isQuestion(c) && !measured.has(c) ? c.cites.filter((k) => texts.has(k)).length : 0), 0),
     own: part(own, (f) => f.claim.where === 'abstract' || f.claim.where === 'conclusion'),
     cited: part(cited, () => true),
+    left,
     papers: [...papers.values()].sort((a, b) => b.numbers - a.numbers),
     abstract: claims.some((c) => c.where === 'abstract'),
   };

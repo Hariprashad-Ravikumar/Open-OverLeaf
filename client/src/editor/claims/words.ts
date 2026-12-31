@@ -35,7 +35,7 @@ const agreeing = (n: number, of: number) => (n ? `${n} ${n === 1 ? 'agrees' : 'a
 
 /** The result in a line, and what was compared. */
 export function headline(report: ClaimsReport, { differs, look, left }: Sorted): { title: string; text: string[] } {
-  const { own, cited } = report;
+  const { own, cited, left: out } = report;
   const title = differs.length
     ? `${count(differs.length, 'number differs', 'numbers differ')}`
     : look.length
@@ -53,6 +53,15 @@ export function headline(report: ClaimsReport, { differs, look, left }: Sorted):
         : `${count(own.compared, 'number')} in the abstract and the conclusion compared with the rest of the paper. ${own.agree === own.compared ? (own.compared === 1 ? 'It agrees.' : 'All agree.') : agreeing(own.agree, own.compared)}`,
     cited.compared
       ? `${count(cited.compared, 'number')} beside a citation compared with the paper that is cited. ${cited.agree === cited.compared ? (cited.compared === 1 ? 'It agrees.' : 'All agree.') : agreeing(cited.agree, cited.compared)}`
+      : '',
+    out.plain
+      ? `${count(out.plain, 'number')} in the abstract and the conclusion ${out.plain === 1 ? 'has no error and no unit and was' : 'have no error and no unit and were'} not compared.`
+      : '',
+    out.own
+      ? `${count(out.own, 'number')} beside a citation also ${out.own === 1 ? 'stands' : 'stand'} in a sentence without one. ${out.own === 1 ? 'It looks like a result' : 'They look like results'} of your own, so nothing is said about ${out.own === 1 ? 'it' : 'them'}.`
+      : '',
+    out.unread
+      ? `${count(out.unread, 'number was', 'numbers were')} not found in the papers that are here, but another paper of the same sentence is still missing.`
       : '',
   ].filter(Boolean);
   return { title, text };

@@ -10,6 +10,7 @@
  * - a claim may merge separate errors in quadrature
  * - a claim may not pick a different value because it falls inside the error bar
  */
+import { settleDashes } from './dashes.js';
 import { Dec, larger, smaller } from './decimal.js';
 import { rx } from './pattern.js';
 
@@ -26,6 +27,8 @@ export interface Unit {
   percent: boolean;
   /** What it measures, for units that are not a power of energy. */
   kind?: string;
+  /** A part of it that was not read, as in GeV/nucleon. */
+  rest?: string;
 }
 export const compatible = (a: Unit, b: Unit) => a.massDim === b.massDim && a.charge === b.charge && a.kind === b.kind;
 
@@ -65,7 +68,7 @@ export interface Err {
   label: string;
 }
 export const errSize = (e: Err) => larger(e.plus, e.minus);
-const inQuadrature = (list: Dec[]) => list.reduce((sum, d) => sum.add(d.mul(d)), Dec.zero).sqrt();
+const inQuadrature = (list: Dec[]) => (list.length === 1 ? list[0].abs() : list.reduce((sum, d) => sum.add(d.mul(d)), Dec.zero).sqrt());
 
 /** One number as written, with its errors, unit and the symbol it was assigned to. */
 export interface Quantity {
@@ -171,8 +174,11 @@ const stripped = (s: string, chars: string) => {
 /** All quantities in `text`, left to right. Section numbers, citations and the like are skipped. */
 export function parse(written: string, unitAt = readUnit): Quantity[] {
   // A run of digits this long is data, not a result, and the patterns would try every way to cut it.
-  const text = written.replace(/\d{40,}/g, (run) => ' '.repeat(run.length));
-  const blocked = [...text.matchAll(NOT_A_QUANTITY)].map((m): [number, number] => [m.index, m.index + m[0].length]);
+  const shown = written.replace(/\d{40,}/g, (run) => ' '.repeat(run.length));
+  // The auditor takes every dash for a sign. Its recorded answers stay as they are, and papers in the app are read with more care.
+  const plain = unitAt === readUnit;
+  const text = plain ? shown : settleDashes(shown);
+  const blocked = [...shown.matchAll(NOT_A_QUANTITY)].map((m): [number, number] => [m.index, m.index + m[0].length]);
   const found: Quantity[] = [];
   const taken: [number, number][] = [];
   const free = (a: number, b: number, checkBlocked = true) =>
@@ -198,7 +204,7 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
       total: total && total.scale(exp),
       unit,
       symbol: sym ? stripped(sym.groups!.s, '⟨|([{') : '',
-      text: text.slice(m.index, end).trim(),
+      text: shown.slice(m.index, end).trim(),
       start: m.index,
       end,
       bound: !bnd ? '' : ABOVE.includes(bnd[1]) ? '>' : '<',
@@ -243,7 +249,7 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
     if (!free(m.index, end0, false) || Math.abs(exp) > 400) continue;
     const quantum = Dec.one.scale(exp);
     const [unit, end] = unitAt(text, end0);
-    found.push({ ...rest, value: m.groups!.s ? quantum.neg() : quantum, quantum, unit, text: text.slice(m.index, end), start: m.index, end });
+    found.push({ ...rest, value: m.groups!.s ? quantum.neg() : quantum, quantum, unit, text: shown.slice(m.index, end), start: m.index, end });
     taken.push([m.index, end]);
   }
   for (const m of ANY_WORD.test(text) ? text.matchAll(WORD) : []) {
@@ -252,7 +258,27 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
       found.push({ ...rest, value: Dec.of(WORDS.indexOf(m[1].toLowerCase())), quantum: Dec.one, unit: null, text: m[0], start: m.index, end });
   }
   found.sort((a, b) => a.start - b.start);
-  return shareUnits(text, found);
+  if (!plain) sharePowers(shown, found);
+  return shareUnits(shown, found);
+}
+
+/** `10 – 20 × 10^3` goes from 10,000 to 20,000. */
+function sharePowers(text: string, qs: Quantity[]) {
+  for (let i = qs.length - 2; i >= 0; i--) {
+    const [a, b] = [qs[i], qs[i + 1]];
+    const power = /[×·x*]\s*10\^?\{?([-−+]?\d+|⁻?[¹²³⁴⁵⁶⁷⁸⁹⁰]+)/;
+    if (a.unit || power.test(a.text) || !/^\s?[-−–]+\s?$/.test(text.slice(a.end, b.start))) continue;
+    const by = powerOf(power.exec(b.text)?.[1]);
+    if (!by || a.value.abs().cmp(b.value.scale(-by).abs()) >= 0) continue;
+    const up = (d: Dec) => d.scale(by);
+    qs[i] = {
+      ...a,
+      value: up(a.value),
+      quantum: up(a.quantum),
+      errors: a.errors.map((e) => ({ ...e, plus: up(e.plus), minus: up(e.minus) })),
+      total: a.total && up(a.total),
+    };
+  }
 }
 
 /** In `0.04, 0.06 and 0.09 fm` or `0.04–0.12 fm` the unit belongs to every number. */
@@ -290,17 +316,14 @@ export interface Match {
   verdict: Verdict;
 }
 
+const HALF = Dec.of('0.5');
 /** True if writing `src` to the claim's last digit gives `claim`. Ties may go either way. */
-const roundsTo = (src: Dec, claim: Dec, quantum: Dec) =>
-  src
-    .sub(claim)
-    .abs()
-    .lte(quantum.div(Dec.of(2)));
+const roundsTo = (src: Dec, claim: Dec, quantum: Dec) => src.sub(claim).abs().lte(quantum.mul(HALF));
 export const sig = (d: Dec) => d.trim().abs().n.toString();
 
 /** Compares uncertainties after moving the source into the claim's units. Null means they agree. */
 function errorsAgree(c: Quantity, s: Quantity, factor: Dec): Verdict | null {
-  const half = c.quantum.div(Dec.of(2));
+  const half = c.quantum.mul(HALF);
   if (c.total && s.total && !c.total.sub(s.total.mul(factor)).abs().lte(half)) return 'different uncertainty';
   if (!c.errors.length) return null;
   if (!s.errors.length) return 'different uncertainty';
@@ -351,7 +374,7 @@ export function compare(c: Quantity, s: Quantity): Verdict {
   let unitOk = true;
   if (c.unit && s.unit) {
     if (compatible(c.unit, s.unit)) {
-      factor = s.unit.scale.div(c.unit.scale);
+      if (!s.unit.scale.eq(c.unit.scale)) factor = s.unit.scale.div(c.unit.scale);
       converted = c.unit.name !== s.unit.name;
     } else unitOk = false;
   } else if (c.unit?.percent && !s.unit && !isCount(s)) [factor, converted] = [Dec.of(100), true];

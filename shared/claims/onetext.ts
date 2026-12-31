@@ -3,10 +3,25 @@
  * `g_A = 1.246(28) fm`, the same way every time. This is `latex.py` of the AI Research Auditor (MIT), which reads
  * formulas. What was added reads the text around them: the macros of a paper, siunitx, citations.
  */
-import { macrosIn, type Macro } from '../pagetext.js';
+import { closeOf, mask } from '../latex.js';
+import { macrosIn as allMacros, type Macro } from '../pagetext.js';
+import { markUnit } from './units.js';
 
 export type Macros = Record<string, Macro>;
-export { macrosIn };
+/** The macros of a paper, and the units that it names itself: \DeclareSIUnit\gauss{G}. */
+export function macrosIn(sources: string[]): Macros {
+  const out: Macros = {};
+  for (const src of sources) {
+    if (!src.includes('\\DeclareSIUnit')) continue;
+    const s = mask(src);
+    for (const m of [...s.matchAll(/\\DeclareSIUnit\s*(?:\[[^\]]{0,200}\]\s*)?\{?\s*\\([A-Za-z]+)\s*\}?\s*(?=\{)/g)].slice(0, 300)) {
+      const at = m.index + m[0].length;
+      const end = closeOf(s, at);
+      if (end > 0) out[m[1]] = { args: 0, first: null, body: s.slice(at + 1, end - 1) };
+    }
+  }
+  return { ...out, ...allMacros(sources) };
+}
 
 const pairs = (s: string) => Object.fromEntries(s.split(' ').map((p) => p.split('=')));
 const words = (s: string) => new Set(s.split(' '));
@@ -144,6 +159,19 @@ class Reader {
     return text;
   }
 
+  /** Nothing stands before the sign that was just read, so that it isn't between two numbers. */
+  private alone(): boolean {
+    let k = this.i - 2;
+    while (this.toks[k]?.[0] === 'ws') k--;
+    if (k < 0) return true;
+    const [kind, val] = this.toks[k];
+    return kind === 'ctl'
+      ? val !== '}'
+      : kind === 'chr'
+        ? /[=<>(,;[|]/.test(val)
+        : /^(\(|\[|pm|mp|times|cdot|sim|simeq|approx|leq?|geq?|leqslant|geqslant|lesssim|gtrsim)$/.test(val);
+  }
+
   private next(): string {
     this.left.steps--;
     const [kind, val] = this.toks[this.i++];
@@ -155,6 +183,8 @@ class Reader {
         this.i++;
         return '—';
       }
+      // TeX sets `$- 4.75$` as one number. In a text the same signs may be a dash.
+      if (val === '-' && this.math && this.alone()) this.skipSpace();
       if ((val === '`' || val === "'") && this.is('chr', val)) return (this.i++, '"');
       return { '=': ' = ', '<': ' < ', '>': ' > ' }[val] ?? val;
     }
@@ -270,16 +300,28 @@ class Reader {
     return '';
   }
 
+  /** A unit, with the macros in it that the paper has made. */
+  private unit(toks: Token[]): string {
+    for (let round = 0; round < 5 && toks.length < 200; round++) {
+      const next = toks.flatMap((t): Token[] =>
+        t[0] === 'cmd' && Object.hasOwn(this.macros, t[1]) && !this.macros[t[1]].args ? tokens(this.macros[t[1]].body) : [t],
+      );
+      if (next.length === toks.length && next.every((t, i) => t === toks[i])) break;
+      toks = next;
+    }
+    return unitText(toks);
+  }
+
   private siunitx(name: string): string {
     this.option();
     const range = name.endsWith('range');
     const bare = name.startsWith('num');
     if (name === 'ang') return `${number(this.inside(this.rawGroup()).split(';')[0])}°`;
-    if (name === 'si' || name === 'unit') return unitText(this.rawGroup());
+    if (name === 'si' || name === 'unit') return markUnit(this.unit(this.rawGroup()));
     const values = [this.inside(this.rawGroup())];
     if (range) values.push(this.inside(this.rawGroup()));
     if (name === 'SI') this.option();
-    const unit = bare ? '' : unitText(this.rawGroup());
+    const unit = bare ? '' : markUnit(this.unit(this.rawGroup()));
     const list = values.flatMap((v) => v.split(';')).map(number);
     const say = range ? list.join('–') : list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : (list[0] ?? '');
     return !unit ? say : `${/±/.test(say) ? `(${say})` : say}${unit === '%' ? '' : ' '}${unit}`;
@@ -297,18 +339,29 @@ function number(s: string): string {
   return !m[1] ? `10^{${m[2]}}` : `${m[1].includes('±') ? `(${m[1]})` : m[1]} × 10^{${m[2]}}`;
 }
 
-const PREFIXES = pairs('femto=f pico=p nano=n micro=µ milli=m centi=c deci=d kilo=k mega=M giga=G tera=T');
+const PREFIXES = pairs(
+  'zepto=z atto=a femto=f pico=p nano=n micro=µ milli=m centi=c deci=d hecto=h kilo=k mega=M giga=G tera=T peta=P exa=E textmu=µ upmu=µ mu=µ',
+);
 const UNITS: Record<string, string> = {
   ...pairs(
     'meter=m metre=m second=s gram=g kelvin=K ampere=A volt=V watt=W joule=J pascal=Pa hertz=Hz tesla=T newton=N farad=F coulomb=C henry=H ohm=Ω mole=mol electronvolt=eV barn=b bar=bar ' +
       'liter=L litre=L becquerel=Bq gray=Gy sievert=Sv parsec=pc year=yr minute=min hour=h day=days percent=% degree=° celsius=°C degreeCelsius=°C angstrom=Å radian=rad steradian=sr ' +
-      'decibel=dB arcsecond=arcsec arcminute=arcmin astronomicalunit=AU molar=M kilogram=kg kg=kg clight=c lightyear=ly dalton=Da solarmass=M_⊙',
+      'decibel=dB arcsecond=arcsec arcminute=arcmin astronomicalunit=AU molar=M kilogram=kg kg=kg clight=c lightyear=ly dalton=Da solarmass=M_⊙ ' +
+      'siemens=S weber=Wb candela=cd lumen=lm lux=lx katal=kat hectare=ha tonne=t atomicmassunit=u gauss=G oersted=Oe torr=Torr mmHg=mmHg calorie=cal ' +
+      'AA=Å Angstrom=Å ohm=Ω Omega=Ω degC=°C textcelsius=°C textdegree=° arcsec=arcsec deg=° ppm=ppm ppb=ppb rpm=rpm bohr=a_0 hartree=E_h',
   ),
 };
+/** The short names of siunitx: \um, \kohm. Others that a paper makes up mostly say the unit with their letters. */
+const shortName = (cmd: string) => cmd.replace(/^u(?=(?:m|s|g|A|V|W|J|L|l|N|H|F|C|T|K|M|G|S|Pa|Hz|eV|b|rad|mol|ohm)$)/, 'µ').replace(/(?<=^[kMGmµ]?)ohm$/, 'Ω');
 
 /** The unit of a siunitx command: \giga\electronvolt\per\clight\squared, or typed as `kg.m^{-3}`. */
 function unitText(toks: Token[]): string {
-  const src = toks.map(([k, v]) => (k === 'cmd' ? `\\${v} ` : v)).join('');
+  const src = toks
+    .map(([k, v]) => (k === 'cmd' ? `\\${v} ` : v))
+    .join('')
+    // What stands in braces is typed, and so is \text{cells}.
+    .replace(/\\(?:text[a-z]*|mathrm|mathit|mathsf|ensuremath|rm|operatorname) \s*\{([^{}]*)\}/g, ' $1 ')
+    .replace(/\^\s*\{?\s*\\circ \s*\}?\s*|\\degree\s+(?=C(?![a-z]))/g, ' °');
   const out: string[] = [];
   let [prefix, per, next] = ['', false, 1];
   const push = (unit: string, power = 1) => {
@@ -334,7 +387,7 @@ function unitText(toks: Token[]): string {
       const p = /\\tothe\s*\{\s*([-−]?\d+)/.exec(src.slice(m.index));
       if (p) again(Number(p[1].replace('−', '-')));
     } else if (cmd && PREFIXES[cmd]) prefix = PREFIXES[cmd];
-    else if (cmd && !/^(mathrm|text|rm|si|unit|raiseto|of)$/.test(cmd)) push(UNITS[cmd] ?? (cmd === 'percent' ? '%' : cmd));
+    else if (cmd && !/^(mathrm|text|rm|si|unit|raiseto|of|cdot|times|quad|ensuremath)$/.test(cmd)) push(UNITS[cmd] ?? shortName(cmd));
     else if (power) again(Number(power.replace('−', '-')));
     else if (typed) push(typed);
   }
@@ -351,6 +404,7 @@ export function numbersText(src: string, macros: Macros = {}, budget = { steps: 
   budget.steps -= Math.min(MOST, budget.steps) - Math.max(0, left.steps);
   return text
     .replace(/\s+/g, ' ')
+    .replace(/(\d\)?\}? ?[µμ]) (?=(?:m|s|g|A|V|W|J|L|l|F|T|K|N|H|M|eV|Pa|mol|Hz)(?![\p{L}\p{N}]))/gu, '$1') // 5 $\mu m$ is set without the space
     .replace(/([(⟨])\s+/g, '$1')
     .replace(/\s+([),.;⟩])(?!\d)/g, '$1')
     .replace(/(\d)\s+\((\d[\d.]*)\)/g, '$1($2)') // 1.246 (28) -> 1.246(28)

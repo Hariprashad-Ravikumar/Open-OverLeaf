@@ -182,6 +182,10 @@ test('a PDF brings its text, and what it says is only worth a look', async () =>
   const key = encodeURIComponent('journal');
   await assert.rejects(ada.call('PUT', `${p}/claims/paper?key=${key}`, { pages: ['', ' '] }), /no text/);
   await assert.rejects(ada.call('PUT', `${p}/claims/paper?key=${key}`, {}), /could not be read/);
+  await assert.rejects(
+    ada.call('PUT', `${p}/claims/paper?key=${key}`, { pages: Array(1500).fill('words 1.24(3) '.repeat(300)) }),
+    /more text than can be taken at once/,
+  );
   await ada.call('PUT', `${p}/claims/paper?key=${key}`, {
     pages: ['Title page. '.repeat(30), `${'We measured the gap many times. '.repeat(12)}The gap is 5.5 meV at last.`],
   });

@@ -1474,9 +1474,11 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     const message =
       type === 'entity.too.large' && limit === config.maxUpload
         ? tooLarge(req.originalUrl, null, limits)
-        : err instanceof Error
-          ? err.message
-          : 'Something went wrong';
+        : type === 'entity.too.large'
+          ? 'That is more text than can be taken at once'
+          : err instanceof Error
+            ? err.message
+            : 'Something went wrong';
     if (!res.headersSent)
       res
         .status(status)
