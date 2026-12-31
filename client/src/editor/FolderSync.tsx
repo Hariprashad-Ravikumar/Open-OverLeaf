@@ -101,29 +101,29 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
   const badlyNamed = [...held, ...outside].flatMap((f) => nameTrouble(f) ?? []).length;
   const named = [...held, ...outside].find((f) => nameTrouble(f));
   const kinds = (project.sharing || project.members.length > 1 || held.length > 0 || outside.length > 0) && (
-    <p className="muted small">
-      Others can write in a shared project, and programs run some files by themselves. So only the files of a paper go to the folder: text, styles, references,
-      figures, fonts, and data as .txt, .csv, .tsv or .dat. Scripts, settings and hidden files stay where they are, on both sides, also after the sharing ends.
+    <>
+      <p className="muted small">
+        Others can write in a shared project, and programs run some files by themselves. So only the files of a paper go to the folder: text, styles,
+        references, figures, fonts, and data as .txt, .csv, .tsv or .dat. Scripts, settings and hidden files stay where they are, on both sides, also after the
+        sharing ends.
+      </p>
       {held.length > 0 && (
-        <>
-          {' '}
+        <p className="muted small">
           Not in the folder as they are here: <code>{some(held)}</code>. If you want one there, read it and save it in the folder yourself.
-        </>
+        </p>
       )}
       {outside.length > 0 && (
-        <>
-          {' '}
+        <p className="muted small">
           In the folder and not here: <code>{some(outside)}</code>.
-        </>
+        </p>
       )}
       {named && (
-        <>
-          {' '}
+        <p className="muted small">
           <code>{named}</code> stays where it is because {nameTrouble(named)}. With another name it goes along
           {badlyNamed > 1 && `, and the same goes for ${badlyNamed - 1} more`}.
-        </>
+        </p>
       )}
-    </p>
+    </>
   );
   const wrong = (
     <p id={`${field}-error`} className={error ? 'field-error' : 'visually-hidden'} role="alert">
