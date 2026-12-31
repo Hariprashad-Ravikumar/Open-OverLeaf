@@ -46,6 +46,8 @@ const BASE_ENV: Record<string, string> = {
   GIT_CONFIG_NOSYSTEM: '1',
   // No folders of this server and no programs as a remote. `remoteEnv` lets folders in where the server says so.
   GIT_ALLOW_PROTOCOL: 'http:https:ssh',
+  // Git LFS leaves its short text in place of a large file. `lfsEnv` has it fetch the file where the server says so.
+  GIT_LFS_SKIP_SMUDGE: '1',
 };
 
 /** Windows has paths of up to 260 letters unless a program asks for more. */

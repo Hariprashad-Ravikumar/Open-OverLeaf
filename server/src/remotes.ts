@@ -46,6 +46,10 @@ const PUBLIC = ['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org'];
 export const mayBePrivate = (config: Pick<Config, 'gitHosts' | 'privateUrls'>, name: string, port: string) =>
   config.privateUrls || config.gitHosts.some((h) => h === name || h === `${name}:${port}`);
 
+/** Has Git LFS fetch large files on a server that may use any address. It is for whatever writes files into a project. */
+export const lfsEnv = (config: Pick<Config, 'privateUrls'>): Record<string, string> =>
+  config.privateUrls ? { GIT_LFS_SKIP_SMUDGE: process.env.GIT_LFS_SKIP_SMUDGE ?? '0' } : {};
+
 /**
  * What git needs to know for a transfer with this address, or an error when it may not go there. It runs before each
  * transfer, since a link can be older than the rule.
@@ -61,7 +65,7 @@ export async function remoteEnv(
         400,
         'That is a folder on the server, and a repository has to be on the web here. The person who runs the server can allow folders with OPEN_OVERLEAF_LOCAL_GIT=1.',
       );
-    return { GIT_ALLOW_PROTOCOL: 'http:https:ssh:file' };
+    return { ...lfsEnv(config), GIT_ALLOW_PROTOCOL: 'http:https:ssh:file' };
   }
   const host = hostOf(url);
   if (!host) throw new HttpError(400, 'Git cannot use that address. Unlink the repository and link it again with owner/repo or a git URL.');
@@ -82,6 +86,7 @@ export async function remoteEnv(
     if (found.length && !host.ssh) set.push(['http.curloptResolve', `${host.name}:${host.port}:${found.map((a) => (net.isIPv6(a) ? `[${a}]` : a)).join(',')}`]);
   }
   return {
+    ...lfsEnv(config),
     GIT_CONFIG_COUNT: String(set.length),
     ...Object.fromEntries(set.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k] as const, [`GIT_CONFIG_VALUE_${i}`, v] as const])),
   };
