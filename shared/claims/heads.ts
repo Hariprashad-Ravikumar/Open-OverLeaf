@@ -32,6 +32,23 @@ export interface Power {
   caption: boolean;
 }
 
+/** Every cell of a column asks for the same head, so the last few hundred answers are kept. */
+function remembered<T>(read: (text: string, where: string) => T): (text: string, where?: string) => T {
+  const known = new Map<string, T>();
+  return (text, where = '') => {
+    // A head as long as this is a sentence, and the unit stands near its end.
+    const said = text.slice(-600);
+    const key = `${where}\n${said}`;
+    let answer = known.get(key);
+    if (answer === undefined) {
+      answer = read(said, where);
+      if (known.size > 500) known.clear();
+      known.set(key, answer);
+    }
+    return answer;
+  };
+}
+
 // ---------------------------------------------------------------- units
 interface Bracket {
   from: number;
@@ -148,7 +165,7 @@ function behindSlash(head: string, row: boolean): UnitSaid {
 }
 
 /** The unit that a head names, as in `m_π [MeV]`. */
-export function unitIn(head: string, row = false): UnitSaid {
+const readUnitIn = (head: string, row: boolean): UnitSaid => {
   // In W/(m K) the bracket belongs to the unit, and in "Parameter(s)" to the word.
   const all = brackets(head).filter(
     (b) =>
@@ -181,6 +198,10 @@ export function unitIn(head: string, row = false): UnitSaid {
       if (s.state === 'unclear' || (s.state === 'loose' && !/^\p{Ll}{3}$/u.test(tail))) return s;
     }
   }
+  // "Gap meV" and Gap_{meV}
+  const last = row ? null : /(?:^|[ :–—]|_\{?)([^ :–—_{}]{2,12})\}?$/u.exec(head);
+  if (last && last.index > 0 && !/^\p{Ll}{3,}$/u.test(last[1]) && !/[/()]/.test(head) && !HAS_TEN.test(head) && wholeUnit(last[1]))
+    return { state: 'likely', text: last[1] };
   return behindSlash(
     head
       .replace(/(?<![/·⋅*√]\s?)[([][^()[\]]*[)\]]\s*$/, '')
@@ -188,12 +209,13 @@ export function unitIn(head: string, row = false): UnitSaid {
       .trim(),
     row,
   );
-}
+};
+export const unitIn = remembered((head, row) => readUnitIn(head, row === 'row'));
 
 const NOTED = /(?<=[\p{L}\p{N})\]}])\s?(?:\^\{?(?:[a-h]|\*{1,3}|[†‡§¶])\}?|[*†‡§¶])$/u;
 /** Together: the head of the column, the name of the row, and the cell under "Unit". */
 export function unitFor(column: string, row: string, beside: string): UnitSaid {
-  const all = [unitIn(column), unitIn(row, true), alone(beside)].filter((s) => s.state !== 'none');
+  const all = [unitIn(column), unitIn(row, 'row'), alone(beside)].filter((s) => s.state !== 'none');
   const [first, ...more] = all;
   // The unit may stand in the note that a mark leads to.
   if (!first) return NOTED.test(column) || NOTED.test(row) ? { state: 'noted', text: '' } : NONE;
@@ -213,7 +235,7 @@ const LARGE: Record<string, number> = { thousand: 3, k: 3, K: 3, million: 6, M: 
 const signed = (s: string) => Number(s.replace('−', '-'));
 
 /** What a head, the name of a row or a caption says about the size of the numbers. */
-export function powersIn(head: string, caption = false, row = false): Power[] {
+const readPowersIn = (head: string, caption: boolean, row: boolean): Power[] => {
   const inside = brackets(head);
   return [...head.matchAll(FACTOR)].flatMap((m): Power[] => {
     if (m[5] && (!(m[5] in LARGE) || fits(m[5], head))) return [];
@@ -247,7 +269,8 @@ export function powersIn(head: string, caption = false, row = false): Power[] {
     const name = m[5] ? wholeUnit(head.slice(0, m.index - 1).trim()) : /^[$€£]/.test(start) ? wholeUnit(start[0]) : null;
     return [{ by, unit: name ?? (mine || caption ? (unit ?? loose?.unit ?? null) : null), halfRead: mine && !caption && !read, form, caption }];
   });
-}
+};
+export const powersIn = remembered((head, where) => readPowersIn(head, where === 'caption', where === 'row'));
 
 /** A cell in a second line of heads that only holds a unit: `(10^19 cm^-3)`, `(K)`. */
 export function saysUnit(cell: string): boolean {
@@ -269,28 +292,45 @@ export interface Around {
   /** Words of the head and the row. */
   names: string;
 }
-const TURNED = /\||(?:^|[\s(=;:,])[-−–]\s?[\p{L}Δ⟨∣]|\b(?:abs|absolute|magnitude|modulus|negative|minus)\b/iu;
-const CAPTION_UNIT = /(?:\b(?:in units? of|units? of|unit is|in) )([^\s,;]{1,24}(?: [^\s,;]{1,6}\^\S{1,6}){0,3}?)(?=[.,;)]?(?:\s|$))/g;
+const TURNED = /\||[([]\s?[-−–]|(?:^|[\s(=;:,])[-−–]\s?[\p{L}Δ⟨∣]|\b(?:abs|absolute|magnitude|modulus|negative|minus)\b/iu;
+const CAPTION_UNIT = /(?:\b(?:in units? of|units? of|unit is|in) |, )([^\s,;]{1,24}(?: [^\s,;]{1,6}\^\S{1,6}){0,3}?)(?=[.,;)]?(?:\s|$))/g;
+
+export const numeric = (cell: string) => /^[-−–+(~≈<>]*\s*\d/.test(cell) && !/[A-Za-z]{4,}/.test(cell);
+/** What the cells before a number call its row: "Nonlinear index" and "n_2 (10^-19 m^2/W)". */
+export const nameOf = (cells: string[]) =>
+  cells
+    .filter((c) => c && !numeric(c))
+    .slice(0, 4)
+    .join(' ');
+/** The head of a column that holds the units of its rows. */
+export const UNIT_HEAD = /^[([]?(?:units?|dimensions?|dim)\.?[)\]]?$/i;
+/** A cell behind a number, in a column without a head, that is nothing but a unit. */
+export const besideUnit = (cell: string) => (!cell.includes(': ') && !/^\d/.test(cell) && wholeUnit(cell) ? cell : '');
+
+const captionUnits = remembered((caption): Unit[] =>
+  [...[...caption.matchAll(CAPTION_UNIT)].map((m) => m[1].replace(/[.)]+$/, '')), ...brackets(caption).map((b) => b.text)]
+    .filter((u) => u.length > 1 || u === '%')
+    .flatMap((u) => wholeUnit(u) ?? []),
+);
 
 /** What stands around the number at `start` in a row like "Caption. Sample A; E (GPa): 4.52(8); Other: 1.7." */
 export function around(text: string, lead: number, start: number): Around {
-  const first = text.indexOf(';', lead);
-  const row = text.slice(lead, first < 0 || first > start ? start : first);
   const column = text.slice(Math.max(lead, text.lastIndexOf('; ', start - 1) + 1), start).trim();
-  const own = first < 0 || first > start;
-  const beside = /(?:^|; )units?\.?: ([^;]*?)(?:;|\.?$)/i.exec(text.slice(lead))?.[1] ?? '';
-  const name = own ? '' : row;
+  const cells = text.slice(lead).replace(/\.$/, '').split('; ');
+  const index = text.slice(lead, start).split('; ').length - 1;
+  const named = cells.map((c) => /^([^:]*): (.*)$/.exec(c)).find((m) => m && UNIT_HEAD.test(m[1]));
+  const beside = named?.[2] ?? besideUnit(cells[index + 1] ?? '');
+  const name = nameOf(cells.slice(0, Math.min(index, 6)).map((c) => (UNIT_HEAD.test(/^([^:]*): /.exec(c)?.[1] ?? '') ? '' : c.replace(/^[^:]*: /, ''))));
   const caption = text.slice(0, lead);
   const head = column.replace(/:[^:]*$/, '');
-  let powers = [powersIn(head), powersIn(name, false, true), powersIn(`(${beside})`)].flat();
-  if (!powers.length) powers = powersIn(caption, true);
+  let powers = [powersIn(head), powersIn(name, 'row'), powersIn(`(${beside})`)].flat();
+  if (!powers.length) powers = powersIn(caption, 'caption');
   return {
     unit: unitFor(head, name, beside),
     powers,
-    caption: [...[...caption.matchAll(CAPTION_UNIT)].map((m) => m[1].replace(/[.)]+$/, '')), ...brackets(caption).map((b) => b.text)]
-      .filter((u) => u.length > 1 || u === '%')
-      .flatMap((u) => wholeUnit(u) ?? []),
-    sign: TURNED.test(head) || TURNED.test(name),
+    caption: captionUnits(caption),
+    // A column of its own may hold the signs.
+    sign: TURNED.test(head) || TURNED.test(name) || cells.some((c) => /(?:^|: )[-−–]$/.test(c)),
     names: `${head} ${name}`,
   };
 }

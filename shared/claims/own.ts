@@ -514,19 +514,32 @@ function alike(c: Num, pools: Pool[]): Answer | null {
     // It is the same value, and only its error isn't there.
     const value = how === 'known' && !!c.q.errors.length !== !!s.q.errors.length && isOk(compare(a, b));
     if (how === 'unclear' && !isOk(bareSaid)) continue;
-    const said: Said = value
-      ? 'error not repeated'
-      : how === 'unclear'
-        ? 'unit not read'
-        : !equal
-          ? 'different unit'
-          : isOk(bareSaid)
-            ? 'unit missing'
-            : bareSaid === 'opposite sign'
-              ? signs(c, s)
-              : bareSaid;
+    const power = [c, s].some((n) => n.around?.powers.some((p) => !p.caption || p.form === 'times'));
+    const said: Said =
+      power && how !== 'unclear'
+        ? 'power in the head'
+        : value
+          ? 'error not repeated'
+          : how === 'unclear'
+            ? 'unit not read'
+            : !equal
+              ? 'different unit'
+              : isOk(bareSaid)
+                ? 'unit missing'
+                : bareSaid === 'opposite sign'
+                  ? signs(c, s)
+                  : bareSaid;
     if (
-      !['error not repeated', 'different unit', 'unit not read', 'unit missing', 'opposite sign', 'sign not clear', 'different power of ten'].includes(said) ||
+      ![
+        'power in the head',
+        'error not repeated',
+        'different unit',
+        'unit not read',
+        'unit missing',
+        'opposite sign',
+        'sign not clear',
+        'different power of ten',
+      ].includes(said) ||
       (said === 'unit missing' && !a.unit === !b.unit)
     )
       continue;
@@ -569,11 +582,9 @@ function levelAlone(said: Said, c: Num, s: Num): Level {
     case 'other digits':
       // 1.246 and 1.264 are a slip of the hand. 42(6) and 41(6) may be two fits.
       return c.q.errors.length && c.digits.length >= 3 && [...c.digits].filter((d, i) => d !== s.digits[i]).length === 2 ? 'differs' : 'look';
-    case 'belongs to another quantity': {
-      // g_A and g_T are two things. M and m_p may be one.
-      const [a, b] = [c.symbol.split('_')[0].toLowerCase(), s.symbol.split('_')[0].toLowerCase()];
-      return (c.about && s.about) || (a && a === b && symbolsClash(c.symbol, s.symbol)) ? 'differs' : 'look';
-    }
+    case 'belongs to another quantity':
+      // An axial charge is no tensor charge. T_c and T_onset may be one thing, and so may M and m_p.
+      return c.about && s.about ? 'differs' : 'look';
     default:
       return 'look';
   }

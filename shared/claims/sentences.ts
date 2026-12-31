@@ -5,7 +5,7 @@ import { citationsIn } from '../refcheck.js';
 import { finish } from '../pagetext.js';
 import { macrosIn, numbersText, type Macros } from './onetext.js';
 import { matchAt } from './quantities.js';
-import { saysUnit, unitFor } from './heads.js';
+import { besideUnit, nameOf, numeric, saysUnit, UNIT_HEAD, unitFor } from './heads.js';
 
 export type Where = 'abstract' | 'conclusion' | 'text' | 'caption' | 'table';
 export interface Claim {
@@ -176,8 +176,6 @@ function rowsOf(src: string, from: number, to: number, ends: Ends): [number, num
   return rows;
 }
 
-const numeric = (cell: string) => /^[-−–+(~≈<>]*\s*\d/.test(cell) && !/[A-Za-z]{4,}/.test(cell);
-
 /** Which rows say what the columns are: all before the first that has numbers in it. `(10^19 cm^-3)` is no number. */
 function headerRows(grid: Cell[][]): number {
   for (let i = 0; i < grid.length; i++) {
@@ -231,7 +229,7 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
   const bracketed = (c: Cell) => (c.text && !/^[([]/.test(c.text) && saysUnit(c.text) ? { ...c, text: `(${c.text})` } : c);
   for (const row of grid.slice(0, top).map((cells, i) => (i && !cells[0].text ? cells.map(bracketed) : cells)))
     row.forEach((c, i) => c.text && !heads[i]?.includes(c.text) && (heads[i] = heads[i] ? `${heads[i]} ${c.text}` : c.text));
-  const units = heads.findIndex((h) => /^units?\.?$/i.test(h ?? ''));
+  const units = heads.findIndex((h) => UNIT_HEAD.test(h ?? ''));
   // "Densities in units of 10^19 cm^-3" across the last line speaks about the whole table, like its caption.
   const isNote = (row: Cell[]) =>
     new Set(row.map((c) => c.text).filter(Boolean)).size === 1 && /\p{L}{2,}[^]*\p{L}{2,}/u.test(row[0].text) && /10\^|\bin\b|\bunits?\b/i.test(row[0].text);
@@ -241,7 +239,17 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
     .map((row) => `${row[0].text.replace(/^\^(?:\{[^{}]*\}|\S) ?/, '').replace(/\.$/, '')}.`);
   const rows = grid.slice(top).flatMap((row) => {
     const cells = row
-      .map((c, i) => [heads[i], i ? withUnit(c.text, heads[i] ?? '', row[0].text, units >= 0 && i !== units ? (row[units]?.text ?? '') : '') : c.text])
+      .map((c, i) => [
+        heads[i],
+        i
+          ? withUnit(
+              c.text,
+              heads[i] ?? '',
+              nameOf(row.slice(0, Math.min(i, 6)).map((c, k) => (k === units ? '' : c.text))),
+              units >= 0 ? (i !== units && row[units]?.text) || '' : heads[i + 1] ? '' : besideUnit(row[i + 1]?.text ?? ''),
+            )
+          : c.text,
+      ])
       .map(([head, text], i) => ({ ...row[i], text: text && (head ? `${head}: ${text}` : text) }));
     // A table that is wider than any page is read in parts, each with the name of the row.
     const parts: Row[] = [];
@@ -448,7 +456,7 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
       for (const cells of rowsOf(src, from, end, ends)) {
         const texts = cells.map(([a, b]) => read(src.slice(a, b)));
         const text = texts
-          .map((t, i) => t && (heads[i] ? `${heads[i]}: ${withUnit(t, heads[i], texts[0])}` : t))
+          .map((t, i) => t && (heads[i] ? `${heads[i]}: ${withUnit(t, heads[i], nameOf(texts.slice(0, Math.min(i, 6))))}` : t))
           .filter(Boolean)
           .join('; ');
         if (text) add(cells[0][0], cells.at(-1)![1], 'table', `${lead}${text}.`, lead.length);

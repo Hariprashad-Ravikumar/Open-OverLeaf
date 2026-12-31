@@ -155,6 +155,10 @@ const ALONE: Record<string, Atom> = {
   mNm: ['M L2 T-2', '1'],
   Pas: ['M L-1 T-1', '1e3'],
   mPas: ['M L-1 T-1', '1'],
+  Ωm: ['M L3 T-3 A-2', '1e3'],
+  Ωcm: ['M L3 T-3 A-2', '10'],
+  mΩcm: ['M L3 T-3 A-2', '1e-2'],
+  µΩcm: ['M L3 T-3 A-2', '1e-5'],
   FLOPs: ['flop', '1'],
   kFLOPs: ['flop', '1e3'],
   MFLOPs: ['flop', '1e6'],
@@ -414,7 +418,7 @@ export function raisePowers(text: string): string {
 }
 
 /** Two units that are often said together: 45 N m, 372 mA h, 1.8 mPa s. */
-const PRODUCT = /^[fpnµμmkMG]?(?:N m|[AVWCPJ]a? [sh]|T m|C m|V m|A m|W m|K m|N s|kg m|V A)$/;
+const PRODUCT = /^[fpnµμmkMG]?(?:N m|[AVWCPJ]a? [sh]|T m|C m|V m|A m|W m|K m|Ω m|N s|kg m|V A)$/;
 
 /** In `mm a^{-1}` and `kg/d` it is a year and a day. Elsewhere `a` is mostly the lattice spacing. */
 const A_YEAR = /^(?:%|m w\.?e\.?|[kcmµ]?m(?:\^3)?|[kmµnTGMP]?g|m?L|[mµ]?mol|kcal|[kM]J|[kMG]?t)(?: (?:kg|g|ha|k?m|cm)\^-[123])?$/;
@@ -523,6 +527,12 @@ export function looseUnit(text: string, pos: number): Loose | null {
     if (atom) parts.add(u, atom, p);
     else parts.word(u, p);
   }
+  // Person-years, GPU hours
+  const long =
+    list.length === 1 && power === 1
+      ? /^(?:-(\p{Ll}{3,20})|[ ]((?:second|minute|hour|day|week|month|year)s?))(?![\p{L}\p{N}_^(=/-])/u.exec(text.slice(end, end + 24))
+      : null;
+  if (long) parts.word(long[1] ?? long[2], 1);
   const words =
     list.length === 1 && power === 1
       ? (/^[ -]?((?:\p{Ll}{3,20}[ -]){0,3}\p{Ll}{3,20})(?![\p{L}\p{N}_^(=/])/u.exec(text.slice(from, from + 90))?.[1].split(/[ -]/) ?? [])
@@ -534,10 +544,12 @@ export function looseUnit(text: string, pos: number): Loose | null {
   const all =
     list.length === 1 && power === 1 ? (/^[ -]?\p{L}{3,20}(?:[ -]\p{Ll}{3,20}){0,3}(?![\p{L}\p{N}_^(=/])/u.exec(text.slice(from, from + 90))?.[0] ?? '') : '';
   const cut = [...all.matchAll(/[ -](\p{L}+)/gu)].find((m) => GOING_ON.has(m[1].toLowerCase()))?.index;
+  const spaced = /^[ -]/.test(text.slice(from, from + 1));
+  const past = long ? end + long[0].length : end;
   return {
     unit,
-    end,
-    shown: Math.max(end, from + (cut ?? all.length)),
+    end: past,
+    shown: Math.max(past, spaced ? from + (cut ?? all.length) : 0),
     phrase: (stop < 0 ? words : words.slice(0, stop)).map((w) => w.replace(/(?<=\p{L}{3})s$/u, '')).join(' '),
   };
 }
@@ -631,7 +643,12 @@ function surelyBelow(above: Part[], y: Part, z: Part): boolean {
   const [a, b] = [baseOf(y), baseOf(z)];
   const watts: boolean = above.some((p) => /T-3/.test(baseOf(p)) || /^l[mx]$/.test(baseOf(p)));
   if (b === 'K' || b === 'celsius') return z.power === 1 || z.power === 4;
-  if (b === 'T') return a === 'M' || a === 'mol' || y.name === 'V' || (!watts && a === 'L' && y.power === 2);
+  const only = (base: string) => above.length > 0 && above.every((p) => baseOf(p) === base);
+  if (b === 'Oe') return a === 'mol';
+  // Kilograms for each meter and second are a viscosity. A newton second for each meter is a friction.
+  if (b === 'T' && a === 'L' && y.power === 1) return only('M');
+  if (b === 'L' && a === 'L' && y.power === 1) return only('T');
+  if (b === 'T') return a === 'E' || a === 'M' || a === 'mol' || y.name === 'V' || (!watts && a === 'L' && y.power === 2);
   if (b === 'M') return a === 'T';
   if (b === 'L') return (a === 'mol' && z.power === 1) || (a === 'T' && z.name.endsWith('pc')) || (a === 'L' && y.power === 2 && /^[nµμ]m$/.test(z.name));
   return b === 'sr' && a === 'L';
@@ -663,7 +680,9 @@ function gather(
   let below: Part | null = null;
   /** Something that can't be read, up to the next gap. */
   const unread = (from: number): Gathered => {
-    const more = /^[ ]?[^\s,;:]{1,24}/.exec(text.slice(from))?.[0].replace(/[.)\]]+$/, '') ?? '';
+    let more = /^[ ]?[^\s,;:]{1,24}/.exec(text.slice(from))?.[0].replace(/[.]+$/, '') ?? '';
+    const open = (more.match(/[([]/g)?.length ?? 0) - (more.match(/[)\]]/g)?.length ?? 0);
+    if (open < 0) more = more.slice(0, open).replace(/[.]+$/, '');
     return { list, rest: more.trim() || '?', end: Math.max(at, from + more.length) };
   };
   while (list.length < 9) {
@@ -744,7 +763,7 @@ function gather(
     if (!none && !inside) {
       const last = list.at(-1);
       if (hyphen && last && list.length === 1 && last.power === 1 && NEVER_ALONE.has(last.name) && !PRODUCT.test(`${last.name} ${one.name}`)) break;
-      if (point && !(plain && last?.atom && finished(text, to))) break;
+      if (point && !(last?.atom && found[0].atom && (told || (plain && finished(text, to))))) break;
       if (!op && gap && plain) {
         const couple = !!last && PRODUCT.test(`${last.name} ${one.name}`) && !below;
         if (/^\s?=/.test(text.slice(to, to + 2))) break;
