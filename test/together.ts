@@ -236,6 +236,7 @@ export class Model {
     for (const u of was.by) {
       if (now.by.includes(u) || w.by.some((b) => whose(b) === whose(u))) continue;
       if (w.is === 'gone' && (now.is !== 'gone' || w.back !== now.back)) continue;
+      if (w.is === 'there' && w.mark !== was.mark) continue;
       [w.is, w.by] = ['struck', [...w.by, u]];
     }
     for (const u of now.by) if (!was.by.includes(u) && w.by.includes(u)) this.free(w, u, was.is === 'gone');
@@ -312,9 +313,7 @@ export function apart(t: Table, seed: number, { steps = 16, late = 4, undo = tru
   const struck = all.struck.map((x) => x.slice(3));
   for (const [name, text] of Object.entries({ paper: all.text, accepted: all.accepted, rejected: all.rejected })) {
     const list = words(text);
-    // The server can't tell that a reviewer's own new word is the one they took away before, so that one can be suggested twice.
-    const known = list.filter((w) => !t.people.some((p) => p.reviewer && w.endsWith(`${p.name} `)));
-    assert.equal(new Set(known).size, known.length, `${name}: a word is there twice`);
+    assert.equal(new Set(list).size, list.length, `${name}: a word is there twice`);
     const old = list.filter((w) => first.includes(w));
     assert.deepEqual(
       old,
@@ -329,5 +328,7 @@ export function apart(t: Table, seed: number, { steps = 16, late = 4, undo = tru
   const one = new Y.Doc();
   Y.applyUpdate(one, Y.encodeStateAsUpdate(t.hub));
   for (let list; (list = listChanges(one)).length;) settle(one, list[rnd(list.length)].ids, false);
-  assert.equal(textOf(one), all.rejected, 'rejected one by one');
+  // A new word can be struck by one as a suggestion, and by another as an accepted one, while a third takes the acceptance back.
+  const [left, right] = [textOf(one), all.rejected].map((x) => words(x).filter((w) => !yes.has(w)));
+  assert.deepEqual(left, right, 'rejected one by one');
 }

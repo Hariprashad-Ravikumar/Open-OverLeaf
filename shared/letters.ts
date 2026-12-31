@@ -564,14 +564,10 @@ export class Letters {
         const p = this.state(from(x.id, i), x.n - i);
         const n = p?.n ?? 1;
         if (p?.live.length === 1 && !p.by.length && !sameId(p.live[0], p.newest)) {
-          const [a, b] = [this.rankOf(p.live[0]) + n, p.rank];
-          const [first, last] = a <= b ? [a, b] : [b, a - n];
-          const g = this.gone[lastAt(this.gone, last, (x) => x.rank)];
-          if (this.indexOf(last) > this.indexOf(first) || (g && g.rank >= first)) {
-            const at = this.indexOf(a - n);
-            const [{ s, ins }] = this.text(at, at + n);
-            if (s.length === n) out.push({ piece: { rank: p.rank, s, ins, at: [...p.newest, n] }, live: p.live[0] });
-          }
+          // Every one of them, also with nothing in between. Its neighbours may be going too.
+          const at = this.indexOf(this.rankOf(p.live[0]));
+          const [{ s, ins }] = this.text(at, at + n);
+          if (s.length === n) out.push({ piece: { rank: p.rank, s, ins, at: [...p.newest, n] }, live: p.live[0] });
         }
         i += n;
       }
@@ -749,7 +745,14 @@ export function remark(doc: Y.Doc, list: Stretch[], want: Mark | undefined): voi
 const fresh = (doc: Y.Doc) => `${doc.clientID.toString(36)}-${Y.getState(doc.store, doc.clientID).toString(36)}`;
 
 /** Writes down that some new letters are old ones. */
-export function noteAgain(doc: Y.Doc, was: Row[]): void {
+export function noteAgain(doc: Y.Doc, rows: Row[]): void {
+  const was: Row[] = [];
+  for (const [client, clock, n, wasClient, wasClock] of rows) {
+    const last = was.at(-1);
+    const goesOn = last && last[0] === client && last[1] + last[2] === clock && last[3] === wasClient && last[4] + last[2] === wasClock;
+    if (goesOn) last[2] += n;
+    else was.push([client, clock, n, wasClient, wasClock]);
+  }
   if (was.length) doc.getMap<unknown>('deletions').set(`again-${fresh(doc)}`, { was } satisfies Again);
 }
 /** Writes down that some letters come back once nobody has them struck any more. */

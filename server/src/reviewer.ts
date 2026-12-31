@@ -33,6 +33,8 @@ const entriesIn = (doc: Y.Doc) => (deletionMap(doc) as unknown as { _map: Entrie
  */
 export class Trial {
   private copy: Y.Doc | null = null;
+  /** What the new words of reviewers said, letter by letter. An undo makes new letters, and only the same ones are taken for them. */
+  private said = new Map<string, string>();
   constructor(private doc: Y.Doc) {}
 
   /** The copy goes along with the document. */
@@ -56,20 +58,34 @@ export class Trial {
       this.copy.on('update', keep);
       let fine = false;
       try {
-        fine = look(this.doc, this.copy, update, userId, late) && also(this.copy);
+        fine = look(this.doc, this.copy, update, userId, late, this.said) && also(this.copy);
       } catch (e) {
         // No editor sends what can't be read.
         console.error('[suggest]', (e as Error).message);
       }
       this.copy.off('update', keep);
-      if (fine) return Y.mergeUpdates(made);
+      if (fine) {
+        this.remember(userId);
+        return Y.mergeUpdates(made);
+      }
       this.destroy();
     }
     return null;
   }
-}
 
-function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLate: boolean): boolean {
+  private remember(userId: string) {
+    for (const p of Letters.of(this.copy!).text())
+      for (let i = 0; p.ins?.u === userId && i < p.s.length; i++) this.said.set(`${p.at[0]},${p.at[1] + i}`, p.s[i]);
+    for (const key of this.said.keys()) {
+      if (this.said.size <= MOST) break;
+      this.said.delete(key);
+    }
+  }
+}
+/** Letters to remember for as long as a file is open. */
+const MOST = 50_000;
+
+function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLate: boolean, said: Map<string, string>): boolean {
   Y.applyUpdate(trial, update);
   if (trial.store.pendingStructs || trial.store.pendingDs) return false;
   const [had, has] = [entriesIn(doc), entriesIn(trial)];
@@ -98,7 +114,7 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
   if (after.foreign || after.twice().length || after.gone.some((g) => g.live.length) || !honest(before, after, userId)) return false;
   const links = sameText(doc, before, after, userId);
   if (!links) return false;
-  links.push(...ownWords(doc, before, after, userId));
+  links.push(...ownWords(doc, before, after, userId, said));
   const left = givenBack(before, after, userId);
   if (!rows.length && !links.length && !left.length) return true;
   trial.transact(() => {
@@ -236,13 +252,26 @@ function sameText(doc: Y.Doc, before: Letters, after: Letters, userId: string): 
   return i === was.length && j === is.length ? links : null;
 }
 
-/** New copies of their own new words, where others have struck those. They show in neither text. */
-function ownWords(doc: Y.Doc, before: Letters, after: Letters, userId: string): Row[] {
+/**
+ * New copies of their own new words. They show in neither text, so it takes something else to know them by: others have them
+ * struck, or they say the same as the ones that were here before. Otherwise a decision that somebody makes on the old
+ * words at this moment would count for new ones that they haven't seen.
+ */
+function ownWords(doc: Y.Doc, before: Letters, after: Letters, userId: string, said: Map<string, string>): Row[] {
   const out: Row[] = [];
+  const isNew = ([c, k]: Id) => k >= Y.getState(doc.store, c);
   for (const g of before.gone)
     for (let i = 0; g.ins?.u === userId && i < g.s.length; i++) {
       const at: Id = [g.at[0], g.at[1] + i];
-      for (const x of after.copies(at)) if (x[1] >= Y.getState(doc.store, x[0])) out.push([...x, 1, ...at]);
+      for (const x of after.copies(at)) if (isNew(x)) out.push([...x, 1, ...at]);
+    }
+  if (!said.size) return out;
+  for (const p of after.text())
+    for (let i = 0; p.ins?.u === userId && i < p.s.length; i++) {
+      const at: Id = [p.at[0], p.at[1] + i];
+      const old = isNew(at) && after.copies(at).find((x) => !isNew(x) && said.get(String(x)) === p.s[i]);
+      const was = old && before.state(old, 1);
+      if (was && !was.yes && !was.live.length && !was.by.length) out.push([...at, 1, ...old]);
     }
   return out;
 }

@@ -260,6 +260,8 @@ export class Undo extends Y.UndoManager {
     each(act.freed, (x, p, off) => {
       // They have struck it anew meanwhile.
       if (p.by.some((b) => b.u === x.of.u)) return;
+      // Somebody has accepted it as a new word, or taken that back.
+      if (there(p) && !sameMark(p.ins, x.ins)) return;
       if (gone(p) && !owed.has(p.rank) && (x.back || !same(p, x.at, off))) return;
       const y = again.get(x.of.id) ?? { of: x.of, pieces: [] };
       again.set(x.of.id, y);
