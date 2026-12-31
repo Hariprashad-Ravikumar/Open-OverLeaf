@@ -58,6 +58,8 @@ test('wrong numbers beside a PDF are still shown', () => {
         const now = change(line);
         if (now !== line) assert.ok(loud(cite([now], passages)).length, `${name}, ${what}: ${now}`);
       }
+  const across = passagesOfPdf(['The exponent is ν⊥ = 1.0969(3) for this one.']);
+  assert.deepEqual(loud(cite([r`It is $\nu_\perp = 1.0969(3)$.`], across)), []);
   // Another quantity with the same number.
   const tn = passagesOfPdf(['The transition is at Tn = 38.6(4) K and it is sharp.']);
   assert.deepEqual(loud(cite(['It is at $T_c = 38.6(4)$ K.'], tn)), ['look: You write 38.6(4) K. a gives 38.6(4) K for Tn, not for T_c.']);
@@ -171,6 +173,20 @@ test('a short unit of siunitx is read, and one that is not known agrees with no 
   same('It is 42.5 m long.', 'It is 42.5 long, measured in m.');
   same('The force is 42.5(3) N.', r`The force is \qty{42.5(3)}{\newton}.`);
   other('The heat is 42.5 J/kg K.', r`The heat is 42.5 J kg$^{-1}$ K$^{-1}$.`, /^look: .* Whether the two units are the same can't be told here\.$/);
+});
+
+test('units that are made of letters with other uses are read where they go on', () => {
+  const unit = (text: string) => parse(numbersText(text), readAnyUnit)[0].unit;
+  for (const [text, name] of [
+    ['42.5 N/m$^2$', 'N m^-2'],
+    ['42.5 N m', 'N m'],
+    ['42.5 mA h g$^{-1}$', 'mA h g^-1'],
+    ['3.4 M$^{-1}$ s$^{-1}$', 'M^-1 s^-1'],
+    ['42.5 mPa s', 'mPa s'],
+    ['42.5 G/cm', 'G cm^-1'],
+  ])
+    assert.equal(unit(text)?.name, name, text);
+  for (const text of ['5 N nuclei', '3 C atoms', '5 s A', '12 H bonds', '3 N and 4 m']) assert.ok(!/ /.test(unit(text)?.name ?? ''), text);
 });
 
 test('words behind a number are no unit', () => {

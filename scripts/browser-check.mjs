@@ -145,7 +145,10 @@ await step('the numbers of a paper are compared, and nothing leaves the page', a
   page.on('request', note);
   const before = await page.evaluate(() => window.__oolView.state.doc.toString());
   await type('\\end{abstract}', ' We find $x = 1.246(11)$. ');
-  await type('Written without', 'The fit gives $x = 1.246(28)$. Others had $m = 3.251(18)$~kg~\\cite{planted}. ');
+  await type(
+    'Written without',
+    'The fit gives $x = 1.246(28)$. Others had $m = 3.251(18)$~kg~\\cite{planted}. It turns at $T_c = 38.6(4)$~K~\\cite{planted}. ',
+  );
   await page.locator('[data-mode=submit]').click();
   await page.locator('.submit-parts button', { hasText: 'Claims' }).click();
   await page.locator('.claim.problem', { hasText: 'The abstract gives 1.246(11). The text gives 1.246(28), with another error.' }).waitFor();
@@ -154,10 +157,12 @@ await step('the numbers of a paper are compared, and nothing leaves the page', a
   await row.locator('input[type=file]').setInputFiles({
     name: 'cited.pdf',
     mimeType: 'application/pdf',
-    buffer: onePage(`${'Some words about the samples and the scale. '.repeat(8)}The mass of the sample is 3.251(81) kg in the end.`),
+    buffer: onePage(`${'Some words about the samples and the scale. '.repeat(8)}The mass of the sample is 3.251(81) kg. It turns at Tc = 38.6(4) K.`),
   });
   await page.locator('.claim', { hasText: 'You write 3.251(18) kg' }).waitFor({ timeout: 30_000 });
   await row.getByText('Read from your PDF').waitFor();
+  // The PDF has T_c as Tc, and that is the same.
+  await page.getByText('2 numbers beside a citation compared with the paper that is cited. 1 agrees.').waitFor();
   await picture('claims');
   assert.deepEqual(outside, []);
   page.off('request', note);

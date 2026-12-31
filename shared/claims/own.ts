@@ -144,7 +144,7 @@ function close(a: Num, b: Num): boolean {
   return Math.abs(Math.abs(a.value) - Math.abs(b.value) * by) <= (a.last / 2 + b.error * by) * 1.01;
 }
 
-const letters = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '');
+const letters = (s: string) => s.replace(/⟂/g, '⊥').replace(/[^\p{L}\p{N}⊥∥]/gu, '');
 const inOrder = (s: string) => [...s].sort().join('');
 /** T_c and Tc, w_0 and w(0), g_A^u and g^u_A are one name. A PDF loses what is lowered, and may part it: "T c", "gu−d A". */
 function sameName(a: Num, b: Num): boolean {

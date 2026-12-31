@@ -324,6 +324,14 @@ export function raisePowers(text: string): string {
   return out + text.slice(done);
 }
 
+/** Two units that are often said together: 45 N m, 372 mA h, 1.8 mPa s. */
+const PRODUCT = /^[fpnµμmkMG]?(?:N m|[AVWCPJ]a? [sh]|T m|C m)$/;
+/** 5 N may be nuclei, but 5 N m and 5 N/m^2 are units. */
+function goesOn(u: string, text: string, at: number): boolean {
+  const next = matchAt(ATOM, text, at);
+  return !!next && (!!next.groups!.per || powerIn(next.groups!) < 0 || PRODUCT.test(`${u} ${next.groups!.u}`));
+}
+
 /** What goes on behind a unit and can't be read. */
 const GOES_ON = rx(String.raw`[ ]?\/[ ]?(?:\(|√)[^\s,;:]{0,20}|[ ]?·[ ]?[\p{L}√(][^\s,;:]{0,20}|(?<=[\d}¹²³⁴])\p{L}{1,3}(?!\p{L})`, 'y');
 /** In J/kg K the last one may stand above or below. */
@@ -343,6 +351,7 @@ export function readAnyUnit(text: string, pos: number): [Unit | null, number] {
   let count = 0;
   let words = 0;
   let slashed = false;
+  let last = '';
   // 42 cells/mL and 12 counts s^-1 begin with a word.
   const first = own[0] ? null : matchAt(FIRST_WORD, text, pos);
   if (first && !matchAt(ATOM, text, pos) && !NO_UNIT.test(first.groups!.u)) {
@@ -382,14 +391,16 @@ export function readAnyUnit(text: string, pos: number): [Unit | null, number] {
     const { gap, per, root } = m.groups!;
     const u = m.groups!.u.replace(/(?<=^[µμ°]) /, '');
     const power = powerIn(m.groups!) / (root ? 2 : 1);
-    if (!count && !per && (share || NEVER_ALONE.has(u))) break;
+    const next = m.index + m[0].length;
+    if (!count && !per && (share || (NEVER_ALONE.has(u) && power === 1 && !goesOn(u, text, next)))) break;
     // Several units stand apart or behind a slash, and 1/s has its slash behind the number. h^-1Mpc needs no space.
     if (count ? !gap && !per && (slashed || !/[\d}¹²³⁴]/.test(text[at - 1])) : SHORT.has(u) && !gap && !per) break;
     // "3 m s" is three meter seconds in no paper, but "5 s A" at the start of a sentence happens.
-    if (count && !per && powerIn(m.groups!) === 1 && gap === ' ' && SHORT.has(u)) break;
+    if (count && !per && powerIn(m.groups!) === 1 && gap === ' ' && SHORT.has(u) && !PRODUCT.test(`${last} ${u}`)) break;
+    last = u;
     parts.add(u, known.get(u)!, per ? -power : power);
     slashed ||= !!per;
-    at = m.index + m[0].length;
+    at = next;
     if (root && text[at] === ')') at++;
   }
   let unit = own[0];

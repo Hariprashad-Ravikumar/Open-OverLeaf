@@ -31,7 +31,7 @@ const SYMBOLS: Record<string, string> = {
       'upsilon=υ phi=φ varphi=φ chi=χ psi=ψ omega=ω Gamma=Γ Delta=Δ Theta=Θ Lambda=Λ Xi=Ξ Pi=Π Sigma=Σ Upsilon=Υ Phi=Φ Psi=Ψ Omega=Ω ell=ℓ hbar=ħ partial=∂ cdot=· ast=* star=* ' +
       "infty=∞ dagger=† langle=⟨ rangle=⟩ sum=Σ int=∫ prod=∏ ldots=... dots=... cdots=... prime=' circ=° %=% percent=% otimes=⊗ oplus=⊕ nabla=∇ odot=⊙ degree=° textdegree=° " +
       'ohm=Ω micro=µ textmu=µ upmu=µ AA=Å angstrom=Å Angstrom=Å &=& #=# $=$ _=_ {={ }=} |=| lbrace={ rbrace=} vert=| lvert=| rvert=| mid=| textendash=– textemdash=— slash=/ ' +
-      'ss=ß ae=æ AE=Æ oe=œ OE=Œ o=ø O=Ø aa=å l=ł L=Ł i=i j=j textless=< textgreater=>',
+      'ss=ß ae=æ AE=Æ oe=œ OE=Œ o=ø O=Ø aa=å l=ł L=Ł i=i j=j textless=< textgreater=> perp=⊥ parallel=∥',
   ),
   ...{ pm: ' ± ', mp: ' ∓ ', times: ' × ', sim: ' ~ ', simeq: ' ≃ ', approx: ' ≈ ', equiv: ' ≡ ', neq: ' ≠ ', ne: ' ≠ ', leq: ' ≤ ', le: ' ≤ ', geq: ' ≥ ' },
   ...{
