@@ -49,7 +49,11 @@ const type = (at, text) =>
     [at, text],
   );
 const compiled = (text = /Up to date|warning/) => page.locator('.compile-status', { hasText: text }).waitFor({ timeout: 90_000 });
-const inPdf = (text) => page.waitForFunction((t) => document.querySelector('.pdf-pane .textLayer')?.textContent.includes(t), text, { timeout: 60_000 });
+/** The words on the pages, wherever a line ends between them. */
+const inPdf = (text) =>
+  page.waitForFunction((t) => document.querySelector('.pdf-pane .textLayer')?.textContent.replace(/\s/g, '').includes(t), text.replace(/\s/g, ''), {
+    timeout: 60_000,
+  });
 
 await step('the page opens with nothing set up', async () => {
   await page.goto(`http://localhost:${port}/editor/`);
