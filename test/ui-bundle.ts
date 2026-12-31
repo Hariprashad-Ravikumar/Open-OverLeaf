@@ -11,7 +11,7 @@ function templates(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const f of fs.readdirSync('templates', { recursive: true }) as string[]) {
     const at = path.join('templates', f);
-    if (fs.statSync(at).isFile()) out[`../../../templates/${f}`] = fs.readFileSync(at, 'utf8');
+    if (fs.statSync(at).isFile()) out[`../../../templates/${f.replaceAll('\\', '/')}`] = fs.readFileSync(at, 'utf8');
   }
   return out;
 }
@@ -55,11 +55,11 @@ export async function bundleClient({ pages = false, browser = false } = {}): Pro
         name: 'stubs',
         setup(b) {
           if (browser) {
-            b.onLoad({ filter: /client\/src\/local\/index\.ts$/ }, (a) => ({
+            b.onLoad({ filter: /client[\\/]src[\\/]local[\\/]index\.ts$/ }, (a) => ({
               contents: fs.readFileSync(a.path, 'utf8').replace(/import\.meta\.glob\([^)]*\)/, () => JSON.stringify(templates())),
               loader: 'ts',
             }));
-            b.onLoad({ filter: /client\/src\/local\/compiler\.ts$/ }, () => ({ contents: NO_TEX, loader: 'js' }));
+            b.onLoad({ filter: /client[\\/]src[\\/]local[\\/]compiler\.ts$/ }, () => ({ contents: NO_TEX, loader: 'js' }));
           }
           b.onResolve({ filter: /\?url$/ }, () => ({ path: 'url-stub', namespace: 'stub' }));
           b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export default ${JSON.stringify(worker)}`, loader: 'js' }));

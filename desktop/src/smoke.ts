@@ -249,7 +249,13 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
       content: 'We recieved the samples in May. This sentence is fine.\n',
     });
     await page.loadURL(`${keeper.address}/project/${id}?file=slip.tex`);
-    await until('the button', () => inPage(`return !!document.querySelector('[data-rail=writing]')`));
+    // In a small window the column is away at first.
+    await until('the button', () =>
+      inPage(`
+        if (document.querySelector('[data-rail=writing]')) return true;
+        document.querySelector('button[aria-label="Contents and files"][aria-pressed=false]')?.click();
+        return false;`),
+    );
     await inPage(`document.querySelector('[data-rail=writing]').click()`);
     await until('the way to turn it on', () => inPage(`return !!document.querySelector('.writing-start button')`));
     await inPage(`document.querySelector('.writing-start button').click()`);

@@ -1,12 +1,14 @@
-import { LocalLinter } from 'harper.js';
-import { slimBinary } from 'harper.js/slimBinary';
+import fs from 'node:fs';
+import { createBinaryModuleFromUrl, LocalLinter } from 'harper.js';
 import { Desk, type FromWorker, type Options, type PaperMark, type ToWorker } from '../client/src/editor/prose/lint.js';
 
 // Harper has only one program in a process, so the desks of a test take turns with it.
 let harper: Promise<LocalLinter> | undefined;
 export const linter = () =>
   (harper ??= (async () => {
-    const l = new LocalLinter({ binary: slimBinary });
+    // As the page does it. Harper's own way to its file doesn't work on Windows.
+    const at = URL.createObjectURL(new Blob([fs.readFileSync('node_modules/harper.js/dist/harper_wasm_slim_bg.wasm')], { type: 'application/wasm' }));
+    const l = new LocalLinter({ binary: createBinaryModuleFromUrl(at, 'slim') });
     await l.setup();
     return l;
   })());

@@ -34,7 +34,7 @@ const harper: Plugin = {
   resolveId: (id) => (id === 'virtual:harper' ? '\0harper' : undefined),
   load(id) {
     if (id !== '\0harper') return;
-    if (this.meta.watchMode) return `export default ${JSON.stringify(`/@fs/${HARPER.replace(/^\//, '')}`)}`;
+    if (this.meta.watchMode) return `export default ${JSON.stringify(`/@fs/${HARPER.replaceAll('\\', '/').replace(/^\//, '')}`)}`;
     const ref = this.emitFile({ type: 'asset', name: 'harper.pack', source: gzipSync(fs.readFileSync(HARPER), { level: 9 }) });
     return `export default import.meta.ROLLUP_FILE_URL_${ref}`;
   },

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { macrosIn, numbersText } from '../shared/claims/onetext.js';
 import { checkOwn } from '../shared/claims/own.js';
 import { claimsOf, passagesOf } from '../shared/claims/sentences.js';
@@ -122,7 +123,7 @@ test('each row of a table says what its numbers are', () => {
 });
 
 test('every template is read, and each claim points at its own source', () => {
-  const root = new URL('../templates/', import.meta.url).pathname;
+  const root = fileURLToPath(new URL('../templates/', import.meta.url));
   let count = 0;
   for (const name of fs.readdirSync(root)) {
     const files = (fs.readdirSync(path.join(root, name), { recursive: true }) as string[])

@@ -82,6 +82,7 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
         ? 'Keeps this project in step with a folder on this computer, both ways. Work on the same files in VS Code, Vim or any other editor, or choose a folder that Dropbox syncs.'
         : "Keeps this project in step with a folder on the server's disk, both ways. If Dropbox, Nextcloud, Syncthing or iCloud syncs that folder, the project is on all your computers."}{' '}
       When both sides change the same lines, both versions of the file stay.{SOLO && ' It syncs while this page is in front.'}
+      {project.sharing && ' While the project is shared, files that other programs take commands from, like latexmkrc and .vscode, stay out of the folder.'}
     </p>
   );
   const wrong = (
