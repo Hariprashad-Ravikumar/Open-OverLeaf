@@ -121,7 +121,11 @@ test('when the others do not come back, only the reviewer’s own words go in', 
   await cut();
   const mine = 'ED:\n\nRAE: ONE\n\nThe end.\n';
   // The window tries again so and so many times, and on Windows it takes two seconds to hear that nobody answers.
-  await waitFor(() => onDisk() === mine, 90_000).catch(() => assert.equal(onDisk(), mine));
+  await waitFor(() => onDisk() === mine, 90_000).catch(() => {
+    const { ydoc: _doc, ...rest } = rae.now as any;
+    const { unsent, connected, notYet, gone, made: m, stored, known, docId } = rest;
+    assert.equal(onDisk(), mine, JSON.stringify([rae.log, rae.text(), { unsent, connected, notYet, gone, m, stored, known, docId }]));
+  });
   assert.ok(!rae.log.includes('refused') && !rae.log.includes('stranded'), rae.log.join());
   assert.equal(listChanges(rae.now!.ydoc).length, 1);
   ed.line.up = true;

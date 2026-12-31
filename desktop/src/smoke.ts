@@ -189,6 +189,16 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     return `${r.pages} pages in ${r.durationMs} ms`;
   });
 
+  if (status?.tex?.latexmk)
+    await check('a line leads to its place on the page, and back', async () => {
+      const [box] = await call('GET', `/api/projects/${id}/synctex/forward?file=main.tex&line=20`);
+      if (!box) throw new Error('The line has no place on the page');
+      const at = `page=${box.page}&x=${box.h + 20}&y=${box.v - 2}`;
+      const back = await call('GET', `/api/projects/${id}/synctex/backward?${at}`);
+      same(`${back?.file} ${back?.line}`, 'main.tex 20', 'The source of that place');
+      const read = await call('GET', `/api/projects/${id}/paragraph?${at}`);
+      same(read.file, 'main.tex', 'The file of the paragraph');
+    });
   await check('the editor opens', async () => {
     await page.loadURL(`${keeper.address}/project/${id}`);
     await until('the source', () => inPage(`return /documentclass/.test(document.querySelector('.cm-content')?.textContent ?? '')`));

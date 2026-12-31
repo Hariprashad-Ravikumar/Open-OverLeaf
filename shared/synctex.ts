@@ -56,7 +56,15 @@ export function* reading(text: string, root = '/work'): Generator<void, Sync> {
     pages.set(number, (page = []));
     open = [];
   };
-  const name = (path: string) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path).replace(/^(\.\/)+/, '').replaceAll('/./', '/');
+  // On Windows TeX writes C:/papers/main.tex or c:\papers\main.tex, whatever the folder was called when it started.
+  const windows = /^[a-z]:[\\/]/i.test(root);
+  const slashes = (path: string) => (windows ? path.replaceAll('\\', '/') : path);
+  const top = `${slashes(root)}/`;
+  const inside = (path: string) => (windows ? path.slice(0, top.length).toLowerCase() === top.toLowerCase() : path.startsWith(top));
+  const name = (written: string) => {
+    const path = slashes(written);
+    return (inside(path) ? path.slice(top.length) : path).replace(/^(\.\/)+/, '').replaceAll('/./', '/');
+  };
   for (let from = 0, end = 0; from < text.length; from = end + 1) {
     end = text.indexOf('\n', from);
     if (end < 0) end = text.length;

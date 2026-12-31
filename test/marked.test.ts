@@ -106,7 +106,7 @@ test('the answers to the reviewers lie beside the paper, and a chapter that got 
   await put('main.tex', main);
 });
 
-test('when latexdiff gives up, its own words are in the error', opts, async () => {
+test('when latexdiff gives up, its own words are in the error', process.platform === 'win32' ? { skip: 'the stand-in is a script' } : opts, async () => {
   await put('part.tex', 'Fine.\n');
   const from = (await ada.call('GET', `${p}/history`))[0].sha;
   await put('part.tex', '\\begin{document}\nTwo of them.\n');

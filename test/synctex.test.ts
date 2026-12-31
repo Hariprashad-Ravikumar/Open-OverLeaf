@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { guessWords, passageToPdf, pdfToSource, sourceToPdf } from '../shared/synctex.js';
+import { guessWords, parseSync, passageToPdf, pdfToSource, sourceToPdf } from '../shared/synctex.js';
 import { paper } from './paper.js';
 
 const body = `\\documentclass{article}
@@ -72,4 +72,19 @@ test('the lines at the top and the bottom of a page belong to no passage', async
       style,
     );
   }
+});
+
+test('names of files on Windows, where TeX turns the strokes around', () => {
+  const file = (written: string) => 'SyncTeX Version:1\nInput:1:' + written + '\nUnit:1\nContent:\n';
+  for (const written of [
+    'C:/Users/A B/papers/x/ch/one.tex',
+    'c:\\Users\\A B\\papers\\x\\ch\\one.tex',
+    '.\\ch\\one.tex',
+    './ch/one.tex',
+    'C:/Users/A B/papers/x/./ch/one.tex',
+  ])
+    assert.equal(parseSync(file(written), 'C:\\Users\\A B\\papers\\x').files.get(1), 'ch/one.tex', written);
+  assert.equal(parseSync(file('C:/texlive/2026/x.sty'), 'C:\\papers\\x').files.get(1), 'C:/texlive/2026/x.sty');
+  // Elsewhere it is a letter like any other.
+  assert.equal(parseSync(file('/papers/x/a\\b.tex'), '/papers/x').files.get(1), 'a\\b.tex');
 });
