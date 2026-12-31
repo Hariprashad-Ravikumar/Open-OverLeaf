@@ -202,7 +202,7 @@ test('5000 changes made up at random: what gets in is a suggestion, and leaves n
       assert.equal(textBefore(s), textBefore(clean), `${why}: later step ${k}, ${w}`);
     }
   }
-  assert.ok(taken > 500, `${taken} got in`);
+  assert.ok(taken * 10 > Number(process.env.RUNS ?? 5000), `${taken} got in`);
   assert.equal(sent.size, 10);
 });
 const what = (c: { user: string; deleted: string; inserted: string }) => [c.user, c.deleted, c.inserted].join('|');

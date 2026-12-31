@@ -321,6 +321,26 @@ export class Letters {
   private same: Same;
   private yes = new Spans<{ clock: number; n: number }>();
 
+  private static last = new WeakMap<Y.Doc, { now: Letters | null }>();
+  /** The letters as they are now, without another walk through the text when nothing has changed since the last one. */
+  static of(doc: Y.Doc): Letters {
+    let last = Letters.last.get(doc);
+    if (!last) {
+      const made: { now: Letters | null } = (last = { now: null });
+      Letters.last.set(doc, made);
+      const forget = () => void (made.now = null);
+      doc.on('beforeObserverCalls', forget);
+      // Yjs joins pieces of text at the very end.
+      doc.on('afterTransactionCleanup', forget);
+    }
+    const tr = doc._transaction;
+    // In the middle of a change nothing is kept, and what there is counts only as long as that one has done nothing, not even
+    // cut a piece of text in two. The same goes for a change that somebody made while they heard of another one.
+    const busy = tr && (tr.changed.size || tr.deleteSet.clients.size || tr._mergeStructs.length);
+    if (busy || doc._transactionCleanups.length > 1) return new Letters(doc);
+    return (last.now ??= new Letters(doc));
+  }
+
   /** `more` are letters that only this window knows to be the same. */
   constructor(
     readonly doc: Y.Doc,
@@ -820,7 +840,7 @@ export function suggestAgain(doc: Y.Doc, l: Letters, list: { at: Stretch; ins?: 
  */
 export function mend(doc: Y.Doc, origin: unknown): void {
   if (![...doc.getMap<unknown>('deletions').keys()].some((k) => /^(again|left)-/.test(k))) return;
-  let l = new Letters(doc);
+  let l = Letters.of(doc);
   // Whatever was said of letters that are in the text now is over. Said of one copy, it would come true once another one goes.
   const over = l.over();
   if (over.length) {
@@ -828,12 +848,12 @@ export function mend(doc: Y.Doc, origin: unknown): void {
       const map = doc.getMap<unknown>('deletions');
       for (const [key, v] of over) v ? map.set(key, v) : map.delete(key);
     }, origin);
-    l = new Letters(doc);
+    l = Letters.of(doc);
   }
   const owed = l.owed();
   if (owed.length) {
     doc.transact(() => putBack(doc, owed), origin);
-    l = new Letters(doc);
+    l = Letters.of(doc);
   }
   const struck = l.gone.filter((g) => g.live.length);
   const out: Stretch[] = [...struck.flatMap((g) => g.live.map((id): Stretch => [...id, g.s.length])), ...l.twice()];
@@ -846,7 +866,7 @@ export function mend(doc: Y.Doc, origin: unknown): void {
         struck.map((g) => ({ at: g.at, s: g.s, ...(g.ins && { ins: g.ins }) })),
       );
     }, origin);
-    l = new Letters(doc);
+    l = Letters.of(doc);
   }
   const astray = l.astray();
   if (!astray.length) return;

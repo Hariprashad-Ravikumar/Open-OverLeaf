@@ -8,7 +8,7 @@ export function reassign(doc: Y.Doc, from: string, to: TrackedUser): void {
   const map = deletionMap(doc);
   const own = (m?: Mark) => m?.u === from;
   doc.transact(() => {
-    for (const p of new Letters(doc).text()) if (own(p.ins)) remark(doc, [p.at], { ...p.ins!, ...theirs });
+    for (const p of Letters.of(doc).text()) if (own(p.ins)) remark(doc, [p.at], { ...p.ins!, ...theirs });
     const runs = (list: Run[]) => list.map((r) => (own(r.ins) ? { ...r, ins: { ...r.ins!, ...theirs } } : r));
     for (const [key, d] of entriesOf(doc)) {
       if (d.u !== from && !d.runs.some((r) => own(r.ins))) continue;

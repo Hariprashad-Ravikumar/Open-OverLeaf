@@ -86,12 +86,12 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
     }
   };
   adopt(trial, 'server');
-  const before = new Letters(doc);
-  if (isLate) trial.transact(() => (late(doc, trial, before, new Letters(trial), userId), forget()), 'server');
+  const before = Letters.of(doc);
+  if (isLate) trial.transact(() => (late(doc, trial, before, Letters.of(trial), userId), forget()), 'server');
   mend(trial, 'server');
   if (othersIn(trial, userId) !== othersIn(doc, userId) || !ownNames(trial, userId)) return false;
 
-  const after = new Letters(trial);
+  const after = Letters.of(trial);
   // A strike whose words are still in the text shows other words than the ones it is about.
   if (after.foreign || after.twice().length || after.gone.some((g) => g.live.length) || !honest(before, after, userId)) return false;
   const links = sameText(doc, before, after, userId);
@@ -105,7 +105,7 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
     noteLeft(trial, left);
   }, 'server');
   // Nothing they wrote beside the deletions is there any more. It still has to be the same text.
-  const now = new Letters(trial);
+  const now = Letters.of(trial);
   return !now.twice().length && !now.owed().length && !!sameText(doc, before, now, userId);
 }
 

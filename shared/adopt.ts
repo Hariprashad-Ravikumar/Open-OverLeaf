@@ -124,7 +124,7 @@ function nested(all: Struck[]): Pick<ReturnType<typeof nesting>, 'roots' | 'insi
 export function adopt(doc: Y.Doc, origin?: unknown): boolean {
   const map = doc.getMap<Deletion>('deletions');
   if (!map.size) return false;
-  const l = new Letters(doc);
+  const l = Letters.of(doc);
   const old = new Set(l.strange);
   if (!old.size) return false;
   doc.transact((tr) => {

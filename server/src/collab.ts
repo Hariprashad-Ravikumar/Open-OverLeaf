@@ -247,7 +247,6 @@ class SharedDoc {
   /** Lets in what somebody sent. False when they may only suggest and it is more than that. */
   take(update: Uint8Array, conn: Conn): boolean {
     const { user, ws } = conn;
-    const had = Y.encodeStateVector(this.ydoc);
     if (user.canWrite) Y.applyUpdate(this.ydoc, update, ws);
     else {
       const named = (after: Y.Doc) => !user.guest || namesOf(after, user.id).every((n) => isGuestName(n));
@@ -255,9 +254,8 @@ class SharedDoc {
       if (!next) return false;
       Y.applyUpdate(this.ydoc, next, ws);
     }
-    const known = Y.decodeStateVector(had);
-    for (const [client, clock] of Y.decodeStateVector(Y.encodeStateVector(this.ydoc)))
-      if (clock > (known.get(client) ?? 0) && !this.owners.has(client)) this.owners.set(client, user.id);
+    // After the server was cut off, a window can also bring back what others wrote. Its own number is the one its cursor has.
+    for (const id of conn.awarenessIds) if (!this.owners.has(id)) this.owners.set(id, user.id);
     this.mend();
     return true;
   }

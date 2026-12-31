@@ -465,7 +465,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           onStatus: (connected) => propsRef.current.onStatus(connected),
           onGone: (reason) => propsRef.current.onGone(reason, false),
           onAgain: (refused) => {
-            if (refused) toast('You can only suggest changes here. The file was opened again.', 'error');
+            if (refused)
+              toast(
+                'Your last change was not taken, because others had changed the same words or you may only suggest here. The file was opened again, so check your last suggestion.',
+                'error',
+              );
             setReopen((n) => n + 1);
           },
         });

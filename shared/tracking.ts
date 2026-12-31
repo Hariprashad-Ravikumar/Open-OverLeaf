@@ -89,12 +89,12 @@ export const newMarkId = () => Math.random().toString(36).slice(2, 10) + Date.no
 
 /** The letters to read a document by. One that still has suggestions from before 0.3 is read in a copy that has them as they are now. */
 function lettersOf(doc: Y.Doc): Letters {
-  const l = new Letters(doc);
+  const l = Letters.of(doc);
   if (!l.strange.length) return l;
   const copy = new Y.Doc();
   Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc));
   adopt(copy);
-  return new Letters(copy);
+  return Letters.of(copy);
 }
 
 function push(runs: Run[], s: string, ins?: Mark, at?: Stretch) {
@@ -110,7 +110,7 @@ function push(runs: Run[], s: string, ins?: Mark, at?: Stretch) {
 /** The text as runs that share the same insertion mark. */
 export function readRuns(doc: Y.Doc): Run[] {
   const runs: Run[] = [];
-  if (hasMarks(content(doc))) for (const p of new Letters(doc).text()) push(runs, p.s, p.ins);
+  if (hasMarks(content(doc))) for (const p of Letters.of(doc).text()) push(runs, p.s, p.ins);
   else push(runs, content(doc).toString());
   return runs;
 }
@@ -208,7 +208,7 @@ export function applyPlain(doc: Y.Doc, edits: Edit[], marked: boolean): void {
   const text = content(doc);
   doc.transact(() => {
     if (!hasMarks(text) && !deletionMap(doc).size) return typeOver(doc, edits);
-    const l = new Letters(doc);
+    const l = Letters.of(doc);
     const plan = edits.map((e) => {
       const [left, right] = marked && e.insert ? [l.at(e.from - 1), l.at(e.to)] : [];
       return {
@@ -264,7 +264,7 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
   const map = deletionMap(doc);
   doc.transact(() => {
     adopt(doc);
-    const l = new Letters(doc);
+    const l = Letters.of(doc);
     const mine = (p?: Piece) => p?.ins?.u === user.id;
     // What this window struck before goes on where it is struck further.
     const open = new Map<string, Piece[]>();
@@ -448,7 +448,7 @@ export function settle(doc: Y.Doc, ids: string[] | null, yes: boolean): void {
   const wanted = (id: string) => !want || want.has(id);
   doc.transact(() => {
     adopt(doc);
-    const l = new Letters(doc);
+    const l = Letters.of(doc);
     const words = l.text().filter((p) => p.ins && wanted(p.ins.id));
     const struck = l.gone.flatMap((g) => {
       const freed = g.by.filter((b) => wanted(b.id));

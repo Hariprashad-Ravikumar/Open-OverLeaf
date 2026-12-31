@@ -56,7 +56,7 @@ const ACTS = 'acts';
  */
 export class Undo extends Y.UndoManager {
   /** Letters that this window brought back. A server doesn't take a reviewer's word for that. */
-  private rows: Row[] = [];
+  private rows = new Map<string, Row[]>();
   private added: { meta: Map<unknown, unknown>; fresh: boolean } | null = null;
 
   constructor(doc: Y.Doc, options: ConstructorParameters<typeof Y.UndoManager>[1] = {}) {
@@ -106,6 +106,12 @@ export class Undo extends Y.UndoManager {
     return null;
   }
 
+  private letters(): Letters {
+    const map = deletionMap(this.doc);
+    const gone = [...this.rows].flatMap(([key, rows]) => (map.has(key) ? [] : rows));
+    return gone.length ? new Letters(this.doc, gone) : Letters.of(this.doc);
+  }
+
   // ---------------------------------------------------------------- what a step did
   private look(tr: Y.Transaction): Act {
     const { doc } = this;
@@ -129,7 +135,7 @@ export class Undo extends Y.UndoManager {
       for (const [key, { oldValue }] of e.changes.keys) {
         const now = map.get(key);
         const { was: rows } = (now ?? {}) as { was?: Row[] };
-        if (key.startsWith('again-') && Array.isArray(rows)) this.rows.push(...rows);
+        if (key.startsWith('again-') && Array.isArray(rows)) this.rows.set(key, rows);
         read(was, key, (tr.meta.get(ADOPTED) as Map<string, Deletion> | undefined)?.get(key) ?? (oldValue as Deletion | undefined));
         read(is, key, now);
       }
@@ -137,7 +143,7 @@ export class Undo extends Y.UndoManager {
     const back = new Set<string>();
     // Letters that are typed or deleted in a piece have one mark.
     const marks = hasMarks(text);
-    const l = was.size || is.size || marks ? new Letters(doc, this.rows) : null;
+    const l = was.size || is.size || marks ? this.letters() : null;
     if (l && (was.size || is.size)) {
       const each = (bits: Bit[], fn: (p: State, bit: Bit, off: number) => void) => {
         for (const bit of bits)
@@ -220,7 +226,7 @@ export class Undo extends Y.UndoManager {
   private turnRound(act: Act) {
     const { doc } = this;
     adopt(doc);
-    const l = new Letters(doc, this.rows);
+    const l = this.letters();
     const owed = new Set(l.owed().map((p) => p.rank));
     const each = <T extends { at: Stretch }>(list: T[], fn: (x: T, p: State, off: number) => void) => {
       for (const x of list)
