@@ -74,6 +74,123 @@
   outline: 2px solid var(--accent);
 }
 
+/* ------------------------------------------------------------------ the writing checker */
+/* Dots, where a mistake in the LaTeX is a wave, so that the two are told apart without their color. */
+.cm-editor .cm-lintRange.cm-prose {
+  text-decoration: underline dotted var(--prose-better) 2px !important;
+  text-underline-offset: 4px;
+}
+.cm-editor .cm-lintRange.cm-prose.wrong {
+  text-decoration-color: var(--prose-wrong) !important;
+}
+.cm-editor .cm-diagnostic-hint {
+  border-left-color: var(--line-strong);
+  max-width: 46ch;
+}
+.cm-editor .cm-diagnostic-hint b {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.cm-editor .cm-diagnosticAction.fix {
+  border-color: var(--field-line);
+  font-weight: 600;
+}
+.writing-list {
+  padding: 0 8px 16px;
+}
+.writing-start {
+  padding: 8px;
+}
+.writing-start p {
+  margin: 0 0 12px;
+}
+.writing-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0 8px 4px;
+}
+.writing-scope .seg {
+  flex-shrink: 0;
+}
+.writing-list h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 8px 4px;
+  font-size: 13px;
+}
+.writing-row {
+  padding: 4px 0;
+  border-radius: var(--r-s);
+}
+.writing-row:hover,
+.writing-row:focus-within {
+  background: var(--hover);
+}
+.writing-go {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  font-weight: 450;
+}
+.writing-go:hover:not(:disabled) {
+  background: none;
+}
+.writing-go > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.writing-words {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.writing-words mark {
+  background: none;
+  font-weight: 600;
+}
+.writing-why {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.writing-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px 2px;
+}
+/* Plain buttons have no edge to see, so their words line up with the words above. */
+.writing-acts button.ghost:first-child {
+  margin-left: -10px;
+}
+.writing-acts button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.writing-own {
+  margin-top: 16px;
+  padding: 4px 8px 0;
+  border-top: 1px solid var(--line);
+}
+.writing-own h3 {
+  margin: 4px 0;
+}
+.writing-own textarea {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
 /* ------------------------------------------------------------------ the menu in the text */
 .text-menu {
   display: contents;

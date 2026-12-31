@@ -44,8 +44,11 @@ import { noteMargin, setActive, setAnchors, type Anchor, type NoteMargin } from 
 import { pasteTools } from './paste';
 import { allMacros } from './tablehost';
 import { collab, REVIEW_ORIGIN } from './tracked';
-import { marksIn, replaceDiagnostics, typingChecks, type Mark } from './typingchecks';
+import { cardsStay, replaceDiagnostics } from './diagnostics';
+import { marksIn, typingChecks, type Mark } from './typingchecks';
 import { openText } from './opentext';
+import type { ProsePrefs } from './prose/useProse';
+import { proseMarks, refreshProse, type ProseHost } from './prose/marks';
 import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
 import { api, isOffline, plain, type Comment, type LogEntry } from '../api';
 import { textsOf } from '../keep';
@@ -67,6 +70,8 @@ export interface EditorPrefs {
   check?: boolean;
   /** Have a screen reader say a note when the cursor comes into its words. On unless someone turned it off. */
   sayNotes?: boolean;
+  /** The writing checker. */
+  prose?: ProsePrefs;
   abbreviations?: Abbreviation[];
 }
 
@@ -138,6 +143,8 @@ interface Props {
   onCompile: () => void;
   onComment: () => void;
   writing: WritingHost;
+  /** The writing checker, while it is on. */
+  prose: ProseHost | null;
   /** Missing when no model is set up. */
   onAssist?: () => void;
   onCursor: (line: number, column: number) => void;
@@ -301,6 +308,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     visual: new Compartment(),
     preview: new Compartment(),
     checks: new Compartment(),
+    prose: new Compartment(),
     spelling: new Compartment(),
   });
   const [loading, setLoading] = useState(true);
@@ -483,7 +491,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
               () => propsRef.current.prefs.abbreviations ?? [],
               () => undoManager.stopCapturing(),
             ),
-        lintGutter(),
+        // A dot beside every line with a long sentence would hide the ones that stop the compile.
+        lintGutter({ markerFilter: (list) => list.filter((d) => d.source !== 'prose') }),
         lineNumbers(),
         highlightActiveLineGutter(),
         foldGutter(),
@@ -551,6 +560,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         c.visual.of([]),
         c.preview.of([]),
         c.checks.of([]),
+        c.prose.of([]),
         isTex || /\.bib$/i.test(p.path)
           ? lookupTools(
               () => propsRef.current.writing,
@@ -608,6 +618,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
             }
           },
         ),
+        // Last, so that a mark is drawn around suggestions and cursors as it was before.
+        cardsStay,
       ];
       view = new EditorView({ state: EditorState.create({ doc: ytext.toString(), extensions }), parent: host.current! });
       viewRef.current = view;
@@ -707,6 +719,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     viewRef.current?.dispatch({ effects: compartments.current.checks.reconfigure(on ? typingChecks(() => propsRef.current.writing, props.path) : []) });
   }, [props.prefs.check, props.path, loading]);
 
+  const checking = !!props.prose && /\.(tex|ltx)$/i.test(props.path);
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: compartments.current.prose.reconfigure(checking ? proseMarks(() => propsRef.current.prose, props.path) : []) });
+  }, [checking, props.path, loading]);
+  // Someone added a word, or put a mark away.
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: refreshProse.of(null) });
+  }, [props.prose?.version]);
+
   // Compile errors and warnings for this file, shown in the gutter.
   useEffect(() => {
     const view = viewRef.current;
@@ -723,10 +744,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         to: at >= 0 ? line.from + at + word!.length : line.to,
         severity: e.severity === 'error' ? 'error' : e.severity === 'warning' ? 'warning' : 'info',
         message: e.message + (e.hint ? `\n${e.hint}` : ''),
-        source: 'LaTeX',
+        source: 'compile',
       });
     }
-    view.dispatch(replaceDiagnostics(view.state, false, diags));
+    view.dispatch(replaceDiagnostics(view.state, 'compile', diags));
     // One note per line: the first error on it is the one that matters.
     const notes = new Map<number, string>();
     for (const e of props.entries)

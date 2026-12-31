@@ -38,6 +38,8 @@ Sizes: 12 (the status line, counts and tags), 13 (secondary, and small buttons),
 | `--accent`          | Blue: the focus ring, links, selected things. Nothing decorative                                                                     |
 | `--green` / `--red` | Put in or done / taken out or wrong. Insertions are underlined and deletions struck through as well, so color is never the only sign |
 | `--amber`           | A comment, or a warning                                                                                                              |
+| `--prose-wrong`     | Dots under a slip of spelling or grammar. A mistake in the LaTeX is a wave, so the two differ without their color                    |
+| `--prose-better`    | Dots under something that could be clearer or more consistent                                                                        |
 | `--field-line`      | The edge of a field and of a chosen part, and a switch that is off                                                                   |
 
 One accent at a time. No gradients, no colored cards. Text needs a contrast of 4.5 to 1 on its background, marks and lines that carry meaning 3 to 1. `test/look.test.ts` checks the colors themselves, and `scripts/tour.mjs` the text on every screen in both themes. Color alone never says anything: a link in a sentence is underlined, the chosen line of a list has a bar beside it, and a file with errors shows how many.

@@ -13,3 +13,9 @@ interface FileSystemHandle {
 interface Window {
   showDirectoryPicker?(options?: { id?: string; mode?: 'read' | 'readwrite' }): Promise<FileSystemDirectoryHandle>;
 }
+
+/** The address of Harper's program, packed. The plugin for it is in vite.config.ts. */
+declare module 'virtual:harper' {
+  const url: string;
+  export default url;
+}

@@ -18,4 +18,8 @@ Packages, classes, styles and fonts (the folder packs, and pdflatex.fmt.pack)
   Project Public License. Others are under the GNU GPL, the SIL Open Font License, the GUST Font License or similar free
   licenses. The documentation of each package on https://ctan.org names its license.
 
+Writing checker (assets/harper-*.pack, and a part of assets/writingworker-*.js)
+  Harper, version 3.2.0. Copyright 2024 Automattic Inc. Apache License, version 2.0, which is in licenses/harper.txt.
+    https://github.com/Automattic/harper
+
 Open-OverLeaf itself is under the MIT license. It is not affiliated with or endorsed by Overleaf or the TeX Users Group.

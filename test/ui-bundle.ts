@@ -37,6 +37,7 @@ export async function bundleClient({ pages = false } = {}): Promise<string> {
         setup(b) {
           b.onResolve({ filter: /\?url$/ }, () => ({ path: 'url-stub', namespace: 'stub' }));
           b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export default ${JSON.stringify(worker)}`, loader: 'js' }));
+          b.onResolve({ filter: /^virtual:harper$/ }, () => ({ path: 'harper-stub', namespace: 'stub' }));
           b.onResolve({ filter: /\.css$/ }, () => ({ path: 'css-stub', namespace: 'css' }));
           b.onLoad({ filter: /.*/, namespace: 'css' }, () => ({ contents: '', loader: 'js' }));
         },

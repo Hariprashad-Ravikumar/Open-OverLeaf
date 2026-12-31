@@ -61,6 +61,9 @@
   --search-match: rgba(236, 178, 0, 0.36);
   --comment-bg: rgba(236, 184, 20, 0.26);
   --comment-line: #946c00;
+  /* Dots under words: a slip in the language, and something that could be better. 3 to 1 on a sheet. */
+  --prose-wrong: #1d56b8;
+  --prose-better: #7c807a;
   --cm-command: #1f4796;
   --cm-keyword: #1b2a4e;
   --cm-atom: #7a2a6b;
@@ -119,6 +122,8 @@
   --search-match: rgba(226, 178, 40, 0.2);
   --comment-bg: rgba(226, 178, 40, 0.2);
   --comment-line: #c99a10;
+  --prose-wrong: #7ea2e6;
+  --prose-better: #868c95;
   --cm-command: #9db9f0;
   --cm-keyword: #c4d2f4;
   --cm-atom: #dda3d0;

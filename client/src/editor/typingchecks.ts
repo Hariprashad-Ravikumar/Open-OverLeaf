@@ -1,22 +1,14 @@
-import { forEachDiagnostic, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import { forEachDiagnostic, type Diagnostic } from '@codemirror/lint';
 import type { EditorState, Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { LogEntry, Symbols } from '../api';
 import { check, settled, type Known, type Problem } from './checks';
+import { replaceDiagnostics, type Source } from './diagnostics';
 import type { WritingHost } from './host';
 import { labelsNow } from './lookup';
 
-const SOURCE = 'check';
+const SOURCE: Source = 'check';
 const WAIT = 600;
-
-/** Puts new marks in place of the ones from the same source, and leaves the others where they are now. */
-export function replaceDiagnostics(state: EditorState, checks: boolean, list: Diagnostic[]) {
-  const rest: Diagnostic[] = [];
-  forEachDiagnostic(state, (d, from, to) => {
-    if ((d.source === SOURCE) !== checks) rest.push({ ...d, from, to });
-  });
-  return setDiagnostics(state, [...rest, ...list]);
-}
 
 /** A mark in the text as it stands now, with a way to put it right if there is one. */
 export interface Mark extends LogEntry {
@@ -135,7 +127,7 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
         this.view.dispatch(
           replaceDiagnostics(
             state,
-            true,
+            SOURCE,
             list.map((p) => asDiagnostic(p, state.readOnly)),
           ),
         );
@@ -146,7 +138,7 @@ export function typingChecks(host: () => WritingHost, path: string): Extension {
         const { view } = this;
         // Switched off: the marks go too, once the editor is done with this update.
         queueMicrotask(() => {
-          if (view.dom.isConnected) view.dispatch(replaceDiagnostics(view.state, true, []));
+          if (view.dom.isConnected) view.dispatch(replaceDiagnostics(view.state, SOURCE, []));
           host().marked();
         });
       }

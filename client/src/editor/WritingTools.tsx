@@ -13,6 +13,7 @@ import { place } from './paste';
 import { newTable, tableAround } from './table';
 import { gridHost, loadPackage, type TableTools } from './tablehost';
 import type { TableGrid } from './tablegrid';
+import { proseIn } from './prose/marks';
 import { marksIn } from './typingchecks';
 
 interface Page {
@@ -242,6 +243,7 @@ function TextMenu({
   const edit = !p.readOnly;
   // What is wrong at the cursor. With a mouse this shows over the mark.
   const wrong = marksIn(view.state, p.file ?? '').filter((m) => m.from <= main.head && main.head <= m.to);
+  const prose = proseIn(view.state, main.head, main.head);
   /** Pressed once more, the keys for this menu give the browser's own one, which knows the spelling. */
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
@@ -274,7 +276,23 @@ function TextMenu({
               )}
           </Fragment>
         ))}
-        {wrong.length > 0 && <hr />}
+        {prose.map((m, i) => (
+          <Fragment key={`p${i}`}>
+            {item(
+              'info',
+              m.message,
+              run(() => {}),
+            )}
+            {m.acts.map((a) =>
+              item(
+                a.fix ? 'check' : 'more',
+                a.label,
+                run(() => a.run(view)),
+              ),
+            )}
+          </Fragment>
+        ))}
+        {wrong.length + prose.length > 0 && <hr />}
         {edit && item('trash', 'Cut', clip('cut'), 'Mod+X', main.empty)}
         {item('copy', 'Copy', clip('copy'), 'Mod+C', main.empty)}
         {edit && item('pin', 'Paste', paste, 'Mod+V')}

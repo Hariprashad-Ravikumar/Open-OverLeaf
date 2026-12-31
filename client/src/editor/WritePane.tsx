@@ -8,6 +8,7 @@ import type { WritingHost } from './host';
 import { LinkedBar, type Links } from './LinkedFiles';
 import type { OutlineEntry } from './outline';
 import type { NoteMargin } from './notes/margin';
+import type { ProseHost } from './prose/marks';
 import { FilePreview } from './shell/FilePreview';
 import { SymbolPalette } from './SymbolPalette';
 import { TAB_PANEL, Tabs } from './Tabs';
@@ -52,6 +53,7 @@ interface Props {
   onPickNote: (id: string | null) => void;
   noteSays: (id: string) => string | null;
   writing: WritingHost;
+  prose: ProseHost | null;
   onTable: () => void;
   onReferences: () => void;
   onComment: () => void;
@@ -135,7 +137,8 @@ export function WritePane(p: Props) {
             tracking={p.tracking}
             onChanges={p.onChanges}
             prefs={p.prefs}
-            spelling={project.spelling ?? project.language}
+            // Two lines under one word help nobody.
+            spelling={p.prose && tex ? 'off' : (project.spelling ?? project.language)}
             visual={visual && tex}
             files={() => p.tree.map((e) => e.path)}
             symbols={{ get: p.symbols }}
@@ -151,6 +154,7 @@ export function WritePane(p: Props) {
             onComment={p.onComment}
             onAssist={p.onAssist}
             writing={p.writing}
+            prose={p.prose}
             onCursor={p.onCursor}
             onText={p.onText}
             onStatus={p.onStatus}

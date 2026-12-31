@@ -96,6 +96,14 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 ![The visual editor shows a paper with its equations, beside the PDF](docs/screenshots/visual.png)
 
+**Checking your writing**
+
+- Turn on the writing checker, and it marks grammar, spelling, wordy phrases, long sentences, abbreviations that nobody explained, and US and UK spelling side by side while you write. Point at a mark to see the fix.
+- It reads the words of a paper and leaves out formulas, commands, citations, tables and code. Names and addresses on the title page are left out too.
+- It runs in your browser, in both editions, and sends your text nowhere. It downloads once, about 8 MB, and then needs no connection. Only the button “Rewrite this sentence”, which is there when you set up a model, gives that sentence to the model.
+- It reads US, UK, Australian and Canadian English. It knows many words of the sciences, and it takes an unknown word that a paper writes three times for a term. One press puts a mark away or adds the word to your own list.
+- Grammar and spelling come from [Harper](https://writewithharper.com), copyright 2024 Automattic Inc., under the [Apache license 2.0](client/public/licenses/harper.txt). The rules for papers are part of Open-OverLeaf.
+
 **References**
 
 - Type an author, a year or words from the title inside `\cite{}` and pick the paper
@@ -476,6 +484,8 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 - A GitLab server that lives under a path, like `https://example.org/gitlab`, can't be connected with a token. A token here belongs to a whole server, never to a part of one. SSH addresses work.
 - With more than 250 repositories on Gitea, or on Forgejo before version 11, the list to pick from can miss the newest ones. Type the address instead.
 - Lookups by DOI and arXiv number and the Zotero link were tested against stand-in servers, not yet against the live services.
+- The writing checker reads English only. It marks words and sentences, and doesn't rewrite paragraphs or judge the tone. With a model set up, it can suggest another wording for a sentence.
+- The writing checker is wrong sometimes. On five published papers that it was not tried on before, about one mark in seven was wrong, most of them names and rare terms. It is better at spelling than at verbs, and it misses mistakes: a slip that makes another good word, a rare word that is far from every known one, and an unusual slip that the paper repeats three times. An environment for code or tables whose name doesn’t say what it is, and that isn’t defined in the paper, is read as text.
 - One TeX installation serves every project on a server, so per-project TeX Live versions are not possible. The Docker image has TeX Live 2025.
 - It has been tested on Linux. macOS should work the same way, and Windows has not been tested.
 
