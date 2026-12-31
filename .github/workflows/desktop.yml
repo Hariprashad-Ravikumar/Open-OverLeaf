@@ -83,7 +83,7 @@ jobs:
       - name: LaTeX, where its installer puts it and not on the PATH
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/tinytex.sh TinyTeX-1
+        run: bash .github/tinytex.sh TinyTeX-1 synctex
 
       - name: Install it and try it (macOS)
         if: runner.os == 'macOS'

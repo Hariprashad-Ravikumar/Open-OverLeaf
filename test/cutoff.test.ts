@@ -25,12 +25,13 @@ after(async () => {
 
 /** Someone with the file open in a real editor's text, who can lose their line. */
 async function person(c: Client, id: string) {
-  const line = { up: true };
+  const line = { up: true, open: [] as WebSocket[] };
   const me = (await c.call('GET', '/api/me')).user;
   class Line extends WebSocket {
     constructor(url: string, protocols?: string | string[]) {
       super(line.up ? url : 'ws://127.0.0.1:9', protocols, { headers: { cookie: c.cookie } });
       this.on('error', () => {});
+      line.open.push(this);
     }
   }
   const get = (url: string) =>
@@ -76,9 +77,16 @@ async function table(edRole = 'editor') {
   state.forEach((s, i) => fs.cpSync(s, `${old}-${i}`, { recursive: true }));
   /** Everything since `table` is gone from the server's disk. */
   const cut = async () => {
+    // A server that is cut off says nothing more. One that stops in its own time would still answer that it has everything.
+    const before = [ed, rae].map((p) => p.line.up);
+    for (const { line } of [ed, rae]) {
+      line.up = false;
+      for (const ws of line.open.splice(0)) ws.terminate();
+    }
     await srv.stop();
     state.forEach((s, i) => (fs.rmSync(s, { recursive: true }), fs.cpSync(`${old}-${i}`, s, { recursive: true })));
     await up();
+    [ed, rae].forEach((p, i) => (p.line.up = before[i]));
   };
   const onDisk = () => fs.readFileSync(state[1], 'utf8');
   return { ada, id, ed, rae, cut, onDisk };
@@ -120,12 +128,7 @@ test('when the others do not come back, only the reviewer’s own words go in', 
   ed.line.up = false;
   await cut();
   const mine = 'ED:\n\nRAE: ONE\n\nThe end.\n';
-  // The window tries again so and so many times, and on Windows it takes two seconds to hear that nobody answers.
-  await waitFor(() => onDisk() === mine, 90_000).catch(() => {
-    const { ydoc: _doc, ...rest } = rae.now as any;
-    const { unsent, connected, notYet, gone, made: m, stored, known, docId } = rest;
-    assert.equal(onDisk(), mine, JSON.stringify([rae.log, rae.text(), { unsent, connected, notYet, gone, m, stored, known, docId }]));
-  });
+  await waitFor(() => onDisk() === mine, 30_000).catch(() => assert.equal(onDisk(), mine));
   assert.ok(!rae.log.includes('refused') && !rae.log.includes('stranded'), rae.log.join());
   assert.equal(listChanges(rae.now!.ydoc).length, 1);
   ed.line.up = true;
