@@ -1134,21 +1134,21 @@ export class Backend {
   /** The shared document of a text file, with its suggestions and the places comments point to. */
   async doc(id: string, rel: string): Promise<Y.Doc> {
     const p = await this.project(id);
+    const file = p.files.get(rel);
+    // What got the name of a text by being moved becomes one for everybody, once somebody who may write opens it.
+    const picture = !!p.shared && p.meta.shared !== 'viewer' && !!file && typeof file.data !== 'string';
     const known = p.docs.get(rel);
-    if (known) return known;
+    if (known && !picture) return known;
     const text = this.text(p, rel);
     if (text === null) throw new HttpError(404, 'File not found');
-    if (p.shared && p.meta.shared !== 'viewer' && typeof p.files.get(rel)!.data !== 'string') {
-      // What got the name of a text by being moved becomes one for everybody, once somebody opens it.
-      const at = await this.put(p, rel, text);
-      const made = p.docs.get(at);
-      if (made) return made;
-    }
+    if (picture) return p.docs.get(await this.put(p, rel, text)) ?? this.doc(id, rel);
     const state = (this.dirty[`doc/${id}/${rel}`] as Uint8Array | undefined) ?? (await this.store.get<Uint8Array>(`doc/${id}/${rel}`));
     const again = p.docs.get(rel);
     if (again) return again;
     // Somebody deleted it or gave it another name while the database was asked.
     if (!p.files.has(rel)) throw new HttpError(404, 'File not found');
+    // Or put another one there, and this text must not go over that.
+    if (p.shared && p.files.get(rel) !== file) return this.doc(id, rel);
     return this.openDoc(p, rel, state, text);
   }
 
@@ -1882,6 +1882,9 @@ export class Backend {
         // The one that was here may be somebody's work that is nowhere else.
         if (p.files.has(path)) void this.snapshot(p, `Before a new ${path} came in`, new Map(p.files)).catch(() => {});
         p.files.set(path, entry);
+        // Someone who only reads may have looked at the one before as a text.
+        p.docs.get(path)?.destroy();
+        p.docs.delete(path);
         this.touch(p);
         this.emit(id, { type: 'tree' });
         // Together with the note that it is here, or a crash in between would make it look like a new file.

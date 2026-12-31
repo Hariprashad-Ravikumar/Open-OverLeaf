@@ -308,6 +308,27 @@ test('when the database refuses a text and takes a picture, the text is asked fo
   refuses = false;
 });
 
+test('a picture that was not there yet is soon asked for again, also when the news that it came is lost', async () => {
+  const srv = await server();
+  let hold = false;
+  const adas = await line(srv.address, (way, d, binary) => !(hold && way === 'up' && binary && d[0] === Kind.BLOB));
+  // What people say to each other without keeping it does not get to Bob.
+  const bobs = await line(srv.address, (way, d, binary) => !(way === 'down' && binary && d[0] === 2));
+  const ada = await browser('Ada');
+  await ada.open(await ada.make());
+  const { edit } = await ada.share(adas.address);
+  const bob = await browser('Bob');
+  await bob.join(by(edit!, bobs));
+  await same(ada, bob);
+  hold = true;
+  await ada.call('PUT', ada.at('/upload?path=fig.png'), strToU8('a picture'));
+  await waitFor(async () => adas.held.length === 1 && (await bob.state()).missing === 1);
+  await sleep(300);
+  hold = false;
+  adas.held[0]();
+  assert.deepEqual((await same(ada, bob)).files['fig.png'], strToU8('a picture'));
+});
+
 test('a change whose beginning somebody keeps back takes no file away, and is still there after the page died', async () => {
   const srv = await server();
   const ada = await browser('Ada');

@@ -57,7 +57,7 @@ async function reloaded(b: Browser, store: Store): Promise<Browser> {
 }
 
 /** Ada does one thing while her database is busy, and in the middle of it Bob does another, which arrives at once. */
-async function meanwhile(adas: (ada: Browser) => Promise<unknown>, bobs: (bob: Browser) => Promise<unknown>) {
+async function meanwhile(adas: (ada: Browser) => Promise<unknown>, bobs: (bob: Browser) => Promise<unknown>, before?: (ada: Browser) => Promise<unknown>) {
   const srv = await server();
   const slow = busyStore();
   const [ada, bob] = [await browser('Ada', slow.store), await browser('Bob')];
@@ -65,6 +65,7 @@ async function meanwhile(adas: (ada: Browser) => Promise<unknown>, bobs: (bob: B
   await ada.call('POST', ada.at('/files'), { path: 'notes.tex', content: 'Notes of Ada' });
   await ada.call('PUT', ada.at('/upload?path=fig.png'), strToU8('the old one'));
   await bob.join((await ada.share(srv.address)).edit!);
+  await before?.(ada);
   await same(ada, bob);
   const go = slow.hold();
   const mine = adas(ada).catch((e) => assert.ok(e.status, e.stack));
@@ -126,6 +127,27 @@ test('a file is uploaded over one that somebody else just moved away: the new on
     'notes (2).tex': 'Second notes of Ada',
     'notes.tex': 'New from Bob',
   });
+});
+
+test('a picture with the name of a text is opened while somebody else moves it away and puts another one there', async () => {
+  const there = await meanwhile(
+    async (ada) => {
+      await sleep(300);
+      await ada.type('fig.tex', 0, 'Typed. ').catch((e) => assert.equal(e.status, 404));
+    },
+    async (bob) => {
+      await sleep(1000);
+      await rename('fig.tex', 'keep.tex')(bob);
+      await rename('second.png', 'fig.tex')(bob);
+    },
+    async (ada) => {
+      await upload('second.png', 'the second one')(ada);
+      await rename('fig.png', 'fig.tex')(ada);
+    },
+  );
+  assert.deepEqual(Object.keys(there).sort(), ['fig.tex', 'keep.tex', 'notes.tex']);
+  assert.match(String(there['fig.tex']), /the second one$/);
+  assert.match(String(there['keep.tex']), /the old one$/);
 });
 
 test('three people add, rename and delete the same few names with busy databases, and end with one project', async () => {

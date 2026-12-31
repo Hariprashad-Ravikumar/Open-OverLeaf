@@ -195,7 +195,8 @@ export class Shared {
   private cursorTimer: ReturnType<typeof setTimeout> | null = null;
 
   private fetching: { id: string; parts: Uint8Array[]; at: number } | null = null;
-  private lacking = new Map<string, number>();
+  /** Files that the relay didn't have, how often it was asked, and when it is asked again. */
+  private lacking = new Map<string, { tries: number; until: number }>();
   private uploading = false;
   private uploads = new Map<string, Set<string>>();
   private asked: string[] = [];
@@ -682,10 +683,15 @@ export class Shared {
     for (const f of this.missing()) {
       const here = this.contents(f.blob!);
       if (here) return this.arrived(f.blob!, here);
-      if ((this.lacking.get(f.blob!) ?? 0) > Date.now()) continue;
+      if ((this.lacking.get(f.blob!)?.until ?? 0) > Date.now()) continue;
       this.fetching = { id: f.blob!, parts: [], at: Date.now() };
       return this.ask({ get: f.blob });
     }
+  }
+  /** Whoever has it says so when it is there, but that can get lost. So it is asked for again soon, and then less and less often. */
+  private notThere(id: string) {
+    const tries = (this.lacking.get(id)?.tries ?? 0) + 1;
+    this.lacking.set(id, { tries, until: Date.now() + Math.min(60_000, 2000 * 2 ** tries) });
   }
   private async part(frame: Uint8Array) {
     const now = this.fetching;
@@ -700,7 +706,7 @@ export class Shared {
     // The relay could have given any other file of this room.
     if (data && (await fileName(this.keys, whole)) === now.id) this.arrived(now.id, whole);
     else {
-      this.lacking.set(now.id, Date.now() + 60_000);
+      this.notThere(now.id);
       this.fetch();
     }
   }
@@ -941,7 +947,7 @@ export class Shared {
     else if (typeof m.none === 'string') {
       if (this.fetching?.id !== m.none) return;
       this.fetching = null;
-      this.lacking.set(m.none, Date.now() + 60_000);
+      this.notThere(m.none);
       void this.live({ want: m.none });
       this.fetch();
       this.say();
@@ -1115,7 +1121,7 @@ export class Shared {
     // Something was left out on the way. Whoever comes back gets it.
     if (this.gapSince && now - this.gapSince > 30_000) this.ws?.close();
     if (this.fetching && now - this.fetching.at > 60_000) {
-      this.lacking.set(this.fetching.id, now + 60_000);
+      this.notThere(this.fetching.id);
       this.fetching = null;
     }
     if (this.missing().length) this.fetch();
