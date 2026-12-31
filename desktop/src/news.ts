@@ -1,4 +1,4 @@
-import { app, net } from 'electron';
+import { app, session } from 'electron';
 import { newer } from './find.js';
 import type { SettingsFile } from './settings.js';
 
@@ -8,7 +8,10 @@ const DAY = 86400_000;
 
 /** Asks GitHub for the last release. Null when this is the newest. */
 export async function look(settings: SettingsFile): Promise<string | null> {
-  const r = await net.fetch(LATEST, { headers: { accept: 'application/vnd.github+json' }, credentials: 'omit', signal: AbortSignal.timeout(20_000) });
+  // The pages have the usual session, and from there nothing goes to the network.
+  const r = await session
+    .fromPartition('news')
+    .fetch(LATEST, { headers: { accept: 'application/vnd.github+json' }, credentials: 'omit', signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`GitHub answered with ${r.status}`);
   const found = newer(((await r.json()) as { tag_name?: unknown }).tag_name, app.getVersion());
   settings.save({ lookedAt: Date.now(), newest: found ?? '' });

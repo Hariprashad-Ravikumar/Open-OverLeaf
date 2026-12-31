@@ -16,6 +16,8 @@ const preferences = (): WebPreferences => ({
   // Shows the PDF that is printed or opened in a window of its own.
   plugins: true,
   spellcheck: true,
+  // It has connections that the filter in page.ts doesn't see. The app uses none.
+  disableBlinkFeatures: 'SharedWorker',
 });
 
 /** Opens a link in the normal browser or the mail program. Anything else stays shut, since an address can also start a program. */
@@ -32,6 +34,8 @@ export function guard(stayed: () => void) {
     openOutside(url);
   };
   app.on('web-contents-created', (_e, contents) => {
+    // The filter in page.ts doesn't see calls between browsers. The app has none.
+    contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     contents.on('will-navigate', (e) => refuse(e, e.url));
     contents.on('will-redirect', (e) => refuse(e, e.url));
     // The viewer for PDFs is an extension inside the browser, and stands in a frame of its own.

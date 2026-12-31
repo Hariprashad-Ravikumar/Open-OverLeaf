@@ -6,6 +6,7 @@ import { app, BrowserWindow, Menu, session, shell, type WebContents } from 'elec
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import dgram from 'node:dgram';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -332,6 +333,40 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip, s
     same(BrowserWindow.getAllWindows().length, 1, 'The number of windows');
     same(opened.join(' '), `${keeper.address}/ http://example.org/a https://example.org/b`, 'What went to the normal browser');
   });
+  await check('nothing leaves the page past its filter', async () => {
+    const got: string[] = [];
+    const tcp = net.createServer((s) => (got.push('a connection'), s.on('error', () => {}).destroy()));
+    const udp = dgram.createSocket('udp4').on('message', () => got.push('a datagram'));
+    await new Promise<void>((r) => tcp.listen(0, '127.0.0.1', r));
+    await new Promise<void>((r) => udp.bind(0, '127.0.0.1', r));
+    const to = `127.0.0.1:${(tcp.address() as net.AddressInfo).port}`;
+    same(await inPage('return typeof SharedWorker'), 'undefined', 'A shared worker');
+    await inPage(`
+      const ws = ${JSON.stringify(`try { new WebSocket('ws://${to}/') } catch {}`)};
+      try { new WebSocket('ws://${to}/') } catch {}
+      try { new Worker(URL.createObjectURL(new Blob([ws]))) } catch {}
+      const call = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${udp.address().port}' }] });
+      call.createDataChannel('x');
+      await call.setLocalDescription(await call.createOffer());`);
+    await wait(2000);
+    tcp.close();
+    udp.close();
+    if (got.length) throw new Error(`It got ${got.join(', ')}`);
+  });
+  await check('Back leads out of a page that shows only an error', async () => {
+    const before = page.getURL();
+    await inPage(`location.href = '/api/projects/none/raw?path=main.tex'`).catch(() => {});
+    await until('the error', async () => (await text()).includes('"error"'));
+    const back = Menu.getApplicationMenu()!
+      .items.flatMap((m) => m.submenu?.items ?? [])
+      .find((i) => i.label === 'Back');
+    // The menu works on the window in front, and a test machine may have none there.
+    const inFront = BrowserWindow.getFocusedWindow() === window;
+    if (inFront) back!.click(undefined, window, page);
+    else page.navigationHistory.goBack();
+    await until('the page before', () => page.getURL() === before && inPage(`return !!document.querySelector('.cm-content')`));
+    return inFront ? 'ok' : 'ok, and no window was in front for the menu';
+  });
   await check('nobody gets the camera, the microphone or the place', async () => {
     same(await inPage(`return navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'given', () => 'refused')`), 'refused', 'The microphone');
     same(
@@ -402,6 +437,12 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip, s
     const zip = path.join(app.getPath('userData'), 'Held back.zip');
     fs.writeFileSync(zip, zipSync({ 'main.tex': strToU8('Held back.\n') }));
     const asked = call('POST', '/api/projects', { name: 'Asked while it was down', template: 'blank' });
+    await inPage(`
+      const stop = new AbortController();
+      const body = JSON.stringify({ name: 'Given up while it was down', template: 'blank' });
+      const headers = { 'x-open-overleaf': '1', 'content-type': 'application/json' };
+      fetch('/api/projects', { method: 'POST', headers, body, signal: stop.signal }).catch(() => {});
+      setTimeout(() => stop.abort(), 500);`);
     await wait(6000);
     await picture('server-down');
     goOn();
@@ -411,6 +452,8 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip, s
     await until('the words on the disk', () => fs.readFileSync(file, 'utf8').includes('typed while it was down'));
     same(page.getURL(), at, 'The address of the page');
     if (!(await asked).id) throw new Error('What the page asked was lost');
+    const names = ((await call('GET', '/api/projects')) as { name: string }[]).map((p) => p.name);
+    same(names.includes('Given up while it was down'), false, 'What the page had given up among the projects');
 
     // The same with a zip that somebody opens in that time.
     stayAway(new Promise((r) => (goOn = r)));

@@ -60,6 +60,8 @@ const CSP = [
   "form-action 'self'",
   "frame-ancestors 'self'",
 ].join('; ');
+/** In the desktop app the page talks to nobody but the app, and its websockets go another way. */
+const APP_CSP = CSP.replace(' ws: wss:', '');
 
 type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
 
@@ -1525,7 +1527,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     app.use(express.static(clientDir, { index: false, maxAge: '1h' }));
     app.get(/^(?!\/api\/|\/ws\/).*/, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Content-Security-Policy', CSP);
+      res.setHeader('Content-Security-Policy', config.key === null ? CSP : APP_CSP);
       res.sendFile(path.join(clientDir, 'index.html'), sendOptions);
     });
   }

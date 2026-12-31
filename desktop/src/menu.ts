@@ -98,6 +98,8 @@ export function setMenu(does: Does) {
     {
       label: 'View',
       submenu: [
+        // For a link that led to a page of its own, such as an error. The editor has the usual keys for this.
+        { label: 'Back', click: on((c) => c?.navigationHistory.goBack()) },
         { role: 'reload' },
         { type: 'separator' },
         { role: 'resetZoom' },

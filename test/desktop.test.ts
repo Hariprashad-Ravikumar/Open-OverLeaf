@@ -299,3 +299,14 @@ test('over the line somebody sits at this computer: any folder can be chosen, an
   assert.equal((await say('POST', `${at}/sync`, { message: 'first' })).status, 200);
   assert.match(execFileSync('git', ['--git-dir', bare, 'ls-tree', '--name-only', 'main'], { encoding: 'utf8' }), /main\.tex/);
 });
+
+test('the page of the app may open no connection of its own, and a page in a browser may', async () => {
+  const policy = async (base: string, cookie?: string) =>
+    (await fetch(`${base}/`, { headers: cookie ? { cookie } : {} })).headers.get('content-security-policy');
+  const inApp = await policy(srv.base, withKey);
+  if (inApp === null) return;
+  assert.match(inApp, /connect-src 'self' data: blob:;/);
+  const server = await startServer({ singleUser: true });
+  assert.match((await policy(server.base))!, /connect-src 'self' ws: wss: data: blob:;/);
+  await server.stop();
+});
