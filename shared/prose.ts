@@ -27,12 +27,19 @@ interface Range {
   hole: boolean;
 }
 
-/** Nothing in these environments is a sentence. */
+/**
+ * Nothing in these environments is a sentence: tables, pictures, code. New packages bring new names, and most of them
+ * say what they are, like "NiceTabular", "pythoncode" and "tcblisting".
+ */
 const NOT_PROSE =
-  /^(tabular[xy]?|tabulary|longtable|tblr|longtblr|array|tikzpicture|tikzcd|pgfpicture|picture|axis|forest|verbatim|[BL]?Verbatim|SaveVerbatim|lstlisting|lstcode|minted|code|Code|pseudocode|alltt|thebibliography|algorithmic|algorithm2e|keywords?|IEEEkeywords|CCSXML|filecontents|otherlanguage|comment)\*?$/;
+  /^(?:\w*(?:tabu|tblr|tabbing|nicearray|nicematrix|deluxetable|longtable)\w*|\w*(?:tikz|pgf|circuitikz)[\w-]*|(?:ps)?picture|psgraph|pspicture|(?:semilogx|semilogy|loglog|polar|ternary)?axis|groupplot|\w*(?:code|listing|verbatim|minted|console)\w*|array|forest|overpic|asy|asydef|xy|scope|prooftree|fmffile|feynman|sage(?:block|silent)|py(?:block|sub)|lua|alltt|program|highlighting|shaded|kframe|knitrout|s(?:input|output|chunk)|thebibliography|algorithmic|algpseudocode|keywords?|ieeekeywords|ccsxml|filecontents|otherlanguage|comment)\*?$/i;
+/** What stands in these is no LaTeX, so a "\\begin" in them begins nothing. */
+const AS_TYPED = /code|listing|verbatim|minted|console|alltt|comment|filecontents/i;
+/** In these only the caption is a sentence. */
+const CODE_FLOAT = /^(?:algorithm|algorithm2e|procedure|listing|lstfloat|codefloat|program)\*?$/;
 /** Names, addresses and settings. The text goes on behind them. */
 const LEFT_OUT =
-  /^(author|date|affiliation|affil|address|email|ead|inst|institute|institution|orcid|orcidlink|keywords|pacs|preprint|title(?:running)?short|(?:title|author)running|toctitle|tocauthor|IEEEauthorblock[NA]|bibitem|ccsdesc|acmConference|cortext|fntext|tnotetext|pgfplotsset|tikzset|foreignlanguage|markboth|markright|hypersetup|todo|listoftodos|newacronym|DeclareAcronym|acrodef|newglossaryentry|nomenclature|glsadd)$/;
+  /^(author|date|affiliation|affil|address|email|ead|inst|institute|institution|orcid|orcidlink|keywords|pacs|preprint|title(?:running)?short|(?:title|author)running|toctitle|tocauthor|IEEEauthorblock[NA]|bibitem|ccsdesc|acmConference|cortext|fntext|tnotetext|pgfplotsset|tikzset|foreignlanguage|markboth|markright|hypersetup|todo|listoftodos|newacronym|DeclareAcronym|acrodef|newglossaryentry|nomenclature|glsadd|special|epsfig|psfig|epsfbox|epsffile|[vV]erbatim[iI]nput|lstinputlisting|inputminted|input\w*code|includesvg|includestandalone|includemedia|pgfimage|fontfamily|fontseries|fontshape|colorlet|rowcolors?|cellcolor|columncolor|arrayrulecolor|pagecolor|pdfbookmark|belowpdfbookmark|currentpdfbookmark|externaldocument|externalcitedocument|DeclareUnicodeCharacter|DeclareGraphics(?:Extensions|Rule)|DeclareSIUnit|[cC]refname|newcolumntype|newtcolorbox|newtcblisting|tcbset|pgfkeys|usetikzlibrary|usepgfplotslibrary|pgfplotstable\w*|lstdefine(?:style|language)|definecolorset|declaretheorem|titleformat|geometry|import|subimport|bookmark(?:setup)?|sisetup|DTL\w+)$/;
 /** Things that are read as one word: code, numbers with units, names out of a glossary. */
 const ONE_WORD =
   /^(url|nolinkurl|href|path|verb|lstinline|mintinline|texttt|code|si|unit|SI|qty|num|ang|numrange|numlist|qtyrange|qtylist|SIrange|SIlist|ce|ch|ensuremath|gls|Gls|GLS|glspl|Glspl|acrshort|acrlong|acrfull|ac|Ac|acp|Acp|acs|acl|acf|today|includegraphics)$/;
@@ -55,14 +62,56 @@ const ARGS: Record<string, number> = {
   IEEEauthorblockN: 1,
   today: 0,
   listoftodos: 0,
+  inputminted: 2,
+  colorlet: 2,
+  rowcolors: 3,
+  pdfbookmark: 2,
+  belowpdfbookmark: 2,
+  currentpdfbookmark: 2,
+  DeclareUnicodeCharacter: 2,
+  DeclareGraphicsRule: 4,
+  DeclareSIUnit: 2,
+  crefname: 3,
+  Crefname: 3,
+  newcolumntype: 2,
+  newtcolorbox: 2,
+  newtcblisting: 2,
+  lstdefinestyle: 2,
+  lstdefinelanguage: 2,
+  definecolorset: 4,
+  titleformat: 5,
+  import: 2,
+  subimport: 2,
   tikzset: 1,
 };
 /** A macro that has one of these in it makes a formula, code or a reference. */
 const MAKES_MATH =
   /\$|\\\(|(?<!\\)[_^]|\\(ensuremath|math[a-z]+|operatorname|texttt|url|href|path|SI|si|qty|unit|num|ce|(?:auto|eq|[cC])?ref|[a-zA-Z]*cite[a-z]*|gls)(?![A-Za-z])/;
 
+/** Environments for code and tables that a paper makes itself. */
+export function codeIn(sources: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const src of sources) {
+    const s = mask(src);
+    for (const m of s.matchAll(
+      /\\(?:lstnewenvironment|newtcblisting|DeclareTCBListing|DefineVerbatimEnvironment|newverbatim)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}/g,
+    ))
+      out.add(m[1]);
+    for (const m of s.matchAll(/\\newminted\s*(?:\[([^\]]+)\]\s*)?\{([^{}]+)\}/g)) out.add(m[1] ?? `${m[2]}code`);
+    for (const m of s.matchAll(/\\(?:re)?newenvironment\*?\s*\{([^{}]+)\}\s*(?:\[\d\]\s*)?(?:\[[^\]]*\]\s*)?(?=\{)/g)) {
+      const at = m.index + m[0].length;
+      const inner = /\\begin\s*\{([^}]*)\}/.exec(s.slice(at, Math.max(at, closeOf(s, at))))?.[1];
+      if (inner && NOT_PROSE.test(inner)) out.add(m[1]);
+    }
+  }
+  return out;
+}
+
+/** An argument that is a setting, a file or a name in a program: "width=3cm", "fig_one", "plot.eps". */
+const SETTING = /^\s*(?:[^\s{}]*(?:[_=]|\.[a-z]{2,4}$)[^\s{}]*|[A-Za-z][\w -]*=[^,{}]*(?:,\s*[A-Za-z][\w -]*(?:=[^,{}]*)?)*)\s*$/;
+
 /** The parts of a source that are not prose, in order: formulas, tables, code, names of authors, the preamble. */
-export function notProse(src: string, macros: Record<string, Macro> = {}): Range[] {
+export function notProse(src: string, macros: Record<string, Macro> = {}, code: ReadonlySet<string> = new Set()): Range[] {
   const s = mask(src);
   const out: Range[] = [];
   const end = s.lastIndexOf('\\end{document}');
@@ -77,6 +126,16 @@ export function notProse(src: string, macros: Record<string, Macro> = {}): Range
   const past = (close: string, from: number) => {
     const at = s.indexOf(close, from);
     return at < 0 ? s.length : at + close.length;
+  };
+  /** Behind the end of an environment. A table can have tables in its cells. */
+  const pastEnd = (env: string, from: number) => {
+    let inner = 0;
+    for (const m of s.slice(from).matchAll(/\\(begin|end)\s*\{([^{}]*)\}/g)) {
+      if (m[2] !== env) continue;
+      if (m[1] === 'begin') inner++;
+      else if (inner-- === 0) return from + m.index + m[0].length;
+    }
+    return past(`\\end{${env}}`, from);
   };
   /** Behind `n` arguments in braces, and what stands in square brackets between them. */
   const pass = (p: number, n: number) => {
@@ -123,7 +182,19 @@ export function notProse(src: string, macros: Record<string, Macro> = {}): Range
     if (name === 'begin') {
       const env = /^\s*\{([^}]*)\}/.exec(s.slice(p, p + 80))?.[1] ?? '';
       const math = FORMULAS.has(env.replace(/\*$/, ''));
-      if (math || NOT_PROSE.test(env)) add(i, past(`\\end{${env}}`, p), math);
+      if (CODE_FLOAT.test(env)) {
+        // A listing in a figure of its own: its caption is read, and what stands around it isn't.
+        const shut = past(`\\end{${env}}`, p);
+        let from = i;
+        for (const m of s.slice(p, shut).matchAll(/\\caption\*?\s*(?:\[[^\]]*\]\s*)?(?=\{)/g)) {
+          const open = p + m.index + m[0].length;
+          const close = closeOf(s, open);
+          if (close < 0 || open < from) continue;
+          out.push({ from, to: open + 1, hole: false });
+          from = close - 1;
+        }
+        add(from, shut, false);
+      } else if (math || NOT_PROSE.test(env) || code.has(env)) add(i, AS_TYPED.test(env) ? past(`\\end{${env}}`, p) : pastEnd(env, p), math);
       else i = p;
     } else if (/^(verb|lstinline|mintinline)$/.test(name)) {
       let q = name === 'mintinline' ? pass(p, 1) : pass(p, 0);
@@ -137,6 +208,8 @@ export function notProse(src: string, macros: Record<string, Macro> = {}): Range
       else i = p;
     } else if (ONE_WORD.test(name)) add(i, pass(p, ARGS[name] ?? 1), name !== 'includegraphics');
     else if (LEFT_OUT.test(name)) add(i, pass(p, ARGS[name] ?? 1), false);
+    else if (name === 'beginpicture') add(i, past('\\endpicture', p), false);
+    else if (s[p] === '{' && SETTING.test(s.slice(p + 1, Math.min(p + 400, Math.max(p + 1, closeOf(s, p) - 1))))) add(p, closeOf(s, p), true);
     else i = p;
   }
   if (end >= 0) out.push({ from: end, to: s.length, hole: false });
@@ -153,9 +226,9 @@ const SPACE = /^(?:\s+|~|\\[ ,;]|\\(?:quad|qquad|space|enspace|thinspace)\s?)$/;
 const some = { get: () => '1' } as unknown as ReadonlyMap<string, string>;
 
 /** Reads LaTeX as prose. `macros` are those of the whole project. */
-export function proseOf(src: string, macros: Record<string, Macro> = macrosIn([src])): Prose {
+export function proseOf(src: string, macros: Record<string, Macro> = macrosIn([src]), code: ReadonlySet<string> = codeIn([src])): Prose {
   const flow = flowOf(src, { macros, refs: some, cites: some });
-  const gone = notProse(src, macros);
+  const gone = notProse(src, macros, code);
   const text: string[] = [];
   const from: number[] = [];
   const to: number[] = [];

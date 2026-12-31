@@ -39,6 +39,9 @@ async function harper(url: string): Promise<LocalLinter> {
     const linter = new LocalLinter({ binary: createBinaryModuleFromUrl(at, 'slim') });
     await linter.setup();
     return linter;
+  } catch (e) {
+    console.error(e);
+    throw new Error('The checker could not start in this browser. Reload the page and try again.');
   } finally {
     URL.revokeObjectURL(at);
   }

@@ -74,6 +74,7 @@ export function WritingPanel({ prose, file, ed, onClose }: { prose: Prose; file:
       return (
         <div className="writing-start">
           <p>Checks grammar, spelling and style in English. It runs in this browser, so your text is not sent anywhere.</p>
+          {prose.model && <p>A model is set up here too. If you press “Rewrite this sentence” on a mark, that sentence goes to the model.</p>}
           <p>It downloads once, {SIZE}, and works without a connection from then on.</p>
           <button className="primary" onClick={() => prose.setPrefs({ ...prefs, on: true })}>
             Turn on the writing checker
@@ -176,10 +177,8 @@ function RowView({ row, paper, prose, ed }: { row: Row; paper: boolean; prose: P
     // From the end on, so that the places before stay where they are.
     for (const x of [...row.marks].reverse()) x.acts?.find((a) => a.fix)?.run(view);
   };
-  // A word that stands there many times is a term more often than a slip.
-  const term = m.area === 'spelling' && n >= 3;
   const learn = m.area === 'spelling' && (
-    <button className={`small ${term ? '' : 'ghost'}`} onClick={() => prose.host?.learn(m.said)}>
+    <button className="small ghost" onClick={() => prose.host?.learn(m.said)}>
       Add to my words
     </button>
   );
@@ -198,14 +197,13 @@ function RowView({ row, paper, prose, ed }: { row: Row; paper: boolean; prose: P
         </span>
       </button>
       <span className="writing-acts">
-        {term && learn}
         {fix && (
           <button className="small" onClick={change} title={n > 1 ? `Changes ${places(n)}` : undefined}>
             {readable(m.fixes[0])}
             {n > 1 && `, all ${n}`}
           </button>
         )}
-        {!term && learn}
+        {learn}
         {m.area !== 'spelling' && (
           <button className="small ghost" onClick={() => prose.putAway(m)}>
             Not a mistake

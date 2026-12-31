@@ -174,7 +174,8 @@ export function proseMarks(host: () => ProseHost | null, path: string): Extensio
         // An answer about a text that is gone would mark the wrong words.
         if (a.path !== path || a.id !== this.id || this.view.state.doc !== this.sent) return;
         this.all = a.marks;
-        this.show();
+        // Not at once: the page draws its list from the same answer, and both in one go could be felt in a long file.
+        this.later(0);
       }
       show() {
         const { state } = this.view;
@@ -193,7 +194,7 @@ export function proseMarks(host: () => ProseHost | null, path: string): Extensio
             list.map((m) => asDiagnostic(m, state, host)),
           ),
         );
-        h.marked();
+        setTimeout(() => this.view.dom.isConnected && host()?.marked());
       }
       /** A mark on words that were changed goes at once, and doesn't wait until the text was read again. */
       dropTouched(u: ViewUpdate) {

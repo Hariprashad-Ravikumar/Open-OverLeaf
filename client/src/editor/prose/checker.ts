@@ -1,5 +1,7 @@
 import type { FromWorker, Options, PaperMark, ToWorker } from './lint';
 
+const STOPPED = 'The writing checker stopped. Your text is as it was. You can try again.';
+
 /** What the page knows about the checker. */
 export interface CheckerState {
   stage: 'off' | 'loading' | 'ready' | 'failed';
@@ -69,7 +71,7 @@ export class Checker {
         worker.onmessage = ({ data }: MessageEvent<FromWorker>) => run === this.runs && this.hear(data);
         worker.onerror = (e) => {
           e.preventDefault?.();
-          if (run === this.runs) this.fail(e.message || 'The checker stopped.');
+          if (run === this.runs) this.fail(STOPPED);
         };
         for (const m of [this.last.options, this.last.files, this.last.text]) if (m) worker.postMessage(m);
         worker.postMessage({ type: 'start', url } satisfies ToWorker);

@@ -86,11 +86,6 @@ export const WORDY: [string, string][] = [
   ['under circumstances in which', 'when'],
   ['for the purpose of', 'for'],
   ['with the purpose of', 'for'],
-  ['with regard to', 'about'],
-  ['with regards to', 'about'],
-  ['in regard to', 'about'],
-  ['in regards to', 'about'],
-  ['in relation to', 'about'],
   ['a large number of', 'many'],
   ['a great number of', 'many'],
   ['a great deal of', 'much'],
@@ -104,14 +99,10 @@ export const WORDY: [string, string][] = [
   ['have the ability to', 'can'],
   ['has the capability to', 'can'],
   ['have the capability to', 'can'],
-  ['has the potential to', 'can'],
-  ['have the potential to', 'can'],
   ['is capable of being', 'can be'],
   ['are capable of being', 'can be'],
   ['is able to', 'can'],
   ['are able to', 'can'],
-  ['were able to', 'could'],
-  ['was able to', 'could'],
   ['prior to', 'before'],
   ['previous to', 'before'],
   ['subsequent to', 'after'],
@@ -182,7 +173,6 @@ export const WORDY: [string, string][] = [
   ['the question as to whether', 'whether'],
   ['the question of whether', 'whether'],
   ['as to whether', 'whether'],
-  ['as a consequence of', 'because of'],
   ['the reason is because', 'the reason is that'],
   ['the reason why is that', 'the reason is that'],
   ['the reason for this is because', 'the reason is that'],
@@ -260,13 +250,17 @@ export const EMPTY = [
 
 /** What a sentence says when it leans on studies that it doesn't name. */
 export const CLAIMS =
-  /\b(it is (?:well|widely|generally|commonly) (?:known|accepted|believed|agreed|recognized|recognised|established|understood) that|(?:many |several |numerous |recent |previous |earlier |some )?(?:studies|works|experiments|researchers|scientists|experts|authors) (?:have (?:shown|found|demonstrated|suggested|reported|proven|argued)|show|agree|believe|suggest)(?: that)?|(?:previous |recent |earlier |past )?research (?:shows|has shown|suggests|has demonstrated|indicates|has found)(?: that)?|it has (?:often |long |frequently |previously )?been (?:shown|demonstrated|reported|proven|suggested|argued) that)/giu;
+  /\b(it is (?:well|widely|generally|commonly) (?:known|accepted|believed|agreed|recognized|recognised|established|understood) that|(?<!\b(?:our|these|those|the|their|both|two|three|such) )(?:many |several |numerous |recent |previous |earlier |some )?(?:studies|researchers|scientists|experts) (?:have (?:shown|found|demonstrated|suggested|reported|proven|argued)|show|agree|believe|suggest)(?: that)?|(?<!\b(?:our|this|the|their) )(?:previous |recent |earlier |past )?research (?:shows|has shown|suggests|has demonstrated|indicates|has found)(?: that)?|it has (?:often |long |frequently |previously )?been (?:shown|demonstrated|reported|proven|suggested|argued) that)/giu;
 
 /** Everybody knows these, so nobody explains them. */
 export const KNOWN_SHORT = new Set(
   list(`DNA RNA USA US UK EU UN PDF URL HTTP HTTPS HTML XML JSON CSV API CPU GPU TPU RAM ROM USB SSD IEEE ACM APS AIP NASA ESA CERN NSF NIH DOE DOI ISBN
   ISSN ISO GPS LED AI RMS PHD OK SI UTC GMT AM PM TV FM AC DC ID IP PC IT CD DVD COVID SARS HIV AIDS WWW ASCII SQL GNU MIT BSD ORCID ANSI NIST UNESCO WHO
-  AND OR NOT IF THEN ELSE NO YES THE ALL TODO FIXME NOTE TITLE AUTHOR NB PS FAQ CEO BC AD CE BCE USD EUR GBP JPEG PNG GIF`),
+  AND OR NOT IF THEN ELSE NO YES THE ALL TODO FIXME NOTE TITLE AUTHOR NB PS FAQ CEO BC AD CE BCE USD EUR GBP JPEG PNG GIF
+  RSA AES SHA SVG TIFF ZIP TCP UDP SSH FTP SSL TLS GUI IDE SDK CLI OS PDA CAD FPGA ASIC SIMD CUDA MPI OPENMP BLAS LAPACK FFTW MATLAB SPSS SAS STATA FORTRAN COBOL LISP BASIC
+  UNIX LINUX NUMA DARPA IBM AMD NVIDIA ARM MRI CT PCR ATP CRISPR NCBI EMBL EBI GENBANK BLAST CDC FDA EPA NOAA USGS NCAR ECMWF IPCC OECD IMF GDP NATO OPEC NGO
+  LIGO ALMA HST JWST ESO SDSS NRAO GAIA LHC ATLAS CMS ALICE SLAC DESY KEK BNL FNAL ITER ETH EPFL MIT UCLA CNRS INRIA DFG EPSRC ERC NWO JSPS RGB CMYK HDR
+  UV IR NMR XRD SEM TEM AFM CCD CMOS SQUID PVC ANOVA ANCOVA CI SD SE NS MCMC LIDAR RADAR LASER MASER SONAR QR LU NP CV PI PHYS LETT REV PROC`),
 );
 
 /** What is written one way in the US and another in the UK. With `only`, just that side tells anything: "program" is right in both. */
@@ -336,6 +330,46 @@ export const US_UK: (readonly [us: string, uk: string, only?: 'uk'])[] = [
   ...forms('pediatric', 'paediatric', ''),
   ...forms('maneuver', 'manoeuvre', '|s'),
   ...forms('pretense', 'pretence', ''),
+  ['favorably', 'favourably'],
+  ...forms('unfavor', 'unfavour', 'able|ably'),
+  ...forms('color', 'colour', 'ize|ized|ization|ation'),
+  ...forms('milliliter', 'millilitre', '|s'),
+  ...forms('epicenter', 'epicentre', '|s'),
+  ...forms('enrollment', 'enrolment', '|s'),
+  ...forms('anesthe', 'anaesthe', 'sia|tic|tics|tist|tists|tized'),
+  ...forms('anemi', 'anaemi', 'c'),
+  ...forms('leukemia', 'leukaemia', '|s'),
+  ...forms('ischemi', 'ischaemi', 'a|c'),
+  ...forms('septicemia', 'septicaemia', ''),
+  ...forms('hemorrhag', 'haemorrhag', 'e|es|ic'),
+  ...forms('hemato', 'haemato', 'logy|logical|logic|crit|poietic'),
+  ...forms('hemophilia', 'haemophilia', '|c|cs'),
+  ...forms('hemodynamic', 'haemodynamic', '|s'),
+  ...forms('hemodialysis', 'haemodialysis', ''),
+  ...forms('gynecolog', 'gynaecolog', 'y|ical|ist|ists'),
+  ...forms('orthopedic', 'orthopaedic', '|s'),
+  ...forms('pediatrician', 'paediatrician', '|s'),
+  ...forms('etiolog', 'aetiolog', 'y|ies|ical'),
+  ...forms('estrogen', 'oestrogen', '|s|ic'),
+  ...forms('edema', 'oedema', '|s'),
+  ...forms('esophag', 'oesophag', 'us|eal'),
+  ...forms('fetus', 'foetus', '|es'),
+  ...forms('feces', 'faeces', ''),
+  ...forms('fecal', 'faecal', ''),
+  ...forms('diarrhea', 'diarrhoea', '|l'),
+  ...forms('paleo', 'palaeo', 'ntology|ntological|climate|magnetic'),
+  ...forms('goiter', 'goitre', '|s'),
+  ...forms('counsel', 'counsell', 'or|ors'),
+  ...forms('remodel', 'remodell', 'ed|ing'),
+  ['analyzable', 'analysable'],
+  ...forms('distill', 'distil', '|s'),
+  ...forms('enroll', 'enrol', '|s'),
+  ...forms('unlabel', 'unlabell', 'ed'),
+  ...forms('sulfate', 'sulphate', '|s').map(([a, b]) => [a, b, 'uk'] as [string, string, 'uk']),
+  ...forms('mollusk', 'mollusc', '|s'),
+  ...forms('plow', 'plough', '|s|ed|ing'),
+  ['somber', 'sombre'],
+  ['mustache', 'moustache'],
 ];
 
 /** Both are right on either side of the ocean, and a paper takes one of them. */
@@ -354,14 +388,13 @@ export const EITHER: [string, string][] = [
   ['advisor', 'adviser'],
   ['learned', 'learnt'],
   ['formulas', 'formulae'],
-  ['indices', 'indexes'],
   ['appendices', 'appendixes'],
 ];
 
 /** Words in -ise that are written with an s everywhere. */
 export const ALWAYS_ISE =
-  /^(adv|exerc|rev|comprom|surpr|prom|prec|otherw|ra|no|po|compr|dev|superv|enterpr|expert|conc|disgu|improv|telev|merchand|franch|likew|parad|prem|treat|r|w|ar|ev|telesc|circumc|exc|inc|dem|desp|repr|appr|chast|clockw|counterclockw|anticlockw|stepw|pairw|piecew|elementw|pointw|componentw|layerw|bra|pra|cru|bru|mort|adverb|v|d|gu|pro|po|poi|noi|voi|choi|mal|val|tortoi|turquoi|\w*w)$/;
+  /^(surm|adv|exerc|rev|comprom|surpr|prom|prec|otherw|ra|no|po|compr|dev|superv|enterpr|expert|conc|disgu|improv|telev|merchand|franch|likew|parad|prem|treat|r|w|ar|ev|telesc|circumc|exc|inc|dem|desp|repr|appr|chast|clockw|counterclockw|anticlockw|stepw|pairw|piecew|elementw|pointw|componentw|layerw|bra|pra|cru|bru|mort|adverb|v|d|gu|pro|po|poi|noi|voi|choi|mal|val|tortoi|turquoi?|\w*w)$/;
 /** Two words that are often written as one, or with a hyphen. */
 export const OPEN_PAIRS = list(
-  'data-set time-step wave-function work-flow band-width run-time back-ground test-bed cross-section web-site life-time set-up e-mail on-line off-line co-author sub-section sub-set data-base time-scale length-scale quasi-particle',
+  'data-set time-step wave-function work-flow band-width back-ground test-bed cross-section web-site life-time e-mail on-line off-line co-author sub-section sub-set data-base time-scale length-scale quasi-particle',
 );
