@@ -109,10 +109,9 @@ function push(runs: Run[], s: string, ins?: Mark, at?: Stretch) {
 
 /** The text as runs that share the same insertion mark. */
 export function readRuns(doc: Y.Doc): Run[] {
-  const runs: Run[] = [];
-  if (hasMarks(content(doc))) for (const p of Letters.of(doc).text()) push(runs, p.s, p.ins);
-  else push(runs, content(doc).toString());
-  return runs;
+  if (hasMarks(content(doc))) return Letters.of(doc).runs();
+  const s = content(doc).toString();
+  return s ? [{ s }] : [];
 }
 
 export function hasInsertions(doc: Y.Doc): boolean {
@@ -131,6 +130,12 @@ export interface Struck {
 export function readDeletions(doc: Y.Doc): Struck[] {
   if (!deletionMap(doc).size) return [];
   const l = lettersOf(doc);
+  let list = struckIn.get(l);
+  if (!list) struckIn.set(l, (list = struckOf(l)));
+  return list;
+}
+const struckIn = new WeakMap<Letters, Struck[]>();
+function struckOf(l: Letters): Struck[] {
   if (!l.gone.length) return [];
   const entries = new Map(entriesOf(l.doc));
   interface Group {

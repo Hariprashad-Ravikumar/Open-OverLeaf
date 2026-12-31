@@ -109,7 +109,7 @@ export class Undo extends Y.UndoManager {
   private letters(): Letters {
     const map = deletionMap(this.doc);
     const gone = [...this.rows].flatMap(([key, rows]) => (map.has(key) ? [] : rows));
-    return gone.length ? new Letters(this.doc, gone) : Letters.of(this.doc);
+    return Letters.of(this.doc, gone);
   }
 
   // ---------------------------------------------------------------- what a step did

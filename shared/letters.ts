@@ -1,5 +1,7 @@
 import * as Y from 'yjs';
 import type { Deletion, Mark, Run } from './tracking.js';
+import { isMark, isSign, lastOf, valueOf, Walk, walkOf } from './walk.js';
+export { isMark };
 
 /**
  * The letters of a document as Yjs knows them. Each has a number of its own, also after it was deleted, and all of them
@@ -50,8 +52,6 @@ if (!proto.keepsMarks) {
   };
 }
 
-/** A mark as this program writes it. Whoever may write can put anything there, and what is none counts as plain text. */
-export const isMark = (m: unknown): m is Mark => !!m && typeof (m as Mark).id === 'string' && typeof (m as Mark).u === 'string';
 export const sameMark = (a?: Mark, b?: Mark) => a?.id === b?.id && a?.u === b?.u;
 
 export function joinStretches(a: Stretch[], b: Stretch[]): Stretch[] {
@@ -85,7 +85,6 @@ export function lastAt<T>(list: T[], x: number, start: (t: T) => number): number
   return lo;
 }
 const clockOf = (x: { clock: number }) => x.clock;
-
 /** Stretches of letters, none over another, to find the one that a letter is in. */
 class Spans<T extends { clock: number; n: number }> {
   readonly by = new Map<number, T[]>();
@@ -129,7 +128,6 @@ interface Group {
   copies: Id[];
   /** By how far into it, since somebody can have written down thousands of copies of one letter. */
   ids: Map<number, Id[]>;
-  places: Map<number, Place | null>;
 }
 /** Where some letters stand that belong together. */
 interface Place {
@@ -153,11 +151,14 @@ class Same {
   private groups = new Spans<Group>();
   /** Letters that a newer one stands for. */
   private older = new Spans<{ clock: number; n: number }>();
+  /** Every row was about letters that are there. What was left out can come true later. */
+  readonly full: boolean = true;
 
   constructor(doc: Y.Doc, rows: Row[]) {
     const there = (client: number, clock: number) => Y.getState(doc.store, client) >= clock;
     // What nobody has written yet is made up, or on its way.
     const all = rows.filter((r) => Array.isArray(r) && r.length === 5 && r.every(whole) && r[2] && there(r[0], r[1] + r[2]) && there(r[3], r[4] + r[2]));
+    this.full = all.length === rows.length;
     if (!all.length) return;
     all.sort((a, b) => a[0] - b[0] || a[1] - b[1] || b[2] - a[2] || a[3] - b[3] || a[4] - b[4]);
     // A letter stands for one other at most.
@@ -184,7 +185,7 @@ class Same {
       const made: Id[][] = cuts.map(() => []);
       for (const x of list) for (let i = at.get(x.clock)!; cuts[i] < x.clock + x.n; i++) made[i].push(from(x.id, cuts[i] - x.clock));
       for (const [i, copies] of made.entries())
-        if (copies.length) this.groups.add(client, { clock: cuts[i], n: cuts[i + 1] - cuts[i], copies, ids: new Map(), places: new Map() });
+        if (copies.length) this.groups.add(client, { clock: cuts[i], n: cuts[i + 1] - cuts[i], copies, ids: new Map() });
     }
   }
 
@@ -221,8 +222,8 @@ class Same {
     }
   }
 
-  /** The letters that are the same as this one, for how many letters from there on that is so, and where that is remembered. */
-  of(id: Id): { ids: Id[]; n: number; places?: Map<number, Place | null>; off: number } {
+  /** The letters that are the same as this one, and for how many letters from there on that is so. */
+  of(id: Id): { ids: Id[]; n: number; group?: Group; off: number } {
     const c = this.copies.at(id);
     let [root, n] = [id, c.n];
     if (c.x) {
@@ -234,7 +235,7 @@ class Same {
     if (!g.x) return { ids: [root], n, off: 0 };
     let ids = g.x.ids.get(g.off);
     if (!ids) g.x.ids.set(g.off, (ids = [root, ...g.x.copies.map((x) => from(x, g.off))]));
-    return { ids, n, places: g.x.places, off: g.off };
+    return { ids, n, group: g.x, off: g.off };
   }
   isOld = (id: Id) => !!this.older.at(id).x;
   /** All letters that were brought back, by the first one they go back to. */
@@ -243,12 +244,6 @@ class Same {
   }
 }
 
-interface Line {
-  item: Y.Item;
-  rank: number;
-  /** How many letters are in the text before it. */
-  index: number;
-}
 /** Letters that stand together, with one mark. */
 export interface Piece {
   rank: number;
@@ -289,12 +284,6 @@ export const entriesOf = (doc: Y.Doc) =>
   [...doc.getMap<Deletion>('deletions').entries()].filter(
     ([key, d]) => Array.isArray(d?.runs) && d.runs.every((r) => typeof r?.s === 'string') && !/^(again|left)-/.test(key),
   );
-const isSign = (item: Y.Item) => !item.deleted && item.content instanceof Y.ContentFormat && item.content.key === 'ins';
-const valueOf = (item: Y.Item) => {
-  const { value } = item.content as unknown as { value: unknown };
-  return isMark(value) ? value : undefined;
-};
-
 const looked = new WeakSet<Y.Text>();
 /** Whether anybody ever marked anything in this text. Yjs knows, except of what came before somebody asked for the text. */
 export function hasMarks(text: Y.Text): boolean {
@@ -314,23 +303,29 @@ export class Letters {
   readonly gone: Gone[] = [];
   /** Entries from before suggestions said which letters they took out. `adopt` changes that. */
   readonly strange: string[] = [];
-  private lines: Line[] = [];
-  private places = new Map<Y.Item, Line>();
-  private marks: { rank: number; ins?: Mark }[] = [];
-  readonly length: number = 0;
+  readonly walk: Walk;
+  private places = new Map<Group, Map<number, Place | null>>();
+  readonly length: number;
   /** Something is in the text that is no letter. */
-  readonly foreign: boolean = false;
+  readonly foreign: boolean;
   private same: Same;
   private yes = new Spans<{ clock: number; n: number }>();
+  /** Everything that was accepted is there. */
+  private full = true;
 
-  private static last = new WeakMap<Y.Doc, { now: Letters | null }>();
-  /** The letters as they are now, without another walk through the text when nothing has changed since the last one. */
-  static of(doc: Y.Doc): Letters {
+  /** `notes` is what is written down of which letters are the same, and stays as long as nothing else is. */
+  private static last = new WeakMap<Y.Doc, { now: Letters | null; notes: { same: Same; yes: Letters['yes'] } | null }>();
+  /** `rows` are letters that only this window knows to be the same. The letters as they are now, without another walk through the text when nothing has changed since the last one. */
+  static of(doc: Y.Doc, rows: Row[] = []): Letters {
     let last = Letters.last.get(doc);
     if (!last) {
-      const made: { now: Letters | null } = (last = { now: null });
+      const made: { now: Letters | null; notes: null } = (last = { now: null, notes: null });
       Letters.last.set(doc, made);
-      const forget = () => void (made.now = null);
+      const map = doc.getMap('deletions') as never;
+      const forget = (tr: Y.Transaction) => {
+        made.now = null;
+        if (tr.changed.has(map)) made.notes = null;
+      };
       doc.on('beforeObserverCalls', forget);
       // Yjs joins pieces of text at the very end.
       doc.on('afterTransactionCleanup', forget);
@@ -339,31 +334,31 @@ export class Letters {
     // In the middle of a change nothing is kept, and what there is counts only as long as that one has done nothing, not even
     // cut a piece of text in two. The same goes for a change that somebody made while they heard of another one.
     const busy = tr && (tr.changed.size || tr.deleteSet.clients.size || tr._mergeStructs.length);
-    if (busy || doc._transactionCleanups.length > 1) return new Letters(doc);
-    return (last.now ??= new Letters(doc));
+    if (busy || doc._transactionCleanups.length > 1) return new Letters(doc, rows);
+    if (rows.length) return new Letters(doc, rows, walkOf(doc));
+    if (last.now) return last.now;
+    const l = new Letters(doc, [], walkOf(doc), last.notes);
+    last.notes = l.same.full && l.full ? { same: l.same, yes: l.yes } : null;
+    return (last.now = l);
   }
 
-  /** `more` are letters that only this window knows to be the same. */
   constructor(
     readonly doc: Y.Doc,
     more: Row[] = [],
+    walk?: Walk,
+    notes?: { same: Same; yes: Letters['yes'] } | null,
   ) {
-    const rows = [...more];
-    for (const [key, v] of doc.getMap<Partial<Again>>('deletions').entries()) if (key.startsWith('again-') && Array.isArray(v?.was)) rows.push(...v.was);
-    this.same = new Same(doc, rows);
-    this.yes = this.roots('yes');
-    let rank = 0;
-    for (let item = doc.getText('content')._start; item; item = item.right) {
-      const line = { item, rank, index: this.length };
-      this.lines.push(line);
-      this.places.set(item, line);
-      if (isSign(item)) this.marks.push({ rank, ins: valueOf(item) });
-      else if (!item.deleted && item.countable) {
-        this.length += item.length;
-        if (!(item.content instanceof Y.ContentString)) this.foreign = true;
-      }
-      rank += item.length;
+    if (notes) [this.same, this.yes] = [notes.same, notes.yes];
+    else {
+      const rows = [...more];
+      for (const [key, v] of doc.getMap<Partial<Again>>('deletions').entries())
+        if (key.startsWith('again-') && Array.isArray(v?.was)) for (const r of v.was) rows.push(r);
+      this.same = new Same(doc, rows);
+      this.yes = this.roots('yes');
     }
+    this.walk = walk ?? Walk.whole(doc.getText('content'));
+    this.length = this.walk.length;
+    this.foreign = this.walk.strangers > 0;
     this.claims();
   }
 
@@ -374,7 +369,11 @@ export class Letters {
       const list = key.startsWith(`${prefix}-`) ? v?.[prefix] : undefined;
       if (!Array.isArray(list)) continue;
       for (const at of list) {
-        if (!Array.isArray(at) || !at.every(whole) || Y.getState(this.doc.store, at[0]) < at[1] + at[2]) continue;
+        if (!Array.isArray(at) || !at.every(whole)) continue;
+        if (Y.getState(this.doc.store, at[0]) < at[1] + at[2]) {
+          this.full = false;
+          continue;
+        }
         for (let i = 0; i < at[2];) {
           const id: Id = [at[0], at[1] + i];
           const { ids, n } = this.same.of(id);
@@ -437,14 +436,16 @@ export class Letters {
     for (const g of pieces) if (g) this.gone.push(g);
   }
 
-  private find([client, clock]: Id): { line: Line; off: number } | null {
+  private find([client, clock]: Id): { item: Y.Item; rank: number } | null {
     if (Y.getState(this.doc.store, client) <= clock) return null;
     const item = Y.getItem(this.doc.store, Y.createID(client, clock)) as Y.Item | Y.GC;
-    const line = item instanceof Y.Item ? this.places.get(item) : undefined;
-    return line ? { line, off: clock - line.item.id.clock } : null;
+    const line = item instanceof Y.Item && item.parent === this.doc.getText('content') ? this.walk.lineOf(item) : -1;
+    return line < 0 ? null : { item: item as Y.Item, rank: this.walk.ranks[line] + clock - item.id.clock };
   }
   private place(id: Id): Place | null {
-    const { ids, places, off, ...same } = this.same.of(id);
+    const { ids, group, off, ...same } = this.same.of(id);
+    let places = group && this.places.get(group);
+    if (group && !places) this.places.set(group, (places = new Map()));
     const seen = places?.get(off);
     if (seen !== undefined) return seen && { ...seen, n: Math.min(seen.n, same.n) };
     const yes = this.yes.at(ids[0]);
@@ -454,9 +455,10 @@ export class Letters {
     for (const x of ids) {
       const p = this.find(x);
       if (!p) continue;
-      n = Math.min(n, p.line.item.length - p.off);
-      if (!p.line.item.deleted) live.push(x);
-      const [rank, old] = [p.line.rank + p.off, this.same.isOld(x)];
+      n = Math.min(n, p.item.length - (x[1] - p.item.id.clock));
+      if (!p.item.deleted) live.push(x);
+      const { rank } = p;
+      const old = this.same.isOld(x);
       if (!best || (best.old && !old) || (best.old === old && rank > best.rank)) best = { id: x, rank, old };
     }
     const place: Place | null = best && { n, newest: best.id, rank: best.rank, live, yes: !!yes.x };
@@ -579,45 +581,77 @@ export class Letters {
   /** Every letter that is the same as this one, and this one. The first is the one that all of them go back to. */
   copies = (id: Id): Id[] => this.same.of(id).ids;
   /** Whether this very letter is in the text, and no copy of it. */
-  has = (id: Id): boolean => this.find(id)?.line.item.deleted === false;
+  has = (id: Id): boolean => this.find(id)?.item.deleted === false;
   rankOf(id: Id): number {
-    const p = this.find(id);
-    return p ? p.line.rank + p.off : -1;
+    return this.find(id)?.rank ?? -1;
   }
   markOf(id: Id): Mark | undefined {
     const rank = this.rankOf(id);
-    return this.marks[lastAt(this.marks, rank, (m) => m.rank)]?.ins;
+    return this.walk.marks[lastOf(this.walk.signs, rank)];
   }
   /** The mark on a letter, in the text or not, and how many behind it could have the same. */
-  mark(id: Id): { ins?: Mark; n: number } {
+  mark(id: Id, ins = this.markOf(id)): { ins?: Mark; n: number } {
     const { ids, n } = this.same.of(id);
     const yes = this.yes.at(ids[0]);
-    return { ...(!yes.x && { ins: this.markOf(id) }), n: Math.min(n, yes.n) };
+    return { ...(!yes.x && { ins }), n: Math.min(n, yes.n) };
   }
   /** How many letters of the text stand before this rank. */
   indexOf(rank: number): number {
-    const line = this.lines[lastAt(this.lines, rank, (l) => l.rank)];
-    if (!line) return 0;
-    return line.index + (!line.item.deleted && line.item.countable ? Math.min(rank - line.rank, line.item.length) : 0);
+    const { items, ranks, starts } = this.walk;
+    const i = lastOf(ranks, rank);
+    if (i < 0) return 0;
+    return starts[i] + (!items[i].deleted && items[i].countable ? Math.min(rank - ranks[i], items[i].length) : 0);
+  }
+
+  private joined: Run[] | null = null;
+  /** The whole text, cut only where the mark changes. */
+  runs(): Run[] {
+    if (this.joined) return this.joined;
+    const out: Run[] = [];
+    let parts: string[] = [];
+    let ins: Mark | undefined;
+    const end = () => {
+      if (parts.length) out.push({ s: parts.join(''), ...(ins && { ins }) });
+      parts = [];
+    };
+    const add = (s: string, mark?: Mark) => {
+      if (!sameMark(mark, ins)) end();
+      if (!parts.length) ins = mark;
+      parts.push(s);
+    };
+    const { items, ranks, signs, marks } = this.walk;
+    for (let [i, k] = [0, -1]; i < items.length; i++) {
+      const { deleted, content, id } = items[i];
+      while (signs[k + 1] <= ranks[i]) k++;
+      if (deleted || !(content instanceof Y.ContentString)) continue;
+      const mark = marks[k];
+      if (!mark || !this.yes.by.size) add(content.str, mark);
+      else
+        for (let a = 0; a < content.str.length;) {
+          const m = this.mark([id.client, id.clock + a], mark);
+          add(content.str.slice(a, a + m.n), m.ins);
+          a += m.n;
+        }
+    }
+    end();
+    return (this.joined = out);
   }
 
   /** The text between two places in it. */
   text(a = 0, b = this.length): Piece[] {
     const out: Piece[] = [];
     if (a >= b) return out;
-    let i = Math.max(
-      0,
-      lastAt(this.lines, a, (l) => l.index),
-    );
     // Several that are gone can begin at one place.
-    let k = lastAt(this.marks, this.lines[i]?.rank ?? 0, (m) => m.rank);
-    for (; i < this.lines.length; i++) {
-      const { item, rank, index } = this.lines[i];
+    const { items, ranks, starts, signs, marks } = this.walk;
+    let i = Math.max(0, lastOf(starts, a));
+    let k = lastOf(signs, ranks[i] ?? 0);
+    for (; i < items.length; i++) {
+      const [item, rank, index] = [items[i], ranks[i], starts[i]];
       if (index >= b) break;
-      while (this.marks[k + 1]?.rank <= rank) k++;
+      while (signs[k + 1] <= rank) k++;
       if (item.deleted || !item.countable || !(item.content instanceof Y.ContentString)) continue;
       const [x, y] = [Math.max(0, a - index), Math.min(item.length, b - index)];
-      const ins = this.marks[k]?.ins;
+      const ins = marks[k];
       for (let i = x; i < y;) {
         const at: Id = [item.id.client, item.id.clock + i];
         // Where nothing is marked nothing was accepted.
