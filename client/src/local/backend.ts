@@ -326,6 +326,12 @@ function blobName(d: string | Uint8Array): string {
   return `${typeof d === 'string' ? 't' : 'b'}${d.length.toString(36)}-${hash(0)}-${hash(7)}`;
 }
 
+/** Whether a record is text or says something of the project, and is no picture. */
+const isSmall = (k: string, v: unknown) =>
+  v === undefined ||
+  /^(project|doc|comments|links|reply|version|person|room|key|manifest|out|stray)/.test(k) ||
+  (k.startsWith('file/') && typeof (v as Entry).data === 'string');
+
 /** What a paper is read from. */
 const PAPER_FILE = /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|bib|sty|cls|def)$/i;
 
@@ -402,6 +408,37 @@ export class Backend {
     this.told(Object.keys(changes));
   }
 
+  /**
+   * The same for a picture of a shared project, together with everything that waits. What is written down about the room says
+   * which changes of others are here. If it came before those changes, a page that dies in between would never ask for them
+   * again. `what` is asked for at the last moment.
+   */
+  private async saveWithRest(what: () => Record<string, unknown>): Promise<void> {
+    // What a write that fails could not save is waiting again after it.
+    while (this.writing) await this.writing.catch(() => {});
+    const mine = what();
+    const rest = Object.entries(this.dirty).filter(([k]) => !(k in mine));
+    this.dirty = {};
+    const save = async (list: [string, unknown][]) => {
+      const changes = { ...Object.fromEntries(list), ...mine };
+      await this.store.save(changes);
+      this.told(Object.keys(changes));
+    };
+    const saved = save(rest).catch(async (e) => {
+      // Somebody else's picture that doesn't fit is no reason to refuse this one.
+      const text = rest.filter(([k, v]) => isSmall(k, v));
+      this.putBack(Object.fromEntries(rest.filter(([k, v]) => !isSmall(k, v))));
+      if (text.length < rest.length) return save(text).catch((e) => (this.putBack(Object.fromEntries(text)), Promise.reject(e)));
+      this.putBack(Object.fromEntries(text));
+      throw e;
+    });
+    // Whoever saves something meanwhile waits for this and for what comes after it.
+    const writing = saved.catch(() => {}).then(() => this.write());
+    writing.catch(() => {});
+    this.writing = writing;
+    await saved;
+  }
+
   flush(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -437,12 +474,8 @@ export class Backend {
           this.onSaved();
         } catch (e) {
           // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
-          const small = (k: string, v: unknown) =>
-            v === undefined ||
-            /^(project|doc|comments|links|reply|version|person|room|key|manifest|out|stray)/.test(k) ||
-            (k.startsWith('file/') && typeof (v as Entry).data === 'string');
           const list = Object.entries(changes);
-          const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
+          const parts = [Object.fromEntries(list.filter(([k, v]) => isSmall(k, v))), ...list.filter(([k, v]) => !isSmall(k, v)).map(([k, v]) => ({ [k]: v }))];
           const lost: Record<string, unknown> = {};
           for (const part of parts) {
             // What was saved past this meanwhile is newer.
@@ -890,12 +923,18 @@ export class Backend {
     const where = () => [...p.files].find(([, e]) => e === entry)?.[0];
     // Somebody's picture with the same name may be on its way here, and then this one has another name already.
     rel = where()!;
-    const due = `file/${id}/${rel}` in this.dirty;
+    let due = `file/${id}/${rel}` in this.dirty;
     try {
-      await this.saveOrRefuse({
-        [`file/${id}/${rel}`]: entry,
-        ...(p.shared && { [`room/${id}`]: p.shared.kept() }),
-      });
+      if (held)
+        await this.saveWithRest(() => {
+          // Others may have moved it once more, or deleted it, while an older write came to its end.
+          const at = where();
+          due = false;
+          if (at === undefined) return {};
+          due = `file/${id}/${(rel = at)}` in this.dirty;
+          return { [`file/${id}/${rel}`]: entry };
+        });
+      else await this.saveOrRefuse({ [`file/${id}/${rel}`]: entry });
     } catch (e) {
       const at = where();
       if (at !== undefined) {
@@ -1110,7 +1149,8 @@ export class Backend {
       p.files.set(at, entry);
       this.touch(p);
       void this.save({ [`file/${id}/${at}`]: entry, [`doc/${id}/${at}`]: Y.encodeStateAsUpdate(doc) }, true);
-      if (Date.now() - p.snapshotAt > SNAPSHOT_EVERY) void this.snapshot(p, 'Edits').catch(() => {});
+      // It writes down what waits, and what goes out to the others has to be among that.
+      if (Date.now() - p.snapshotAt > SNAPSHOT_EVERY) void Promise.resolve().then(() => this.snapshot(p, 'Edits').catch(() => {}));
     });
     return doc;
   }

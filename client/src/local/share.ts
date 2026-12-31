@@ -240,6 +240,12 @@ export class Shared {
       delete this.record.blobs[id];
       if (texts.has(id)) this.record.seen = 0;
     }
+    // The others don't know these yet, so they are on no list.
+    for (const id of this.untold) {
+      const path = this.at.get(id);
+      if (path !== undefined && files.get(path)?.data instanceof Uint8Array)
+        this.held.set(id, { file: { id, path, kind: 'blob' }, before: this.record.blobs[id] });
+    }
     for (const [doc, u] of kept.out) this.waiting.set(doc === '-' ? '' : doc, [u]);
     this.groups = kept.out.length;
     this.reconcile(null);
@@ -456,7 +462,7 @@ export class Shared {
       this.attach(f.id, doc);
       const stray = this.strays.get(f.id);
       if (stray) {
-        Y.applyUpdate(doc, stray, 'remote');
+        this.come(f.id, doc, stray);
         this.setStray(f.id, undefined);
       }
     }
@@ -481,18 +487,29 @@ export class Shared {
     this.host.save({ [`stray/${this.projectId}/${doc}`]: update });
   }
 
+  /**
+   * Takes in what others changed. A change that goes on from one that isn't here yet waits inside the document, and nothing
+   * is told of it. It counts as seen, so it is written down like the others, or it would be gone with the page.
+   */
+  private come(id: string, doc: Y.Doc, update: Uint8Array) {
+    Y.applyUpdate(doc, update, 'remote');
+    if (!doc.store.pendingStructs && !doc.store.pendingDs) return;
+    const key = id ? `doc/${this.projectId}/${this.at.get(id)}` : `manifest/${this.projectId}`;
+    this.host.save({ [key]: Y.encodeStateAsUpdate(doc) });
+  }
+
   private apply(plain: Uint8Array) {
     const { who, changes, parts } = unpackBatch(plain);
     const by = who === this.person.id ? null : (this.members().find((m) => m.id === who)?.name ?? 'somebody');
     const first = changes.filter(([doc]) => !doc);
-    for (const [, u] of first) Y.applyUpdate(this.manifest.doc, u, 'remote');
+    for (const [, u] of first) this.come('', this.manifest.doc, u);
     if (first.length) this.reconcile(by);
     for (const [doc, u] of changes) {
       if (!doc) continue;
       const text = this.texts.get(doc);
       if (text) {
         this.toMend.delete(doc);
-        Y.applyUpdate(text.doc, u, 'remote');
+        this.come(doc, text.doc, u);
         // Two people can bring the same words back at once, or each leave it to the other.
         if (this.toMend.delete(doc) && this.canWrite) mend(text.doc, 'here');
       } else if (!this.manifest.gone(doc) && /^[\w-]{1,64}$/.test(doc)) {
@@ -864,8 +881,10 @@ export class Shared {
       this.editor = true;
       this.sending();
     } else if (Array.isArray(m.stored)) {
-      if (typeof m.last === 'number') this.see(m.last);
-      this.stored(m.stored.map(String));
+      const ids = m.stored.map(String);
+      // Only for a change is this its own number. Beside anything else it can be one of a change that is still on its way here.
+      if (typeof m.last === 'number' && [...this.flights].some((f) => ids.some((id) => f.frames.has(id)))) this.see(m.last);
+      this.stored(ids);
     } else if (Array.isArray(m.lacks)) await this.lacks(m.lacks);
     else if (typeof m.tidy === 'number') await this.snapshot();
     else if (typeof m.none === 'string') {

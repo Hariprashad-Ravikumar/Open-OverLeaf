@@ -13,6 +13,7 @@
     "../test/page-logic.test.ts",
     "../test/browsers.ts",
     "../test/share-folder.test.ts",
+    "../test/share-crash.test.ts",
     "../test/share-races.test.ts",
     "../test/share.test.ts",
     "../test/shell.test.ts",

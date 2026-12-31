@@ -15,7 +15,8 @@
  *   type 3  a part of a file someone asked for
  *   {"ready":n}                     everything up to n was sent
  *   {"editor":true}                 the proof about writing was right
- *   {"stored":["<id>"],"last":n}    frames of this client that are on disk now, by the first 8 bytes of their signature
+ *   {"stored":["<id>"],"last":n}    frames of this client that are on disk now, by the first 8 bytes of their signature.
+ *                                   For a LOG frame n is its own number. For others it says nothing about what this client has
  *   {"tidy":n}                      asks this client for a snapshot of everything up to n
  *   {"none":"<file>"}, {"lacks":["<file>"]}
  *   {"no":"<why>","id":"<id>"}      a frame was not taken. Why is one of `Refusal`
@@ -344,9 +345,9 @@ export class Relay {
 
   private log(peer: Peer, seat: Place, frame: Uint8Array) {
     const id = idOf(frame);
-    const last = this.store.last();
-    if (this.store.has(id)) return void peer.send(JSON.stringify({ stored: [id], last }));
-    const n = last + 1;
+    // It came twice. Which number it got the first time is not known here.
+    if (this.store.has(id)) return void peer.send(JSON.stringify({ stored: [id] }));
+    const n = this.store.last() + 1;
     this.write(seat, { add: [{ n, frame }] });
     peer.send(JSON.stringify({ stored: [id], last: n }));
     const data = numbered(1, n, frame);
