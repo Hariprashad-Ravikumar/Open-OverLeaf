@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { api, get, post, saveFile, type HistoryEntry } from '../api';
 import { askFirst, askText, Icon, Menu, Spinner, toast, toastError } from '../components/ui';
 import { useMedia } from './hooks';
 import { PageDiff, TextDiff, markedUrl } from './VersionDiff';
-import { about, byDay, chosen, clock, moment, nameOf, pairOf } from './versions';
+import { about, byDay, chosen, clock, gathered, moment, nameOf, pairOf } from './versions';
 
 interface Props {
   projectId: string;
@@ -248,8 +249,13 @@ interface TimelineProps {
 }
 
 /** The versions by day. The arrow keys go from one to the next. */
-function Timeline({ shown, all, error, named, sel, other, onPick, onRead, onRetry, older }: TimelineProps) {
+function Timeline({ shown: found, all, error, named, sel, other, onPick, onRead, onRetry, older }: TimelineProps) {
   const list = useRef<HTMLDivElement>(null);
+  /** One version of each run that someone has opened. */
+  const [opened, setOpened] = useState<string[]>([]);
+  const rows = gathered(found, (e) => e.sha === sel || e.sha === other || opened.includes(e.sha) || found.length !== all?.length);
+  const shown = rows.map((r) => r.entry);
+  const between = new Map(rows.map((r) => [r.entry.sha, r.more]));
   const at = shown.findIndex((e) => e.sha === sel);
   const onKey = (e: KeyboardEvent) => {
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: shown.length - 1 }[e.key];
@@ -299,7 +305,8 @@ function Timeline({ shown, all, error, named, sel, other, onPick, onRead, onRetr
             </div>
             {entries.map((e) => {
               const { who, what, says } = about(e);
-              return (
+              const more = between.get(e.sha)!;
+              return [
                 <button
                   key={e.sha}
                   data-sha={e.sha}
@@ -317,8 +324,22 @@ function Timeline({ shown, all, error, named, sel, other, onPick, onRead, onRetr
                   {e.kind === 'commit' && <span className="kind">Git</span>}
                   {e.sha === other && <span className="kind">compared</span>}
                   <span className="history-who">{who}</span>
-                </button>
-              );
+                </button>,
+                more.length > 0 && (
+                  <button
+                    key={`${e.sha} more`}
+                    role="option"
+                    aria-selected={false}
+                    className="history-item history-more"
+                    onClick={() => {
+                      flushSync(() => setOpened([...opened, more[0].sha]));
+                      list.current?.querySelector<HTMLElement>(`[data-sha="${more[0].sha}"]`)?.focus();
+                    }}
+                  >
+                    {more.length} more from the folder
+                  </button>
+                ),
+              ];
             })}
           </div>
         ))}

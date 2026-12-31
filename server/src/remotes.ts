@@ -25,7 +25,7 @@ export function normalizeRemote(input: string): string {
   throw new HttpError(400, 'Enter the whole address of the repository, or owner/repo for one on GitHub');
 }
 
-const isFolder = (url: string) => /^(\/|file:\/\/)/i.test(url);
+export const isFolder = (url: string) => /^(\/|file:\/\/)/i.test(url);
 
 /** The host that git would connect to. Null for an address that git might read in another way than we do. */
 function hostOf(url: string): { name: string; port: string; ssh: boolean } | null {

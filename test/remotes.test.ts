@@ -199,6 +199,8 @@ test('with the setting, and for one person at their own computer, folders work',
   assert.equal(loadConfig({ OPEN_OVERLEAF_SINGLE_USER: '1' }).localGit, true);
   assert.equal(loadConfig({ OPEN_OVERLEAF_SINGLE_USER: '1', OPEN_OVERLEAF_LOCAL_GIT: '0' }).localGit, false);
   assert.equal(loadConfig({ OPEN_OVERLEAF_SINGLE_USER: '1', OPEN_OVERLEAF_HOST: '0.0.0.0' }).localGit, false, 'others on the network reach that one');
+  const named = loadConfig({ OPEN_OVERLEAF_SINGLE_USER: '1', OPEN_OVERLEAF_HOSTS: 'paper.example.org' });
+  assert.deepEqual([named.localGit, named.localGitForAll], [false, false], 'and one that has a name for others');
   assert.deepEqual(loadConfig({ OPEN_OVERLEAF_GIT_HOSTS: 'Git.Lab.example, 10.0.0.5' }).gitHosts, ['git.lab.example', '10.0.0.5']);
   const own = await startServer({ localGit: true });
   try {

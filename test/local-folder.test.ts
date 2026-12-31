@@ -351,3 +351,159 @@ test('stopping, and deleting the project, leave the folder as it is and nothing 
   assert.deepEqual([await p.store.keys('folderbase/'), await p.store.get(`folder/${p.id}`)], [[], undefined]);
   assert.deepEqual(files(p.dir), { 'main.tex': 'one\ntwo\nthree\nfour\n' });
 });
+
+/** Whether any version in the browser's database holds these words. */
+const inHistory = async (p: Awaited<ReturnType<typeof paper>>, words: string) => {
+  for (const { sha } of (await p.call('GET', '/history')) as { sha: string }[]) {
+    const v = (await p.store.get<{ files: Record<string, string> }>(`version/${p.id}/${sha}`))!;
+    for (const name of Object.values(v.files)) {
+      const d = await p.store.get<string | Uint8Array>(`blob/${p.id}/${name}`);
+      if ((typeof d === 'string' ? d : new TextDecoder().decode(d ?? new Uint8Array())).includes(words)) return true;
+    }
+  }
+  return false;
+};
+
+test('text that goes because of the folder is in History first, and people hear of it', async () => {
+  const p = await paper();
+  put(path.join(p.dir, 'b.tex'), 'b\n');
+  await p.use(true);
+  const doc = await p.doc();
+  let n = 0;
+  for (const back of [(was: string) => was, (was: string) => `${was}from nano\n`, () => '']) {
+    const was = read(p.dir, 'main.tex');
+    const words = `PRECIOUS${++n}\n`;
+    typed(doc).insert(0, words);
+    await p.sync();
+    assert.ok(read(p.dir, 'main.tex').startsWith(words));
+    put(path.join(p.dir, 'main.tex'), back(was));
+    await p.sync();
+    assert.equal(typed(doc).toString(), back(was));
+    // Looked for before the answer of History, which would save a version itself.
+    const kept = (await p.store.list<{ message: string }>(`version/${p.id}/`)).map(([, v]) => v.message);
+    assert.equal(kept.filter((m) => m === 'Before changes from the synced folder').length, n);
+    assert.ok(await inHistory(p, words), words);
+    const said = p.events.filter((e) => e.type === 'notice').map((e) => e.text);
+    assert.equal(said.length, n);
+    assert.match(said.at(-1), /The folder replaced text in main\.tex/);
+  }
+});
+
+test('emptied and written again, and then the old disk comes back: what was written since stays', async () => {
+  const p = await paper();
+  for (const f of ['a', 'b', 'c']) put(path.join(p.dir, `${f}.tex`), `${f}\n`);
+  await p.use(true);
+  const away = `${p.dir}-away`;
+  fs.renameSync(p.dir, away);
+  fs.mkdirSync(p.dir);
+  await p.sync();
+  assert.equal((await p.info()).state, 'empty');
+  await p.call('PUT', '/folder-sync', { on: true, again: true });
+  typed(await p.doc()).insert(0, 'PRECIOUS\n');
+  await p.call('POST', '/files', { path: 'new.tex', content: 'new\n' });
+  await p.sync();
+  fs.rmSync(p.dir, { recursive: true });
+  put(path.join(away, 'main.tex'), `${read(away, 'main.tex')}elsewhere\n`);
+  fs.renameSync(away, p.dir);
+  // The page was closed in the meantime.
+  const again = await paper(p.store, p);
+  await again.sync();
+  await again.sync();
+  assert.equal(await again.text('main.tex'), 'PRECIOUS\none\ntwo\nthree\nfour\nelsewhere\n');
+  assert.equal(read(p.dir, 'main.tex'), 'PRECIOUS\none\ntwo\nthree\nfour\nelsewhere\n');
+  assert.deepEqual(Object.keys(files(p.dir)), ['a.tex', 'b.tex', 'c.tex', 'main.tex', 'new.tex']);
+  assert.deepEqual(await p.store.keys('folderbefore/'), []);
+  assert.equal(await p.store.get(`folderleft/${p.id}`), undefined);
+});
+
+test('another folder in the place of this one: nothing is deleted, and people are asked', async () => {
+  for (const there of [{ 'holiday.txt': 'x' }, { '.fseventsd/1': 'x' }, { '.stignore': 'x' }, { 'main.tex': 'of someone else\n', 'x.tex': 'x' }]) {
+    const p = await paper();
+    for (const f of ['a', 'b']) put(path.join(p.dir, `${f}.tex`), `${f}\n`);
+    await p.use(true);
+    fs.renameSync(p.dir, `${p.dir}-away`);
+    for (const [f, t] of Object.entries(there)) put(path.join(p.dir, f), t);
+    await p.sync();
+    await p.sync();
+    const what = JSON.stringify(there);
+    assert.equal((await p.info()).state, 'empty', what);
+    assert.deepEqual(await p.names(), ['a.tex', 'b.tex', 'main.tex'], what);
+    assert.equal(await p.text('main.tex'), 'one\ntwo\nthree\nfour\n', what);
+    assert.deepEqual(files(p.dir), there, what);
+    fs.renameSync(p.dir, `${p.dir}-other`);
+    fs.renameSync(`${p.dir}-away`, p.dir);
+    await p.sync();
+    assert.equal((await p.info()).state, 'ok', what);
+  }
+});
+
+test('leftovers stay out, and a name that a project cannot have is said', async () => {
+  const p = await paper();
+  await p.use();
+  for (const f of [
+    'main.dvi',
+    'main.ps',
+    '_minted-main/a.pygtex',
+    '#main.tex#',
+    '.main.tex.kate-swp',
+    '.~lock.x.odt#',
+    'main.synctex.gz(busy)',
+    'back\\slash.tex',
+  ])
+    put(path.join(p.dir, f), 'x');
+  await p.sync();
+  assert.deepEqual(await p.names(), ['main.tex']);
+  assert.match((await p.info()).why, /^back\\slash\.tex is not in step\. A project cannot have a file with this name/);
+});
+
+test('old files, old buffers and other disks at random: every word is in the project or in a version', async () => {
+  let seed = Number(process.env.SEED ?? 3);
+  const below = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+  const p = await paper();
+  p.b.folders.patience = 1;
+  for (const f of ['two', 'sub/three']) put(path.join(p.dir, `${f}.tex`), Array.from({ length: 12 }, (_, i) => `line ${i}\n`).join(''));
+  await p.use(true);
+  const words = new Set<string>();
+  const olds: [string, string][] = [];
+  const texts = async () => Promise.all((await p.names()).filter((f) => f.endsWith('.tex')).map(async (f) => [f, await p.text(f)]));
+  for (let round = 0; round < Number(process.env.ROUNDS ?? 80); round++) {
+    let running: Promise<unknown> | null = null;
+    for (let k = below(4); k >= 0; k--) {
+      const word = `word${round}q${k}q`;
+      const what = below(10);
+      const there = Object.entries(files(p.dir)).filter(([f]) => f.endsWith('.tex'));
+      const [f, text] = there[below(there.length)] ?? ['main.tex', ''];
+      if (what < 4) {
+        const all = await texts();
+        const doc = await p.doc(all[below(all.length)][0]);
+        const starts = [0, ...[...typed(doc).toString().matchAll(/\n/g)].map((m) => m.index + 1)];
+        typed(doc).insert(starts[below(starts.length)], `${word}\n`);
+        words.add(word);
+      } else if (what < 6) olds.push([f, text]);
+      else if (what < 8 && olds.length) {
+        const [name, old] = olds[below(olds.length)];
+        put(path.join(p.dir, name), below(2) ? old : `${old}${word}\n`);
+      } else if (what === 8) fs.rmSync(path.join(p.dir, f), { force: true });
+      else if (below(3)) put(path.join(p.dir, f), below(3) ? text.slice(0, below(text.length + 1)) : '');
+      else {
+        const all = fs.readdirSync(p.dir);
+        for (const g of all) if (below(all.length)) fs.rmSync(path.join(p.dir, g), { recursive: true });
+        put(path.join(p.dir, 'holiday.txt'), 'x');
+      }
+      if (below(3) === 0) running ??= p.sync();
+      if (below(4) === 0) await new Promise((r) => setTimeout(r, below(3)));
+    }
+    await running;
+    for (const [, t] of await texts()) for (const m of t.matchAll(/word\w+/g)) words.add(m[0]);
+    if (below(5) === 0 && (await p.info()).state === 'empty') await p.call('PUT', '/folder-sync', { on: true, again: true });
+  }
+  await p.sync();
+  let all = (await texts()).map(([, t]) => t).join('\n');
+  const versions = await p.store.list<{ files: Record<string, string> }>(`version/${p.id}/`);
+  for (const name of new Set(versions.flatMap(([, v]) => Object.values(v.files)))) all += await p.store.get<string | Uint8Array>(`blob/${p.id}/${name}`);
+  assert.deepEqual(
+    [...words].filter((w) => !all.includes(w)),
+    [],
+  );
+  assert.ok(words.size > 25, `${words.size} words`);
+});

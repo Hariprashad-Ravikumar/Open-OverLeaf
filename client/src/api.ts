@@ -156,9 +156,10 @@ export interface FolderInfo {
   folder: string | null;
   /**
    * `gone`: the disk isn't there. `refused`: something in it can't be read or written. `asks`: the browser wants to be asked
-   * again, as after each start. `empty`: all files were gone at once, so nothing happens before someone says what that means.
+   * again, as after each start. `empty`: the project's files were gone at once, so nothing happens before someone says what
+   * that means. `off`: the server was started with settings that don't allow this folder.
    */
-  state?: 'ok' | 'gone' | 'refused' | 'asks' | 'empty';
+  state?: 'ok' | 'gone' | 'refused' | 'asks' | 'empty' | 'off';
   why?: string;
 }
 
