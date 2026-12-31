@@ -664,6 +664,13 @@ export class Letters {
     }
     return out;
   }
+  /** The words in the text that somebody has suggested. */
+  *by(userId: string): Generator<Piece> {
+    const { signs, marks } = this.walk;
+    for (const [k, m] of marks.entries())
+      if (m?.u === userId)
+        for (const p of this.text(this.indexOf(signs[k]), k + 1 < signs.length ? this.indexOf(signs[k + 1]) : this.length)) if (p.ins) yield p;
+  }
   /** The letter at a place in the text. */
   at = (index: number): Piece | undefined => (index < 0 ? undefined : this.text(index, index + 1)[0]);
 

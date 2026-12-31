@@ -51,7 +51,7 @@ export class Walk {
   marks: (Mark | undefined)[] = [];
   length = 0;
   /** The rank behind the last one. */
-  private end = 0;
+  end = 0;
   /** How many things are in the text that are no letters. */
   strangers = 0;
   private number = 0;

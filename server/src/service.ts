@@ -163,6 +163,10 @@ export class Workspace {
       },
       tell: (projectId, userId, text, kind) => this.events.tell(userId, { type: 'notice', text, kind }, projectId),
       onDecided: (projectId, file, by, decided, back) => this.outcomes.decided(projectId, file, by, decided, back),
+      nameTaken: (id, userId, name) =>
+        !!db
+          .prepare('SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? AND u.id <> ? AND u.name = ? COLLATE NOCASE')
+          .get(id, userId, name.trim()),
       writesPaused: (id) => this.gitBusy.has(id),
       locked: (id, rel) => this.copies(id).has(rel),
     });

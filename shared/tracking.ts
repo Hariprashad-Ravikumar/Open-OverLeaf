@@ -496,12 +496,15 @@ export interface Shown {
   tag: string;
   at: Stretch;
 }
-export function shownWithout(l: Letters, userId: string): Shown[] {
+/** `from` and `to` are ranks, for a part of the text. */
+export function shownWithout(l: Letters, userId: string, from = 0, to = Infinity): Shown[] {
   const out: Shown[] = [];
   const add = (p: Piece, tag = '') => {
     if (p.ins?.u !== userId) out.push({ s: p.s, tag: p.ins ? JSON.stringify([p.ins.id, p.ins.u, tag]) : tag, at: p.at });
   };
-  for (const piece of [...l.text(), ...l.owed(), ...l.gone].sort((a, b) => a.rank - b.rank)) {
+  const text = l.text(l.indexOf(from), to === Infinity ? l.length : l.indexOf(to));
+  const others = [...l.owed(), ...l.gone].filter((p) => p.rank >= from && p.rank < to);
+  for (const piece of [...text, ...others].sort((a, b) => a.rank - b.rank)) {
     if (!('by' in piece)) {
       add(piece);
       continue;

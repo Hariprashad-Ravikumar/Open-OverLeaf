@@ -88,6 +88,8 @@ export interface DocHooks {
   tell(projectId: string, userId: string, text: string, kind: 'info' | 'error'): void;
   /** Called when somebody decided on suggestions, and when ones that were gone are back. */
   onDecided?(projectId: string, relPath: string, by: string, decided: { change: Change; accepted: boolean }[], back: Set<string>): void;
+  /** Whether somebody else in the project has this name. */
+  nameTaken?(projectId: string, userId: string, name: string): boolean;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
   /** True for a file that is a copy from elsewhere and only changes when it is fetched again. */
@@ -251,7 +253,7 @@ class SharedDoc {
     const { user, ws } = conn;
     if (user.canWrite) Y.applyUpdate(this.ydoc, update, ws);
     else {
-      const named = (after: Y.Doc) => !user.guest || namesOf(after, user.id).every((n) => isGuestName(n));
+      const named = (after: Y.Doc) => this.named(after, user);
       const next = this.trial.take(update, user.id, named);
       if (!next) return false;
       Y.applyUpdate(this.ydoc, next, ws);
@@ -259,6 +261,16 @@ class SharedDoc {
     this.claim(conn);
     this.mend();
     return true;
+  }
+
+  /** Whether nobody can take these suggestions for somebody else's, going by the name on them. */
+  private named(after: Y.Doc, user: ConnUser): boolean {
+    const names = namesOf(after, user.id);
+    if (user.guest) return names.every((n) => isGuestName(n));
+    const fresh = names.filter((n) => n !== user.name);
+    if (!fresh.length) return true;
+    const before = new Set(namesOf(this.ydoc, user.id));
+    return fresh.every((n) => before.has(n) || !this.manager.hooks.nameTaken?.(this.projectId, user.id, n));
   }
 
   /**

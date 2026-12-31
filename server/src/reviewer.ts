@@ -12,6 +12,7 @@ import {
   noteAgain,
   noteLeft,
   putBack,
+  type Gone,
   type Id,
   type Piece,
   type Row,
@@ -267,7 +268,7 @@ class Look {
   /** Their new words as they are now, letter by letter. */
   *own(): Generator<[string, string]> {
     if (this.quick) return yield* this.quick;
-    for (const p of Letters.of(this.trial).text()) for (let i = 0; p.ins?.u === this.userId && i < p.s.length; i++) yield [`${p.at[0]},${p.at[1] + i}`, p.s[i]];
+    for (const p of Letters.of(this.trial).by(this.userId)) for (let i = 0; i < p.s.length; i++) yield [`${p.at[0]},${p.at[1] + i}`, p.s[i]];
   }
 
   /** Copies that they made and that count as none. */
@@ -326,7 +327,8 @@ class Look {
     mend(trial, 'server');
     // With the notes of the server. It still has to be the same text.
     const now = Letters.of(trial);
-    if (now.twice().length || now.owed().length || now.gone.some((g) => g.live.length) || !sameText(doc, before, now, userId)) return false;
+    if (now.twice().length || now.owed().length || now.gone.some((g) => g.live.length)) return false;
+    if (now !== after && !sameText(doc, before, now, userId)) return false;
     return this.entries(before, now) && this.places(before, now);
   }
 
@@ -603,9 +605,54 @@ function honest(before: Letters, after: Letters, userId: string): boolean {
   return true;
 }
 
+/**
+ * The part of both texts that isn't the very same letters in the same state, by their ranks. Only that has to be compared,
+ * and in a long paper it is a few letters of a few hundred thousand.
+ */
+function differ(before: Letters, after: Letters): { from: number; to: number; end: number } {
+  const [a, b] = [before.walk, after.walk];
+  /** How many letters are the same from one end on. */
+  const along = (ahead: boolean): number => {
+    let [i, j] = ahead ? [0, 0] : [a.items.length - 1, b.items.length - 1];
+    const step = ahead ? 1 : -1;
+    let [doneA, doneB, all] = [0, 0, 0];
+    for (let [x, y] = [a.items[i], b.items[j]]; x && y; [x, y] = [a.items[i], b.items[j]]) {
+      const [p, q] = ahead ? [x.id.clock + doneA, y.id.clock + doneB] : [x.id.clock + x.length - doneA, y.id.clock + y.length - doneB];
+      if (x.id.client !== y.id.client || p !== q || x.deleted !== y.deleted) break;
+      const n = Math.min(x.length - doneA, y.length - doneB);
+      all += n;
+      if ((doneA += n) === x.length) [i, doneA] = [i + step, 0];
+      if ((doneB += n) === y.length) [j, doneB] = [j + step, 0];
+    }
+    return all;
+  };
+  const claims = (g: Gone) => JSON.stringify([g.s, g.at, g.live, g.ins, g.by]);
+  let [from, back] = [along(true), along(false)];
+  const [g, h] = [before.gone, after.gone];
+  for (let k = 0; k < g.length || k < h.length; k++) {
+    const first = Math.min(g[k]?.rank ?? Infinity, h[k]?.rank ?? Infinity);
+    if (first >= from) break;
+    if (g[k]?.rank === h[k]?.rank && claims(g[k]) === claims(h[k])) continue;
+    from = first;
+    break;
+  }
+  for (let k = 1; k <= g.length || k <= h.length; k++) {
+    const [x, y] = [g[g.length - k], h[h.length - k]];
+    const [p, q] = [x ? a.end - x.rank - x.s.length : Infinity, y ? b.end - y.rank - y.s.length : Infinity];
+    if (Math.min(p, q) >= back) break;
+    if (x && y && p === q && x.s.length === y.s.length && claims(x) === claims(y)) continue;
+    back = Math.min(back, p, q);
+    break;
+  }
+  // Where something came in between the two halves of one sign, Yjs has other letters now on both sides of it.
+  [from, back] = [Math.max(0, from - 2), Math.max(0, back - 2)];
+  return { from, to: Math.max(from, a.end - back), end: Math.max(from, b.end - back) };
+}
+
 /** Goes through both texts side by side. Answers which new letters stand for which old ones, or null when the texts differ. */
 function sameText(doc: Y.Doc, before: Letters, after: Letters, userId: string): Row[] | null {
-  const [was, is] = [shownWithout(before, userId), shownWithout(after, userId)];
+  const { from, to, end } = differ(before, after);
+  const [was, is] = [shownWithout(before, userId, from, to), shownWithout(after, userId, from, end)];
   const links: Row[] = [];
   let [i, j, a, b] = [0, 0, 0, 0];
   while (i < was.length && j < is.length) {
@@ -635,15 +682,15 @@ function ownWords(doc: Y.Doc, before: Letters, after: Letters, claimed: Letters,
   const out: Row[] = [];
   const isNew = ([c, k]: Id) => k >= Y.getState(doc.store, c);
   const is = new Map<string, string>();
-  for (const p of after.text()) for (let i = 0; p.ins?.u === userId && i < p.s.length; i++) is.set(`${p.at[0]},${p.at[1] + i}`, p.s[i]);
+  for (const p of after.by(userId)) for (let i = 0; i < p.s.length; i++) is.set(`${p.at[0]},${p.at[1] + i}`, p.s[i]);
   for (const g of before.gone)
     for (let i = 0; g.ins?.u === userId && i < g.s.length; i++) {
       const at: Id = [g.at[0], g.at[1] + i];
       for (const x of claimed.copies(at)) if (isNew(x) && is.get(String(x)) === g.s[i]) out.push([...x, 1, ...at]);
     }
   if (!said.size) return out;
-  for (const p of after.text())
-    for (let i = 0; p.ins?.u === userId && i < p.s.length; i++) {
+  for (const p of after.by(userId))
+    for (let i = 0; i < p.s.length; i++) {
       const at: Id = [p.at[0], p.at[1] + i];
       const old = isNew(at) && claimed.copies(at).find((x) => !isNew(x) && said.get(String(x)) === p.s[i]);
       const was = old && before.state(old, 1);
