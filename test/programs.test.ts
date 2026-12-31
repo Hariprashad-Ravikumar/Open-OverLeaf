@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
 import { mend } from '../shared/letters.js';
-import { applyTextDiff } from '../shared/textdiff.js';
+import { applyTextDiff, changesOf } from '../shared/textdiff.js';
 import { applyTracked, listChanges, readRuns, settle } from '../shared/tracking.js';
 import { Undo } from '../shared/undo.js';
 import { LINE, look, seeded, Table, textOf } from './together.js';
@@ -135,4 +135,70 @@ test('an undo of what somebody typed leaves the letters that another program mad
   undo.undo();
   assert.equal(textOf(doc).replace('Start', ''), 'Begonias grow in here');
   assert.deepEqual(listChanges(doc), []);
+});
+
+test('lines that begin alike stay whole, whoever writes them: a program, a suggestion that is rejected, or somebody who undoes it', () => {
+  for (const suggest of [true, false])
+    for (const [now, left] of [
+      ['\\item one\n\\item three\n\\item two\n', '\\item one\n\\item three\n'],
+      ['\\item one\n\\item two\n\\item three\n', '\\item one\n\\item three\n'],
+      ['\\item two\n', ''],
+      ['\\item 😀\n\\item 😁\n\\item one\n\\item two\n', '\\item 😀\n\\item 😁\n\\item one\n'],
+    ]) {
+      const doc = new Y.Doc();
+      const t = doc.getText('content');
+      t.insert(0, '\\item one\n');
+      const undo = new Undo(doc, { trackedOrigins: new Set(['me']), captureTimeout: 0 });
+      doc.transact(() => (suggest ? applyTracked(doc, [{ from: 10, to: 10, insert: '\\item two\n' }], emmy) : t.insert(10, '\\item two\n', {})), 'me');
+      doc.transact(() => applyTextDiff(t, t.toString(), now), 'disk');
+      assert.equal(textOf(doc), now);
+      if (suggest) settle(doc, null, false);
+      else undo.undo();
+      assert.equal(textOf(doc), left);
+    }
+});
+
+test(`${RUNS} times a program adds and deletes lines that look like the suggested ones: rejecting all leaves whole lines`, () => {
+  for (let r = 1; r <= RUNS; r++) {
+    const rnd = seeded(r * 7919);
+    const doc = new Y.Doc();
+    const t = doc.getText('content');
+    const fine = new Set(['\\item one\n', '\\item two\n', '\\item three\n']);
+    t.insert(0, [...fine].join(''));
+    const log: string[] = [];
+    for (let k = 0; k < 12; k++) {
+      const line = `\\item ${sign(k).repeat(12)}\n`;
+      const lines = textOf(doc).match(/.*\n/g) ?? [];
+      const at = rnd(lines.length + 1);
+      if (rnd(2)) {
+        applyTracked(doc, [{ from: lines.slice(0, at).join('').length, to: lines.slice(0, at).join('').length, insert: line }], rnd(2) ? emmy : paul);
+        log.push(`suggested ${line} at ${at}`);
+      } else {
+        fine.add(line);
+        // One or two changes at once, as when a folder comes in.
+        lines.splice(at, rnd(2), line);
+        if (rnd(2)) lines.splice(rnd(lines.length), 1);
+        applyTextDiff(t, textOf(doc), lines.join(''));
+        assert.equal(textOf(doc), lines.join(''));
+        log.push(`file ${JSON.stringify(lines.join(''))}`);
+      }
+    }
+    settle(doc, null, false);
+    for (const line of textOf(doc).match(/.*\n/g) ?? []) assert.ok(fine.has(line), `run ${r}: ${JSON.stringify(line)}\n${log.join('\n')}\n${textOf(doc)}`);
+  }
+});
+
+test('the parts of a change make both texts, wherever they are put', () => {
+  const rnd = seeded(5);
+  const words = ['a', 'aa', 'ab', '\n', '\n\n', '😀', '😁', '\r\n', ' '];
+  const make = () => Array.from({ length: rnd(14) }, () => words[rnd(words.length)]).join('');
+  for (let r = 0; r < 20 * RUNS; r++) {
+    const [from, to] = [make(), make()];
+    const cut = rnd(20);
+    const ops = changesOf(from, to, (at) => at === cut || at === cut + 1);
+    const side = (not: number) => ops.filter(([op]) => op !== not).map(([, s]) => s);
+    assert.equal(side(1).join(''), from);
+    assert.equal(side(-1).join(''), to);
+    for (const [, s] of ops) assert.doesNotMatch(s, /^[\udc00-\udfff]|[\ud800-\udbff]$/, JSON.stringify([from, to, ops]));
+  }
 });

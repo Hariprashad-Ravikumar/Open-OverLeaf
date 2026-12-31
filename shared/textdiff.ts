@@ -1,6 +1,6 @@
 import diff from 'fast-diff';
 import type * as Y from 'yjs';
-import { erase, hasMarks, Letters, remark, type Stretch } from './letters.js';
+import { erase, hasMarks, lastAt, Letters, remark, type Stretch } from './letters.js';
 
 /** Takes letters out. Where somebody suggested something, only the letters go: Yjs would take marks along, and then others spread. */
 export function takeOut(ytext: Y.Text, index: number, length: number): void {
@@ -19,18 +19,133 @@ export function takeOut(ytext: Y.Text, index: number, length: number): void {
 
 const LETTER = /[\p{L}\p{N}\p{M}]/u;
 
-/** Places in the new text of letters that are all that is left of a suggested insertion, when more than half of it went. */
-function crumbs(ytext: Y.Text, ops: [number, string][], text: string): [index: number, length: number][] {
-  if (!hasMarks(ytext)) return [];
-  const marked: { from: number; to: number; id: string }[] = [];
+type Op = [op: number, text: string];
+
+/** The changed lines first, and the letters only in lines that changed. By letters alone, two lines that begin alike would be mixed up. */
+function linesThenLetters(from: string, to: string): Op[] {
+  const [a, b] = [from, to].map((t) => t.match(/[^\n]*\n|[^\n]+$/g) ?? []);
+  const ids = new Map<string, string>();
+  const encode = (list: string[]) =>
+    list
+      .map((l) => {
+        let c = ids.get(l);
+        // Surrogates are skipped, because half of a pair is not a character.
+        if (!c) ids.set(l, (c = String.fromCharCode(ids.size < 0xd7ff ? ids.size + 1 : ids.size + 0x801)));
+        return c;
+      })
+      .join('');
+  const [x, y] = [encode(a), encode(b)];
+  if (ids.size > 0xf000) return diff(from, to);
+  const out: Op[] = [];
+  let [i, j, gone, made] = [0, 0, '', ''];
+  const letters = () => {
+    if (gone && made) out.push(...diff(gone, made));
+    else if (gone || made) out.push(gone ? [diff.DELETE, gone] : [diff.INSERT, made]);
+    gone = made = '';
+  };
+  for (const [op, chars] of diff(x, y)) {
+    if (op === diff.EQUAL) letters();
+    const lines = (op === diff.INSERT ? b.slice(j, j + chars.length) : a.slice(i, i + chars.length)).join('');
+    if (op !== diff.INSERT) i += chars.length;
+    if (op !== diff.DELETE) j += chars.length;
+    if (op === diff.EQUAL) out.push([op, lines]);
+    else if (op === diff.DELETE) gone += lines;
+    else made += lines;
+  }
+  letters();
+  const joined: Op[] = [];
+  for (const o of out) {
+    const last = joined.at(-1);
+    if (last?.[0] === o[0]) last[1] += o[1];
+    else joined.push([...o]);
+  }
+  return joined;
+}
+
+/** No change has to be looked for further away than this. */
+const FAR = 2000;
+/**
+ * The same change can often stand at several places: when "\item b" comes before "\item a", the new letters may be the
+ * whole line, or "b" and the "\item" behind it. The letters of a suggestion belong together, so a change goes where it
+ * cuts none of them in two, and best to the beginning of a line.
+ */
+function slide(ops: Op[], from: string, cuts: (at: number) => boolean): void {
   let at = 0;
-  // Words that somebody has accepted are nobody's suggestion any more, though their mark is still there.
+  for (let i = 0; i < ops.length; i++) {
+    const [op, text] = ops[i];
+    const [prev, next] = [ops[i - 1], ops[i + 1]];
+    if (op !== diff.EQUAL && (!prev || prev[0] === diff.EQUAL) && (!next || next[0] === diff.EQUAL)) {
+      const [left, right] = [prev?.[1].slice(-FAR) ?? '', next?.[1].slice(0, FAR) ?? ''];
+      const all = left + text + right;
+      const n = text.length;
+      const cost = (by: number) => {
+        const p = at + by;
+        const cut = cuts(p) || (op === diff.DELETE && cuts(p + n));
+        return (cut ? 2 : 0) + (p === 0 || from[p - 1] === '\n' ? 0 : 1);
+      };
+      let best = { by: 0, cost: cost(0) };
+      for (const step of [-1, 1])
+        for (let by = step; best.cost; by += step) {
+          const k = left.length + (step < 0 ? by : by - 1);
+          if (k < 0 || k + n >= all.length || all[k] !== all[k + n]) break;
+          // Between the two halves of one sign is no place.
+          if (/[\udc00-\udfff]/.test(all[left.length + by] ?? '')) continue;
+          const c = cost(by);
+          if (c < best.cost || (c === best.cost && Math.abs(by) < Math.abs(best.by))) best = { by, cost: c };
+        }
+      const { by } = best;
+      if (by) {
+        const start = left.length + by;
+        ops[i] = [op, all.slice(start, start + n)];
+        if (prev) prev[1] = by < 0 ? prev[1].slice(0, by) : prev[1] + all.slice(left.length, start);
+        else ops.splice(i++, 0, [diff.EQUAL, all.slice(0, start)]);
+        if (next) next[1] = by < 0 ? all.slice(start + n, left.length + n) + next[1] : next[1].slice(by);
+        else ops.splice(i + 1, 0, [diff.EQUAL, all.slice(start + n)]);
+        at += by;
+      }
+    }
+    if (op !== diff.INSERT) at += ops[i][1].length;
+  }
+}
+
+/** The change from one text to another as it goes into a document. `cuts` says whether a place is inside of a suggestion. */
+export function changesOf(from: string, to: string, cuts: (at: number) => boolean = () => false): Op[] {
+  const ops = linesThenLetters(from, to);
+  slide(ops, from, cuts);
+  return ops.filter(([, text]) => text);
+}
+
+/** Whether a place in the text is between two letters of one suggestion. */
+function insideSuggestions(ytext: Y.Text): (at: number) => boolean {
+  if (!hasMarks(ytext)) return () => false;
+  const runs: { from: number; to: number; id?: string }[] = [];
+  let at = 0;
   for (const { s, ins } of Letters.of(ytext.doc!).text()) {
-    const last = marked.at(-1);
-    if (ins && last?.id === ins.id && last.to === at) last.to += s.length;
-    else if (ins) marked.push({ from: at, to: at + s.length, id: ins.id });
+    const last = runs.at(-1);
+    if (last && last.id === ins?.id) last.to += s.length;
+    else runs.push({ from: at, to: at + s.length, id: ins?.id });
     at += s.length;
   }
+  return (p) => {
+    const run = runs[lastAt(runs, p, (r) => r.from)];
+    return !!run?.id && run.from < p && p < run.to;
+  };
+}
+
+/** Places in the new text of letters that are all that is left of a suggested insertion, when more than half of it went. */
+function crumbs(ytext: Y.Text, ops: Op[], text: string): [index: number, length: number][] {
+  if (!hasMarks(ytext)) return [];
+  const marked: { from: number; to: number; id: string; ends: boolean }[] = [];
+  let at = 0;
+  // Words that somebody has accepted are nobody's suggestion any more, though their mark is still there.
+  for (const { s, ins } of Letters.of(ytext.doc!).text())
+    // Line by line. One that was written over says nothing about the others in a long suggestion.
+    for (const part of ins ? (s.match(/[^\n]*\n|[^\n]+/g) ?? []) : [s]) {
+      const last = marked.at(-1);
+      if (ins && last?.id === ins.id && last.to === at && !last.ends) [last.to, last.ends] = [at + part.length, part.endsWith('\n')];
+      else if (ins) marked.push({ from: at, to: at + part.length, id: ins.id, ends: part.endsWith('\n') });
+      at += part.length;
+    }
   if (!marked.length) return [];
   const news: [from: number, to: number][] = [];
   const added = (a: number, b: number) => news.reduce((n, [from, to]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
@@ -51,10 +166,12 @@ function crumbs(ytext: Y.Text, ops: [number, string][], text: string): [index: n
     if (size(left) * 2 < to - from) return left;
     // Or what is left stands here and there in other words: "Begin" became "Begonias".
     if (left.length < 2) return [];
-    const theirs = left.filter(([at]) => {
+    const theirs = left.filter(([at, length]) => {
       let [a, b] = [at, at];
       while (a > 0 && LETTER.test(text[a - 1])) a--;
       while (b < text.length && LETTER.test(text[b])) b++;
+      // More than a piece of one word, such as a line that stayed whole.
+      if (at + length > b) return true;
       return added(a, b) * 2 < size(left.filter(([x]) => x >= a && x < b));
     });
     return size(theirs) * 2 < to - from ? left : left.filter((l) => !theirs.includes(l));
@@ -62,12 +179,12 @@ function crumbs(ytext: Y.Text, ops: [number, string][], text: string): [index: n
 }
 
 /**
- * Applies the change from `from` to `to` onto a Y.Text, using a character diff. When the new text wrote over somebody's
+ * Applies the change from `from` to `to` onto a Y.Text, by lines and letters. When the new text wrote over somebody's
  * suggestion, a letter that both happen to have is no longer theirs, or rejecting it would take it out of another word.
  */
 export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
   if (from === to) return;
-  const ops = diff(from, to);
+  const ops = changesOf(from, to, insideSuggestions(ytext));
   const plain = crumbs(ytext, ops, to);
   let index = 0;
   for (const [op, text] of ops) {
