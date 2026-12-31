@@ -5,8 +5,8 @@ import * as encoding from 'lib0/encoding';
 import { writeUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { Trial } from '../server/src/reviewer.js';
-import { mend } from '../shared/letters.js';
-import { applyTracked, deletionMap, listChanges, settle, textBefore } from '../shared/tracking.js';
+import { Letters, mend } from '../shared/letters.js';
+import { applyPlain, applyTracked, deletionMap, listChanges, settle, textBefore } from '../shared/tracking.js';
 import { Undo } from '../shared/undo.js';
 import { client, signedIn, startServer, waitFor, type Client } from './helpers.js';
 import { disk, join, leaveAll } from './live.js';
@@ -116,6 +116,26 @@ test('a reviewer’s suggestion can’t go under the name of somebody else’s, 
   assert.equal(textOf(s), LINE);
 });
 
+test('what a reviewer says of letters that were here before them moves none of those', () => {
+  // Rows are gone through by the numbers of the windows, so it is tried with a smaller one and a bigger one.
+  for (const other of [2, 900]) {
+    const s = new Y.Doc();
+    s.clientID = 50;
+    s.getText('content').insert(0, LINE);
+    const typed = copyOf(s, other);
+    typed.getText('content').insert(0, 'word ');
+    typed.getText('content').delete(0, 5);
+    Y.applyUpdate(s, Y.encodeStateAsUpdate(typed));
+    const before = Letters.of(s).text();
+    send(s, (d) => {
+      set(d, 'again-circle', { was: Array.from({ length: 5 }, (_, k) => [other, k, 1, other, (k + 1) % 5]) });
+      set(d, 'again-star', { was: Array.from({ length: 4 }, (_, k) => [other, k + 1, 1, 50, 0]) });
+    });
+    assert.deepEqual(Letters.of(s).text(), before);
+    assert.deepEqual(notes(s), []);
+  }
+});
+
 test('5000 changes made up at random: what gets in is a suggestion, and leaves nothing behind when it is rejected', () => {
   const text = 'aa ab ba bb aa ab ba bb \n';
   let taken = 0;
@@ -191,7 +211,7 @@ test('5000 changes made up at random: what gets in is a suggestion, and leaves n
       const [w, from] = [rnd(5), rnd(Math.max(1, textOf(s).length - 4))];
       const said = [s, clean].map((d) => {
         const undo = undos.get(d)!;
-        if (w === 1) own(d, () => d.getText('content').delete(from, 2));
+        if (w === 1) own(d, () => applyPlain(d, [{ from, to: from + 2, insert: '' }], true));
         else if (w === 2) own(d, () => applyTracked(d, [{ from, to: from + 3, insert: '' }], { id: 'own', name: 'Own' }));
         else if (w === 3) own(d, () => settle(d, null, false));
         else if (w === 4) own(d, () => settle(d, null, true));

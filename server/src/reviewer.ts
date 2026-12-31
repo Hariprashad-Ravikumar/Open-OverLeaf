@@ -103,9 +103,12 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
       else if (map.has(key)) map.delete(key);
     }
   };
+  trial.transact(() => onlyNew(doc, trial, rows), 'server');
   adopt(trial, 'server');
   const before = Letters.of(doc);
-  if (isLate) trial.transact(() => (late(doc, trial, before, Letters.of(trial), userId), forget()), 'server');
+  // What they say of their copies is needed once more, for their own words.
+  const claimed = Letters.of(trial);
+  if (isLate) trial.transact(() => (late(doc, trial, before, claimed, userId), forget()), 'server');
   mend(trial, 'server');
   if (othersIn(trial, userId) !== othersIn(doc, userId) || !ownNames(trial, userId)) return false;
 
@@ -114,7 +117,7 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
   if (after.foreign || after.twice().length || after.gone.some((g) => g.live.length) || !honest(before, after, userId)) return false;
   const links = sameText(doc, before, after, userId);
   if (!links) return false;
-  links.push(...ownWords(doc, before, after, userId, said));
+  links.push(...ownWords(doc, before, after, claimed, userId, said));
   const left = givenBack(before, after, userId);
   if (!rows.length && !links.length && !left.length) return true;
   trial.transact(() => {
@@ -122,9 +125,32 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
     noteAgain(trial, links);
     noteLeft(trial, left);
   }, 'server');
+  mend(trial, 'server');
   // Nothing they wrote beside the deletions is there any more. It still has to be the same text.
   const now = Letters.of(trial);
   return !now.twice().length && !now.owed().length && !!sameText(doc, before, now, userId);
+}
+
+/**
+ * An undo says of the letters it makes which ones they stand for. Of letters that were here before, the server knows that
+ * already. So whatever they say of those goes before anybody goes by it, and what the server wrote down itself stays.
+ */
+function onlyNew(doc: Y.Doc, trial: Y.Doc, rows: string[]): void {
+  const map = deletionMap(trial) as Y.Map<unknown>;
+  for (const key of rows) {
+    if (!key.startsWith('again-')) continue;
+    const old = deletionMap(doc).get(key);
+    const { was } = (map.get(key) ?? {}) as { was?: Row[] };
+    const stay = (Array.isArray(was) ? was : []).flatMap((r): Row[] => {
+      if (!Array.isArray(r) || r.length !== 5 || !r.every((n) => Number.isSafeInteger(n) && n >= 0)) return [];
+      const [client, clock, n, wasClient, wasClock] = r;
+      const skip = Math.max(0, Y.getState(doc.store, client) - clock);
+      return skip < n ? [[client, clock + skip, n - skip, wasClient, wasClock + skip]] : [];
+    });
+    if (old) map.set(key, old);
+    else if (stay.length) map.set(key, { was: stay });
+    else if (map.has(key)) map.delete(key);
+  }
 }
 
 /**
@@ -257,21 +283,23 @@ function sameText(doc: Y.Doc, before: Letters, after: Letters, userId: string): 
  * struck, or they say the same as the ones that were here before. Otherwise a decision that somebody makes on the old
  * words at this moment would count for new ones that they haven't seen.
  */
-function ownWords(doc: Y.Doc, before: Letters, after: Letters, userId: string, said: Map<string, string>): Row[] {
+function ownWords(doc: Y.Doc, before: Letters, after: Letters, claimed: Letters, userId: string, said: Map<string, string>): Row[] {
   const out: Row[] = [];
   const isNew = ([c, k]: Id) => k >= Y.getState(doc.store, c);
   for (const g of before.gone)
     for (let i = 0; g.ins?.u === userId && i < g.s.length; i++) {
       const at: Id = [g.at[0], g.at[1] + i];
-      for (const x of after.copies(at)) if (isNew(x)) out.push([...x, 1, ...at]);
+      const there = after.copies(at);
+      for (const x of claimed.copies(at)) if (isNew(x) && (there.some((y) => String(y) === String(x)) || after.has(x))) out.push([...x, 1, ...at]);
     }
   if (!said.size) return out;
   for (const p of after.text())
     for (let i = 0; p.ins?.u === userId && i < p.s.length; i++) {
       const at: Id = [p.at[0], p.at[1] + i];
-      const old = isNew(at) && after.copies(at).find((x) => !isNew(x) && said.get(String(x)) === p.s[i]);
+      const old = isNew(at) && claimed.copies(at).find((x) => !isNew(x) && said.get(String(x)) === p.s[i]);
       const was = old && before.state(old, 1);
-      if (was && !was.yes && !was.live.length && !was.by.length) out.push([...at, 1, ...old]);
+      // Somebody else can have brought it back at the same moment. As long as it is still their suggestion, one of the two goes.
+      if (was && !was.yes && !was.by.length && (!was.live.length || was.ins?.u === userId)) out.push([...at, 1, ...old]);
     }
   return out;
 }

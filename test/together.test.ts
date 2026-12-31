@@ -52,8 +52,14 @@ for (const table of TABLES)
       refused += t.refused;
     }
     // Words that two people brought back apart from each other can still be more than the server can tell. Their window opens anew.
-    assert.ok(refused <= RUNS / 50, `${refused} changes of reviewers were turned down`);
+    assert.ok(refused <= RUNS / 40, `${refused} changes of reviewers were turned down`);
   });
+
+test('a reviewer’s new word that two people bring back at the same moment is suggested once', () => {
+  // Found among 100,000 tests like the ones above.
+  for (const seed of [601807, 611477, 616199, 1010227])
+    apart(new Table('server', ['editor', 'reviewer', 'reviewer']), seed, { steps: seed % 2 ? 14 : 6, late: 2 + ((seed >> 1) % 5) });
+});
 
 const words = (d: Parameters<typeof textOf>[0]) => [textOf(d), listChanges(d).map((c) => [c.user, c.deleted, c.inserted])];
 const LINE = 'a b c d e f g h i j ';

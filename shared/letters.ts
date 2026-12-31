@@ -298,10 +298,12 @@ const valueOf = (item: Y.Item) => {
 const looked = new WeakSet<Y.Text>();
 /** Whether anybody ever marked anything in this text. Yjs knows, except of what came before somebody asked for the text. */
 export function hasMarks(text: Y.Text): boolean {
-  const t = text as unknown as { _hasFormatting: boolean };
+  const t = text as unknown as { _hasFormatting: boolean; _searchMarker: unknown[] | null };
   if (!t._hasFormatting && !looked.has(text)) {
     looked.add(text);
     for (let item = text._start; item && !t._hasFormatting; item = item.right) if (isSign(item)) t._hasFormatting = true;
+    // As Yjs does it with a mark that comes in later. From a place that it remembers it doesn't know which mark is open there.
+    if (t._hasFormatting) t._searchMarker = null;
   }
   return t._hasFormatting;
 }
@@ -576,6 +578,8 @@ export class Letters {
 
   /** Every letter that is the same as this one, and this one. The first is the one that all of them go back to. */
   copies = (id: Id): Id[] => this.same.of(id).ids;
+  /** Whether this very letter is in the text, and no copy of it. */
+  has = (id: Id): boolean => this.find(id)?.line.item.deleted === false;
   rankOf(id: Id): number {
     const p = this.find(id);
     return p ? p.line.rank + p.off : -1;
