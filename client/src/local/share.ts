@@ -5,7 +5,9 @@ import * as Y from 'yjs';
 import { colorFor } from '../../../shared/colors';
 import { CLOSE, idOf, type Refusal } from '../../../shared/relay';
 import { fileName, headerOf, Kind, kindOf, open as unseal, openRoom, prove, readOnly, seal, type RoomKeys } from '../../../shared/room';
+import { mend } from '../../../shared/letters';
 import { linkPath, relayHost, roomAddress } from '../../../shared/sharelink';
+import { deletionMap } from '../../../shared/tracking';
 import {
   cut,
   glue,
@@ -139,6 +141,8 @@ export class Shared {
   private keys!: RoomKeys;
   private texts = new Map<string, { doc: Y.Doc; off: () => void }>();
   private at: Map<string, string>;
+  /** Texts in which a suggestion changed. */
+  private toMend = new Set<string>();
   /** Files that are being kept here, or whose name for the relay is still being worked out. */
   private held = new Map<string, Held>();
   /** Files that the others were not told of before the page closed. */
@@ -277,7 +281,10 @@ export class Shared {
     this.texts.get(id)?.off();
     const fn = (u: Uint8Array, origin: unknown) => origin !== 'remote' && this.out(id, u);
     doc.on('update', fn);
-    this.texts.set(id, { doc, off: () => doc.off('update', fn) });
+    const struck = deletionMap(doc);
+    const changed = () => void this.toMend.add(id);
+    struck.observe(changed);
+    this.texts.set(id, { doc, off: () => (doc.off('update', fn), struck.unobserve(changed)) });
   }
   private detach(id: string) {
     this.texts.get(id)?.off();
@@ -483,8 +490,12 @@ export class Shared {
     for (const [doc, u] of changes) {
       if (!doc) continue;
       const text = this.texts.get(doc);
-      if (text) Y.applyUpdate(text.doc, u, 'remote');
-      else if (!this.manifest.gone(doc) && /^[\w-]{1,64}$/.test(doc)) {
+      if (text) {
+        this.toMend.delete(doc);
+        Y.applyUpdate(text.doc, u, 'remote');
+        // Two people can bring the same words back at once, or each leave it to the other.
+        if (this.toMend.delete(doc) && this.canWrite) mend(text.doc, 'here');
+      } else if (!this.manifest.gone(doc) && /^[\w-]{1,64}$/.test(doc)) {
         const before = this.strays.get(doc);
         this.setStray(doc, before ? Y.mergeUpdates([before, u]) : u);
       }

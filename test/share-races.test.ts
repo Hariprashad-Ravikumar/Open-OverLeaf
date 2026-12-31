@@ -8,6 +8,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { Backend } from '../client/src/local/backend';
 import { memoryStore, type Store } from '../client/src/local/store';
 import { readLink } from '../shared/sharelink';
+import { applyTracked, listChanges, settle } from '../shared/tracking';
 import { browser, pair, same, server, skip, stops, type Browser } from './browsers';
 import { sleep, waitFor } from './helpers';
 
@@ -273,6 +274,28 @@ test('a picture that somebody else replaces can be brought back from the history
   await waitFor(version);
   const { data } = await ada.call('GET', ada.at(`/history/file?sha=${(await version()).sha}&path=fig.png`));
   assert.equal(words(data), 'by Ada');
+});
+
+test('two people strike the same words without a connection, and each takes it back: they are there once', { skip }, async () => {
+  const { ada, bob } = await pair(await server());
+  await same(ada, bob);
+  const docs = [await ada.b.doc(ada.id, 'ch/one.tex'), await bob.b.doc(bob.id, 'ch/one.tex')];
+  const both = [ada, bob];
+  const strike = (i: number, from: number, to: number) =>
+    docs[i].transact(() => applyTracked(docs[i], [{ from, to, insert: '' }], { id: `u${i}`, name: `u${i}` }), 'editor');
+  const back = (i: number) => {
+    const ids = listChanges(docs[i]).flatMap((c) => (c.user === `u${i}` ? c.ids : []));
+    docs[i].transact(() => settle(docs[i], ids, false), 'editor');
+  };
+  const before = docs[0].getText('content').toString();
+  // Both at once, before either hears of the other.
+  strike(0, 0, 8);
+  strike(1, 4, 14);
+  await same(...both);
+  back(0);
+  back(1);
+  await same(...both);
+  assert.equal(docs[0].getText('content').toString(), before);
 });
 
 test('what someone with the link to edit makes up on purpose stops nobody', async () => {

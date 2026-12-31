@@ -149,17 +149,19 @@ test('what is no suggestion of their own still shows, also beside their own stri
   assert.ok(shows((c) => deletionMap(c).delete(anns(c)[0])));
   assert.ok(shows((c) => deletionMap(c).set(anns(c)[0], { ...anns(c)[1], runs: [{ s: 'q ' }] })));
   assert.ok(shows((c) => deletionMap(c).set(anns(c)[0], { ...anns(c)[1], n: 'Someone' })));
-  // Moved to another place, by its own pin or by the strike around it.
+  // Moved to another place, by its letters, or by its pin where it doesn't name them.
   assert.ok(
     shows((c) => {
+      for (const [id, x] of [...deletionMap(c).entries()]) deletionMap(c).set(id, { ...x, runs: x.runs.map(({ at: _at, ...r }) => r) });
       for (const [id, x] of [...deletionMap(c).entries()]) deletionMap(c).set(id, { ...x, inner: x.inner?.filter(([k]) => k !== anns(c)[0]) });
       deletionMap(c).set(anns(c)[0], { ...anns(c)[1], pos: pinAt(c, 2) });
     }),
   );
   assert.ok(
     shows((c) => {
-      const [id, x] = [...deletionMap(c).entries()].find(([, y]) => y.inner?.some(([k]) => k === anns(c)[0]))!;
-      deletionMap(c).set(id, { ...x, inner: x.inner!.map(([k]) => [k, 0]) });
+      const [id, x] = anns(c);
+      const [[client, clock, n]] = x.runs[0].at!;
+      deletionMap(c).set(id, { ...x, runs: [{ ...x.runs[0], at: [[client, clock - 2, n]] }] });
     }),
   );
   assert.ok(shows((c) => settle(c, [anns(c)[0]], true)));

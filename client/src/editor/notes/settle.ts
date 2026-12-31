@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
-import { deletionMap, settle } from '../../../../shared/tracking';
+import { settle } from '../../../../shared/tracking';
+import { Undo } from '../../../../shared/undo';
 import { get } from '../../api';
 import { live, type DocLink } from '../../live';
 
@@ -28,7 +29,7 @@ export async function settleAway(projectId: string, file: string, ids: string[],
     end();
     throw e;
   }
-  const manager = new Y.UndoManager([doc.getText('content'), deletionMap(doc)], { trackedOrigins: new Set(['review']) });
+  const manager = new Undo(doc, { trackedOrigins: new Set(['review']) });
   doc.transact(() => settle(doc, ids, accept), 'review');
   return { undo: () => void manager.undo(), done: () => void setTimeout(end, LAST) };
 }

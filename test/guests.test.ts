@@ -457,7 +457,10 @@ test('nobody without an account changes what a git host would run, by any way', 
   }
   await assert.rejects(g.call('DELETE', url(`/files?path=${flow}`)), refused);
   await assert.rejects(g.call('POST', url('/rename'), { from: '.github', to: 'gone' }), refused);
-  await assert.rejects(g.call('POST', url('/refs/add'), { file: '.github/a.bib', bibtex: '@article{zz1, title={Quite another one}, author={Zed}, year={1999}}' }), refused);
+  await assert.rejects(
+    g.call('POST', url('/refs/add'), { file: '.github/a.bib', bibtex: '@article{zz1, title={Quite another one}, author={Zed}, year={1999}}' }),
+    refused,
+  );
   await g.call('POST', url('/replace'), { query: 'find me', replacement: 'curl' });
   const read = (p: string) => fs.readFileSync(path.join(srv.dataDir, 'projects', id, p), 'utf8');
   await waitFor(() => read('pic/x.yml').includes('curl'));

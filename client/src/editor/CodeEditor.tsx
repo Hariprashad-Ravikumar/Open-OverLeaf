@@ -46,7 +46,8 @@ import { allMacros } from './tablehost';
 import { collab, REVIEW_ORIGIN } from './tracked';
 import { marksIn, replaceDiagnostics, typingChecks, type Mark } from './typingchecks';
 import { openText } from './opentext';
-import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../../../shared/tracking';
+import { applyTracked, settle, wordEdits, type Change } from '../../../shared/tracking';
+import { Undo } from '../../../shared/undo';
 import { api, isOffline, plain, type Comment, type LogEntry } from '../api';
 import { textsOf } from '../keep';
 import type { DocLink } from '../live';
@@ -469,7 +470,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       provider.awareness.setLocalStateField('user', { name: props.user.name, color: props.user.color, colorLight: props.user.color + '33' });
       yref.current = { ydoc, ytext, provider };
 
-      const undoManager = new Y.UndoManager([ytext, deletionMap(ydoc)]);
+      const undoManager = new Undo(ydoc);
       yref.current.undo = undoManager;
       undo = undoManager;
       const c = compartments.current;

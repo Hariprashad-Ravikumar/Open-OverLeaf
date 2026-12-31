@@ -13,6 +13,7 @@ import { Follow } from './follow.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
+import { mend } from '../../shared/letters.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { NOT_FOR_GUESTS, runsOnHost } from '../../shared/paths.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
@@ -128,6 +129,13 @@ class SharedDoc {
   private troubleAt = 0;
   /** Copy of the doc where a reviewer's update is tried before it is let in. */
   private trial: Y.Doc | null = null;
+  private toMend = false;
+  /** Two people can bring the same words back at once, or each leave it to the other. */
+  mend() {
+    if (!this.toMend) return;
+    mend(this.ydoc, 'server');
+    this.toMend = false;
+  }
   readonly decisions = new Decisions(this.ydoc);
   /** Who wants to know when the text so far is on disk, and the number to answer with. */
   private waiting = new Map<WebSocket, number>();
@@ -141,6 +149,7 @@ class SharedDoc {
     this.text = this.ydoc.getText('content');
     this.follow = new Follow(this.text);
     const struck = deletionMap(this.ydoc);
+    struck.observe(() => (this.toMend = true));
     struck.observe((e) => this.follow.struck(e.keysChanged, (id) => struck.has(id)));
     this.awareness = new awarenessProtocol.Awareness(this.ydoc);
     this.awareness.setLocalState(null);
@@ -820,6 +829,7 @@ export class DocManager {
         // After a power cut a reviewer's window can hold words of others that are gone here. They come back with the others.
         conn.ws.close(CLOSE_SUGGEST_ONLY, conn.caughtUp ? 'Reviewers can only suggest changes' : NOT_YET);
       } else if (!live) conn.caughtUp = true;
+      doc.mend();
     } else if (type === MSG_AWARENESS) {
       // A cursor carries the name of whoever sends it, not the name they say they have.
       const update = awarenessProtocol.modifyAwarenessUpdate(decoding.readVarUint8Array(dec), (state) =>
