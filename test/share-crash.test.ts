@@ -291,3 +291,19 @@ test('a change whose beginning somebody keeps back takes no file away, and is st
   assert.equal(all.files['notes-2.tex'], 'First. Second. Notes of Ada');
   assert.deepEqual(all.files['fig-2.png'], strToU8('a picture'));
 });
+
+test('what is typed here is never kept without the note that it has to go out', async () => {
+  const srv = await server();
+  const { store, copies } = copied();
+  const ada = await browser('Ada', store);
+  await ada.open(await ada.make());
+  await ada.share(srv.address);
+  await ada.b.flush();
+  const begin = copies.length;
+  // Once in a while a change also makes a version for the history, and that writes down what waits.
+  (await (ada.b as any).open.get(ada.id)).snapshotAt = 0;
+  await ada.type('main.tex', 0, 'Typed. ');
+  await waitFor(() => copies.slice(begin).some((c) => c.wrote.includes(`file/${ada.id}/main.tex`)));
+  const first = copies.slice(begin).find((c) => c.wrote.includes(`file/${ada.id}/main.tex`))!;
+  assert.ok(first.wrote.some((k) => k.startsWith(`out/${ada.id}/`)));
+});

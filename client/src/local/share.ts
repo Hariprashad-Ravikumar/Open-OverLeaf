@@ -828,8 +828,9 @@ export class Shared {
       return;
     }
     if (type !== 1) return;
-    // A snapshot stands for everything before it. A change is taken in only after everything before it: if a file gets two
-    // new names and the second one comes first, it has none for a moment, and would be deleted here.
+    // A snapshot stands for everything before it. A change is taken in only after everything before it. If a file's new name
+    // came before something that the same person did earlier, Yjs would take the old name away and let the new one wait, and a
+    // file without a name is deleted here.
     if (kindOf(frame) === Kind.SNAPSHOT) this.see(n, this.open(n, frame, plain));
     else this.see(n, 0, () => void this.open(n, frame, plain));
   }
@@ -1070,7 +1071,10 @@ export class Shared {
       return ws?.close();
     }
     const toSend = this.ws?.bufferedAmount ?? 0;
-    if (now - this.heardAt > 30_000 && toSend >= this.toSend && [...this.flights].some((f) => now - f.since > 30_000)) this.ws?.close();
+    const slow = (ms: number) => [...this.flights].some((f) => now - f.since > ms);
+    if (now - this.heardAt > 30_000 && toSend >= this.toSend && slow(30_000)) this.ws?.close();
+    // Everything is out, others are heard, and no word of this change. What follows waits for that, so it is sent again.
+    else if (!toSend && !this.toSend && slow(60_000)) this.ws?.close();
     this.toSend = toSend;
     // Something was left out on the way. Whoever comes back gets it.
     if (this.gapSince && now - this.gapSince > 30_000) this.ws?.close();
