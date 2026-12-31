@@ -49,7 +49,7 @@ async function folder(who: Browser, dir = path.join(home, `f${++n}`), more = {})
     answer,
     all: () =>
       (fs.readdirSync(dir, { recursive: true }) as string[])
-        .filter((f) => fs.statSync(path.join(dir, f)).isFile() && f !== MARK)
+        .filter((f) => fs.statSync(path.join(dir, f)).isFile() && path.basename(f) !== MARK)
         .map((f) => f.replaceAll('\\', '/'))
         .sort(),
     info: async () => (await who.call('GET', who.at())).folderSync,
@@ -282,6 +282,57 @@ test('two people on one folder: the second is asked, only one goes on, and no wo
   await c.sync();
   assert.equal(await c.state(), 'ok');
   assert.deepEqual(a.all(), ['ch/one.tex', 'main.tex']);
+});
+
+test('a folder inside the folder of another copy is not filled with copies of itself', async () => {
+  const { ada, bob } = await two();
+  const dir = path.join(home, 'outer');
+  const a = await folder(ada, dir);
+  await a.sync();
+  const before = a.all();
+  const b = await folder(bob, path.join(dir, 'sub'));
+  for (let i = 0; i < 4; i++) {
+    await b.sync();
+    // What is new in a folder waits for a moment.
+    for (const f of b.all()) put(b.file(f), b.read(f));
+    await a.sync();
+    await same(ada, bob);
+  }
+  assert.deepEqual(b.all(), before);
+  assert.deepEqual(a.all(), [...before, ...before.map((f) => `sub/${f}`)].sort());
+  assert.equal(await a.state(), 'refused');
+  assert.match((await a.info()).why, /in step with the folder "sub" in here/);
+  assert.equal(await b.state(), 'ok');
+  // It is said right away to somebody who chooses the outer one.
+  await ada.call('PUT', ada.at('/folder-sync'), { on: false });
+  await assert.rejects(folder(ada, dir), /in step with the folder "sub" in here/);
+  // Once there is another place for one of them, both go on.
+  await bob.call('PUT', bob.at('/folder-sync'), { on: false });
+  fs.rmSync(path.join(dir, 'sub'), { recursive: true });
+  const c = await folder(ada, dir);
+  await c.sync();
+  assert.deepEqual([await c.state(), c.all()], ['ok', before]);
+});
+
+test('a paper whose name has an apostrophe is in step too, and what does not come in from the folder is named', async () => {
+  const { ada, bob } = await two();
+  await ada.call('POST', ada.at('/rename'), { from: 'main.tex', to: 'Hari’s paper.tex' });
+  await same(ada, bob);
+  const f = await folder(ada);
+  await bob.type('Hari’s paper.tex', 0, '% Bob\n');
+  await same(ada, bob);
+  const shot = 'Screenshot 2026-12-30 at 4.05.12\u202fPM.png';
+  for (const name of [shot, 'Smith – 2020.pdf', 'fig#1.pdf', 'plot.py']) put(f.file(name), `mine ${name}`);
+  await f.sync();
+  await same(ada, bob);
+  await f.sync();
+  assert.match(f.read('Hari’s paper.tex'), /^% Bob/);
+  const there = (await bob.call('GET', bob.at('/tree'))).map((e: any) => e.path);
+  for (const name of [shot, 'Smith – 2020.pdf', 'fig#1.pdf']) assert.ok(there.includes(name), name);
+  assert.ok(!there.includes('plot.py'));
+  const info = await f.info();
+  assert.deepEqual([info.state, info.outside, info.apart], ['ok', ['plot.py'], undefined]);
+  await assert.rejects(bob.call('POST', bob.at('/files'), { path: 'R&D.tex', content: 'x' }), /because there is “&” in its name/);
 });
 
 test('a folder that was there before the sharing is the owner’s, and copies that share nothing may use one folder', async () => {

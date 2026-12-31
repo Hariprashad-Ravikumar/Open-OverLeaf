@@ -171,6 +171,8 @@ export interface FolderInfo {
   why?: string;
   /** Files of a project that is or was shared which stay out of the folder, because a program could run them. */
   apart?: string[];
+  /** Files of the folder that don't come into such a project. */
+  outside?: string[];
 }
 
 export interface ProjectInfo {

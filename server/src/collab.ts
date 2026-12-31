@@ -16,7 +16,7 @@ import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLine
 import { adopt } from '../../shared/adopt.js';
 import { entriesOf, idOf, mend } from '../../shared/letters.js';
 import { COPY_NOTE } from '../../shared/linked.js';
-import { isPaperFile, NOT_FOR_GUESTS } from '../../shared/paperfiles.js';
+import { isPaperFile, notWithALink } from '../../shared/paperfiles.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
 import { keep, verdict, type Kept } from '../../shared/outcome.js';
 import { isGuestName } from '../../shared/people.js';
@@ -668,7 +668,7 @@ export class DocManager {
 
   /** Changes a file as this person, whether or not anyone has it open. Positions are in the text as `readText` gives it. */
   edit(projectId: string, relPath: string, wanted: Edit[], user: TrackedUser & { guest?: number | boolean }, suggest: boolean) {
-    if (user.guest && !isPaperFile(relPath)) throw new HttpError(403, NOT_FOR_GUESTS);
+    if (user.guest && !isPaperFile(relPath)) throw new HttpError(403, notWithALink(relPath, false));
     if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
     const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
     const doc = this.open(projectId, relPath);

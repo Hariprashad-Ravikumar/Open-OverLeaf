@@ -42,8 +42,13 @@ export function leftBehind(path: string, there: { has(path: string): boolean }):
 /** Says which copy of a shared project is in step with the folder, see `claim` in client/src/local/folder.ts. */
 export const MARK = '.open-overleaf-folder.json';
 
+/** Whole papers come from one template, and then these are the same in all of them. */
+const OF_A_TEMPLATE = /\.(cls|sty|clo|cfg|def|fd|ldf|lco|bst|bbx|cbx|dbx|lbx|ist)$/i;
+/** What somebody writes themselves. */
+const WRITING = /\.(tex|ltx|rtex|[rs]nw)$/i;
+
 /** What is no part of a paper. It stays where it is, on either side. */
-export const LEFT_OUT = /(^|\/)(\.git|node_modules)(\/|$)|^\.open-overleaf-folder\.json$/;
+export const LEFT_OUT = /(^|\/)(\.git|node_modules)(\/|$)|(^|\/)\.open-overleaf-folder\.json$/;
 
 /** What has to happen to each file, from what each side has and what they last agreed on. Files that need nothing are not in it. */
 export function plan(ours: Hashes, theirs: Hashes, base: Base): Step[] {
@@ -155,6 +160,8 @@ export interface Round {
   gone: string[];
   /** Files of the project that stay out of the folder, although both sides are not the same. */
   apart: string[];
+  /** The other way round: files that are only in the folder and stay there. */
+  outside: string[];
   /** Files that could not be read or written, and why. The others went through. */
   trouble: { path: string; why: string }[];
 }
@@ -245,7 +252,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function syncRound(o: RoundOptions): Promise<Round> {
   const { project, folder, memory } = o;
   const { base } = memory;
-  const done: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], apart: [], trouble: [] };
+  const done: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], apart: [], outside: [], trouble: [] };
   if (!(await project.ready())) return done;
   const here = await project.look();
   const ours = here.files;
@@ -284,18 +291,26 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
     if (![...files.keys()].some((p) => !leftBehind(p, files) || Object.hasOwn(base, p))) return new FolderEmptied('The folder is empty');
     const agreed = all.filter((p) => base[p] !== nothing && !unsure(p));
     const held = new Set(files.values());
-    if (!agreed.length || agreed.some((p) => held.has(base[p]))) return null;
+    if (!agreed.length) return null;
     const missing = agreed.filter((p) => !files.has(p)).length;
-    if (missing < 2 && missing < agreed.length) return null;
+    const same = agreed.filter((p) => held.has(base[p]));
+    if (missing < 2) {
+      if (same.length || missing < agreed.length) return null;
+    } else {
+      // Two papers can have a class, a logo or the references in common. So where several files would go, one that somebody
+      // wrote has to be there as it was, or more of the others than are missing.
+      const own = same.filter((p) => !OF_A_TEMPLATE.test(p));
+      if (own.some((p) => WRITING.test(p)) || own.length > missing) return null;
+    }
     // Somebody may have changed every file, and given some another name. Then most lines of one of them are still in the folder.
-    // Another paper may begin with the same lines, though. So where several files would go, one has to be there with all its lines.
+    // Another paper may begin with the same lines, though. So where several files would go, one of the paper's own has to be there with all its lines.
     const share = missing < 2 ? 0.5 : 0.999;
     const now: Set<string>[] = [];
     for (const f of [...files.keys()].filter((f) => o.isText(f) && !leftBehind(f, files)).slice(0, MOST_LOOKED_AT)) {
       const data = await folder.read(at(f)).catch(() => null);
       if (data) now.push(written(data));
     }
-    for (const p of agreed.filter(o.isText).slice(0, MOST_LOOKED_AT)) {
+    for (const p of agreed.filter((p) => o.isText(p) && (missing < 2 || WRITING.test(p))).slice(0, MOST_LOOKED_AT)) {
       const old = await memory.text(p);
       const had = old ? [...written(old)] : [];
       if (now.some((has) => had.filter((l) => has.has(l)).length > had.length * share)) return null;
@@ -335,11 +350,12 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
   const mayGo = ({ do: what, path }: Step) => {
     if (!o.apart?.(path) || what === 'agree') return true;
     if (Object.hasOwn(base, path) && ['in', 'remove in', 'edit wins there'].includes(what)) return true;
-    if (ours.has(path)) done.apart.push(path);
+    (ours.has(path) ? done.apart : done.outside).push(path);
     return false;
   };
   const steps = wanted.filter(mayGo);
   done.apart.sort();
+  done.outside.sort();
   if (!steps.length) return done;
 
   const agree = async (path: string, data: Uint8Array | null, typed: string[] = []) => {

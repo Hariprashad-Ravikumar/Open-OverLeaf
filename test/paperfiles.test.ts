@@ -1,7 +1,7 @@
 /** Which files somebody with a link may change, and which leave a shared project for a folder. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPaperFile, isPaperFolder } from '../shared/paperfiles.js';
+import { isPaperFile, isPaperFolder, notWithALink } from '../shared/paperfiles.js';
 import { conflictName } from '../shared/foldersync.js';
 
 test('what papers are made of passes', () => {
@@ -34,6 +34,9 @@ test('what papers are made of passes', () => {
     ...['refs.bib', 'apsrev4-2.bst', 'numeric.bbx', 'numeric.cbx', 'english.lbx', 'main.bbl', 'style.ist'],
     ...['fig/plot.pdf', 'fig/plot.pdf_tex', 'fig/a.eps', 'fig/a.PNG', 'fig/a.jpeg', 'fig/a.svg', 'fig/a.tikz', 'fig/a.pgf', 'fig/a.tif', 'fig/plot.ps'],
     ...['data/run 1.csv', 'data/a.tsv', 'data/a.dat', 'data/a.txt', 'fonts/Inter.otf', 'fonts/x.pfb', 'fonts/x.tfm', 'fonts/x.map'],
+    // What Macs, word processors and people write.
+    ...['Hari’s paper.tex', '‘q’.tex', 'Hari’s figures/a.pdf', 'Smith – 2020.pdf', 'a—b.tex', 'non‑breaking.tex', 'fig#1.pdf', 'at 25°C.csv'],
+    ...['Screenshot 2026-12-30 at 4.05.12\u202fPM.png', 'Capture d’écran 2026-12-30 à 10\u00a0h\u200905.png'],
     ...['README', 'README.md', 'notes.md', 'LICENSE', 'TODO.md', 'new/.gitkeep', conflictName('main.tex', new Date(), 2)],
   ];
   assert.deepEqual(
@@ -159,6 +162,12 @@ test('what a program could take commands from does not, whatever it is called an
     // Names that a careless script could take for something else.
     ...[
       '-shell-escape.tex',
+      '–shell-escape.tex',
+      '‑shell-escape.tex',
+      '#main.tex',
+      '\u202fa.tex',
+      'a.tex\u202f',
+      'ch\u00a0/a.tex',
       '$(id).tex',
       '`id`.tex',
       'a;b.tex',
@@ -180,4 +189,21 @@ test('what a program could take commands from does not, whatever it is called an
 test('folders of a paper', () => {
   for (const good of ['figures', 'ch 1/a', 'Größe', '_build']) assert.ok(isPaperFolder(good), good);
   for (const bad of ['.vscode', 'a/.git', '.hg', 'a ', 'a.', 'VSCODE~1', '', 'a//b', '..', '-x']) assert.ok(!isPaperFolder(bad), bad);
+});
+
+test('whoever cannot change a file with a link hears which one, and the true reason', () => {
+  for (const [file, why] of [
+    ['R&D.tex', /^With a link you cannot change R&D\.tex, because there is “&” in its name,/],
+    ['50%/fig.pdf', /because there is “%” in the name of the folder/],
+    ['-x.tex', /because its name starts with “-”/],
+    ['ch./a.tex', /the name of the folder ends with a dot or a space/],
+    ['a\u200b.tex', /a sign in its name that cannot be seen/],
+    // Another name would change nothing about these.
+    ['plot.py', /change the files of a paper: .*left to the people with an account.* plot\.py is one of those\.$/],
+    ['R&D.py', /change the files of a paper: /],
+    ['.vscode/a.tex', /hidden names are left to .*\.vscode\/a\.tex is one of those\.$/],
+  ] as const)
+    assert.match(notWithALink(file, false), why);
+  assert.match(notWithALink('a&b', false, true), /there is “&” in the name of the folder/);
+  assert.match(notWithALink('plot.py', true), /left to whoever shared the project/);
 });

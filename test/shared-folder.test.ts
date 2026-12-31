@@ -111,3 +111,58 @@ test('a guest who edited, and then the link is turned off', async () => {
   await r.on();
   assert.deepEqual(await r.files(), ['main.tex', 'plot.py']);
 });
+
+test('a copy of what somebody else let people read, and a file that is linked from there', async () => {
+  const theirs = async (role: string) => {
+    const p = project(bo, (await bo.call('POST', '/api/projects', { name: `Template for a ${role}`, template: 'blank' })).id);
+    for (const f of ['latexmkrc', 'auto/main.el', 'my.sty']) await p.add(f, 'Bo\n');
+    await bo.call('POST', `${p.at}/members`, { username: 'ada', role });
+    return p;
+  };
+  for (const role of ['viewer', 'reviewer']) {
+    const p = await theirs(role);
+    const copy = project(ada, (await ada.call('POST', `${p.at}/copy`, { name: `Copy by a ${role}` })).id);
+    await copy.on();
+    assert.deepEqual(await copy.files(), ['main.tex', 'my.sty'], role);
+    assert.deepEqual((await copy.info()).apart, ['auto/main.el', 'latexmkrc'], role);
+    const own = await paper(`Own beside a ${role}`);
+    await own.add('plot.py', 'mine\n');
+    await own.on();
+    await ada.call('POST', `${own.at}/links`, { kind: 'project', project: p.id, file: 'latexmkrc', path: 'latexmkrc' });
+    await own.sync();
+    assert.deepEqual(await own.files(), ['main.tex', 'plot.py'], role);
+    // Bo's own project is still theirs alone when Ada only reads.
+    if (role === 'reviewer') continue;
+    await p.on();
+    assert.deepEqual(await p.files(), ['auto/main.el', 'latexmkrc', 'main.tex', 'my.sty']);
+  }
+  // A copy of one's own stays one's own.
+  const mine = await paper('Mine');
+  await mine.add('plot.py', 'mine\n');
+  const again = project(ada, (await ada.call('POST', `${mine.at}/copy`, { name: 'Mine again' })).id);
+  await again.on();
+  assert.deepEqual(await again.files(), ['main.tex', 'plot.py']);
+});
+
+test('a guest works in a paper whose name has an apostrophe, and hears why another name is refused', async () => {
+  const p = await paper('Names');
+  const main = 'Hari’s paper – 25°, #1.tex';
+  await ada.call('POST', `${p.at}/rename`, { from: 'main.tex', to: main });
+  const link = await ada.call('POST', `${p.at}/share-links`, { role: 'editor', guests: true });
+  const guest = client(srv.base);
+  await guest.call('POST', `/api/join/${link.token}/guest`, { name: 'Eve' });
+  await p.on();
+  const doc = await join(guest, p.id, main);
+  doc.text.insert(0, '% Eve\n');
+  const shot = 'Screenshot 2026-12-30 at 4.05.12\u202fPM.png';
+  await guest.call('PUT', `${p.at}/upload?path=${encodeURIComponent(shot)}`, Buffer.from('PNG'), true);
+  await waitFor(() => fs.readFileSync(path.join(srv.config.dataDir, 'projects', p.id, main), 'utf8').startsWith('% Eve'));
+  await p.sync();
+  assert.deepEqual(await p.files(), [main, shot].sort());
+  assert.match(await p.read(main), /^% Eve/);
+  await assert.rejects(p.add('R&D.tex', 'x', guest), /cannot change R&D\.tex, because there is “&” in its name/);
+  // What Ada saves in the folder and what does not come in is named.
+  fs.writeFileSync(path.join(await p.dir(), 'plot.py'), 'mine\n');
+  await waitFor(async () => (await p.sync(), String((await p.info()).outside) === 'plot.py'));
+  assert.equal((await p.info()).state, 'ok');
+});

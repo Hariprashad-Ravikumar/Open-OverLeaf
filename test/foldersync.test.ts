@@ -434,6 +434,31 @@ test('another disk in the place of the folder deletes nothing', async () => {
   const before = Object.fromEntries(s.ours);
   await assert.rejects(s.run(), (e) => e instanceof FolderEmptied && e.others);
   assert.deepEqual(Object.fromEntries(s.ours), before);
+  // Nor when they have files in common that come with a template, or that people take from one paper to the next.
+  for (const [what, common] of [
+    ['a class', { 'revtex.cls': 'the class\n' }],
+    ['a class, a style, a logo and the references', { 'revtex.cls': 'c\n', 'my.sty': 's\n', 'refs.bst': 'b\n', 'logo.pdf': 'l\n', 'refs.bib': 'r\n' }],
+  ] as const) {
+    const here = { ...common, 'main.tex': `${same}my own words\n`, 'ch/two.tex': 'two\n', 'ch/three.tex': 'three\n' };
+    const u = pair(here);
+    u.theirs.clear();
+    for (const [f, t] of Object.entries({ ...common, 'main.tex': `${same}words of another paper\n`, 'fig.tex': 'x\n' })) u.theirs.set(f, t);
+    await assert.rejects(u.run({ isText: (p) => !p.endsWith('.pdf') }), (e) => e instanceof FolderEmptied && e.others, what);
+    assert.deepEqual(Object.fromEntries(u.ours), here, what);
+  }
+  // Somebody who tidies up their own paper isn't asked.
+  for (const [what, gone, changed] of [
+    ['chapters that went into the main file', ['ch/two.tex', 'ch/three.tex'], { 'main.tex': `${same}my own words\ntwo\nthree\n` }],
+    ['pictures, while a chapter is as it was', ['a.pdf', 'b.pdf'], { 'main.tex': 'all new\n' }],
+    ['pictures, while others are as they were', ['a.pdf', 'b.pdf'], { 'main.tex': 'all new\n', 'ch/two.tex': 'new\n', 'ch/three.tex': 'new too\n' }],
+  ] as const) {
+    const pics = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((x) => [`${x}.pdf`, `${x}\n`]));
+    const u = pair({ ...pics, 'my.cls': 'c\n', 'main.tex': `${same}my own words\n`, 'ch/two.tex': 'two\n', 'ch/three.tex': 'three\n' });
+    for (const f of gone) u.theirs.delete(f);
+    for (const [f, t] of Object.entries(changed)) u.theirs.set(f, t);
+    await u.run();
+    for (const f of gone) assert.ok(!u.ours.has(f), what);
+  }
   // So are they when all have other names too.
   const t = pair({ 'main.tex': 'one\ntwo\nthree\n' });
   t.theirs.clear();
@@ -483,7 +508,11 @@ test('files that a program could run: nothing of them goes out, nothing new come
   p.ours.set('new here.py', '1\n');
   p.theirs.set('new there.py', '2\n');
   for (const f of [p.ours, p.theirs]) f.set('the same.py', '3\n');
-  for (let i = 0; i < 2; i++) assert.deepEqual((await p.run(apart)).apart.sort(), ['a.py', 'e.py', 'f.py', 'new here.py']);
+  for (let i = 0; i < 2; i++) {
+    const round = await p.run(apart);
+    assert.deepEqual(round.apart, ['a.py', 'e.py', 'f.py', 'new here.py']);
+    assert.deepEqual(round.outside, ['b.py', 'new there.py']);
+  }
   assert.deepEqual(Object.fromEntries(p.ours), {
     ...{ 'main.tex': 'x\n', 'a.py': 'changed here\n', 'c.py': 'changed there\n', 'e.py': 'changed here\n', 'f.py': 'changed here\n' },
     ...{ 'new here.py': '1\n', 'the same.py': '3\n' },

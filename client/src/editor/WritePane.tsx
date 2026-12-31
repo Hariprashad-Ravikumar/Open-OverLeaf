@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import type { Comment, LogEntry, ProjectInfo, Symbols, TreeEntry } from '../api';
 import { Icon, keys } from '../components/ui';
-import { isPaperFile, NOT_FOR_GUESTS, NOT_FOR_LINKS } from '../../../shared/paperfiles';
+import { isPaperFile, notWithALink } from '../../../shared/paperfiles';
 import type { Change } from '../../../shared/tracking';
 import { CodeEditor, type CodeEditorHandle, type EditorPrefs } from './CodeEditor';
 import { FormatBar } from './FormatBar';
@@ -88,7 +88,7 @@ export function WritePane(p: Props) {
       {entry && shut && (
         <div className="linked-bar" role="note">
           <Icon name="alert" size={15} />
-          <span>{__BROWSER_EDITION__ ? NOT_FOR_LINKS : NOT_FOR_GUESTS}</span>
+          <span>{notWithALink(file, __BROWSER_EDITION__)}</span>
         </div>
       )}
       {text && !p.readOnly && !copied && !shut && !p.bare && (

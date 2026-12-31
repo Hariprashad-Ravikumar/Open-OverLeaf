@@ -129,7 +129,7 @@ export class FolderSync {
   private seen = new Map<string, { stamp: string; hash: string }>();
   /** The files of each folder at the last look, to tell which of them somebody is still writing. */
   private last = new Map<string, Map<string, string>>();
-  private states = new Map<string, { state: FolderState; why?: string; apart?: string[] }>();
+  private states = new Map<string, { state: FolderState; why?: string; apart?: string[]; outside?: string[] }>();
   private locks = new KeyedMutex();
   /** Whether the owner may choose any folder of this computer. For that this server has to be theirs alone, see also `fromThisComputer`. */
   readonly anywhere: boolean;
@@ -160,7 +160,16 @@ export class FolderSync {
   info(
     p: ProjectRow,
     here: boolean,
-  ): { available: boolean; anywhere: boolean; shared: boolean; folder: string | null; state?: FolderState; why?: string; apart?: string[] } {
+  ): {
+    available: boolean;
+    anywhere: boolean;
+    shared: boolean;
+    folder: string | null;
+    state?: FolderState;
+    why?: string;
+    apart?: string[];
+    outside?: string[];
+  } {
     const anywhere = this.anywhere && here;
     const info = { available: !!this.root || anywhere, anywhere, shared: !!this.root, folder: p.sync_folder };
     if (!p.sync_folder) return info;
@@ -262,10 +271,13 @@ export class FolderSync {
     return path.join(this.core.stateDir(projectId), 'folder-sync');
   }
 
-  private say(projectId: string, state: FolderState, why?: string, apart = this.states.get(projectId)?.apart) {
-    const was = this.states.get(projectId) ?? { state: 'ok', why: undefined, apart: undefined };
-    if (was.state === state && was.why === why && String(was.apart ?? '') === String(apart ?? '')) return;
-    this.states.set(projectId, { state, why, ...(apart?.length ? { apart } : {}) });
+  /** `done` is the round, or left out when there was none, and then the lists stay as they were. */
+  private say(projectId: string, state: FolderState, why?: string, done?: Round) {
+    const was = this.states.get(projectId) ?? { state: 'ok', why: undefined };
+    const { apart, outside } = done ?? was;
+    const now = { state, why, ...(apart?.length ? { apart } : {}), ...(outside?.length ? { outside } : {}) };
+    if (was.state === state && was.why === why && String([was.apart, was.outside]) === String([now.apart, now.outside])) return;
+    this.states.set(projectId, now);
     if (state !== 'ok' && state !== 'merge' && was.state !== state) console.error(`[folder sync] ${this.core.project(projectId).name}: ${why}`);
     this.core.events.emit(projectId, { type: 'settings' });
   }
@@ -273,7 +285,7 @@ export class FolderSync {
   sync(projectId: string): Promise<Round> {
     // Turning it on starts a round of its own, beside the one of the timer.
     return this.locks.get(projectId).run(async () => {
-      const none: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], apart: [], trouble: [] };
+      const none: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], apart: [], outside: [], trouble: [] };
       const folder = this.folder(this.core.project(projectId));
       if (!folder) return none;
       if (this.core.merging(projectId)) {
@@ -284,7 +296,7 @@ export class FolderSync {
         const done = await this.round(projectId, folder);
         const [bad] = done.trouble;
         const more = done.trouble.length > 1 ? ` The same goes for ${done.trouble.length - 1} more.` : '';
-        this.say(projectId, bad ? 'refused' : 'ok', bad && `${bad.path} is not in step. ${bad.why}${more}`, done.apart);
+        this.say(projectId, bad ? 'refused' : 'ok', bad && `${bad.path} is not in step. ${bad.why}${more}`, done);
         return done;
       } catch (e) {
         if (e instanceof FolderGone) this.say(projectId, 'gone', 'The folder is not there. When it is back, the sync goes on.');

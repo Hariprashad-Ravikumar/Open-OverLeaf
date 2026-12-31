@@ -11,6 +11,7 @@ import {
   type Memory,
   type Past,
   type ProjectSide,
+  type Round,
 } from '../../../shared/foldersync';
 import { HttpError } from '../../../shared/errors';
 import { isTextPath } from '../../../shared/paths';
@@ -58,6 +59,16 @@ interface Agreed {
 class FolderGone extends Error {}
 class NotAllowed extends Error {}
 
+/** Which copy of each shared project a mark names, by the hash of its room. */
+function copiesIn(mark: Uint8Array | null): Record<string, string> {
+  try {
+    const all = Object.entries(JSON.parse(new TextDecoder().decode(mark ?? undefined)).copies as object);
+    return Object.fromEntries(all.filter((e): e is [string, string] => typeof e[1] === 'string'));
+  } catch {
+    return {};
+  }
+}
+
 const named = (e: unknown, ...names: string[]) => names.includes((e as DOMException | null)?.name ?? '');
 /** Why the browser said no, in words for the person whose text it is about. */
 function said(e: unknown): Error {
@@ -69,12 +80,18 @@ function said(e: unknown): Error {
   return e as Error;
 }
 
+/** What one of them writes would come to the other as a new file in a folder further down, and back again, without an end. */
+const OTHER_INSIDE = (dir: string) =>
+  `Another copy of this project is in step with the folder "${dir}" in here. Each copy needs a folder of its own that is not inside the other one. Choose another folder, or stop the sync of the other copy.`;
+
 /** Reads and writes a folder on this computer. */
 export class BrowserFolder implements FolderSide {
   private seen = new Map<string, { stamp: string; hash: string; at: number }>();
   private last = new Map<string, string>();
   /** When each file was written, by the last look. */
   times = new Map<string, number>();
+  /** The copy that this is the folder of, and the hash of its room. */
+  mine: { copy: string; room: string } | null = null;
 
   constructor(readonly handle: FileSystemDirectoryHandle) {}
 
@@ -82,11 +99,13 @@ export class BrowserFolder implements FolderSide {
   private async walk(most = Infinity): Promise<{ files: Map<string, FileSystemFileHandle>; unsure: string[] }> {
     const files = new Map<string, FileSystemFileHandle>();
     const unsure: string[] = [];
+    const marks: string[] = [];
     const visit = async (dir: FileSystemDirectoryHandle, prefix: string) => {
       const inside: [string, FileSystemDirectoryHandle][] = [];
       try {
         for await (const [name, h] of dir.entries()) {
           const path = prefix + name;
+          if (name === MARK && prefix) marks.push(path);
           if (LEFT_OUT.test(path)) continue;
           if (h.kind === 'file') files.set(path, h as FileSystemFileHandle);
           else inside.push([path, h as FileSystemDirectoryHandle]);
@@ -100,6 +119,10 @@ export class BrowserFolder implements FolderSide {
       for (const [path, h] of inside) await visit(h, `${path}/`);
     };
     await visit(this.handle, '');
+    for (const mark of this.mine ? marks : []) {
+      const other = copiesIn(await this.read(mark))[this.mine!.room];
+      if (other && other !== this.mine!.copy) throw new HttpError(409, OTHER_INSIDE(mark.slice(0, -MARK.length - 1)));
+    }
     return { files, unsure };
   }
 
@@ -167,15 +190,9 @@ export class BrowserFolder implements FolderSide {
     }
   }
 
-  /** Which copy of each shared project is in step with this folder, by the hash of its room. */
+  /** Which copy of each shared project is in step with this folder. */
   async claims(): Promise<Record<string, string>> {
-    const data = await this.read(MARK);
-    try {
-      const all = Object.entries(JSON.parse(new TextDecoder().decode(data ?? undefined)).copies as object);
-      return Object.fromEntries(all.filter((e): e is [string, string] => typeof e[1] === 'string'));
-    } catch {
-      return {};
-    }
+    return copiesIn(await this.read(MARK));
   }
   /** Says that this copy is in step with the folder, or with null for the room that it no longer is. */
   async claim(copy: string, room: string | null) {
@@ -259,6 +276,7 @@ interface Active {
   state: FolderInfo['state'];
   why?: string;
   apart?: string[];
+  outside?: string[];
   /** What both sides last agreed on, once it was read. */
   base?: Base;
 }
@@ -294,7 +312,15 @@ export class LocalFolders {
   async info(id: string): Promise<FolderInfo> {
     const now = await this.known(id);
     const info = { available: this.can, anywhere: true, folder: now?.folder.handle.name ?? null };
-    return now ? { ...info, state: now.state, ...(now.why ? { why: now.why } : {}), ...(now.apart?.length ? { apart: now.apart } : {}) } : info;
+    return now
+      ? {
+          ...info,
+          state: now.state,
+          ...(now.why ? { why: now.why } : {}),
+          ...(now.apart?.length ? { apart: now.apart } : {}),
+          ...(now.outside?.length ? { outside: now.outside } : {}),
+        }
+      : info;
   }
 
   /** What to take away from the database with a project. */
@@ -325,12 +351,14 @@ export class LocalFolders {
       if ((await h.isSameEntry(handle)) || (await h.resolve(handle)) || (await handle.resolve(h)))
         throw new HttpError(409, `Another project syncs with the folder "${h.name}". Each project needs a folder of its own.`);
     }
+    const room = await this.roomOf(await this.project(id));
     const folder = new BrowserFolder(handle);
+    folder.mine = room ? { copy: id, room } : null;
     const files = await folder.count().catch((e) => {
+      if (e instanceof HttpError) throw e;
       throw new HttpError(400, `That folder cannot be used. ${said(e).message}`);
     });
     if (files > MOST_FILES) throw new HttpError(400, `There are more than ${MOST_FILES} files in that folder. Choose one that is for this project alone.`);
-    const room = await this.roomOf(await this.project(id));
     const other = room && (await folder.claims())[room];
     if (other && other !== id && !take) return { files, taken: true };
     if (files && !sure) return { files };
@@ -430,10 +458,12 @@ export class LocalFolders {
     this.timers.delete(id);
   }
 
-  private say(id: string, p: LocalProject, state: FolderInfo['state'], why?: string, apart = this.active.get(id)?.apart) {
+  /** `done` is the round, or left out when there was none, and then the lists stay as they were. */
+  private say(id: string, p: LocalProject, state: FolderInfo['state'], why?: string, done?: Round) {
     const now = this.active.get(id);
-    if (!now || (now.state === state && now.why === why && String(now.apart ?? '') === String(apart ?? ''))) return;
-    Object.assign(now, { state, why, apart });
+    const { apart = [], outside = [] } = done ?? now ?? {};
+    if (!now || (now.state === state && now.why === why && String([now.apart ?? [], now.outside ?? []]) === String([apart, outside]))) return;
+    Object.assign(now, { state, why, apart, outside });
     p.tell({ type: 'settings' });
   }
 
@@ -457,6 +487,7 @@ export class LocalFolders {
     if (allowed !== 'granted') return this.say(id, p, 'asks');
     try {
       const room = await this.roomOf(p);
+      now.folder.mine = room ? { copy: id, room } : null;
       const claims = await now.folder.claims();
       if (room && claims[room] && claims[room] !== id) return this.say(id, p, 'taken');
       await this.backAgain(id, now);
@@ -467,13 +498,7 @@ export class LocalFolders {
       const { trouble } = done;
       const more = trouble.length > 1 ? ` The same goes for ${trouble.length - 1} more.` : '';
       for (const text of newsOf(done)) p.tell({ type: 'notice', text });
-      this.say(
-        id,
-        p,
-        trouble.length ? 'refused' : 'ok',
-        trouble.length ? `${trouble[0].path} is not in step. ${trouble[0].why}${more}` : undefined,
-        done.apart,
-      );
+      this.say(id, p, trouble.length ? 'refused' : 'ok', trouble.length ? `${trouble[0].path} is not in step. ${trouble[0].why}${more}` : undefined, done);
     } catch (e) {
       if (e instanceof FolderEmptied) this.say(id, p, 'empty');
       else if (e instanceof FolderGone) this.say(id, p, 'gone', 'The folder is not there. When it is back, the sync goes on.');

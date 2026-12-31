@@ -12,7 +12,7 @@ import { fillTemplate, partsOf, pickMainFile, symbolsOf, wordCountOf } from '../
 import { detectSettings } from '../../shared/moving.js';
 import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
-import { isPaperFile, isPaperFolder, NOT_FOR_GUESTS } from '../../shared/paperfiles.js';
+import { isPaperFile, isPaperFolder, notWithALink } from '../../shared/paperfiles.js';
 import { tooLarge } from '../../shared/uploads.js';
 import { printOf } from '../../shared/zip.js';
 import { readSpelling } from '../../shared/spelling.js';
@@ -564,7 +564,8 @@ export class Workspace {
     await G.initRepo(dir);
     for (const e of walk(this.dir(projectId)))
       if (e.type === 'file') writeFileAtomic(path.join(dir, e.path), fs.readFileSync(path.join(this.dir(projectId), e.path)));
-    this.db.prepare('UPDATE projects SET compiler = ?, spelling = ?, was_shared = ? WHERE id = ?').run(src.compiler, src.spelling, src.was_shared, copy.id);
+    this.db.prepare('UPDATE projects SET compiler = ?, spelling = ? WHERE id = ?').run(src.compiler, src.spelling, copy.id);
+    this.sharedToo(copy.id, projectId);
     // Keeps suggestions as suggestions. Without this the copy would read as if all were accepted.
     for (const d of this.docs.loadedDocs(projectId)) d.persist();
     const live = path.join(this.stateDir(projectId), 'ydocs');
@@ -573,6 +574,12 @@ export class Workspace {
     this.facts.copied(projectId, copy.id);
     await G.commitAll(dir, `Copy of ${src.name}`, this.authorFor(user));
     return this.project(copy.id);
+  }
+
+  /** What somebody else wrote stays that in whatever project it is, also when it comes from one that its owner let people only read. */
+  sharedToo(projectId: string, from: string) {
+    const [here, there] = [this.project(projectId), this.project(from)];
+    if (there.was_shared || there.owner_id !== here.owner_id) this.db.prepare('UPDATE projects SET was_shared = 1 WHERE id = ?').run(projectId);
   }
 
   async deleteProject(projectId: string) {
@@ -648,7 +655,7 @@ export class Workspace {
   /** Guests may change what a paper is made of. Anything else could be run by a git host or a program on somebody's disk. */
   private notForGuests(user: { guest?: number | boolean }, rel: string, folder = false) {
     const clean = cleanRelPath(rel);
-    if (user.guest && !(folder ? isPaperFolder(clean) : isPaperFile(clean))) throw new HttpError(403, NOT_FOR_GUESTS);
+    if (user.guest && !(folder ? isPaperFolder(clean) : isPaperFile(clean))) throw new HttpError(403, notWithALink(clean, false, folder));
   }
 
   /** The same for a file or a folder that is there, with all that is in it. `to` is the name it would get. */

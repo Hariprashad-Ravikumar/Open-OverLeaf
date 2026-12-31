@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { api, type FolderInfo, type ProjectInfo } from '../api';
 import { Icon, Spinner, toastError, unlessBusy } from '../components/ui';
 import { folders } from '../live';
+import { nameTrouble } from '../../../shared/paperfiles';
 
 const SOLO = __BROWSER_EDITION__;
 type Answer = FolderInfo & { files?: number; taken?: boolean };
@@ -94,15 +95,32 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
   );
   /** Always said while others are in the project, and afterwards as long as a file is held back. */
   const held = info.apart ?? [];
-  const some = held.length > 5 ? `${held.slice(0, 5).join(', ')} and ${held.length - 5} more` : held.join(', ');
-  const kinds = (project.sharing || project.members.length > 1 || held.length > 0) && (
+  const outside = info.outside ?? [];
+  const some = (l: string[]) => (l.length > 5 ? `${l.slice(0, 5).join(', ')} and ${l.length - 5} more` : l.join(', '));
+  /** Files of a paper that would go along if they were called something else. */
+  const badlyNamed = [...held, ...outside].flatMap((f) => nameTrouble(f) ?? []).length;
+  const named = [...held, ...outside].find((f) => nameTrouble(f));
+  const kinds = (project.sharing || project.members.length > 1 || held.length > 0 || outside.length > 0) && (
     <p className="muted small">
       Others can write in a shared project, and programs run some files by themselves. So only the files of a paper go to the folder: text, styles, references,
       figures, fonts, and data as .txt, .csv, .tsv or .dat. Scripts, settings and hidden files stay where they are, on both sides, also after the sharing ends.
       {held.length > 0 && (
         <>
           {' '}
-          Not in the folder as they are here: <code>{some}</code>. If you want one there, read it and save it in the folder yourself.
+          Not in the folder as they are here: <code>{some(held)}</code>. If you want one there, read it and save it in the folder yourself.
+        </>
+      )}
+      {outside.length > 0 && (
+        <>
+          {' '}
+          In the folder and not here: <code>{some(outside)}</code>.
+        </>
+      )}
+      {named && (
+        <>
+          {' '}
+          <code>{named}</code> stays where it is because {nameTrouble(named)}. With another name it goes along
+          {badlyNamed > 1 && `, and the same goes for ${badlyNamed - 1} more`}.
         </>
       )}
     </p>

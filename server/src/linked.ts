@@ -69,7 +69,7 @@ export class LinkedFiles {
     }
     const at = Date.now();
     const data = await this.get(from, user);
-    this.sharedToo(projectId, from);
+    if ('project' in from) this.core.sharedToo(projectId, from.project);
     await this.core.free(projectId);
     this.core.fill(projectId, user, path, data);
     // A sync or an older version can take a file away without a word to its link.
@@ -91,7 +91,7 @@ export class LinkedFiles {
     const at = Date.now();
     try {
       const data = await this.get(from, user);
-      this.sharedToo(projectId, from);
+      if ('project' in from) this.core.sharedToo(projectId, from.project);
       await this.core.takeSnapshot(projectId, `Before fetching ${r.path} again`);
       await this.core.free(projectId);
       // The file may have been moved or deleted while the other server answered.
@@ -104,11 +104,6 @@ export class LinkedFiles {
     }
     this.core.linksChanged(projectId);
     return this.list(projectId, user);
-  }
-
-  /** What others may have written stays that, in whatever project it is. */
-  private sharedToo(projectId: string, from: Origin) {
-    if ('project' in from && this.core.project(from.project).was_shared) this.db.prepare('UPDATE projects SET was_shared = 1 WHERE id = ?').run(projectId);
   }
 
   /** The file stays and can be edited from now on. */
