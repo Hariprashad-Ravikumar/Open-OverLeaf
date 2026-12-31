@@ -766,9 +766,10 @@ export async function synctexBackward(
   const input = /^Input:(.*)$/m.exec(out)?.[1];
   const line = /^Line:(\d+)$/m.exec(out)?.[1];
   if (!input || !line) return null;
-  let rel = path.resolve(projectDir, input);
-  const root = path.resolve(projectDir) + path.sep;
-  if (!rel.startsWith(root)) return null;
-  rel = rel.slice(root.length).split(path.sep).join('/');
+  // TeX writes where the folder really is, which is another name when somebody reaches it through a link.
+  const at = path.resolve(projectDir, input);
+  const root = [projectDir, fs.realpathSync(projectDir)].map((d) => path.resolve(d) + path.sep).find((d) => at.startsWith(d));
+  if (!root) return null;
+  const rel = at.slice(root.length).split(path.sep).join('/');
   return { file: rel, line: Number(line) };
 }

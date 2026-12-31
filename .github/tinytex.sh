@@ -27,7 +27,14 @@ if [ $# -gt 1 ]; then
   "$tlmgr" option repository ctan
   # The archive changes every day, and tlmgr has to be as new as it.
   "$tlmgr" update --self || true
-  "$tlmgr" install "${@:2}"
+  # Each try gets another mirror, and some of them fail. On Windows tlmgr doesn't say so with its exit code.
+  for try in 1 2 3 4 5; do
+    "$tlmgr" install "${@:2}" 2>&1 | tee tlmgr.txt || true
+    grep -q 'package log updated' tlmgr.txt && ! grep -qiE 'could not|cannot|failed' tlmgr.txt && break
+    [ $try = 5 ] && echo "tlmgr did not get the packages" && exit 1
+    sleep 10
+  done
+  rm -f tlmgr.txt
 fi
 # Its installer makes the formats on Windows, and here nobody ran that.
 [ "$RUNNER_OS" != Windows ] || fmtutil-sys.exe --all > fmtutil.txt 2>&1 || tail -20 fmtutil.txt
