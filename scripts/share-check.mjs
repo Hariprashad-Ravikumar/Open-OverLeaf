@@ -199,11 +199,14 @@ await step('the project is there after a reload, and still shared', async () => 
 });
 await step('only the files of a paper go to a folder, and only one of the two syncs with it', async () => {
   await ada.ask('POST', '/files', { path: 'latexmkrc', content: 'one\n' });
+  await ada.ask('POST', '/files', { path: 'R&D.tex', content: 'one\n' });
   await bob.waitForFunction(() => [...document.querySelectorAll('.tree-name')].some((n) => n.textContent === 'latexmkrc'));
   assert.match((await bob.ask('POST', '/files', { path: '.vscode/tasks.json', content: '{}' })).error, /With a link you can change the files of a paper/);
   await bob.locator('.tree-name', { hasText: 'latexmkrc' }).click();
   await bob.getByText('With a link you can change the files of a paper').waitFor();
   await picture(bob, 'not-for-links');
+  await bob.locator('.tree-name', { hasText: 'R&D.tex' }).click();
+  await bob.getByText('With a link you cannot change R&D.tex, because there is “&” in its name').waitFor();
   if (which !== 'chromium') return;
   // The system's own window can't be pressed from here. Each browser has a folder of its own inside, so the mark is carried over.
   const folder = (p) =>
@@ -228,6 +231,13 @@ await step('only the files of a paper go to a folder, and only one of the two sy
   await ada.getByRole('button', { name: 'Choose a folder' }).click();
   await ada.locator('.folder-name', { hasText: 'Dropbox' }).waitFor();
   await ada.getByText('Not in the folder as they are here').waitFor();
+  await ada.evaluate(async () => {
+    const w = await (await window.__oolFolder.getFileHandle('plot.py', { create: true })).createWritable();
+    await w.write('mine');
+    await w.close();
+  });
+  await ada.getByText('In the folder and not here: plot.py.').waitFor();
+  await ada.getByText('R&D.tex stays where it is because there is “&” in its name.').waitFor();
   await picture(ada, 'folder');
   const names = await ada.evaluate(async () => (await Array.fromAsync(window.__oolFolder.keys())).sort());
   assert.ok(names.includes('main.tex') && !names.includes('latexmkrc'), names.join());
