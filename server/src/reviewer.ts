@@ -179,8 +179,8 @@ class Look {
     for (const { id, length } of structs) {
       if (id.clock + length <= this.had(id.client) || this.numbers.has(id.client)) continue;
       const owner = owners.of(id.client);
-      // One that is in the document, and nobody knows whose it is, is not theirs either.
-      if (owner === undefined ? this.had(id.client) : owner !== userId) return null;
+      // One that is in the document, and nobody knows whose it is, is theirs only when the document says so.
+      if (owner === undefined ? this.had(id.client) && !this.looksOwn(id.client) : owner !== userId) return null;
       if (id.client === doc.clientID || id.client === trial.clientID) return null;
       this.numbers.add(id.client);
     }
@@ -221,6 +221,30 @@ class Look {
     if (letters && this.inside(letters) && this.seats()) return 'letters';
     this.quick = null;
     return 'more';
+  }
+
+  /**
+   * Whether all that was written with a number are suggestions of theirs. After a power cut, or when an old version made the
+   * document, that is all there is to go by. Nobody else begins a suggestion in their name.
+   */
+  private looksOwn(client: number): boolean {
+    const { doc } = this;
+    const l = Letters.of(doc);
+    let any = false;
+    for (let clock = 0; clock < this.had(client);) {
+      const item = Y.getItem(doc.store, Y.createID(client, clock)) as Y.Item | Y.GC;
+      if (item instanceof Y.Item && !item.deleted) {
+        const [value] = item.content instanceof Y.ContentAny ? item.content.arr : [];
+        if (inMap(doc, item)) {
+          if (isNote(item.parentSub!) || value?.u !== this.userId) return false;
+          any = true;
+        } else if (isSign(item)) {
+          if (this.isOwn(valueOf(item))) any = true;
+        } else if (!inText(doc, item) || !this.isOwn(l.markOf([client, clock]))) return false;
+      }
+      clock = item.id.clock + item.length;
+    }
+    return any;
   }
 
   /** Whether they may write under this name in the map of deletions. */
@@ -324,13 +348,15 @@ class Look {
     const same = sameText(doc, before, after, userId);
     if (!same) return false;
     const isAdopted = (id: Id) => id[0] === trial.clientID && id[1] >= from && id[1] < adopted;
-    const links = [...same.filter((r) => !isAdopted([r[0], r[1]])), ...ownWords(doc, before, after, claimed, userId, this.said)];
+    const spare: Stretch[] = [];
+    const links = [...same.filter((r) => !isAdopted([r[0], r[1]])), ...ownWords(doc, before, after, claimed, userId, this.said, spare)];
     const left = givenBack(before, after, userId);
     trial.transact(() => {
       const rows = same.filter((r) => isAdopted([r[0], r[1]]));
       this.named(after, new Map(rows.flatMap(([c, k, n, d, l]) => Array.from({ length: n }, (_, i): [string, Id] => [`${c},${k + i}`, [d, l + i]]))));
       noteAgain(trial, links);
       noteLeft(trial, left);
+      erase(trial, spare);
     }, 'server');
     mend(trial, 'server');
     // With the notes of the server. It still has to be the same text.
@@ -758,7 +784,7 @@ function sameText(doc: Y.Doc, before: Letters, after: Letters, userId: string): 
  * struck, or they say the same as the ones that were here before. Otherwise a decision that somebody makes on the old
  * words at this moment would count for new ones that they haven't seen.
  */
-function ownWords(doc: Y.Doc, before: Letters, after: Letters, claimed: Letters, userId: string, said: Map<string, string>): Row[] {
+function ownWords(doc: Y.Doc, before: Letters, after: Letters, claimed: Letters, userId: string, said: Map<string, string>, spare: Stretch[]): Row[] {
   const out: Row[] = [];
   const isNew = ([c, k]: Id) => k >= Y.getState(doc.store, c);
   const is = new Map<string, string>();
@@ -776,6 +802,8 @@ function ownWords(doc: Y.Doc, before: Letters, after: Letters, claimed: Letters,
       const was = old && before.state(old, 1);
       // Somebody else can have brought it back at the same moment. As long as it is still their suggestion, one of the two goes.
       if (was && !was.yes && !was.by.length && (!was.live.length || was.ins?.u === userId)) out.push([...at, 1, ...old]);
+      // Somebody has accepted it meanwhile, and it is there.
+      if (was && was.yes && was.live.length) spare.push([...at, 1]);
     }
   return out;
 }
