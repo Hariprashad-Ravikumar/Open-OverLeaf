@@ -243,6 +243,32 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     ),
   );
 
+  await check('the writing checker finds a slip, with its program from the app', async () => {
+    await call('POST', `/api/projects/${id}/files`, {
+      path: 'slip.tex',
+      content: 'We recieved the samples in May. This sentence is fine.\n',
+    });
+    await page.loadURL(`${keeper.address}/project/${id}?file=slip.tex`);
+    await until('the button', () => inPage(`return !!document.querySelector('[data-rail=writing]')`));
+    await inPage(`document.querySelector('[data-rail=writing]').click()`);
+    await until('the way to turn it on', () => inPage(`return !!document.querySelector('.writing-start button')`));
+    await inPage(`document.querySelector('.writing-start button').click()`);
+    await until('the slip', () => inPage(`return [...document.querySelectorAll('.writing-row')].some((r) => r.textContent.includes('recieved'))`), 90_000);
+    await picture('writing');
+  });
+  await check('the numbers of a paper are compared', async () => {
+    const other = await call('POST', '/api/projects', { name: 'Numbers', template: 'blank' });
+    const at = `/api/projects/${other.id}`;
+    await call('POST', `${at}/files`, {
+      path: 'numbers.tex',
+      content:
+        '\\documentclass{article}\n\\begin{document}\n\\begin{abstract}\nThe mass is $1.246(82)$~GeV.\n\\end{abstract}\n\\section{Results}\nWe find a mass of $1.246(28)$~GeV.\n\\end{document}\n',
+    });
+    await call('PATCH', at, { mainFile: 'numbers.tex' });
+    if (!/1\.246\(82\)/.test(JSON.stringify(await call('GET', `${at}/claims`)))) throw new Error('Nothing was found');
+  });
+  await check('the app is no relay', async () => same(await outside('/relay/abc', socketHeaders), 404, 'The relay'));
+
   await check('the page stays on its own address', async () => {
     const before = page.getURL();
     await inPage(`location.href = 'file:///'`).catch(() => {});

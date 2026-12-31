@@ -53,6 +53,11 @@ export interface Config {
   key: string | null;
   /** In the desktop app, the version of a newer release when it has found one. */
   newer?: () => string | null;
+  /** Passes on sealed changes between browsers that share a project of the browser edition, and how much it keeps in bytes. */
+  relay: boolean;
+  relayMax: number;
+  /** Proxies besides those on this machine that say where a visitor comes from. */
+  trustProxy: string[];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -89,5 +94,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',
     aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',
     key: null,
+    relay: bool(env.OPEN_OVERLEAF_RELAY, false),
+    relayMax: int(env.OPEN_OVERLEAF_RELAY_MB, 2000) * 1024 * 1024,
+    trustProxy: list(env.OPEN_OVERLEAF_TRUST_PROXY),
   };
 }

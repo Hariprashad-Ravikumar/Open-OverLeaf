@@ -11,6 +11,10 @@
     "../test/claims-local.test.ts",
     "../test/notes-local.test.ts",
     "../test/page-logic.test.ts",
+    "../test/browsers.ts",
+    "../test/share-folder.test.ts",
+    "../test/share-races.test.ts",
+    "../test/share.test.ts",
     "../test/shell.test.ts",
     "../test/submission.test.ts",
     "../test/versions.test.ts"

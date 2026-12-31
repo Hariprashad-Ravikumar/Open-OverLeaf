@@ -46,8 +46,15 @@ test('the owner makes a link that needs no account', async () => {
   await owner.until(() => owner.$('.invite-link input[readonly]'), 'the link');
   assert.equal(owner.field(/^Who can open it/).value, 'anyone');
   owner.click(owner.$$('.invite-link')[0].querySelector('button'));
-  await owner.until(() => owner.$$('.invite-link input[readonly]').length === 2, 'a link to edit, made at once');
-  assert.equal(owner.$$('.link-for').length, 1, 'there is no such choice for people who edit');
+  const edits = await owner.until(() => owner.$$('.link-who input[type=radio]').length === 2 && owner.$$('.link-who input[type=radio]'), 'who will edit');
+  assert.ok(!edits[0].checked && edits[1].checked, 'editing asks for an account until the owner says otherwise');
+  assert.match(edits[0].closest('label').textContent, /Anyone with this link can change and delete files\./);
+  await owner.press('.link-who button', 'Make the link');
+  await owner.until(() => owner.$$('.invite-link input[readonly]').length === 2, 'a link to edit');
+  const forEdit = owner.$$('.invite-link')[0].querySelector('.link-for select');
+  owner.choose(forEdit, 'anyone');
+  await owner.press('.modal.confirm button', 'Let anyone edit');
+  await owner.until(() => /Anyone with this link can change and delete files\./.test(owner.$$('.invite-link')[0].textContent), 'what such a link allows');
   owner.click(owner.$$('.invite-link')[0].querySelector('button'));
   await owner.until(() => owner.$$('.invite-link input[readonly]').length === 1, 'the link to edit is off again');
   token = owner.$('.invite-link input[readonly]').value.split('/').pop();
@@ -155,7 +162,7 @@ test('a guest asks to suggest, and the owner says yes on the projects page', asy
   await guest.until(() => guest.$('.menu'), 'the menu');
   assert.ok(!guest.byText('.menu a, .menu button', /source|Submit|GitHub|own tools|copy/i), 'only what a reader has a use for');
   await guest.press('.menu button', 'Who is in the project');
-  await guest.until(() => guest.byText('.modal button', 'Make an account to edit'), 'the way to edit');
+  await guest.until(() => guest.byText('.modal button', 'Ask to edit'), 'the way to edit');
   await guest.press('.modal button', 'Ask to suggest');
   await guest.until(() => guest.byText('.modal .requests', /You asked to suggest changes/), 'the open request');
   guest.click(guest.$('.modal header .icon-btn'));

@@ -32,6 +32,7 @@ test('a project opens where it should', () => {
   assert.deepEqual(modesFor(viewer).header, ['read']);
   assert.deepEqual(modesFor({ role: 'viewer', guest: false }).header, ['read', 'history']);
   assert.deepEqual(modesFor({ role: 'reviewer', guest: true }).menu[0], 'write');
+  assert.deepEqual(modesFor({ role: 'editor', guest: true }), { header: ['write', 'read'], menu: ['history'] });
   assert.equal(modesFor(owner).header.length, 4);
 });
 

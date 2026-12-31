@@ -73,7 +73,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - Comments anchored to text that stay attached while the text around them changes, with replies and resolve
 - Project chat
 - Type @ in a comment, a reply or the chat to name someone. Mentions, replies, new suggestions and requests wait on that person's projects page until they are dealt with.
-- Links that need no account, if the owner turns that on for a link: a supervisor opens it, types a name, and can read and comment, or suggest too. Their name always shows as "Emmy (guest)".
+- Links that need no account, if the owner turns that on for a link: a supervisor opens it, types a name, and can read and comment, suggest, or edit. Their name always shows as "Emmy (guest)".
 - Viewers and reviewers can ask for more access, and the owner answers with one press. The owner can also hand the project to someone else.
 
 ![Tracked changes from a reviewer, with accept and reject buttons, beside the compiled paper](docs/screenshots/review.png)
@@ -164,13 +164,14 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 The browser edition is a folder of plain files. LaTeX itself runs in the page: pdfTeX, BibTeX and makeindex compiled to WebAssembly, with about 55,000 files of TeX Live 2023 that the page fetches as a paper needs them. Put the folder on any web host, or open it from your own computer as in [Try it](#try-it).
 
-- Projects stay in that browser, on that device. Nothing you write is sent anywhere, unless you set up a model of your own and ask it. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
+- Projects stay in that browser, on that device. Nothing you write is sent anywhere, unless you share a project, or set up a model of your own and ask it. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
 - After the first compile it works without a connection.
 - It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all the templates.
 - In Chrome, Edge and Opera on a computer it can keep a project in step with a folder. See [Folder sync](#folder-sync-and-dropbox).
+- A project can be shared live with a link, without accounts. You bring the relay. See [Writing together in the browser edition](#writing-together-in-the-browser-edition).
 - It compares your numbers too, and reads the papers you cite from PDFs. It can't get them from arXiv, which doesn't let other pages read its files.
 - AI help works with your own model, which the page asks itself.
-- It has no co-authors, git sync, XeLaTeX, LuaLaTeX, Biber or Word files. Those need a server. A project's .zip moves it from one to the other.
+- It has no chat, no co-authors who can only suggest, no git sync, XeLaTeX, LuaLaTeX, Biber or Word files. Those need a server. A project's .zip moves it from one to the other.
 
 I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.
 
@@ -272,7 +273,7 @@ What to know about it:
 - **LaTeX** is not in the app, because TeX Live takes several GB. The app looks for MacTeX, TeX Live, MiKTeX and TinyTeX where their installers put them. MiKTeX also needs Perl for latexmk. Without LaTeX everything works except compiling. Git is in the app.
 - **Your projects** are in the app's data folder, which **File**, **Open the Data Folder** shows. If you have run Open-OverLeaf on this computer before, the app asks once whether to use those projects. Removing the app leaves them where they are.
 - **Folder sync** works with any folder that you choose.
-- **Sharing by link doesn't work from the app**, since its server answers only on your computer. Write with others through git or a shared folder, or put the project on a server.
+- **Sharing by link doesn't work from the app**, since its server answers only on your computer. Write with others through git or a shared folder, put the project on a server, or open its .zip in the browser edition and [share it from there](#writing-together-in-the-browser-edition).
 - **Only the app's window can read your projects.** Other programs and web pages get no answer without a key that is new at every start. For git or an AI assistant you make an access token, as on a server.
 - **It connects to two places by itself.** Once a day it asks GitHub whether there is a newer version, and shows a line if so. You can turn that off in the Help menu. On Windows and Linux it also downloads the dictionary for the spell check from Google's server, as Chrome does. It never updates itself.
 
@@ -322,9 +323,32 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 ### Writing with a co-author
 
 - **On the same Open-OverLeaf server:** share the project. You edit together live.
-- **Without an account:** under Share, make a link to read or to suggest and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account, or gets one from the admin if sign-up is closed, and keeps their comments.
+- **Without an account:** under Share, make a link to read, to suggest or to edit and choose **Anyone, with just a name**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to stay can make an account, or gets one from the admin if sign-up is closed, and keeps their comments.
 - **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
 - **On different servers:** one person links the project to a repository (the Git button, then **Create a new one**). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
+- **Without any server, each in a browser:** see the next section.
+
+### Writing together in the browser edition
+
+Press **Share** in a project. The first time, it asks for the address of a relay: a small program that passes on what each of you types and keeps it for whoever is away. There is no relay that everybody uses, and this project runs none. Whoever shares brings one, which can be
+
+- any Open-OverLeaf server with `OPEN_OVERLEAF_RELAY=1` that has an `https` address, or
+- a Cloudflare Worker in an account of your own. The free plan is enough, and it stops when it is used up instead of sending a bill. The steps are in [`relay/`](relay/README.md).
+
+You then get two links, one to edit and one to read. The people who open them need no account and set nothing up. Everybody sees the others type, with names and cursors, and can go on without a connection.
+
+What to know before you send a link:
+
+- **What is encrypted:** the text, the pictures, the comments, and the names of files and people. This happens in the browser (AES-GCM), with a key that is only in the link, after the `#`. Browsers don't send that part to any server.
+- **What the relay still sees:** when something is sent and how large it is, the internet addresses, and how many people are there.
+- **What a bad relay can do:** hold back changes, or send old ones again. It can't read them, and it can't make up new ones, because every change that is kept is signed with a key from the link to edit. A bad relay that somebody reaches through a changed link can also use their visit to put older changes in the place of what your own relay keeps. The copies in the browsers stay as they are.
+- **Who can come in:** the relay sends nothing to anyone who doesn't show that they have a link. Knowing the address of the relay and the name of the project is not enough.
+- **Whoever has a link has the paper.** Someone with the link to edit can change and delete everything, and can give any name. Names are what people typed. Someone with the link to read can't change anything and can't comment. You can't put out one person: stop sharing, share again and send the new link to the others.
+- **What you trust besides:** the web page itself. Whoever hosts the page that you and the others open could change its code. Someone with the link to read can also show a false name or cursor while they are there, and they and the relay can show an old one again.
+- **After 30 days** without a visit the relay deletes its copy. Everyone who opened the project still has theirs, and the next one who may edit sends it to the relay again.
+- Files can have up to 50 MB, and 30 people can be there at once. A path can have 500 letters and be 30 folders deep. When two people change the same picture at the same time, one of the two stays, and the other is in the History of whoever made it.
+- When two people strike, accept, reject or undo the same words at the same moment, the words are there once and in their place. In random tests with many changes in one short line, about 1 run in 100 without a connection still ended with the mark of a suggestion on a word beside it, or a suggested word without its mark. Look at what a suggestion covers before you reject it. The versions in History have the text from before. Each browser makes its own PDF and keeps its own history. The answers to reviewers stay in the browser where they were written.
+- Sharing needs Chrome or Edge 137, Firefox 129 or Safari 17, or newer.
 
 ## Git access
 
@@ -367,6 +391,8 @@ What happens to a file:
 
 If the folder has files in it when you start, they become part of the project. Where a file is on both sides and differs, you get both versions. Files that LaTeX and sync apps leave behind, `.git`, `node_modules` and links are left out.
 
+A project that you share in the browser edition can have a folder too, and so can your co-authors' copies of it. With a link to read you can't choose one. While a project is shared, files that other programs take commands from stay out of the folder, and yours stay out of the project: `latexmkrc`, `.vscode`, `.idea`, `.devcontainer`, `.envrc`, the settings of Vim and Emacs, and top folders like `.github`. Otherwise anyone with the link to edit could have your computer run something.
+
 On a server with Docker, mount the folder first:
 
 ```bash
@@ -408,9 +434,14 @@ Set these as environment variables (or the matching `bin/open-overleaf.js` flags
 | `OPEN_OVERLEAF_PRIVATE_URLS`                                             | `false`            | Let .bib addresses, linked files and git remotes point at your own network (on in single-user mode)                                                                                            |
 | `OPEN_OVERLEAF_GIT_HOSTS`                                                | none               | Git servers on your own network that projects may sync with, for example `git.lab.example,10.0.0.5`                                                                                            |
 | `OPEN_OVERLEAF_LOCAL_GIT`                                                | `false`            | Let people import from and sync with git folders on the server itself. In single-user mode, folder sync can use any folder too. Only for trusted users (on in single-user mode on `127.0.0.1`) |
+| `OPEN_OVERLEAF_RELAY`                                                    | `false`            | `1` makes this server a relay for shared projects of the browser edition                                                                                                                       |
+| `OPEN_OVERLEAF_TRUST_PROXY`                                              | none               | Reverse proxies that are not on this machine, each as an address or a range such as `172.16.0.0/12`                                                                                            |
+| `OPEN_OVERLEAF_RELAY_MB`                                                 | `2000`             | How much the relay keeps, for all shared projects together                                                                                                                                     |
 | `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses                                                                                                                |
 
-To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`.
+To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`, and on `/relay/` if this server is a relay.
+
+Some limits count for each address that visitors come from. The proxy says which one that is, and Open-OverLeaf believes a proxy on the same machine. In Docker, even a proxy on the same machine has an address of Docker's network, so all visitors look like one person and share those limits. Name that network then, for example `OPEN_OVERLEAF_TRUST_PROXY=172.16.0.0/12`, but only if nobody can reach the server past the proxy. `docker network inspect` shows the network.
 
 ## Security
 
@@ -420,7 +451,9 @@ Open-OverLeaf is built for people who trust each other enough to share a server,
 - Without the sandbox (macOS and Windows without Docker, or a kernel older than 5.13), a server with several accounts refuses LuaLaTeX, because Lua code can open any file. pdfLaTeX and XeLaTeX run in TeX's paranoid file mode.
 - Documents compile with shell escape off and project `latexmkrc` files ignored, so a document can't run programs. The server's settings and keys are kept out of its environment.
 - The server checks every edit against the person's role, so a viewer can't write and a reviewer can only suggest.
-- Guests come in only through a link whose owner allowed it. They reach that one project, never as editors, and get no projects of their own, git access, tokens or AI help. If documents may run programs (shell escape), guests can only view.
+- Guests come in only through a link whose owner allowed it. They reach that one project and get no projects of their own, git access, tokens or AI help. If documents may run programs (shell escape), guests can only view. If compiles run without the sandbox, they can view or suggest.
+- A link to edit without an account is off until the owner turns it on. Anyone with this link can change and delete files, add references and choose the main file. They can't change the other settings, restore a version, invite people, or link files from elsewhere. The versions from before stay in History. If the project syncs with GitHub or a folder, what a guest changes goes there with the next sync, like everybody's changes. Files that other programs take commands from are closed to guests, because a synced folder or git brings them to other computers: `latexmkrc`, the settings of editors such as `.vscode`, and what a git host runs, such as the workflows under `.github/`. All guests of a project together can add 300 MB a day.
+- The relay for the browser edition is off until you turn it on. It then takes connections from any web page, because the keys in a link are the whole permission. It reads no cookie, touches no project or account, and keeps its data in a file of its own (`relay.db`). It allows 20 connections and 10 new shared projects an hour for each address, and deletes what nobody opened for 30 days.
 - Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
 - Every state-changing request needs a custom header, which blocks cross-site request forgery. Websockets check the page origin, and a content security policy blocks outside scripts.
 - .bib addresses can't point at the server itself or its network unless you allow it.
@@ -454,6 +487,7 @@ Data layout under `OPEN_OVERLEAF_DATA_DIR`:
 - `builds/<id>/` compile output, outside the project so it never gets committed
 - `ool.db` accounts, membership, share links, comments, chat, access tokens, what waits for each person
 - `secret.key` the key that encrypts stored tokens and keys
+- `relay.db` the sealed changes that a relay passes on, if this server is one
 
 ## Contributing
 
@@ -466,7 +500,7 @@ I built this with a lot of help from Claude, and AI-assisted pull requests are f
 ```bash
 npm install
 npm run dev        # API on :3210 with reload, Vite on :5173
-npm test           # 183 tests against real servers, TeX and git
+npm test           # against real servers, TeX and git
 node scripts/e2e.mjs   # several people in real browsers (needs Playwright)
 npm run typecheck
 npm run format
@@ -502,7 +536,7 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 - The writing checker reads English only. It marks words and sentences, and doesn't rewrite paragraphs or judge the tone. With a model set up, it can suggest another wording for a sentence.
 - The writing checker is wrong sometimes. On five published papers that it was not tried on before, about one mark in seven was wrong, most of them names and rare terms. It is better at spelling than at verbs, and it misses mistakes: a slip that makes another good word, a rare word that is far from every known one, and an unusual slip that the paper repeats three times. An environment for code or tables whose name doesn’t say what it is, and that isn’t defined in the paper, is read as text.
 - One TeX installation serves every project on a server, so per-project TeX Live versions are not possible. The Docker image has TeX Live 2025.
-- It has been tested on Linux. macOS should work the same way, and Windows has not been tested.
+- The server has been tested on Linux. For the desktop app the tests also run on Windows, and GitHub's machines compile a paper in it on macOS and Windows. Nobody has tried it on another Mac or Windows computer yet.
 
 ## License
 

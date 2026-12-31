@@ -57,6 +57,8 @@ interface Props {
   dirtyPaths?: Set<string>;
   /** Files that are copies from elsewhere. */
   links?: Links;
+  /** Whether this person may add such files and let go of them. */
+  mayLink?: boolean;
   folded: boolean;
   onFold: () => void;
   onSearch: () => void;
@@ -150,7 +152,21 @@ function NameInput({ initial, label, onDone }: { initial: string; label: string;
   );
 }
 
-export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen, onSetMain, dirtyPaths, links, folded, onFold, onSearch }: Props) {
+export function FileTree({
+  projectId,
+  tree,
+  current,
+  mainFile,
+  readOnly,
+  onOpen,
+  onSetMain,
+  dirtyPaths,
+  links,
+  mayLink = true,
+  folded,
+  onFold,
+  onSearch,
+}: Props) {
   const nodes = useMemo(() => build(tree), [tree]);
   const [open, setOpen] = useState<Set<string>>(() => {
     const s = new Set<string>();
@@ -394,14 +410,14 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
                             New folder here
                           </button>
                           <button onClick={() => (close(), (uploadFolder.current = n.path), uploadInput.current?.click())}>Upload here</button>
-                          {links && <button onClick={() => (close(), links.add(n.path))}>Add from elsewhere</button>}
+                          {links && mayLink && <button onClick={() => (close(), links.add(n.path))}>Add from elsewhere</button>}
                         </>
                       )}
                       {n.type === 'file' && /\.(tex|ltx)$/.test(n.name) && n.path !== mainFile && (
                         <button onClick={() => (close(), onSetMain(n.path))}>Set as main document</button>
                       )}
                       {link?.mine && <button onClick={() => (close(), void links!.refresh(link))}>Refresh</button>}
-                      {link && <button onClick={() => (close(), void links!.unlink(link))}>Make it a normal file</button>}
+                      {link && mayLink && <button onClick={() => (close(), void links!.unlink(link))}>Make it a normal file</button>}
                       <button onClick={() => (close(), setRenaming(n.path))}>Rename</button>
                       {foldersFor(tree, n.path).length > 0 && <button onClick={() => (close(), setMoving(n.path))}>Move to a folder</button>}
                       {n.type === 'file' && (
@@ -475,7 +491,7 @@ export function FileTree({ projectId, tree, current, mainFile, readOnly, onOpen,
               >
                 <Icon name="upload" />
               </button>
-              {links && (
+              {links && mayLink && (
                 <button className="icon-btn" title="Add a file from elsewhere" aria-label="Add a file from elsewhere" onClick={() => links.add()}>
                   <Icon name="link" />
                 </button>

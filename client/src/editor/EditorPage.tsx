@@ -46,6 +46,7 @@ import { SearchPanel, type SearchHit } from './SearchPanel';
 import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { ShareDialog } from './ShareDialog';
 import { WithOthers } from './WithOthers';
+import { ShareHere, sharingSays } from './ShareHere';
 import { commandsFor } from './shell/commands';
 import { Divider } from './shell/Divider';
 import { LeftColumn, type Panel, type Tool } from './shell/LeftColumn';
@@ -67,10 +68,12 @@ import { TopBar, type Presence } from './TopBar';
 import { WordCountWindow } from './WritingCount';
 import { useWriting } from './WritingTools';
 import { isTexFile, WritePane } from './WritePane';
+import type { SharingState } from '../../../shared/sharing';
 import type { Change } from '../../../shared/tracking';
 import type { Session } from '../main';
 
-const SOLO = __BROWSER_EDITION__;
+/** This is the edition without a server. */
+const HERE = __BROWSER_EDITION__;
 /** On a laptop this leaves 60 letters to a line, notes beside them, and a page that can be read. */
 const SPLIT = 0.6;
 const COLUMN = { min: 200, max: 520, refs: 360 };
@@ -147,6 +150,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const [unread, setUnread] = useState(0);
   const [replyVersion, setReplyVersion] = useState(0);
   const [syncBusy, setSyncBusy] = useState(false);
+  /** How this project is shared with other browsers. Null while it is in this one alone. */
+  const [sharing, setSharing] = useState<SharingState | null>(null);
+  useEffect(() => setSharing(project?.sharing ?? null), [project?.sharing]);
 
   const stage = MODES.find(([m]) => m === mode)![1];
   useEffect(() => {
@@ -161,6 +167,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   const locked = readOnly || role === 'reviewer';
   /** Guests have no projects of their own, no git hosts and no tokens, so what needs those is left out. */
   const guest = !!project?.me.guest;
+  /** Changing the project itself, more than its files, takes an account. */
+  const fixedSettings = locked || guest;
+  /** Whoever only reads can comment on a server. A relay can't tell a comment from an edit, so there they can't. */
+  const silent = HERE && readOnly;
   const mustSuggest = role === 'reviewer' || !!project?.trackAll;
   const tracking = !readOnly && (mustSuggest || suggesting);
   const modes = modesFor({ role, guest });
@@ -196,6 +206,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         return paper.renamed(ev.from, ev.to);
       case 'settings':
         return void paper.loadProject();
+      case 'sharing':
+        return setSharing(ev.state);
       case 'members':
         return void paper.loadMembers();
       case 'comments':
@@ -471,6 +483,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     isOwner: role === 'owner',
     canDecide: !locked,
     canResolve: !readOnly,
+    silent,
     ...notes.actions,
     settle: (n, accept) => {
       const next = step(noteOrder(), n.id, 1);
@@ -499,6 +512,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     }, n.file);
   };
   const startComment = () => {
+    if (silent) return toast('With the link to read you can look at everything, but not comment.');
     const a = writes ? editor.current?.commentAnchor() : null;
     if (!a || !file) return toast(writes ? 'Select some text first, then add a comment.' : 'Select some words on the page first.');
     setActive(null);
@@ -669,7 +683,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   // The projects page shows the top of the first page. A minute between pictures is plenty.
   const pictureAt = useRef(0);
   const savePicture = async (canvas: HTMLCanvasElement) => {
-    if (locked || c.pdf?.mine || Date.now() - pictureAt.current < 60_000) return;
+    if (fixedSettings || c.pdf?.mine || Date.now() - pictureAt.current < 60_000) return;
     pictureAt.current = Date.now();
     const picture = await pictureOf(canvas);
     if (picture) await sendPicture(projectId, picture).catch(() => {});
@@ -717,14 +731,16 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     a.click();
     a.remove();
   };
-  const withNotes = notes.onPage && !SOLO;
+  const withNotes = notes.onPage && !HERE;
   const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
   const alone = !!session.status.desktop;
   const closed = [
-    ...(SOLO ? ['chat', 'share', 'sync'] : alone ? ['chat'] : []),
+    ...(HERE ? ['chat', 'sync'] : alone ? ['chat'] : []),
+    ...(silent ? ['comment'] : []),
     // Nobody finds a command that the server would refuse them.
-    ...(locked ? ['clean'] : []),
-    ...(guest ? ['sync', 'clone', 'submit', 'reply', 'm-submit', 'zip', 'problems', 'next-problem', 'jump', 'log'] : []),
+    ...(fixedSettings ? ['clean'] : []),
+    ...(guest ? ['sync', 'clone', 'submit', 'claims', 'reply', 'm-submit'] : []),
+    ...(guest && locked ? ['zip', 'problems', 'next-problem', 'jump', 'log'] : []),
   ];
   const commandList = [
     ...commandsFor({
@@ -818,8 +834,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           },
         ]
       : []),
-    ...(SOLO || alone ? [] : [{ id: 'chat', icon: 'chat', label: 'Chat', count: unread, counts: 'unread', onClick: () => openPanel('chat') }]),
-    ...(SOLO || guest
+    ...(HERE || alone ? [] : [{ id: 'chat', icon: 'chat', label: 'Chat', count: unread, counts: 'unread', onClick: () => openPanel('chat') }]),
+    ...(HERE || guest
       ? []
       : [
           {
@@ -871,6 +887,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <References
           projectId={projectId}
           role={role}
+          guest={guest}
           suggesting={tracking}
           symbols={symbols.current}
           version={treeVersion}
@@ -906,6 +923,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
                   readOnly={locked}
                   dirtyPaths={new Set(sync?.linked ? sync.changes.map((x) => x.path) : [])}
                   links={links}
+                  mayLink={!guest}
                   folded={folded}
                   onFold={fold}
                   onSearch={() => openPanel('search')}
@@ -1056,6 +1074,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               sync={sync}
               onSync={() => setDialog('sync')}
               canEdit={!locked}
+              canSetGoal={!fixedSettings}
               onSaved={() => void paper.loadProject()}
               onShow={isTex && c.pdf && !phone ? showOnPage : undefined}
             />
@@ -1114,7 +1133,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <TopBar
           name={project.name}
           readOnly={readOnly}
-          canShare={role === 'owner'}
+          canShare={HERE || role === 'owner'}
+          silent={silent}
+          sharing={sharing ? { says: sharingSays(sharing), bad: !!sharing.trouble || sharing.state !== 'shared' } : undefined}
           connected={connected}
           others={presence.filter((p) => p.id !== project.me.id)}
           modes={modes.header}
@@ -1125,7 +1146,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onColumn={toggleColumn}
           onMode={chooseMode}
           onPalette={() => setCommands('all')}
-          onShare={SOLO || guest ? undefined : () => setDialog('share')}
+          onShare={guest ? undefined : () => setDialog('share')}
           alone={alone}
           onFollow={reads ? undefined : (p) => p.file && goTo(p.file)}
           menu={(close) => (
@@ -1134,13 +1155,14 @@ function Project({ projectId, session }: { projectId: string; session: Session }
               phone={phone}
               modes={phone ? MODES.map(([m]) => m).filter((m) => m !== 'read' && m !== 'write') : modes.menu}
               onMode={chooseMode}
-              onRename={locked ? undefined : () => void rename()}
+              onRename={fixedSettings ? undefined : () => void rename()}
               onCopy={guest ? undefined : () => void copyProject()}
-              onShare={SOLO ? undefined : () => setDialog('share')}
-              shares={role === 'owner'}
+              onShare={() => setDialog('share')}
+              onChat={HERE || alone ? undefined : () => openPanel('chat')}
+              shares={HERE || role === 'owner'}
               alone={alone}
               guest={guest}
-              onSync={SOLO || guest ? undefined : () => setDialog('sync')}
+              onSync={HERE || guest ? undefined : () => setDialog('sync')}
               onAccess={guest ? undefined : () => setDialog('access')}
               onDevice={guest ? () => setDialog('device') : undefined}
               onWord={session.status.tex.pandoc ? () => void exportAs('docx') : undefined}
@@ -1189,13 +1211,13 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         {leftColumn}
         {mode === 'history' ? (
           <main className="stage" data-region="page">
-            <HistoryView key={changedSince} projectId={projectId} readOnly={locked} marked={!!session.status.tex.latexdiff} since={changedSince} />
+            <HistoryView key={changedSince} projectId={projectId} readOnly={fixedSettings} marked={!!session.status.tex.latexdiff} since={changedSince} />
           </main>
         ) : mode === 'submit' ? (
           <main className="stage" data-region="page">
             <SubmitView
               projectId={projectId}
-              readOnly={locked}
+              readOnly={fixedSettings}
               me={project.me}
               replyVersion={replyVersion}
               start={submitPart}
@@ -1325,7 +1347,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           setPrefs={setPrefs}
           autoCompile={c.auto}
           onAutoCompile={c.setAuto}
-          readOnly={locked}
+          readOnly={fixedSettings}
           start={settings}
           onClose={() => setSettings(null)}
           onSaved={() => void paper.loadProject()}
@@ -1345,7 +1367,10 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         />
       )}
       {dialog === 'share' && alone && <WithOthers onClose={() => setDialog(null)} onSync={() => setDialog('sync')} onFolder={() => setDialog('access')} />}
-      {dialog === 'share' && !alone && (
+      {dialog === 'share' && HERE && (
+        <ShareHere project={project} sharing={sharing} onClose={() => setDialog(null)} onChanged={() => void paper.loadProject()} />
+      )}
+      {dialog === 'share' && !HERE && !alone && (
         <ShareDialog project={project} members={members} present={presence} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />
       )}
       {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
@@ -1355,7 +1380,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
         <WordCountWindow
           projectId={projectId}
           goal={project.wordGoal}
-          canEdit={!locked}
+          canEdit={!fixedSettings}
           onSaved={() => void paper.loadProject()}
           onClose={() => setDialog(null)}
         />

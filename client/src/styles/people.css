@@ -237,3 +237,33 @@
   margin: 0 0 12px;
   color: var(--ink-2);
 }
+
+/* Sharing in the edition without a server. */
+.share-state {
+  min-height: 28px;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.relay-form ol {
+  margin: 0 0 16px;
+  padding-left: 24px;
+}
+.relay-form li + li {
+  margin-top: 4px;
+}
+.relay-kinds {
+  margin: 0 0 12px;
+  padding: 0;
+  border: none;
+}
+.relay-kinds legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}

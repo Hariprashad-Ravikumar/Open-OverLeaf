@@ -11,6 +11,9 @@ const put = (project: ProjectInfo, body: object) => api<Answer>('PUT', `/api/pro
 /** The part of the desktop app that shows the system's own window for folders. */
 const desktop = () => (window as { desktop?: { chooseFolder?: () => Promise<string | null> } }).desktop?.chooseFolder;
 
+/** On a server the folder is the owner's to choose. In the browser edition everybody has a folder of their own, if they can edit. */
+const chooses = (project: ProjectInfo) => (SOLO ? project.role !== 'viewer' : project.role === 'owner');
+
 const COUNT = (n: number) => (n === 1 ? 'There is 1 file' : `There are ${n} files`);
 
 /** Keeping the project in step with a folder on a disk. */
@@ -23,7 +26,7 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
   const [files, setFiles] = useState(0);
   const field = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const owner = project.role === 'owner';
+  const owner = chooses(project);
 
   const run = async (work: () => Promise<Answer | null>) => {
     setBusy(true);
@@ -179,7 +182,13 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
           </form>
         )
       ) : (
-        info.anywhere && <p className="muted small">Only the owner can choose a folder.</p>
+        info.anywhere && (
+          <p className="muted small">
+            {SOLO
+              ? "With a link to read you can't keep the project in step with a folder. You can download it as a .zip."
+              : 'Only the owner can choose a folder.'}
+          </p>
+        )
       )}
       {!typed && wrong}
     </>
@@ -190,7 +199,7 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
 function Trouble({ project, inBar, onLook }: { project: ProjectInfo; inBar?: boolean; onLook?: () => void }) {
   const { state, why, folder } = project.folderSync;
   const [busy, setBusy] = useState(false);
-  if (!folder || !state || state === 'ok' || (inBar && project.role !== 'owner')) return null;
+  if (!folder || !state || state === 'ok' || (inBar && !chooses(project))) return null;
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
     await work().catch(toastError);

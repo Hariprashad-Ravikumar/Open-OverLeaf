@@ -17,8 +17,8 @@ import { diskTrouble } from './fsutil.js';
 import { detectTex } from './compile.js';
 import { EXPORTS, hasPandoc } from './convert.js';
 import { hasLatexdiff } from './marked.js';
-import { newId, verifyPassword, hashPassword } from './security.js';
-import { guestGate, People, requireAccount } from './people.js';
+import { newId, trusted, verifyPassword, hashPassword } from './security.js';
+import { guestGate, onlyMainFile, People, requireAccount } from './people.js';
 import * as GH from './github.js';
 import { GITHUB } from '../../shared/githosts.js';
 import { refuseForeign } from './hosts.js';
@@ -81,7 +81,7 @@ function str(v: unknown, field: string): string {
 export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  app.set('trust proxy', trusted(config.trustProxy));
 
   if (config.singleUser)
     app.use((req, res, next) => {
@@ -125,7 +125,10 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     }
     next();
   });
-  app.use('/api', guestGate());
+  app.use(
+    '/api',
+    guestGate((projectId, userId) => core.role(projectId, userId)),
+  );
 
   const json = express.json({ limit: '5mb' });
   const raw = express.raw({ type: () => true, limit: config.maxUpload });
@@ -594,6 +597,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h((req) => {
       write(req);
+      if (req.user!.guest) onlyMainFile(req.body ?? {});
       core.updateSettings(pid(req), req.body ?? {});
       return { ok: true };
     }),
@@ -887,12 +891,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
 
   // ---------------- numbers, and the papers that are cited
+  // Submitting is the authors' business, so the screens of guests don't have this.
+  P.use('/claims', requireAccount);
   P.get(
     '/claims',
     h(async (req) => {
       read(req);
       const { url, model, enabled } = assistant.publicSettings();
-      const mine = enabled && !req.user!.guest && URL.canParse(url);
+      const mine = enabled && URL.canParse(url);
       return { ...(await cited.check(pid(req))), model: mine ? { host: new URL(url).host, name: model } : null };
     }),
   );
@@ -1491,6 +1497,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   // ------------------------------------------------------------ errors and client
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });
+  });
+
+  // The relay speaks only over WebSockets (see ws.ts).
+  app.get(/^\/relay(\/|$)/, (_req, res) => {
+    res
+      .status(config.relay ? 426 : 404)
+      .type('text/plain')
+      .send(config.relay ? 'This is a relay for shared projects. It answers over a WebSocket.\n' : 'This server is no relay.\n');
   });
 
   const clientDir = [path.resolve(here, '../client'), path.resolve(here, '../../dist/client')].find((d) => fs.existsSync(path.join(d, 'index.html')));

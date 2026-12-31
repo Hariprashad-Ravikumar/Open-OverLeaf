@@ -6,7 +6,18 @@ on:
   push:
     # A tag starts this as a part of the release instead.
     branches: ['**']
-    paths: ['browser/**', 'client/**', 'shared/**', 'templates/**', 'scripts/browser-check.mjs', '.github/workflows/browser.yml', 'package-lock.json']
+    paths:
+      [
+        'browser/**',
+        'client/**',
+        'shared/**',
+        'templates/**',
+        'scripts/browser-check.mjs',
+        'scripts/share-check.mjs',
+        'server/src/relay.ts',
+        '.github/workflows/browser.yml',
+        'package-lock.json',
+      ]
 
 permissions:
   contents: write
@@ -80,6 +91,7 @@ jobs:
           mkdir -p $RUNNER_TEMP/pictures
           status=0
           for b in chromium firefox webkit; do node scripts/browser-check.mjs $b $RUNNER_TEMP/pictures 2>&1 | tee $RUNNER_TEMP/pictures/$b.txt || true; grep -q "^Everything works" $RUNNER_TEMP/pictures/$b.txt || status=1; done
+          for b in chromium firefox webkit; do node scripts/share-check.mjs $b $RUNNER_TEMP/pictures 2>&1 | tee $RUNNER_TEMP/pictures/share-$b.txt || true; grep -q "^Sharing works" $RUNNER_TEMP/pictures/share-$b.txt || status=1; done
           echo $status > $RUNNER_TEMP/status
       - name: Keep the pictures, for a branch that is still being worked on
         if: always() && github.ref_type == 'branch' && github.ref != 'refs/heads/main'

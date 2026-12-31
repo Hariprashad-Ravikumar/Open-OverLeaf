@@ -267,6 +267,7 @@ span.member-name {
   border-color: var(--accent-line);
 }
 .invite-link + .invite-link {
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 .invite-link label.check {

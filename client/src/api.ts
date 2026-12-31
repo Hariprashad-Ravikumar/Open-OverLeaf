@@ -1,6 +1,7 @@
 import type { HostName } from '../../shared/githosts.js';
 import type { symbolsOf } from '../../shared/project.js';
 import { tooLarge, type UploadLimits } from '../../shared/uploads.js';
+import type { SharingState } from '../../shared/sharing.js';
 import type { WordGoal } from '../../shared/words.js';
 
 /** What the server takes at most, once it has said so. */
@@ -190,6 +191,8 @@ export interface ProjectInfo {
   members: Member[];
   me: User & { color: string };
   lastCompile: { status: string; buildId: string; pdf: boolean } | null;
+  /** How a project of the browser edition is shared, or null while it isn't. */
+  sharing?: SharingState | null;
 }
 
 export interface LogEntry {

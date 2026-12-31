@@ -20,6 +20,8 @@ export interface LocalProject {
   files(): Map<string, string | Uint8Array>;
   /** False when the project is closed, or held by another tab. */
   held(): boolean;
+  /** Files that stay out of the folder, and out of the project when the folder has them. */
+  apart(path: string): boolean;
   put(path: string, data: Uint8Array): Promise<void>;
   drop(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
@@ -385,7 +387,7 @@ export class LocalFolders {
       ready: async () => wanted(),
       look: async () => {
         const files = new Map<string, string>();
-        for (const [path, data] of [...p.files()]) files.set(path, await hashOf(path, data));
+        for (const [path, data] of [...p.files()]) if (!p.apart(path)) files.set(path, await hashOf(path, data));
         for (const path of [...hashes.keys()]) if (!files.has(path)) hashes.delete(path);
         return { files };
       },
@@ -410,6 +412,17 @@ export class LocalFolders {
       },
       keep: () => p.keep('Before changes from the synced folder'),
     };
+    const folder: FolderSide = {
+      look: async () => {
+        const there = await now.folder.look();
+        for (const path of [...there.files.keys()]) if (p.apart(path)) there.files.delete(path);
+        return there;
+      },
+      names: () => now.folder.names(),
+      read: (path) => now.folder.read(path),
+      write: (path, data, was) => now.folder.write(path, data, was),
+      remove: (path, was) => now.folder.remove(path, was),
+    };
     const cut = `folderbase/${id}/`.length;
     const base: Base = (now.base ??= Object.fromEntries((await this.store.list<Agreed>(`folderbase/${id}/`)).map(([k, a]) => [k.slice(cut), a.hash])));
     const changes: Record<string, Agreed | undefined> = {};
@@ -426,7 +439,7 @@ export class LocalFolders {
       },
     };
     try {
-      return await syncRound({ project, folder: now.folder, memory, hash: sha1, isText: isTextPath, turn: async () => wanted(), patience: this.patience });
+      return await syncRound({ project, folder, memory, hash: sha1, isText: isTextPath, turn: async () => wanted(), patience: this.patience });
     } finally {
       if (came) p.tell({ type: 'tree' });
       if (Object.keys(changes).length) {

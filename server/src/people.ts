@@ -40,7 +40,22 @@ const GUEST_MAY_IN_PROJECT = [
   /^DELETE \/access-request$/,
 ];
 
-const needsAccount = (res: Response) => void res.status(403).json({ error: 'This needs an account on this server. Guests can read, comment and chat.' });
+/** What a guest may change as well where their role is editor: the files, the references and which file is the main one. */
+export const GUEST_EDITOR_MAY_IN_PROJECT = [
+  /^(POST|DELETE) \/files$/,
+  /^PUT \/upload$/,
+  /^POST \/rename$/,
+  /^POST \/refs\/(add|fix|lookup)$/,
+  // Only the main file. The route turns down every other setting.
+  /^PATCH \/$/,
+];
+
+const NEEDS_ACCOUNT = 'This needs an account on this server. A guest can work on the paper, and only as far as the link allows.';
+const needsAccount = (res: Response) => void res.status(403).json({ error: NEEDS_ACCOUNT });
+/** A guest who edits may choose the main file. The other settings of a project are for people with an account. */
+export function onlyMainFile(patch: object) {
+  if (Object.keys(patch).some((k) => k !== 'mainFile')) throw new HttpError(403, NEEDS_ACCOUNT);
+}
 
 export function requireAccount(req: Request, res: Response, next: NextFunction) {
   if (req.user?.guest) needsAccount(res);
@@ -48,15 +63,28 @@ export function requireAccount(req: Request, res: Response, next: NextFunction) 
 }
 
 /** Stops guests at everything that is not on the lists above, so a new address is closed to them until someone opens it. */
-export function guestGate() {
+export function guestGate(roleIn: (projectId: string, userId: string) => Role | null) {
   const talk = new Limiter(40, 60_000, 'That was a lot of messages. Wait a minute and try again.');
+  // In kilobytes, for all guests of a project together.
+  const pour = new Limiter(
+    300 * 1024,
+    24 * 60 * 60_000,
+    'Guests have added 300 MB to this project today, which is the most it takes. Go on tomorrow, or ask the owner to add the file.',
+  );
+  const change = new Limiter(300, 60_000, 'That was a lot of changes. Wait a minute and try again.');
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user?.guest) return next();
-    const inProject = /^\/projects\/[^/]+(\/.*)?$/.exec(req.path);
+    const inProject = /^\/projects\/([^/]+)(\/.*)?$/.exec(req.path);
     if (!inProject) return GUEST_MAY.some((r) => r.test(`${req.method} ${req.path}`)) ? next() : needsAccount(res);
     if (req.method === 'GET' || req.method === 'HEAD') return next();
-    const what = `${req.method} ${inProject[1] ?? '/'}`;
-    if (!GUEST_MAY_IN_PROJECT.some((r) => r.test(what))) return needsAccount(res);
+    const what = `${req.method} ${inProject[2] ?? '/'}`;
+    if (!GUEST_MAY_IN_PROJECT.some((r) => r.test(what))) {
+      const edits = GUEST_EDITOR_MAY_IN_PROJECT.some((r) => r.test(what)) && roleIn(inProject[1], req.user.id) === 'editor';
+      if (!edits) return needsAccount(res);
+      change.hit(req.user.id);
+      // A sender who doesn't say how much is coming counts as one who brings much.
+      if (req.method !== 'DELETE') pour.hit(inProject[1], Math.ceil(Number(req.headers['content-length'] ?? 50 * 1024 * 1024) / 1024));
+    }
     if (/^(POST|PATCH) \/(comments|chat|notes|finished)/.test(what)) talk.hit(req.user.id);
     next();
   };
@@ -85,6 +113,7 @@ export class People {
   ) {
     this.devices = new Devices(db, core, (userId) => core.docs.reconnect(userId));
     // Whoever turns this on trusts everybody who can write in a document, and nobody knows who a guest is.
+    if (config.sandbox === 'off') db.exec("UPDATE members SET role = 'reviewer' WHERE role = 'editor' AND user_id IN (SELECT id FROM users WHERE guest = 1)");
     if (config.shellEscape) db.exec("UPDATE members SET role = 'viewer' WHERE role != 'viewer' AND user_id IN (SELECT id FROM users WHERE guest = 1)");
   }
 
@@ -128,8 +157,18 @@ export class People {
   }
 
   private checkGuestRole(role: Role) {
-    if (role === 'editor' || role === 'owner') throw new HttpError(400, 'Guests can view or suggest. To edit, they need an account.');
-    if (role === 'reviewer' && this.config.shellEscape) throw new HttpError(400, 'Documents can run programs on this server, so guests can only view.');
+    if (role === 'owner') throw new HttpError(400, 'A guest can not own a project. They need an account first.');
+    if (role !== 'viewer' && this.config.shellEscape) throw new HttpError(400, 'Documents can run programs on this server, so guests can only view.');
+    if (role === 'editor' && this.config.sandbox === 'off')
+      throw new HttpError(400, 'Documents are compiled without a sandbox on this server, so guests can view or suggest. To edit, they need an account.');
+  }
+
+  private guestMay(role: Role): boolean {
+    try {
+      return (this.checkGuestRole(role), true);
+    } catch {
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------- links
@@ -140,7 +179,7 @@ export class People {
   }
 
   private takesGuests(l: LinkRow): boolean {
-    return !!l.guests && l.role !== 'editor' && this.auth.guestsAllowed() && !(l.role === 'reviewer' && this.config.shellEscape);
+    return !!l.guests && this.auth.guestsAllowed() && this.guestMay(l.role);
   }
 
   private checkGuestLink(role: Role) {

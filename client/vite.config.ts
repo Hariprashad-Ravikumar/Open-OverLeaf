@@ -12,6 +12,8 @@ const offline: Plugin = {
   name: 'offline',
   apply: 'build',
   generateBundle(_options, bundle) {
+    // Whoever puts this on a web page of their own can name a relay here, for visitors who want to share a project.
+    this.emitFile({ type: 'asset', fileName: 'relay.json', source: '{ "address": null }\n' });
     // The writing checker is large, and kept from the first time that someone turns it on.
     const files = Object.keys(bundle).filter((f) => !/\.(ttf|woff)$|harper-[^/]*\.pack$|writingworker/.test(f));
     const sw = fs.readFileSync(new URL('../browser/sw.js', import.meta.url), 'utf8');

@@ -12,6 +12,8 @@ services:
       # Set to "true" when Open-OverLeaf sits behind HTTPS.
       OPEN_OVERLEAF_SECURE_COOKIES: 'false'
       OPEN_OVERLEAF_COMPILE_TIMEOUT: '240'
+      # Passes on encrypted changes between people who share a project of the browser edition. See the README.
+      # OPEN_OVERLEAF_RELAY: '1'
 
 volumes:
   ool-data:

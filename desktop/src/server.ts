@@ -25,7 +25,8 @@ const end = async (code: number) => {
 };
 
 async function begin({ dataDir, key, port }: Begin) {
-  const config = { host: '127.0.0.1', singleUser: true, localGit: true, privateUrls: true, hosts: [], dataDir, key, newer: () => newer };
+  const alone = { host: '127.0.0.1', singleUser: true, hosts: [], relay: false, trustProxy: [] };
+  const config = { ...alone, localGit: true, privateUrls: true, dataDir, key, newer: () => newer };
   const srv = await start({ ...config, port }).catch((e: NodeJS.ErrnoException) => {
     // Another program has it now. EACCES is what Windows says for a range of ports that it keeps.
     if (port && (e.code === 'EADDRINUSE' || e.code === 'EACCES')) return start({ ...config, port: 0 });

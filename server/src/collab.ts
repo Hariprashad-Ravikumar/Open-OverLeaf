@@ -13,7 +13,9 @@ import { Follow } from './follow.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
+import { mend } from '../../shared/letters.js';
 import { COPY_NOTE } from '../../shared/linked.js';
+import { NOT_FOR_GUESTS, runsElsewhere } from '../../shared/paths.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
 import { keep, verdict, type Kept } from '../../shared/outcome.js';
 import { isGuestName } from '../../shared/people.js';
@@ -127,6 +129,13 @@ class SharedDoc {
   private troubleAt = 0;
   /** Copy of the doc where a reviewer's update is tried before it is let in. */
   private trial: Y.Doc | null = null;
+  private toMend = false;
+  /** Two people can bring the same words back at once, or each leave it to the other. */
+  mend() {
+    if (!this.toMend) return;
+    mend(this.ydoc, 'server');
+    this.toMend = false;
+  }
   readonly decisions = new Decisions(this.ydoc);
   /** Who wants to know when the text so far is on disk, and the number to answer with. */
   private waiting = new Map<WebSocket, number>();
@@ -140,6 +149,7 @@ class SharedDoc {
     this.text = this.ydoc.getText('content');
     this.follow = new Follow(this.text);
     const struck = deletionMap(this.ydoc);
+    struck.observe(() => (this.toMend = true));
     struck.observe((e) => this.follow.struck(e.keysChanged, (id) => struck.has(id)));
     this.awareness = new awarenessProtocol.Awareness(this.ydoc);
     this.awareness.setLocalState(null);
@@ -633,7 +643,8 @@ export class DocManager {
   }
 
   /** Changes a file as this person, whether or not anyone has it open. Positions are in the text as `readText` gives it. */
-  edit(projectId: string, relPath: string, wanted: Edit[], user: TrackedUser, suggest: boolean) {
+  edit(projectId: string, relPath: string, wanted: Edit[], user: TrackedUser & { guest?: number | boolean }, suggest: boolean) {
+    if (user.guest && runsElsewhere(relPath)) throw new HttpError(403, NOT_FOR_GUESTS);
     if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
     const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
     const doc = this.open(projectId, relPath);
@@ -790,6 +801,10 @@ export class DocManager {
     }
   }
 
+  /** Whether what somebody types in a file counts. */
+  private takes = (doc: SharedDoc, { user }: Conn) =>
+    (user.canWrite || user.canSuggest) && !this.hooks.locked(doc.projectId, doc.relPath) && !(user.guest && runsElsewhere(doc.relPath));
+
   private handleMessage(doc: SharedDoc, conn: Conn, buf: Uint8Array) {
     const dec = decoding.createDecoder(buf);
     const type = decoding.readVarUint(dec);
@@ -803,7 +818,7 @@ export class DocManager {
         return;
       }
       // Viewers may read but their updates are dropped. Reviewers' updates must be suggestions.
-      if (this.hooks.locked(doc.projectId, doc.relPath) || !(conn.user.canWrite || conn.user.canSuggest)) return;
+      if (!this.takes(doc, conn)) return;
       doc.turn(conn.user.id);
       decoding.readVarUint(dec);
       const update = decoding.readVarUint8Array(dec);
@@ -814,6 +829,7 @@ export class DocManager {
         // After a power cut a reviewer's window can hold words of others that are gone here. They come back with the others.
         conn.ws.close(CLOSE_SUGGEST_ONLY, conn.caughtUp ? 'Reviewers can only suggest changes' : NOT_YET);
       } else if (!live) conn.caughtUp = true;
+      doc.mend();
     } else if (type === MSG_AWARENESS) {
       // A cursor carries the name of whoever sends it, not the name they say they have.
       const update = awarenessProtocol.modifyAwarenessUpdate(decoding.readVarUint8Array(dec), (state) =>
@@ -827,7 +843,7 @@ export class DocManager {
       conn.ws.send(encoding.toUint8Array(enc), { binary: true });
     } else if (type === MSG_STORED) {
       const n = decoding.readVarUint(dec);
-      const taken = (conn.user.canWrite || conn.user.canSuggest) && !this.hooks.locked(doc.projectId, doc.relPath);
+      const taken = this.takes(doc, conn);
       if (!conn.refused) doc.whenStored(conn.ws, taken ? n : 0);
     }
   }

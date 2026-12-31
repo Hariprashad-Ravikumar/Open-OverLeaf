@@ -12,6 +12,7 @@ import { fillTemplate, partsOf, pickMainFile, symbolsOf, wordCountOf } from '../
 import { detectSettings } from '../../shared/moving.js';
 import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
+import { NOT_FOR_GUESTS, runsElsewhere } from '../../shared/paths.js';
 import { tooLarge } from '../../shared/uploads.js';
 import { printOf } from '../../shared/zip.js';
 import { readSpelling } from '../../shared/spelling.js';
@@ -640,7 +641,13 @@ export class Workspace {
     return { abs, size: fs.statSync(abs).size };
   }
 
+  /** Turns a guest away at files that a git host or a program on somebody's disk would run. */
+  private notForGuests(user: { guest?: number | boolean }, ...paths: string[]) {
+    if (user.guest && paths.some((p) => runsElsewhere(cleanRelPath(p)))) throw new HttpError(403, NOT_FOR_GUESTS);
+  }
+
   createFile(projectId: string, user: UserRow, rel: string, content = '') {
+    this.notForGuests(user, rel);
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs)) throw new HttpError(409, 'A file or folder with that name already exists');
     this.docs.clean(projectId, cleanRelPath(rel));
@@ -649,6 +656,7 @@ export class Workspace {
   }
 
   createFolder(projectId: string, user: UserRow, rel: string) {
+    this.notForGuests(user, rel);
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs)) throw new HttpError(409, 'A file or folder with that name already exists');
     fs.mkdirSync(abs, { recursive: true });
@@ -675,6 +683,7 @@ export class Workspace {
 
   /** What someone uploads by hand. A copy from elsewhere has to stop being one first. */
   upload(projectId: string, user: UserRow, rel: string, data: Buffer) {
+    this.notForGuests(user, rel);
     if (this.copies(projectId).has(rel)) throw new HttpError(409, COPY_NOTE);
     this.fill(projectId, user, rel, data);
   }
@@ -690,6 +699,7 @@ export class Workspace {
   }
 
   rename(projectId: string, user: UserRow, from: string, to: string) {
+    this.notForGuests(user, from, to);
     const dir = this.dir(projectId);
     const absFrom = resolveInside(dir, from);
     const absTo = resolveInside(dir, to);
@@ -721,6 +731,7 @@ export class Workspace {
   }
 
   remove(projectId: string, user: UserRow, rel: string) {
+    this.notForGuests(user, rel);
     const abs = resolveInside(this.dir(projectId), rel);
     if (!fs.existsSync(abs)) throw new HttpError(404, 'File not found');
     const clean = cleanRelPath(rel);
@@ -783,7 +794,7 @@ export class Workspace {
       // Everything is found before anything changes, so a search that takes too long changes nothing.
       const work: { file: string; text: string; edits: Edit[] }[] = [];
       for (const { path: file } of this.textFiles(projectId)) {
-        if (this.copies(projectId).has(file)) continue;
+        if (this.copies(projectId).has(file) || (user.guest && runsElsewhere(file))) continue;
         const text = read(file);
         const found = await edits(text);
         if (found.length) work.push({ file, text, edits: found });

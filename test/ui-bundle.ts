@@ -6,11 +6,29 @@ import { pathToFileURL } from 'node:url';
 
 const LEGACY = path.resolve('node_modules/pdfjs-dist/legacy/build');
 
+/** What the build puts in place of `import.meta.glob`. */
+function templates(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of fs.readdirSync('templates', { recursive: true }) as string[]) {
+    const at = path.join('templates', f);
+    if (fs.statSync(at).isFile()) out[`../../../templates/${f}`] = fs.readFileSync(at, 'utf8');
+  }
+  return out;
+}
+const NO_TEX = `export class WorkerCompiler {
+  start() {}
+  stop() {}
+  async compile() {
+    return { pdf: null, synctex: null, log: '', blg: '', output: '', aux: new Map(), read: [], part: null };
+  }
+}`;
+
 /**
  * Bundles the browser app into one IIFE script that runs inside jsdom. With `pages`, pdf.js can open PDFs there:
  * Node loads its worker in place of the browser, and the build for older engines runs on every Node we support.
+ * `browser` makes the edition without a server, with the templates in it and a TeX that makes no pages.
  */
-export async function bundleClient({ pages = false } = {}): Promise<string> {
+export async function bundleClient({ pages = false, browser = false } = {}): Promise<string> {
   const worker = pages ? pathToFileURL(path.join(LEGACY, 'pdf.worker.min.mjs')).href : '/pdf.worker.js';
   const out = path.join(tempDirSync('ool-ui-'), 'app.js');
   await build({
@@ -22,7 +40,8 @@ export async function bundleClient({ pages = false } = {}): Promise<string> {
     target: 'es2022',
     jsx: 'automatic',
     define: {
-      __BROWSER_EDITION__: 'false',
+      __BROWSER_EDITION__: String(browser),
+      'import.meta.env.PROD': 'false',
       __VERSION__: '"test"',
       'import.meta.env.BASE_URL': '"/"',
       'import.meta.env.DEV': 'false',
@@ -35,6 +54,13 @@ export async function bundleClient({ pages = false } = {}): Promise<string> {
       {
         name: 'stubs',
         setup(b) {
+          if (browser) {
+            b.onLoad({ filter: /client\/src\/local\/index\.ts$/ }, (a) => ({
+              contents: fs.readFileSync(a.path, 'utf8').replace(/import\.meta\.glob\([^)]*\)/, () => JSON.stringify(templates())),
+              loader: 'ts',
+            }));
+            b.onLoad({ filter: /client\/src\/local\/compiler\.ts$/ }, () => ({ contents: NO_TEX, loader: 'js' }));
+          }
           b.onResolve({ filter: /\?url$/ }, () => ({ path: 'url-stub', namespace: 'stub' }));
           b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export default ${JSON.stringify(worker)}`, loader: 'js' }));
           b.onResolve({ filter: /^virtual:harper$/ }, () => ({ path: 'harper-stub', namespace: 'stub' }));

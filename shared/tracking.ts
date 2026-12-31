@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { cutStretches, isMark, joinStretches, Letters, noteLeft, putBack, putBehind, takeLetters, type Gone, type Piece, type Stretch } from './letters.js';
 import { takeOut } from './textdiff.js';
 
 /**
@@ -21,6 +22,8 @@ export interface Mark {
 export interface Run {
   s: string;
   ins?: Mark;
+  /** In a deletion: which letters these were. Suggestions from before 0.3 don't have it. */
+  at?: Stretch[];
 }
 
 export interface Deletion extends Mark {
@@ -55,22 +58,27 @@ export interface Edit {
 }
 
 const content = (doc: Y.Doc) => doc.getText('content');
+/** Stands on a transaction in which suggested words became ordinary ones. */
+export const ACCEPTS = 'accepts';
 export const deletionMap = (doc: Y.Doc) => doc.getMap<Deletion>('deletions');
 
 const newMarkId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-function push(runs: Run[], s: string, ins?: Mark) {
+function push(runs: Run[], s: string, ins?: Mark, at?: Stretch[]) {
   if (!s) return;
   const last = runs[runs.length - 1];
-  if (last && last.ins?.id === ins?.id && last.ins?.u === ins?.u) last.s += s;
-  else runs.push(ins ? { s, ins } : { s });
+  if (last && last.ins?.id === ins?.id && last.ins?.u === ins?.u) {
+    last.s += s;
+    if (last.at && at) last.at = joinStretches(last.at, at);
+    else delete last.at;
+  } else runs.push({ s, ...(ins && { ins }), ...(at && { at }) });
 }
 
 /** The text as runs that share the same insertion mark. */
 export function readRuns(doc: Y.Doc): Run[] {
   const runs: Run[] = [];
   for (const d of content(doc).toDelta() as { insert: unknown; attributes?: { ins?: Mark } }[]) {
-    if (typeof d.insert === 'string') push(runs, d.insert, d.attributes?.ins ?? undefined);
+    if (typeof d.insert === 'string') push(runs, d.insert, isMark(d.attributes?.ins) ? d.attributes.ins : undefined);
   }
   return runs;
 }
@@ -88,9 +96,17 @@ interface Struck {
 /** Suggested deletions with their current place in the text, in reading order. */
 export function readDeletions(doc: Y.Doc): Struck[] {
   const out: (Struck & { rank: number })[] = [];
+  const letters = deletionMap(doc).size ? Letters.of(doc) : null;
+  if (letters) {
+    const first = new Map<string, number>();
+    for (const g of letters.gone) for (const { id } of g.by) if (!first.has(id)) first.set(id, g.rank);
+    for (const [id, rank] of first) out.push({ id, del: deletionMap(doc).get(id)!, index: letters.indexOf(rank), rank });
+    // Yjs keeps them in the order of their ranks for everybody. Two that begin with the same letter go by their names.
+    return out.sort((x, y) => x.rank - y.rank || (x.id < y.id ? -1 : 1)).map(({ id, index, del }) => ({ id, index, del }));
+  }
   const place = deletionMap(doc).size > 1 ? placer(doc) : (pos: unknown) => ({ index: placeOf(doc, pos), rank: 0 });
   deletionMap(doc).forEach((del, id) => {
-    if (!del || !Array.isArray(del.runs)) return;
+    if (!del || !Array.isArray(del.runs) || !del.runs.every((r) => typeof r?.s === 'string')) return;
     out.push({ id, del, ...place(del.pos) });
   });
   return out.sort((a, b) => a.index - b.index || a.rank - b.rank || (a.id < b.id ? -1 : 1)).map(({ id, index, del }) => ({ id, index, del }));
@@ -224,7 +240,7 @@ function sliceRuns(runs: Run[], from: number, to: number): Run[] {
   for (const r of runs) {
     const a = Math.max(from, i);
     const b = Math.min(to, i + r.s.length);
-    if (a < b) push(out, r.s.slice(a - i, b - i), r.ins);
+    if (a < b) push(out, r.s.slice(a - i, b - i), r.ins, r.at && cutStretches(r.at, a - i, b - i));
     i += r.s.length;
     if (i >= to) break;
   }
@@ -290,6 +306,41 @@ function markFinder(runs: Run[]): (index: number) => Mark | undefined {
   };
 }
 
+/** Which letters stand between two places, in text that stays as it is. */
+function lettersOf(doc: Y.Doc): (from: number, to: number) => Stretch[] | undefined {
+  // Beside suggestions from before 0.3 the new ones are like those, until all of them are decided.
+  if (!Letters.of(doc)) return () => undefined;
+  const items: { start: number; client: number; clock: number; length: number }[] = [];
+  let at = 0;
+  for (let item = content(doc)._start; item; item = item.right) {
+    if (item.deleted || !item.countable) continue;
+    items.push({ start: at, client: item.id.client, clock: item.id.clock, length: item.length });
+    at += item.length;
+  }
+  return (from, to) => {
+    let [lo, hi] = [0, items.length - 1];
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (items[mid].start <= from) lo = mid;
+      else hi = mid - 1;
+    }
+    let out: Stretch[] = [];
+    for (; lo < items.length && items[lo].start < to; lo++) {
+      const { start, client, clock, length } = items[lo];
+      const [a, b] = [Math.max(from - start, 0), Math.min(to - start, length)];
+      if (a < b) out = joinStretches(out, [[client, clock + a, b - a]]);
+    }
+    return out;
+  };
+}
+
+/** Pieces in the order in which they stand, as runs. */
+function inOrder(pieces: Piece[]): Run[] {
+  const runs: Run[] = [];
+  for (const p of [...pieces].sort((a, b) => a.rank - b.rank)) push(runs, p.s, p.ins, p.at);
+  return runs;
+}
+
 /** Many edits at once, as a replacement in a whole file makes them. The same result as one after the other. */
 function applyTrackedMany(doc: Y.Doc, edits: Edit[], user: TrackedUser, now: number): void {
   const text = content(doc);
@@ -298,6 +349,7 @@ function applyTrackedMany(doc: Y.Doc, edits: Edit[], user: TrackedUser, now: num
   const mark = markFinder(runs);
   const plain = text.toString();
   const struck = readDeletions(doc).map((d) => d.index);
+  const pieces = lettersOf(doc);
   const starts: number[] = [];
   let at = 0;
   for (const r of runs) {
@@ -330,7 +382,7 @@ function applyTrackedMany(doc: Y.Doc, edits: Edit[], user: TrackedUser, now: num
     }
     takeOut(text, e.from, e.to - e.from);
     const id = newMarkId();
-    map.set(id, { id, u: user.id, n: user.name, t: now, pos: anchorAt(doc, e.from), runs: [{ s: plain.slice(e.from, e.to) }] });
+    map.set(id, { id, u: user.id, n: user.name, t: now, pos: anchorAt(doc, e.from), runs: [{ s: plain.slice(e.from, e.to), at: pieces(e.from, e.to) }] });
     if (e.insert) putNew(text, e.from, e.insert, { id: newMarkId(), u: user.id, n: user.name, t: now });
   }
 }
@@ -348,15 +400,27 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
       if (removed.some((r) => r.ins?.u !== user.id)) {
         // Neighbouring deletions by the same person become one, in reading order.
         const all = readDeletions(doc);
-        const { roots, inside } = nesting(all);
-        const mine: string[] = [];
-        const kept: Run[] = [];
+        const letters = Letters.of(doc);
+        const { roots, inside } = nesting(letters ? [] : all);
+        const mine = letters ? all.filter((d) => d.del.u === user.id && d.index >= from && d.index <= to).map((d) => d.id) : [];
+        const kept: Run[] = letters
+          ? inOrder([
+              ...letters.text(from, to).filter((p) => p.ins?.u !== user.id),
+              // One that somebody brought back meanwhile is in the text, and there already.
+              ...letters.gone.filter((g) => !g.live.length && g.by.some((b) => mine.includes(b.id))),
+            ])
+          : [];
+        const which = letters ? null : lettersOf(doc);
         const inner: [string, number][] = [];
         const size = () => lengthOf(kept);
         let i = from;
         const takeUpTo = (end: number) => {
           // Someone's own suggested text just goes away.
-          for (const r of sliceRuns(runs, i, end)) if (r.ins?.u !== user.id) push(kept, r.s, r.ins);
+          let at = i;
+          for (const r of sliceRuns(runs, i, end)) {
+            if (r.ins?.u !== user.id) push(kept, r.s, r.ins, which!(at, at + r.s.length));
+            at += r.s.length;
+          }
           i = Math.max(i, end);
         };
         const take = (d: Struck) => {
@@ -365,18 +429,18 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
           mine.push(d.id);
           let done = 0;
           for (const [other, off] of inside(d)) {
-            for (const r of sliceRuns(d.del.runs, done, off)) push(kept, r.s, r.ins);
+            for (const r of sliceRuns(d.del.runs, done, off)) push(kept, r.s, r.ins, r.at);
             done = Math.max(done, off);
             take(other);
           }
-          for (const r of sliceRuns(d.del.runs, done, Infinity)) push(kept, r.s, r.ins);
+          for (const r of sliceRuns(d.del.runs, done, Infinity)) push(kept, r.s, r.ins, r.at);
         };
         for (const d of roots) {
           if (d.index < from || d.index > to) continue;
           takeUpTo(d.index);
           take(d);
         }
-        takeUpTo(to);
+        if (!letters) takeUpTo(to);
         // Beside words that someone else struck, it keeps its side of them when they come back.
         const beside = roots.some((d) => d.index === from && d.del.u !== user.id);
         const pos = beside ? anchorBehind(doc, from) : anchorAt(doc, from);
@@ -394,10 +458,14 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
       const left = markAt(runs, from - 1);
       const right = markAt(runs, from);
       const own = left?.u === user.id ? left : right?.u === user.id ? right : null;
-      if (own) put(text, from, insert, own);
-      else putNew(text, from, insert, { id: newMarkId(), u: user.id, n: user.name, t: now });
+      const mark = own ?? { id: newMarkId(), u: user.id, n: user.name, t: now };
       // The new words belong behind the struck ones.
-      if (struck && placeOf(doc, struck.pos) !== from) map.set(struck.id, { ...struck, pos: anchorAt(doc, from) });
+      const letters = map.size ? Letters.of(doc) : null;
+      const gap = letters?.before(from);
+      if (gap) putBehind(doc, gap.after, insert, mark);
+      else if (own) put(text, from, insert, own);
+      else putNew(text, from, insert, mark);
+      if (!letters && struck && placeOf(doc, struck.pos) !== from) map.set(struck.id, { ...struck, pos: anchorAt(doc, from) });
     }
   }
 }
@@ -447,8 +515,8 @@ export function evenLines(doc: Y.Doc, origin: unknown): void {
   const text = content(doc);
   const map = deletionMap(doc);
   const s = text.toString();
-  const struck = [...map.entries()].filter(([, d]) => Array.isArray(d?.runs) && joinRuns(d.runs).includes('\r'));
-  if (!s.includes('\r') && !struck.length) return;
+  const all = [...map.entries()].filter(([, d]) => Array.isArray(d?.runs));
+  if (!s.includes('\r') && !all.some(([, d]) => joinRuns(d.runs).includes('\r'))) return;
   const mark = markFinder(readRuns(doc));
   doc.transact(() => {
     // From the end, so that places further up stay where they are.
@@ -456,7 +524,7 @@ export function evenLines(doc: Y.Doc, origin: unknown): void {
       if (s[i + 1] !== '\n') put(text, i + 1, '\n', mark(i));
       takeOut(text, i, 1);
     }
-    for (const [id, d] of struck) {
+    for (const [id, d] of all) {
       const whole = joinRuns(d.runs);
       const gone = [...whole.matchAll(/\r\n/g)].map((m) => m.index);
       let at = 0;
@@ -466,12 +534,48 @@ export function evenLines(doc: Y.Doc, origin: unknown): void {
           .filter((_c, i) => !gone.includes(at + i))
           .join('');
         at += r.s.length;
-        return { ...r, s: kept.replace(/\r/g, '\n') };
+        const { at: _gone, ...rest } = r;
+        return { ...rest, s: kept.replace(/\r/g, '\n') };
       });
       const inner = d.inner?.map(([k, off]): [string, number] => [k, off - gone.filter((g) => g < off).length]);
       map.set(id, { ...d, runs: runs.filter((r) => r.s), ...(inner ? { inner } : {}) });
     }
   }, origin);
+}
+
+/**
+ * The same where every suggestion says which letters it took out. Words that somebody else struck too stay out of the text
+ * when one of the two is rejected, and nobody else's suggestion is touched.
+ */
+function settleLetters(doc: Y.Doc, letters: Letters, want: Set<string> | null, accept: boolean): void {
+  const map = deletionMap(doc);
+  const wanted = (id: string) => !want || want.has(id);
+  const mine = letters.gone.filter((g) => g.by.some((b) => wanted(b.id)));
+  map.forEach((d, id) => {
+    if (Array.isArray(d?.runs) && wanted(id)) map.delete(id);
+  });
+  if (accept) {
+    // Somebody may have brought them back without knowing that they were struck.
+    return takeLetters(
+      doc,
+      letters,
+      mine.flatMap((g) => g.live.flatMap(([c, k]) => Array.from(g.s, (_, i): [number, number] => [c, k + i]))),
+    );
+  }
+  // Rejecting both the deletion and the insertion it removed leaves nothing to put back.
+  const back = mine.filter((g) => !g.live.length && g.by.every((b) => wanted(b.id)) && !(g.ins && wanted(g.ins.id)));
+  const left = new Map<string, Parameters<typeof noteLeft>[1] extends Map<string, infer L> ? L : never>();
+  for (const g of mine) {
+    const others = g.by.filter((b) => !wanted(b.id)).map((b) => b.id);
+    if (g.live.length || !others.length || (g.ins && wanted(g.ins.id))) continue;
+    let done = 0;
+    for (const at of g.at) {
+      const row = { at, s: g.s.slice(done, (done += at[2])), ...(g.ins && { ins: g.ins }), by: others };
+      for (const b of g.by) if (wanted(b.id)) left.set(b.id, [...(left.get(b.id) ?? []), row]);
+    }
+  }
+  putBack(doc, back);
+  noteLeft(doc, left);
 }
 
 /** Accepts or rejects suggestions. Pass null for all of them. */
@@ -486,9 +590,12 @@ export function settle(doc: Y.Doc, ids: string[] | null, accept: boolean): void 
     if (r.ins && (!want || want.has(r.ins.id))) spans.push({ from: i, to: i + r.s.length });
     i += r.s.length;
   }
+  if (accept && spans.length) doc.transact((tr) => void tr.meta.set(ACCEPTS, true));
   if (accept) for (const s of spans) text.format(s.from, s.to - s.from, { ins: null });
   else for (const s of spans.reverse()) takeOut(text, s.from, s.to - s.from);
-  if (accept && !want) return [...map.keys()].forEach((id) => map.delete(id));
+  const letters = Letters.of(doc);
+  if (letters) return settleLetters(doc, letters, want, accept);
+  if (accept && !want) return [...map.entries()].forEach(([id, d]) => Array.isArray(d?.runs) && map.delete(id));
   const todo = new Set([...map.keys()].filter((id) => !want || want.has(id)));
   for (;;) {
     const all = readDeletions(doc);
@@ -580,6 +687,7 @@ export function namesOf(doc: Y.Doc, userId: string): string[] {
   const look = (m?: Mark) => m?.u === userId && names.add(String(m.n));
   for (const r of readRuns(doc)) look(r.ins);
   deletionMap(doc).forEach((d) => {
+    if (!Array.isArray(d?.runs)) return;
     look(d);
     for (const r of d?.runs ?? []) look(r.ins);
   });
@@ -593,9 +701,10 @@ export function namesOf(doc: Y.Doc, userId: string): string[] {
 export function viewWithout(doc: Y.Doc, userId: string): string {
   const raw = content(doc).toDelta() as { insert: unknown; attributes?: { ins?: Mark } }[];
   if (raw.some((d) => typeof d.insert !== 'string')) return 'embedded object';
-  const slice = slicer(readRuns(doc));
+  const letters = Letters.of(doc);
+  const slice = slicer(letters ? [] : readRuns(doc));
   const all = readDeletions(doc);
-  const { roots, inside } = nesting(all);
+  const { roots, inside } = nesting(letters ? [] : all);
   // What others struck stands in the text too, with the id of the deletion, so that it shows when it was moved.
   const out: (Run & { by?: string })[] = [];
   const add = (rs: Run[], by?: string) => {
@@ -616,13 +725,33 @@ export function viewWithout(doc: Y.Doc, userId: string): string {
     }
     add(sliceRuns(d.del.runs, done, Infinity), by);
   };
-  let i = 0;
-  for (const d of roots) {
-    add(slice(i, d.index));
-    i = d.index;
-    restore(d);
+  if (letters) {
+    const by = new Map(all.map((d) => [d.id, d.del.u]));
+    for (const piece of [...letters.text(), ...letters.owed(), ...letters.gone].sort((a, b) => a.rank - b.rank)) {
+      if (!('by' in piece)) {
+        add([piece]);
+        continue;
+      }
+      const p = piece as Gone;
+      const [mine, theirs] = [p.by.filter((b) => by.get(b.id) === userId), p.by.filter((b) => by.get(b.id) !== userId)];
+      const s = p.live.length ? letters.says(p.live[0], p.s.length) : theirs[0]?.s;
+      // Words that are no longer what they were would come back as others when this suggestion is rejected.
+      for (const b of mine) if (s !== undefined && (b.s !== s || (theirs.length && b.ins?.id !== theirs[0].ins?.id))) add([{ s: b.s }], `${b.id} is not true`);
+      if (p.live.length) continue;
+      if (theirs.length) add([theirs[0]], theirs.map((b) => b.id).join());
+      else add([p]);
+    }
+  } else {
+    let i = 0;
+    for (const d of roots) {
+      add(slice(i, d.index));
+      i = d.index;
+      restore(d);
+    }
+    add(slice(i, Infinity));
   }
-  add(slice(i, Infinity));
+  // The server takes these out, so nobody may say of somebody else's words that they are there twice.
+  if (letters?.twice().length) add([{ s: String(letters.twice().length) }], 'twice');
   const others = all.filter((d) => d.del.u !== userId).map(({ id, del: { pos: _pos, inner: _inner, ...rest } }) => [id, rest] as const);
   others.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return JSON.stringify([out, others, [...doc.share.keys()].filter((k) => k !== 'content' && k !== 'deletions')]);
@@ -666,6 +795,12 @@ export function wordEdits(from: string, to: string, offset = 0): Edit[] {
 
 /** The text as it would be with every suggestion rejected. `settle` gives the same, one after the other and in the document itself. */
 export function textBefore(doc: Y.Doc): string {
+  const letters = Letters.of(doc);
+  if (letters)
+    return [...letters.text(), ...letters.owed(), ...letters.gone.filter((g) => !g.live.length)]
+      .sort((a, b) => a.rank - b.rank)
+      .map((p) => (p.ins ? '' : p.s))
+      .join('');
   const { roots: spots, inside } = nesting(readDeletions(doc));
   let out = '';
   const add = (runs: Run[]) => {

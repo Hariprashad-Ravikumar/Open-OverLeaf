@@ -422,6 +422,7 @@ test('references: paste, check, fix, keep in the library, and cite from there', 
 test('share links and word count work', async () => {
   await press('.topbar button', /Share/);
   await press('.modal button', /Make a link/);
+  await press('.modal button', /Make the link/);
   await until(() => $$('.modal input').some((i: any) => /\/join\//.test(i.value)), 'invite link');
   click($('.modal header .icon-btn'));
   click($('.project-title'));

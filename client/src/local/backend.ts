@@ -1,4 +1,5 @@
 import { gunzipSync, strToU8, unzipSync, zipSync } from 'fflate';
+import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { parseBib, tidy } from '../../../shared/bibtex';
 import {
@@ -17,7 +18,7 @@ import {
 import { HttpError } from '../../../shared/errors';
 import { epsLeftOut, lacksReferences, markLoads, NO_EPS, noReferences, parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { settlePlaces } from '../../../shared/logplaces';
-import { cleanRelPath, isTextPath } from '../../../shared/paths';
+import { cleanRelPath, isTextPath, runsElsewhere } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
 import { anchorAt, readAnchor } from '../../../shared/anchor';
@@ -47,6 +48,13 @@ import { matches, MAX_HITS, pattern, placeHits, type SearchHit, type SearchQuery
 import { isLetter, letterInput, letterMarkdown, letterTex, refreshLinks } from '../../../shared/letter';
 import { documentLanguage, readSpelling } from '../../../shared/spelling';
 import { hidePdfAuthor } from '../../../shared/blind';
+import { colorFor } from '../../../shared/colors';
+import { reassign } from '../../../shared/reassign';
+import { newRoom, openRoom } from '../../../shared/room';
+import { SAY } from '../../../shared/sharing';
+import { numbered, sharedPath } from '../../../shared/shared-project';
+import { CLOSE } from '../../../shared/relay';
+import { relayAddress, relayHost, roomAddress, typedAddress } from '../../../shared/sharelink';
 import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } from '../../../shared/reply';
 import { anonymousReport, fullReport, openWork, packFiles, type FullReport } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
@@ -58,6 +66,7 @@ import type { Comment, CompileResult, HistoryEntry, ProjectInfo, TreeEntry } fro
 import { LocalClaims, LocalModel } from './claims';
 import { LocalFolders, type LocalProject } from './folder';
 import { LocalLibrary } from './library';
+import { MAX_SHARED_FILE, newRecord, randomId, Shared, type Host, type RoomRecord } from './share';
 import type { Store } from './store';
 import { parseSync, pdfToSource, sourceToPdf, type Sync } from '../../../shared/synctex';
 import type { Files } from './tex/engine';
@@ -122,6 +131,10 @@ interface Meta {
   pages?: number;
   compile?: LastCompile;
   visitedAt?: number;
+  /** Who this person is in it, once it was shared. Until then they are 'me'. */
+  me?: string;
+  /** What this person may do, while it is shared. */
+  shared?: 'owner' | 'editor' | 'viewer';
 }
 interface Entry {
   data: string | Uint8Array;
@@ -169,6 +182,13 @@ interface Open {
   files: Map<string, Entry>;
   docs: Map<string, Y.Doc>;
   comments: Comment[];
+  /** The connection to the others, while it is shared. */
+  shared: Shared | null;
+  /** The file on the screen, and the cursors of the open ones. */
+  looksAt: string | null;
+  cursors: Map<Awareness, Y.Doc>;
+  /** Others whose changes came in since the last version. */
+  by: Set<string>;
   build: Build | null;
   part: Build | null;
   /** The copy without the authors, and the state of the project it was made from. */
@@ -196,6 +216,8 @@ export interface Others {
 
 export interface Person {
   name: string;
+  /** Made when the first project is shared. */
+  id?: string;
 }
 
 const ME = 'me';
@@ -223,6 +245,56 @@ function textsOf(files: Files): Record<string, string> {
   return out;
 }
 const shown = (d: string | Uint8Array) => (typeof d === 'string' ? sameLines(d) : textOf(d));
+
+const OLD_BROWSER = 'This browser is too old for sharing. It needs Chrome or Edge 137, Firefox 129 or Safari 17, or newer.';
+/** What somebody else set, where it is something that can be set. */
+const good = <T>(fn: () => T): T | null => {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+};
+const TOO_LARGE_TO_SHARE = 'A shared project takes files of up to 50 MB.';
+const TOO_LONG_TO_SHARE = 'A shared project takes files that are up to 30 folders deep, with up to 500 letters in all their names together.';
+/** What someone with a link to read may ask for here besides looking. None of it reaches the others. */
+const READER_MAY = /^(POST \/(search|compile|compile\/stop|copy)|DELETE \/cache|PUT \/history\/name)$/;
+const settingsOf = (m: Meta) => ({
+  name: m.name,
+  main: m.main,
+  compiler: m.compiler,
+  spelling: m.spelling ?? null,
+  trackAll: m.trackAll,
+  wordGoal: m.wordGoal ?? null,
+});
+function asked<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    throw new HttpError(400, (e as Error).message);
+  }
+}
+/** Asks a relay for a room that nobody uses, which leaves nothing behind there. */
+async function tryRelay(address: string): Promise<void> {
+  const { room } = await newRoom().catch(() => {
+    throw new HttpError(400, OLD_BROWSER);
+  });
+  const no = `No relay answers at ${relayHost(address)}. Check the address, and that sharing is turned on there.`;
+  await new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(`${roomAddress(address, room)}?from=0`);
+    const end = (e?: string) => {
+      clearTimeout(timer);
+      ws.onclose = ws.onmessage = null;
+      ws.close();
+      if (e) reject(new HttpError(502, e));
+      else resolve();
+    };
+    const timer = setTimeout(() => end(no), 10_000);
+    ws.onmessage = (m) => end(typeof m.data === 'string' && m.data.startsWith('{"hello":') ? undefined : no);
+    ws.onerror = () => {};
+    ws.onclose = (e) => end(e.code === CLOSE.spent ? SAY.spent : e.code === CLOSE.busy ? SAY.busy : no);
+  });
+}
 
 const TYPES: Record<string, string> = {
   png: 'image/png',
@@ -277,6 +349,8 @@ export class Backend {
   readPages: PageReader | null = null;
   private model: LocalModel;
   private claims: LocalClaims;
+  /** The relay of whoever put this page online, where they have one for their visitors. */
+  relay: string | null = null;
 
   private constructor(
     private store: Store,
@@ -312,6 +386,11 @@ export class Backend {
 
   /** For a new project or a picture: it is either kept or refused, and a refusal must not hold up anything else. */
   private async saveOrRefuse(changes: Record<string, unknown>): Promise<void> {
+    // An older change to the same thing that still waits would come after this one and undo it.
+    for (const k of Object.keys(changes)) {
+      delete this.dirty[k];
+      this.overtook.add(k);
+    }
     await this.store.save(changes);
     this.told(Object.keys(changes));
   }
@@ -341,8 +420,8 @@ export class Backend {
 
   private async write(): Promise<void> {
     try {
-      this.overtook.clear();
       while (Object.keys(this.dirty).length) {
+        this.overtook.clear();
         const changes = this.dirty;
         this.dirty = {};
         try {
@@ -352,11 +431,15 @@ export class Backend {
         } catch (e) {
           // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
           const small = (k: string, v: unknown) =>
-            v === undefined || /^(project|doc|comments|links|reply|version|person)/.test(k) || (k.startsWith('file/') && typeof (v as Entry).data === 'string');
+            v === undefined ||
+            /^(project|doc|comments|links|reply|version|person|room|key|manifest|out|stray)/.test(k) ||
+            (k.startsWith('file/') && typeof (v as Entry).data === 'string');
           const list = Object.entries(changes);
           const parts = [Object.fromEntries(list.filter(([k, v]) => small(k, v))), ...list.filter(([k, v]) => !small(k, v)).map(([k, v]) => ({ [k]: v }))];
           const lost: Record<string, unknown> = {};
           for (const part of parts) {
+            // What was saved past this meanwhile is newer.
+            for (const k of this.overtook) delete part[k];
             if (!Object.keys(part).length) continue;
             await this.store.save(part).then(
               () => this.told(Object.keys(part)),
@@ -399,7 +482,21 @@ export class Backend {
       this.emit(id, { type: 'gone' });
     }
     // The project someone has open here is held by this tab alone.
-    if (!meta || !this.listeners.get(id)?.size) this.open.delete(id);
+    if (!meta || !this.listeners.get(id)?.size) return void this.open.delete(id);
+    const { shared } = (await this.open.get(id)?.catch(() => null)) ?? {};
+    if (!shared) return;
+    // Another tab was given the link to edit.
+    const key = await this.store.get<string>(`key/${id}`);
+    if (key && key !== shared.record.secret) await shared.upgrade(key);
+    this.follow(shared);
+  }
+  /** What someone may do goes by the key that this tab holds, and by nothing that is written down elsewhere. */
+  private follow(shared: Shared) {
+    const meta = this.metas.get(shared.projectId);
+    if (!meta || meta.shared === shared.role) return;
+    meta.shared = shared.role;
+    void this.save({ [`project/${meta.id}`]: meta }, true);
+    this.emit(meta.id, { type: 'settings' });
   }
 
   // ---------------------------------------------------------------- folder sync
@@ -419,8 +516,10 @@ export class Backend {
     const now = this.open.get(id);
     return {
       files,
-      held: () => this.held.has(id) && this.metas.has(id) && this.open.get(id) === now,
-      put: (rel, data) => this.put(p, rel, isTextPath(rel) ? asText(data) : data),
+      held: () => this.held.has(id) && this.metas.has(id) && this.open.get(id) === now && this.mayType(id),
+      // Whoever has the link can write these, and programs on this computer would run them.
+      apart: (rel) => !!p.shared && runsElsewhere(rel),
+      put: async (rel, data) => void (await this.put(p, rel, isTextPath(rel) ? asText(data) : data)),
       drop: (rel) => this.drop(p, rel),
       rename: (from, to) => this.rename(p, from, to),
       keep: (message) => this.snapshot(p, message),
@@ -460,6 +559,8 @@ export class Backend {
 
   private async load(id: string): Promise<Open> {
     const cut = `file/${id}/`.length;
+    // It may have been open a moment ago.
+    await this.flush().catch(() => {});
     const [files, comments, build, links, reply] = await Promise.all([
       this.store.list<Entry>(`file/${id}/`),
       this.store.get<Comment[]>(`comments/${id}`),
@@ -467,7 +568,7 @@ export class Backend {
       this.store.get<Copied[]>(`links/${id}`),
       this.store.get<ReplyPoint[]>(`reply/${id}`),
     ]);
-    return {
+    const p: Open = {
       meta: this.meta(id),
       files: new Map(files.map(([k, v]) => [k.slice(cut), v])),
       docs: new Map(),
@@ -475,6 +576,10 @@ export class Backend {
       links: links ?? [],
       reply: reply ?? [],
       goneReply: [],
+      shared: null,
+      looksAt: null,
+      cursors: new Map(),
+      by: new Set(),
       build: build ?? null,
       part: null,
       sync: null,
@@ -483,6 +588,9 @@ export class Backend {
       edited: 0,
       snapshotAt: Date.now(),
     };
+    const [room, key] = await Promise.all([this.store.get<RoomRecord>(`room/${id}`), this.store.get<string>(`key/${id}`)]);
+    if (room) await this.join(p, key ? { ...room, secret: key } : room);
+    return p;
   }
 
   /** Lets go of a project nobody looks at any more. */
@@ -494,6 +602,9 @@ export class Backend {
     await this.count(p);
     await this.flush();
     if (this.listeners.get(id)?.size) return;
+    p.shared?.stop();
+    // What is still on its way in must not write into a project that is opened again meanwhile.
+    p.shared = null;
     this.open.delete(id);
     for (const d of p.docs.values()) d.destroy();
   }
@@ -564,9 +675,15 @@ export class Backend {
 
   private async remove(id: string) {
     this.meta(id);
+    const open = await this.open.get(id)?.catch(() => null);
+    open?.shared?.stop();
+    if (open) open.shared = null;
     this.open.delete(id);
     this.folders.forget(id);
     const gone: Record<string, unknown> = {
+      [`room/${id}`]: undefined,
+      [`key/${id}`]: undefined,
+      [`manifest/${id}`]: undefined,
       [`project/${id}`]: undefined,
       [`thumb/${id}`]: undefined,
       [`comments/${id}`]: undefined,
@@ -574,7 +691,8 @@ export class Backend {
       [`reply/${id}`]: undefined,
       [`build/${id}`]: undefined,
     };
-    for (const kind of ['file', 'doc', 'version', 'blob', LocalClaims.kind]) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
+    for (const kind of ['file', 'doc', 'version', 'blob', 'out', 'stray', LocalClaims.kind])
+      for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
     for (const k of await this.folders.keys(id)) gone[k] = undefined;
     for (const k of Object.keys(this.dirty)) if (k.includes(`/${id}`)) delete this.dirty[k];
     await this.save(gone);
@@ -629,6 +747,7 @@ export class Backend {
       .map((p) => ({
         id: p.id,
         name: p.name,
+        // Everybody has a copy of their own here, to put in the trash or an archive as they like.
         role: 'owner',
         owner: this.person.name,
         updatedAt: p.updatedAt,
@@ -704,36 +823,106 @@ export class Backend {
 
   private exists = (p: Open, rel: string) => p.files.has(rel) || [...p.files.keys()].some((f) => f.startsWith(`${rel}/`));
 
-  private async put(p: Open, rel: string, data: string | Uint8Array) {
+  /**
+   * Writes a file. What others do comes in at any moment, so the change is made at once and written down after that. `over` is
+   * the shared file it is meant for, or null for a new one, where the asker had to wait: somebody else may have put another
+   * one there since, and then this gets a name of its own. The answer is the name it has.
+   */
+  private async put(p: Open, rel: string, data: string | Uint8Array, over?: string | null): Promise<string> {
+    if (p.shared && over !== undefined && p.files.has(rel) && (p.shared.idHere(rel) ?? null) !== over) rel = this.free(p, rel);
     // A name can't be a file and a folder at once.
     for (let at = rel.lastIndexOf('/'); at > 0; at = rel.lastIndexOf('/', at - 1))
       if (p.files.has(rel.slice(0, at))) throw new HttpError(409, `${rel.slice(0, at)} is a file, so nothing can go inside it`);
+    if (p.shared && data.length > MAX_SHARED_FILE) throw new HttpError(413, TOO_LARGE_TO_SHARE);
+    if (p.shared && !sharedPath(rel)) throw new HttpError(400, TOO_LONG_TO_SHARE);
+    // Everybody has to have the same text, so there is one encoding for all.
+    if (p.shared && (typeof data === 'string' || isTextPath(rel))) data = this.decoded(p, data);
     const entry: Entry = { data, mtime: Date.now() };
     p.utf8 = false;
-    if (typeof data !== 'string') await this.saveOrRefuse({ [`file/${p.meta.id}/${rel}`]: entry });
+    if (typeof data !== 'string') return this.putBlob(p, rel, entry);
     p.files.set(rel, entry);
-    const changes: Record<string, unknown> = typeof data === 'string' ? { [`file/${p.meta.id}/${rel}`]: entry } : {};
-    const doc = p.docs.get(rel);
-    if (doc) {
-      const text = doc.getText('content');
-      doc.transact(() => applyTextDiff(text, text.toString(), this.decoded(p, data)), 'local');
-      changes[`doc/${p.meta.id}/${rel}`] = Y.encodeStateAsUpdate(doc);
-    }
+    const doc = p.docs.get(rel) ?? (p.shared ? this.openDoc(p, rel, undefined, data) : null);
+    const changes: Record<string, unknown> = { [`file/${p.meta.id}/${rel}`]: entry };
+    if (doc) changes[`doc/${p.meta.id}/${rel}`] = this.rewrite(p, doc, data);
     this.touch(p);
-    return this.save(changes);
+    void this.save(changes, true);
+    p.shared?.putText(rel);
+    await this.flush();
+    return rel;
+  }
+  private rewrite(p: Open, doc: Y.Doc, data: string | Uint8Array): Uint8Array {
+    const text = doc.getText('content');
+    doc.transact(() => applyTextDiff(text, text.toString(), this.decoded(p, data)), 'local');
+    return Y.encodeStateAsUpdate(doc);
+  }
+
+  /** A picture is kept or refused before anybody else hears of it. Until then it can get another name like any other file. */
+  private async putBlob(p: Open, rel: string, entry: Entry): Promise<string> {
+    const id = p.meta.id;
+    const before = p.files.get(rel);
+    const doc = p.docs.get(rel);
+    const text = `doc/${id}/${rel}`;
+    if (doc && p.shared) {
+      // A picture took the place of a text.
+      doc.destroy();
+      p.docs.delete(rel);
+      this.dirty[text] = undefined;
+    }
+    p.files.set(rel, entry);
+    const held = p.shared?.hold(rel, entry.data as Uint8Array);
+    const where = () => [...p.files].find(([, e]) => e === entry)?.[0];
+    // Somebody's picture with the same name may be on its way here, and then this one has another name already.
+    rel = where()!;
+    const due = `file/${id}/${rel}` in this.dirty;
+    try {
+      await this.saveOrRefuse({
+        [`file/${id}/${rel}`]: entry,
+        ...(p.shared && { [`room/${id}`]: p.shared.kept() }),
+      });
+    } catch (e) {
+      const at = where();
+      if (at !== undefined) {
+        if (before && !(doc && held)) p.files.set(at, before);
+        else p.files.delete(at);
+        if (due || at !== rel) void this.save({ [`file/${id}/${at}`]: p.files.get(at) }, true);
+      }
+      held?.refused();
+      if (at !== undefined && before && doc && held) await this.put(p, at, before.data);
+      this.emit(id, { type: 'tree' });
+      throw e;
+    }
+    if (doc && !held) void this.save({ [`doc/${id}/${rel}`]: this.rewrite(p, doc, entry.data) }, true);
+    this.touch(p);
+    await held?.done();
+    await this.flush();
+    return where() ?? rel;
+  }
+  private free(p: Open, rel: string): string {
+    let n = 2;
+    while (this.exists(p, numbered(rel, n))) n++;
+    return numbered(rel, n);
   }
 
   /** Changes a few places in a file, as suggestions when those are on. */
   private async change(p: Open, rel: string, wanted: TextEdit[], suggest: boolean) {
-    const doc = await this.doc(p.meta.id, rel);
+    // The places were found in the text as it is now, so an open document is not waited for.
+    const doc = p.docs.get(rel) ?? (await this.doc(p.meta.id, rel));
     const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
-    doc.transact(() => (suggest ? applyTracked(doc, edits, { id: ME, name: this.person.name }) : applyPlain(doc, edits, hasInsertions(doc))), 'replace');
+    doc.transact(
+      () => (suggest ? applyTracked(doc, edits, { id: this.meIn(p), name: this.person.name }) : applyPlain(doc, edits, hasInsertions(doc))),
+      'replace',
+    );
   }
 
-  private async drop(p: Open, rel: string) {
+  /** `meant` are the shared files that were meant, where the asker had to wait: others may have put new ones there since. */
+  private async drop(p: Open, rel: string, meant?: Set<string>) {
     const changes: Record<string, unknown> = {};
+    // Somebody may have taken them somewhere else.
+    const there = p.shared?.under(rel);
+    const these = there && meant ? new Set([...there].filter((id) => meant.has(id))) : there;
     for (const f of [...p.files.keys()]) {
       if (f !== rel && !f.startsWith(`${rel}/`)) continue;
+      if (these && !these.has(p.shared?.idHere(f) ?? '')) continue;
       p.files.delete(f);
       p.docs.get(f)?.destroy();
       p.docs.delete(f);
@@ -746,7 +935,9 @@ export class Backend {
       changes[`links/${p.meta.id}`] = p.links;
     }
     this.touch(p);
-    await this.save(changes);
+    void this.save(changes, true);
+    if (these) p.shared?.drop(these);
+    await this.flush();
   }
 
   // ---------------------------------------------------------------- files from other projects
@@ -763,13 +954,14 @@ export class Backend {
 
   /** Copies the file again. A project can only be read when it is still in this browser. */
   private async fetchCopy(p: Open, l: Copied) {
+    const over = p.shared?.idHere(l.path) ?? null;
     if (!this.metas.has(l.project)) throw new HttpError(404, 'The project this file comes from is no longer in this browser');
     const from = await this.project(l.project);
     const f = from.files.get(l.file);
     if (!f) throw new HttpError(404, `${l.file} is no longer in ${from.meta.name}`);
     l.lastAt = Date.now();
     l.error = null;
-    await this.put(p, l.path, f.data);
+    l.path = await this.put(p, l.path, f.data, over);
   }
 
   private async links(p: Open, method: string, rest: string, json: Record<string, unknown>): Promise<LinkedFile[]> {
@@ -801,14 +993,16 @@ export class Backend {
   }
 
   private async rename(p: Open, from: string, to: string) {
+    const id = p.meta.id;
+    // Everything that has to be waited for comes first, so that nothing that is typed or comes in meanwhile is missed. While
+    // the project is shared every text is open, and nothing is waited for.
+    const kept = new Map(p.shared ? [] : await this.store.list<Uint8Array>(`doc/${id}/`));
     if (!this.exists(p, from)) throw new HttpError(404, 'File not found');
     if (this.exists(p, to)) throw new HttpError(409, 'A file or folder with that name already exists');
     if (to.startsWith(`${from}/`)) throw new HttpError(400, 'Cannot move a folder into itself');
-    const id = p.meta.id;
     const changes: Record<string, unknown> = {};
     const moved = (f: string) => (f === from ? to : f.startsWith(`${from}/`) ? to + f.slice(from.length) : f);
-    // Everything that has to be waited for comes first, so that nothing typed in the meantime is missed.
-    const kept = new Map(await this.store.list<Uint8Array>(`doc/${id}/`));
+    if (p.shared && [...p.files.keys()].some((f) => moved(f) !== f && !sharedPath(moved(f)))) throw new HttpError(400, TOO_LONG_TO_SHARE);
     for (const [f] of [...p.files]) {
       const next = moved(f);
       if (next === f) continue;
@@ -828,7 +1022,10 @@ export class Backend {
     for (const c of p.comments) c.file = moved(c.file);
     for (const l of p.links) l.path = moved(l.path);
     this.touch(p);
-    await this.save({ ...changes, [`comments/${id}`]: p.comments, [`links/${id}`]: p.links });
+    // Together in one write, so that a page that closes now doesn't leave half of it.
+    void this.save({ ...changes, [`comments/${id}`]: p.comments, [`links/${id}`]: p.links }, true);
+    p.shared?.rename(from, to);
+    await this.flush();
     this.emit(id, { type: 'tree' });
     this.emit(id, { type: 'renamed', from, to });
   }
@@ -850,15 +1047,30 @@ export class Backend {
     if (known) return known;
     const text = this.text(p, rel);
     if (text === null) throw new HttpError(404, 'File not found');
+    if (p.shared && p.meta.shared !== 'viewer' && typeof p.files.get(rel)!.data !== 'string') {
+      // What got the name of a text by being moved becomes one for everybody, once somebody opens it.
+      const at = await this.put(p, rel, text);
+      const made = p.docs.get(at);
+      if (made) return made;
+    }
     const state = (this.dirty[`doc/${id}/${rel}`] as Uint8Array | undefined) ?? (await this.store.get<Uint8Array>(`doc/${id}/${rel}`));
     const again = p.docs.get(rel);
     if (again) return again;
+    // Somebody deleted it or gave it another name while the database was asked.
+    if (!p.files.has(rel)) throw new HttpError(404, 'File not found');
+    return this.openDoc(p, rel, state, text);
+  }
+
+  private openDoc(p: Open, rel: string, state: Uint8Array | undefined, text: string): Y.Doc {
+    const id = p.meta.id;
     const doc = new Y.Doc();
     const ytext = doc.getText('content');
     if (state) Y.applyUpdate(doc, state);
     // Until 0.3 the ends of Windows lines were kept as two letters.
-    evenLines(doc, 'local');
-    if (ytext.toString() !== text) doc.transact(() => applyTextDiff(ytext, ytext.toString(), text));
+    if (!p.shared) evenLines(doc, 'local');
+    // While it is shared, the document that all have is right, and nothing may change it here without the others.
+    if (p.shared && state) p.files.set(rel, { ...p.files.get(rel)!, data: ytext.toString() });
+    else if (ytext.toString() !== text) doc.transact(() => applyTextDiff(ytext, ytext.toString(), text));
     p.docs.set(rel, doc);
     doc.on('update', (_u: Uint8Array, origin: unknown) => {
       // Someone may still type in a project that was deleted in another tab.
@@ -867,7 +1079,8 @@ export class Backend {
       const at = [...p.docs].find(([, d]) => d === doc)?.[0];
       if (!at) return;
       const now = ytext.toString();
-      if (texReads(at)) {
+      // Whoever wrote it brings their project to UTF-8, and it comes in like any other change.
+      if (texReads(at) && origin !== 'remote') {
         const foreign = /[^\0-\x7f]/.test(now);
         if (typeof p.files.get(at)?.data !== 'string' || (foreign && !p.utf8 && isOldName(this.encoding(p.meta.main, p.files)))) this.toUtf8(p);
         else if (foreign) p.utf8 = true;
@@ -903,6 +1116,8 @@ export class Backend {
     ];
     if (!then) p.edited = 0;
     if (!changed.length) return;
+    if (message === 'Edits' && p.by.size) message = `Edits, with changes by ${[...p.by].join(', ')}`;
+    if (!then) p.by.clear();
     const time = Math.max(Date.now(), (last?.time ?? 0) + 1);
     const v: Version = { sha: `${time.toString(36).padStart(9, '0')}${newId()}`, time, message, parent: last?.sha ?? null, name: null, files, changed };
     await this.saveOrRefuse({ ...blobs, [`version/${id}/${v.sha}`]: v });
@@ -942,6 +1157,9 @@ export class Backend {
 
   private async restore(p: Open, sha: string, rel?: string) {
     const id = p.meta.id;
+    const { shared } = p;
+    const were = new Set(p.files.keys());
+    const ids = new Map([...were].map((f) => [f, shared?.under(f)]));
     await this.snapshot(p, 'Before restoring an older version');
     const v = await this.store.get<Version>(`version/${id}/${sha}`);
     if (!v) throw new HttpError(400, 'There is no such version');
@@ -961,13 +1179,16 @@ export class Backend {
           ]).get(f)) ||
         then;
       const now = p.files.get(f);
+      const over = shared?.idHere(f) ?? null;
       if (now && blobName(now.data) === blobName(data)) continue;
       // What was suggested was meant for the text that goes now.
       const doc = now && kept.has(`doc/${id}/${f}`) ? await this.doc(id, f) : null;
       doc?.transact(() => settle(doc, null, true), 'local');
-      await this.put(p, f, data);
+      await this.put(p, f, data, over);
     }
-    if (!rel) for (const f of [...p.files.keys()]) if (!v.files[f]) await this.drop(p, f);
+    // What came in from somebody else meanwhile stays.
+    if (!rel)
+      for (const f of were) if (!v.files[f] && p.files.has(f) && (!shared || ids.get(f)!.has(shared.idHere(f) ?? ''))) await this.drop(p, f, ids.get(f));
     await this.snapshot(p, rel ? `Restored ${rel} from an older version` : 'Restored an older version');
     this.emit(id, { type: 'tree' });
   }
@@ -1212,7 +1433,7 @@ export class Backend {
       messages,
       changes,
       since: null,
-      color: () => COLOR,
+      color: (user) => (user === ME ? COLOR : colorFor(user)),
       order: filesInOrder(p.meta.main, (rel) => this.text(p, rel)),
       anchor: (thread) => {
         const c = messages.find((x) => x.id === thread);
@@ -1380,13 +1601,14 @@ export class Backend {
       body: text,
       createdAt: Date.now(),
       resolved: 0,
-      userId: ME,
+      userId: this.meIn(p),
       userName: this.person.name,
       ...(typeof json.source === 'string' && { source: json.source }),
       ...(typeof json.spot === 'string' && { spot: json.spot }),
     });
     // An answer to a resolved comment says that it is not dealt with.
     if (root) for (const c of p.comments) if (c.threadId === root.id) c.resolved = 0;
+    p.shared?.comments(p.comments);
     // The place a comment points to is a place in this very document, so the document is kept too.
     const at = p.comments.at(-1)!.file;
     p.meta.stale = true;
@@ -1495,6 +1717,309 @@ export class Backend {
     return { points: p.reply };
   }
 
+  // ---------------------------------------------------------------- sharing
+  private meIn = (p: Open) => p.meta.me ?? ME;
+
+  private members(p: Open) {
+    const all = p.shared?.members() ?? [{ id: this.meIn(p), name: this.person.name }];
+    const mine = this.meIn(p);
+    return all.map(({ id, name }) => ({
+      id,
+      username: '',
+      name,
+      role: (id === mine ? (p.meta.shared ?? 'owner') : 'editor') as 'owner' | 'editor' | 'viewer',
+      color: id === ME ? COLOR : colorFor(id),
+      guest: false,
+    }));
+  }
+
+  /** Opens every text and ties the project to its room. The connection begins when somebody opens the project. */
+  private async join(p: Open, record: RoomRecord): Promise<Shared> {
+    const id = p.meta.id;
+    const cut = (prefix: string, list: [string, Uint8Array][]) => list.map(([k, v]) => [k.slice(prefix.length), v] as [string, Uint8Array]);
+    const shared = new Shared(this.hostOf(p), id, record, { id: this.meIn(p), name: this.person.name });
+    const [docs, manifest, out, stray] = await Promise.all([
+      this.store.list<Uint8Array>(`doc/${id}/`),
+      this.store.get<Uint8Array>(`manifest/${id}`),
+      this.store.list<Uint8Array>(`out/${id}/`),
+      this.store.list<Uint8Array>(`stray/${id}/`),
+    ]);
+    p.shared = shared;
+    const states = new Map(cut(`doc/${id}/`, docs));
+    for (const [rel, f] of p.files) if (typeof f.data === 'string' && !p.docs.has(rel)) this.openDoc(p, rel, states.get(rel), sameLines(f.data));
+    await shared.load({ manifest, out: cut(`out/${id}/`, out), stray: cut(`stray/${id}/`, stray) });
+    this.follow(shared);
+    return shared;
+  }
+
+  private hostOf(p: Open): Host {
+    const id = p.meta.id;
+    // A second tab that only looks a project up must not write over the one that has it open.
+    let later: Record<string, unknown> | null = {};
+    const soon = (changes: Record<string, unknown>) => {
+      if (!p.shared) return;
+      if (later) Object.assign(later, changes);
+      else void this.save(changes, true).catch(() => {});
+    };
+    return {
+      begin: () => {
+        if (!later) return;
+        const changes = later;
+        later = null;
+        soon(changes);
+      },
+      files: () => p.files,
+      doc: (path) => p.docs.get(path),
+      addText: (path) => {
+        p.files.set(path, { data: '', mtime: Date.now() });
+        soon({ [`file/${id}/${path}`]: p.files.get(path) });
+        this.touch(p);
+        this.emit(id, { type: 'tree' });
+        return this.openDoc(p, path, undefined, '');
+      },
+      setBlob: (path, data) => {
+        if (!p.shared) return;
+        const entry: Entry = { data, mtime: Date.now() };
+        // The one that was here may be somebody's work that is nowhere else.
+        if (p.files.has(path)) void this.snapshot(p, `Before a new ${path} came in`, new Map(p.files)).catch(() => {});
+        p.files.set(path, entry);
+        this.touch(p);
+        this.emit(id, { type: 'tree' });
+        // Together with the note that it is here, or a crash in between would make it look like a new file.
+        soon({ [`file/${id}/${path}`]: entry });
+      },
+      move: (moves) => {
+        const taken = moves.map(([from, to]) => ({ from, to, entry: p.files.get(from), doc: p.docs.get(from) }));
+        const changes: Record<string, unknown> = {};
+        for (const { from } of taken) {
+          p.files.delete(from);
+          p.docs.delete(from);
+          changes[`file/${id}/${from}`] = changes[`doc/${id}/${from}`] = undefined;
+        }
+        for (const { to, entry, doc } of taken) {
+          if (entry) p.files.set(to, (changes[`file/${id}/${to}`] = entry));
+          if (doc) {
+            p.docs.set(to, doc);
+            changes[`doc/${id}/${to}`] = Y.encodeStateAsUpdate(doc);
+          }
+        }
+        const now = new Map(moves);
+        for (const c of p.comments) c.file = now.get(c.file) ?? c.file;
+        for (const l of p.links) l.path = now.get(l.path) ?? l.path;
+        p.meta.main = now.get(p.meta.main) ?? p.meta.main;
+        soon({ ...changes, [`comments/${id}`]: p.comments, [`links/${id}`]: p.links });
+        this.touch(p);
+        this.emit(id, { type: 'tree' });
+        for (const [from, to] of moves) this.emit(id, { type: 'renamed', from, to });
+      },
+      remove: (paths, by) => {
+        const there = paths.filter((f) => p.files.has(f));
+        if (!there.length) return;
+        const what = there.length === 1 ? there[0] : `${there.length} files`;
+        // What somebody else deletes can be brought back from the history here.
+        void this.snapshot(p, by ? `Before ${by} deleted ${what}` : `Before ${what} went`, new Map(p.files)).catch(() => {});
+        const changes: Record<string, unknown> = {};
+        for (const f of there) {
+          p.files.delete(f);
+          p.docs.get(f)?.destroy();
+          p.docs.delete(f);
+          changes[`file/${id}/${f}`] = changes[`doc/${id}/${f}`] = undefined;
+        }
+        p.links = p.links.filter((l) => p.files.has(l.path));
+        soon({ ...changes, [`links/${id}`]: p.links });
+        this.touch(p);
+        this.emit(id, { type: 'tree' });
+      },
+      meta: (now) => {
+        const before = JSON.stringify(settingsOf(p.meta));
+        const [goal, spelling] = [good(() => readGoal(now.wordGoal)), good(() => readSpelling(now.spelling))];
+        if (now.name) p.meta.name = now.name;
+        if (now.main) p.meta.main = now.main;
+        if (['pdflatex', 'xelatex', 'lualatex'].includes(now.compiler)) p.meta.compiler = now.compiler;
+        p.meta.trackAll = now.trackAll;
+        p.meta.wordGoal = goal ?? null;
+        p.meta.spelling = spelling ?? null;
+        if (JSON.stringify(settingsOf(p.meta)) === before) return;
+        this.touch(p);
+        this.emit(id, { type: 'settings' });
+      },
+      comments: (list) => {
+        if (JSON.stringify(list) === JSON.stringify(p.comments)) return;
+        p.comments = list;
+        p.meta.stale = true;
+        soon({ [`comments/${id}`]: list, [`project/${id}`]: p.meta });
+        this.emit(id, { type: 'comments' });
+      },
+      save: soon,
+      tell: (event) => this.emit(id, event),
+      changedBy: (name) => void p.by.add(name),
+    };
+  }
+
+  private async share(p: Open, method: string, json: Record<string, unknown>) {
+    const id = p.meta.id;
+    if (method === 'GET') return p.shared?.state() ?? null;
+    if (method === 'DELETE') {
+      await this.unshare(p);
+      return null;
+    }
+    if (method !== 'POST') throw new HttpError(404, 'Not found');
+    if (p.shared) return p.shared.state();
+    const address = asked(() => relayAddress(json.address));
+    const large = [...p.files].find(([, f]) => f.data.length > MAX_SHARED_FILE);
+    if (large) throw new HttpError(413, `${large[0]} is too large. ${TOO_LARGE_TO_SHARE}`);
+    if ([...p.files.keys()].some((f) => !sharedPath(f))) throw new HttpError(400, TOO_LONG_TO_SHARE);
+    // Before anything here changes, because this may take a while and may fail.
+    await tryRelay(address);
+    const { room, edit } = await newRoom();
+    await this.snapshot(p, 'Before sharing');
+    await this.nameMe();
+    if (typeof json.name === 'string' && json.name.trim()) await this.handle('PATCH', '/api/me', { name: json.name });
+    await this.oneText(p);
+    const mine = !p.meta.me;
+    const to = { id: (p.meta.me ??= this.person.id!), name: this.person.name };
+    const docs: Record<string, unknown> = {};
+    for (const [rel, f] of [...p.files]) {
+      if (typeof f.data !== 'string') continue;
+      const doc = await this.doc(id, rel);
+      if (mine) doc.transact(() => reassign(doc, ME, to), 'server');
+      docs[`doc/${id}/${rel}`] = Y.encodeStateAsUpdate(doc);
+    }
+    if (mine) for (const c of p.comments) if (c.userId === ME) c.userId = to.id;
+    await this.save({ ...docs, [`comments/${id}`]: p.comments });
+    p.meta.shared = 'owner';
+    await this.save({ [`project/${id}`]: p.meta });
+    const shared = await this.join(p, newRecord(room, edit, address, false));
+    try {
+      await shared.fill(settingsOf(p.meta), p.comments);
+      for (const [awareness, doc] of p.cursors) shared.watch(doc, awareness);
+      shared.focus(shared.idOf(p.looksAt));
+      shared.start();
+      await shared.settled(120_000);
+    } catch (e) {
+      await this.unshare(p);
+      throw new HttpError(502, (e as Error).message);
+    }
+    await this.save({ relay: address });
+    this.emit(id, { type: 'settings' });
+    return shared.state();
+  }
+
+  private async nameMe() {
+    if (this.person.id) return;
+    this.person = { ...this.person, id: randomId() };
+    await this.save({ person: this.person });
+  }
+
+  /** Every text in UTF-8, so that all who share it have the same. */
+  private async oneText(p: Open) {
+    if (isOldName(this.encoding(p.meta.main, p.files)) || [...p.files].some(([f, e]) => texReads(f) && typeof e.data !== 'string')) this.toUtf8(p);
+    for (const [rel, f] of [...p.files]) if (typeof f.data !== 'string' && isTextPath(rel)) await this.put(p, rel, this.decoded(p, f.data));
+    // Until 0.3 the ends of Windows lines were kept as two letters.
+    for (const [rel, f] of [...p.files]) if (typeof f.data === 'string' && f.data !== sameLines(f.data)) await this.put(p, rel, sameLines(f.data));
+  }
+
+  /** Lets go of the room. What is here stays here. */
+  private async unshare(p: Open) {
+    const id = p.meta.id;
+    p.shared?.stop();
+    p.shared = null;
+    delete p.meta.shared;
+    await this.flush();
+    const gone: Record<string, unknown> = { [`room/${id}`]: undefined, [`key/${id}`]: undefined, [`manifest/${id}`]: undefined, [`project/${id}`]: p.meta };
+    for (const kind of ['out', 'stray']) for (const k of await this.store.keys(`${kind}/${id}/`)) gone[k] = undefined;
+    for (const k of Object.keys(this.dirty)) if (/^(out|stray)\//.test(k) && k.split('/')[1] === id) delete this.dirty[k];
+    await this.save(gone);
+    this.emit(id, { type: 'sharing', state: null });
+    this.emit(id, { type: 'presence', users: [] });
+    this.emit(id, { type: 'settings' });
+  }
+
+  private async roomOf(room: string): Promise<[id: string, record: RoomRecord] | null> {
+    for (const [k, r] of await this.store.list<RoomRecord>('room/')) {
+      const id = k.slice(5);
+      if (r.room === room && this.metas.has(id)) return [id, { ...r, secret: (await this.store.get<string>(`key/${id}`)) ?? r.secret }];
+    }
+    return null;
+  }
+
+  /** Opens a project from its link. The same link leads to the same project the next time. */
+  private async openShared(room: string, secret: string, address: string, name: string): Promise<{ id: string }> {
+    await openRoom(room, secret).catch((e) => {
+      throw new HttpError(400, /Ed25519|algorithm|recognized/i.test((e as Error).name + (e as Error).message) ? OLD_BROWSER : (e as Error).message);
+    });
+    const known = await this.roomOf(room);
+    if (known) {
+      const [id, record] = known;
+      const content = (of: string) => of.split('.')[1];
+      // With another key nothing from here could be read by the others, and nothing from them here.
+      if (content(record.secret) !== content(secret)) throw new HttpError(400, 'This link has a mistake in it. Ask for it again.');
+      // Whoever could only read and now has the link to edit goes on in the same project. The record of the room belongs to
+      // the tab that has the project open, so the key stands by itself, and that tab hears of it.
+      if (!record.secret.startsWith('w.') && secret.startsWith('w.')) {
+        await this.save({ [`key/${id}`]: secret });
+        const p = await this.project(id);
+        await p.shared!.upgrade(secret);
+        this.follow(p.shared!);
+      }
+      if (this.meta(id).trashed) await this.setMeta(id, { trashed: false });
+      return { id };
+    }
+    await this.nameMe();
+    if (name.trim()) await this.handle('PATCH', '/api/me', { name });
+    const now = Date.now();
+    const meta: Meta = {
+      id: newId(),
+      name: 'Shared project',
+      main: 'main.tex',
+      compiler: 'pdflatex',
+      trackAll: false,
+      createdAt: now,
+      updatedAt: now,
+      trashed: false,
+      tags: [],
+      thumb: null,
+      me: this.person.id,
+      shared: secret.startsWith('w.') ? 'editor' : 'viewer',
+    };
+    await this.saveOrRefuse({ [`project/${meta.id}`]: meta, [`room/${meta.id}`]: newRecord(room, secret, address, true) });
+    this.metas.set(meta.id, meta);
+    try {
+      const p = await this.project(meta.id);
+      p.shared!.start();
+      await p.shared!.settled();
+      if (p.shared!.empty)
+        throw new Error(p.shared!.record.broken ? 'This link has a mistake in it, or nothing here can be read any more. Ask for it again.' : SAY.empty);
+      await this.snapshot(p, 'Opened from a link');
+    } catch (e) {
+      await this.remove(meta.id);
+      throw new HttpError(502, (e as Error).message);
+    }
+    return { id: meta.id };
+  }
+
+  /** Connects to the others while the project is open on the screen. */
+  async connect(id: string) {
+    (await this.project(id)).shared?.start();
+  }
+  /** Tells the others which file is open here. */
+  async focus(id: string, path: string | null) {
+    const p = await this.project(id);
+    p.looksAt = path;
+    p.shared?.focus(p.shared.idOf(path));
+  }
+  /** Shows cursors in an open file, both ways, also when the project is shared only later. */
+  async watch(id: string, doc: Y.Doc, awareness: Awareness): Promise<() => void> {
+    const p = await this.project(id);
+    p.cursors.set(awareness, doc);
+    p.shared?.watch(doc, awareness);
+    return () => {
+      p.cursors.delete(awareness);
+      p.shared?.unwatch(awareness);
+    };
+  }
+  mayType = (id: string) => this.meta(id).shared !== 'viewer';
+
   // ---------------------------------------------------------------- requests
   async handle(method: string, url: string, body?: unknown): Promise<unknown> {
     const u = new URL(url, 'http://x');
@@ -1521,8 +2046,9 @@ export class Backend {
       case 'GET /api/me':
         return { user: this.me() };
       case 'PATCH /api/me':
-        this.person = { name: str(json.name, 'name').trim().slice(0, 80) || 'You' };
+        this.person = { ...this.person, name: str(json.name, 'name').trim().slice(0, 80) || 'You' };
         await this.save({ person: this.person });
+        for (const p of this.open.values()) (await p.catch(() => null))?.shared?.introduce(this.person.name);
         return { ok: true };
       case 'GET /api/admin/ai':
         return this.model.shown();
@@ -1566,6 +2092,25 @@ export class Backend {
           const p = [...this.metas.values()].find((m) => m.print === print && !m.trashed);
           return p ? [{ print, id: p.id, name: p.name }] : [];
         });
+      case 'GET /api/share/relay':
+        return { address: (await this.store.get<string>('relay')) ?? this.relay };
+      case 'POST /api/share/relay': {
+        const address = asked(() => typedAddress(str(json.address, 'address')));
+        await tryRelay(address);
+        await this.save({ relay: address });
+        return { address };
+      }
+      case 'POST /api/share/open':
+        return this.openShared(
+          str(json.room, 'room'),
+          str(json.secret, 'secret'),
+          asked(() => relayAddress(json.address)),
+          str(json.name, 'name'),
+        );
+      case 'POST /api/share/known': {
+        const known = await this.roomOf(str(json.room, 'room'));
+        return { id: known?.[0] ?? null, better: !!known && json.secret !== known[1].secret && String(json.secret).startsWith('w.') };
+      }
       case 'GET /api/library': {
         const { total, entries } = await this.library.search(q.get('q') ?? '');
         return { total, entries: entries.map(({ hay: _hay, ...e }) => e) };
@@ -1600,8 +2145,17 @@ export class Backend {
     return { main: p.meta.main, files: files.map((path) => ({ path, text: this.text(p, path) ?? '' })), label: (l: string) => labels.get(l)?.number };
   }
 
-  private me() {
-    return { id: ME, username: 'you', name: this.person.name, email: '', isAdmin: false, githubLogin: null, hasGithubToken: false, color: COLOR };
+  private me(id = ME) {
+    return {
+      id,
+      username: 'you',
+      name: this.person.name,
+      email: '',
+      isAdmin: false,
+      githubLogin: null,
+      hasGithubToken: false,
+      color: id === ME ? COLOR : colorFor(id),
+    };
   }
 
   /** Every project as its own zip, in one zip. Each can be uploaded here or on a server. */
@@ -1688,6 +2242,10 @@ export class Backend {
     }
 
     const p = await this.project(id);
+    if (rest === '/share') return this.share(p, method, json);
+    // The relay turns down what a reader sends. This keeps their own copy the same as everybody's.
+    if (p.meta.shared === 'viewer' && method !== 'GET' && !(rest === '/folder-sync' && !json.on) && !READER_MAY.test(`${method} ${rest}`))
+      throw new HttpError(403, 'You can only view this project');
     const read = (rel: string) => this.text(p, rel);
     const list = [...p.files].map(([path, f]) => ({ path, size: f.data.length })).sort((a, b) => a.path.localeCompare(b.path));
     const part = q.get('part') === '1';
@@ -1700,11 +2258,12 @@ export class Backend {
           .trim()
           .slice(0, 5000);
         if (!c) throw new HttpError(404, 'This comment is gone. Someone deleted it.');
-        if (c.userId !== ME) throw new HttpError(403, 'You can only change your own comments');
+        if (c.userId !== this.meIn(p)) throw new HttpError(403, 'You can only change your own comments');
         if (!body) throw new HttpError(400, 'Write a comment first');
         Object.assign(c, { body, editedAt: Date.now() });
       } else for (const c of p.comments) if (c.threadId === resolve[1]) c.resolved = json.resolved === false ? 0 : 1;
       p.meta.stale = true;
+      p.shared?.comments(p.comments);
       await this.save({ [`comments/${id}`]: p.comments, [`project/${id}`]: p.meta });
       this.emit(id, { type: 'comments' });
       return { ok: true };
@@ -1720,7 +2279,8 @@ export class Backend {
         const info: ProjectInfo = {
           id,
           name: p.meta.name,
-          role: 'owner',
+          role: p.meta.shared ?? 'owner',
+          sharing: p.shared?.state() ?? null,
           mainFile: p.meta.main,
           compiler: p.meta.compiler,
           trackAll: p.meta.trackAll,
@@ -1734,8 +2294,8 @@ export class Backend {
           remote: null,
           branch: null,
           tree: this.tree(p),
-          members: [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR, guest: false }],
-          me: this.me(),
+          members: this.members(p),
+          me: this.me(this.meIn(p)),
           lastCompile: p.build ? { status: p.build.result.status, buildId: p.build.result.buildId, pdf: p.build.result.pdf } : null,
         };
         return info;
@@ -1764,7 +2324,9 @@ export class Backend {
           patch.spelling = spelling;
         }
         if (json.wordGoal !== undefined) patch.wordGoal = readGoal(json.wordGoal);
-        await this.setMeta(id, patch);
+        const saved = this.setMeta(id, patch);
+        p.shared?.meta(settingsOf(p.meta));
+        await saved;
         this.emit(id, { type: 'settings' });
         return { ok: true };
       }
@@ -1778,6 +2340,7 @@ export class Backend {
           // Without these the copy would read as if all suggestions were accepted.
           await this.states(p),
         );
+        copy.me = p.meta.me;
         const picture = this.thumbs.get(id);
         if (picture) await this.inProject('PUT', copy.id, '/thumb', q, {}, picture, str);
         return { id: copy.id };
@@ -1785,7 +2348,7 @@ export class Backend {
       case 'GET /tree':
         return this.tree(p);
       case 'GET /members':
-        return [{ id: ME, username: 'you', name: this.person.name, role: 'owner', color: COLOR, guest: false }];
+        return this.members(p);
       case 'POST /files': {
         const rel = cleanRelPath(json.path);
         if (this.exists(p, rel)) throw new HttpError(409, 'A file or folder with that name already exists');
@@ -1798,20 +2361,24 @@ export class Backend {
         if (!p.files.has(rel) && this.exists(p, rel)) throw new HttpError(409, 'A folder with that name exists');
         if (p.links.some((l) => l.path === rel)) throw new HttpError(409, COPY_NOTE);
         const data = body instanceof Uint8Array ? body : new Uint8Array();
+        const over = p.shared?.idHere(rel) ?? null;
         if (q.get('keep')) await this.snapshot(p, `Before replacing ${rel}`);
-        await this.put(p, rel, isTextPath(rel) ? asText(data) : data);
+        const at = await this.put(p, rel, isTextPath(rel) ? asText(data) : data, over);
         this.emit(id, { type: 'tree' });
-        return { path: rel };
+        return { path: at };
       }
       case 'POST /rename':
         await this.rename(p, cleanRelPath(json.from), cleanRelPath(json.to));
         return { ok: true };
-      case 'DELETE /files':
+      case 'DELETE /files': {
+        const rel = cleanRelPath(q.get('path'));
+        const these = p.shared?.under(rel);
         // Without room for a copy, taking files away is still the way to make some.
-        await this.snapshot(p, `Before deleting ${cleanRelPath(q.get('path'))}`).catch(() => {});
-        await this.drop(p, cleanRelPath(q.get('path')));
+        await this.snapshot(p, `Before deleting ${rel}`).catch(() => {});
+        await this.drop(p, rel, these);
         this.emit(id, { type: 'tree' });
         return { ok: true };
+      }
       case 'GET /raw': {
         const rel = cleanRelPath(q.get('path'));
         const f = p.files.get(rel);
