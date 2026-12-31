@@ -1,197 +1,381 @@
 import * as Y from 'yjs';
-import { Letters, noteAgain, noteLeft, piecesOf, putBehind, Spans, takeLetters, type Id, type Stretch } from './letters.js';
-import { ACCEPTS, deletionMap, type Deletion, type Mark } from './tracking.js';
+import { adopt, ADOPTED } from './adopt.js';
+import {
+  accept,
+  entriesOf,
+  erase,
+  forgetTook,
+  hasMarks,
+  idOf,
+  isMark,
+  Letters,
+  MARKED,
+  putBack,
+  sameMark,
+  suggestAgain,
+  type Claim,
+  type Id,
+  type Marked,
+  type Piece,
+  type Row,
+  type State,
+  type Stretch,
+} from './letters.js';
+import { deletionMap, giveBack, newMarkId, runsOf, type Deletion, type Mark } from './tracking.js';
 
-/** What the suggestions took out before, by letter: the mark on it, and which of them did. */
-type Claimed = Map<string, { ins?: Mark; by: string[] }>;
+/** Letters that a step did something with, and the mark that they had. */
+interface Bit {
+  at: Stretch;
+  s: string;
+  ins?: Mark;
+}
+/** Letters that a suggestion struck or gave back. */
+interface Struck extends Bit {
+  of: Mark;
+}
+/** What one step did. No letter is in it twice, so each can be turned round without a thought for the others. */
+interface Act {
+  typed: Bit[];
+  deleted: Bit[];
+  /** `gone` when it was not in the text before, since this took back that the suggestion was accepted. */
+  struck: (Struck & { gone: boolean })[];
+  /** Struck no more. `back` when that was a rejection, and not an acceptance. */
+  freed: (Struck & { back: boolean })[];
+  marked: Marked[];
+}
 type Popped = Parameters<Y.UndoManager['emit']>;
+const ACTS = 'acts';
 
 /**
- * Undo and redo for a text with suggestions, for one of several people. Yjs brings words back without asking whether
- * somebody else struck them too, or whether a suggestion was decided on meanwhile. Those are taken out again in the same
- * step, so that nobody ever sees them.
+ * Undo and redo for a text with suggestions, for one of several people. Yjs would take back what it did to the document,
+ * and that is not what somebody did to the words: undoing a rejection deletes words, for one, and somebody else may have
+ * struck, rejected or accepted them since. So each step says what it did to which letters, and only letters that are
+ * still as the step left them are turned round. What somebody else has decided meanwhile stays.
+ *
+ * No step can take a word away that it didn't type itself, unless a suggestion says so.
  */
 export class Undo extends Y.UndoManager {
-  private late: Popped[] | null = null;
+  /** Letters that this window brought back. A server doesn't take a reviewer's word for that. */
+  private rows = new Map<string, Row[]>();
+  private added: { meta: Map<unknown, unknown>; fresh: boolean } | null = null;
 
   constructor(doc: Y.Doc, options: ConstructorParameters<typeof Y.UndoManager>[1] = {}) {
-    // What is written down about letters stays true whatever is undone.
-    const deleteFilter = (item: Y.Item) => !item.parentSub?.startsWith('again-');
-    super([doc.getText('content'), deletionMap(doc)], { deleteFilter, ...options });
-    // Which letters each step struck as a suggestion, to tell them from those that were simply deleted.
-    const note = ({ stackItem, changedParentTypes }: { stackItem: { meta: Map<unknown, unknown> }; changedParentTypes: Map<unknown, Y.YEvent<never>[]> }) => {
-      const map = deletionMap(doc);
-      const events = changedParentTypes.get(map);
-      if (!events) return;
-      const struck = (stackItem.meta.get(Undo) as Set<string> | undefined) ?? new Set<string>();
-      stackItem.meta.set(Undo, struck);
-      for (const e of events)
-        for (const key of (e as unknown as Y.YMapEvent<Deletion>).keysChanged) {
-          const runs = map.get(key)?.runs;
-          if (Array.isArray(runs)) for (const r of runs) for (const id of (r.at ?? []).flatMap(each)) struck.add(String(id));
-        }
+    super([doc.getText('content'), deletionMap(doc)], options);
+    this.on('stack-item-added', ({ stackItem }: { stackItem: { meta: Map<unknown, unknown> } }) => (this.added = { meta: stackItem.meta, fresh: true }));
+    this.on('stack-item-updated', ({ stackItem }: { stackItem: { meta: Map<unknown, unknown> } }) => (this.added = { meta: stackItem.meta, fresh: false }));
+    const note = (tr: Y.Transaction) => {
+      const { added } = this;
+      this.added = null;
+      if (!added) return;
+      const act = this.look(tr);
+      const acts = (added.fresh ? undefined : added.meta.get(ACTS)) as Act[] | undefined;
+      if (acts && !join(acts.at(-1)!, act)) acts.push(act);
+      if (!acts) added.meta.set(ACTS, [act]);
     };
-    this.on('stack-item-added', note as never);
-    this.on('stack-item-updated', note as never);
-    // Accepting a suggestion changes its mark, and then the way back does too.
-    const accepted = (tr: Y.Transaction) => tr.meta.has(ACCEPTS) && (this.undoing ? this.redoStack : this.undoStack).at(-1)?.meta.set(ACCEPTS, true);
-    doc.on('afterTransaction', accepted);
-    (this.on as (event: string, fn: () => void) => void).call(this, 'destroy', () => doc.off('afterTransaction', accepted));
+    doc.on('afterTransaction', note);
+    (this.on as (event: string, fn: () => void) => void).call(this, 'destroy', () => doc.off('afterTransaction', note));
   }
 
   override undo() {
-    return this.step('undoing', this.undoStack, () => super.undo());
+    return this.step('undoing', this.undoStack);
   }
   override redo() {
-    return this.step('redoing', this.redoStack, () => super.redo());
-  }
-  /** Whoever hears of it finds everything in its place, and not half done. */
-  override emit(...args: Popped) {
-    if (this.late && args[0] === 'stack-item-popped') this.late.push(args);
-    else super.emit(...args);
+    return this.step('redoing', this.redoStack);
   }
 
-  private step<T>(which: 'undoing' | 'redoing', stack: Y.UndoManager['undoStack'], fn: () => T): T {
-    const map = deletionMap(this.doc);
-    // Nobody ever suggested anything here.
-    if (!(map as unknown as { _map: Map<string, unknown> })._map.size) return fn();
-    const suggested = stack.at(-1)?.meta.get(Undo) as Set<string> | undefined;
-    const claimed: Claimed = new Map();
-    map.forEach((d, of) => {
-      if (Array.isArray(d?.runs))
-        for (const r of d.runs)
-          for (const id of (r.at ?? []).flatMap(each)) claimed.set(String(id), { ins: r.ins, by: [...(claimed.get(String(id))?.by ?? []), of] });
-    });
-    const marks = stack.at(-1)?.meta.has(ACCEPTS) ? null : new Marks(this.doc);
-    this.late = [];
-    try {
-      return this.doc.transact((tr) => {
-        const from = tr.beforeState.get(this.doc.clientID) ?? 0;
-        const res = fn();
-        // Yjs looks at this when the transaction ends, to know which stack the way back goes on.
-        this[which] = true;
-        this.settle(from, claimed, suggested);
-        if (marks) marks.keep();
-        else tr.meta.set(ACCEPTS, true);
-        return res;
-      }, this);
-    } finally {
-      this[which] = false;
-      const late = this.late;
-      this.late = null;
-      for (const args of late) super.emit(...args);
+  private step(which: 'undoing' | 'redoing', stack: Y.UndoManager['undoStack']) {
+    for (let item; (item = stack.pop());) {
+      const acts = (item.meta.get(ACTS) as Act[] | undefined) ?? [];
+      let done = false;
+      let types: unknown;
+      this[which] = true;
+      try {
+        this.doc.transact((tr) => {
+          for (const act of acts.toReversed()) this.turnRound(act);
+          types = tr.changedParentTypes;
+          done = tr.changed.size > 0;
+        }, this);
+      } finally {
+        this[which] = false;
+      }
+      if (!done) continue;
+      const type = which === 'undoing' ? 'undo' : 'redo';
+      this.emit(...(['stack-item-popped', [{ stackItem: item, type, origin: this, changedParentTypes: types }, this]] as unknown as Popped));
+      return item;
     }
+    return null;
   }
 
-  private settle(from: number, claimed: Claimed, suggested: Set<string> | undefined) {
+  private letters(): Letters {
+    const map = deletionMap(this.doc);
+    const gone = [...this.rows].flatMap(([key, rows]) => (map.has(key) ? [] : rows));
+    return gone.length ? new Letters(this.doc, gone) : Letters.of(this.doc);
+  }
+
+  // ---------------------------------------------------------------- what a step did
+  private look(tr: Y.Transaction): Act {
     const { doc } = this;
     const text = doc.getText('content');
-    const back: { item: Y.Item; to: Id }[] = [];
-    for (let item = text._start; item; item = item.right) {
-      const to = item.redone;
-      if (to && to.client === doc.clientID && to.clock >= from && item.countable) back.push({ item, to: [to.client, to.clock] });
-    }
-    if (!back.length) return;
-    const now = Letters.of(doc);
-    if (!now) {
-      noteAgain(
-        doc,
-        back.map(({ item, to }) => [...to, item.length, item.id.client, item.id.clock]),
-      );
-      return;
-    }
-    // Yjs puts single words before the place where they were, and so out of their order when there are several. They are
-    // put in again letter by letter behind the newest letter that they stand for.
-    const { same } = now;
-    const struck = new Map(
-      now.gone.flatMap((g) => g.at.flatMap(each).flatMap((id) => same.all(...id).map((x) => [String(x), g.by.map((b) => b.id)] as const))),
-    );
-    const left: Parameters<typeof noteLeft>[1] = new Map();
-    const fresh = back.flatMap(({ item, to }) => each([...to, item.length]));
-    const wanted: { rank: number; behind: Id; was: Id; c: string; ins?: Mark }[] = [];
-    for (const { item, to } of back) {
-      const words = now.says(to, item.length);
-      const mark = now.markOf(to);
-      for (let i = 0; i < words.length; i++) {
-        const was: Id = [item.id.client, item.id.clock + i];
-        const all = same.all(...was);
-        // Somebody else struck it too, or brought it back already.
-        const known = all.find((id) => claimed.has(String(id)));
-        const { ins, by = [] } = claimed.get(String(known)) ?? {};
-        const others = all.map((id) => struck.get(String(id))).find(Boolean);
-        if (others) {
-          const { id } = now.newest(was)!;
-          for (const b of by) if (!others.includes(b)) left.set(b, [...(left.get(b) ?? []), { at: [...id, 1], s: words[i], ...(ins && { ins }), by: others }]);
-          continue;
-        }
-        if (now.indexes(all).length) continue;
-        // It was struck as a suggestion, and nobody suggests that any more: somebody has decided.
-        if (!known && !mark && all.some((id) => suggested?.has(String(id)))) continue;
-        const { id: behind, rank } = now.newest(was)!;
-        wanted.push({ rank, behind, was, c: words[i], ins: known ? ins : mark });
+    const map = deletionMap(doc);
+    const act: Act = { typed: [], deleted: [], struck: [], freed: [], marked: tr.meta.get(MARKED) ?? [] };
+    // By suggestion, since an entry can be written anew under another name.
+    const was = new Map<string, { of: Mark; bits: Bit[] }>();
+    const is = new Map<string, { of: Mark; bits: Bit[] }>();
+    const read = (into: typeof was, key: string, d: Deletion | undefined) => {
+      if (!Array.isArray(d?.runs)) return;
+      const id = idOf(key, d);
+      const x = into.get(id) ?? { of: { id, u: d.u, n: d.n, t: d.t }, bits: [] };
+      into.set(id, x);
+      for (const r of d.runs) {
+        let done = 0;
+        for (const at of r.at ?? []) x.bits.push({ at, s: r.s.slice(done, (done += at[2])), ...(isMark(r.ins) && { ins: r.ins }) });
       }
-    }
-    wanted.sort((a, b) => a.rank - b.rank);
-    takeLetters(doc, now, fresh);
-    const rows: Parameters<typeof noteAgain>[1] = [];
-    for (let i = 0; i < wanted.length;) {
-      let j = i + 1;
-      while (wanted[j] && wanted[j].rank === wanted[j - 1].rank + 1 && wanted[j].ins?.id === wanted[i].ins?.id) j++;
-      const row = wanted.slice(i, j);
-      const [client, clock] = putBehind(doc, row.at(-1)!.behind, row.map((x) => x.c).join(''), row[0].ins);
-      row.forEach(({ was }, k) => {
-        const last = rows.at(-1);
-        if (last && last[0] === client && last[1] + last[2] === clock + k && last[3] === was[0] && last[4] + last[2] === was[1]) last[2]++;
-        else rows.push([client, clock + k, 1, ...was]);
-      });
-      i = j;
-    }
-    noteAgain(doc, rows);
-    noteLeft(doc, left);
-    // The next undo follows these words through what Yjs had made of them.
-    const made = new Map(rows.flatMap(([c, k, n, wc, wk]) => Array.from({ length: n }, (_, i) => [`${wc},${wk + i}`, [c, k + i] as Id] as const)));
-    doc.transact((tr) => {
-      for (const { item, to } of back)
-        for (let i = 0; i < item.length;) {
-          const next = made.get(`${item.id.client},${item.id.clock + i}`);
-          let n = 1;
-          for (; next && i + n < item.length; n++) {
-            const then = made.get(`${item.id.client},${item.id.clock + i + n}`);
-            if (then?.[0] !== next[0] || then[1] !== next[1] + n) break;
+    };
+    for (const e of (tr.changedParentTypes.get(map as never) ?? []) as unknown as Y.YMapEvent<Deletion>[])
+      for (const [key, { oldValue }] of e.changes.keys) {
+        const now = map.get(key);
+        const { was: rows } = (now ?? {}) as { was?: Row[] };
+        if (key.startsWith('again-') && Array.isArray(rows)) this.rows.set(key, rows);
+        read(was, key, (tr.meta.get(ADOPTED) as Map<string, Deletion> | undefined)?.get(key) ?? (oldValue as Deletion | undefined));
+        read(is, key, now);
+      }
+    const struck = new Set<string>();
+    const back = new Set<string>();
+    // Letters that are typed or deleted in a piece have one mark.
+    const marks = hasMarks(text);
+    const l = was.size || is.size || marks ? this.letters() : null;
+    if (l && (was.size || is.size)) {
+      const each = (bits: Bit[], fn: (p: State, bit: Bit, off: number) => void) => {
+        for (const bit of bits)
+          for (let i = 0; i < bit.at[2];) {
+            const p = l.state([bit.at[0], bit.at[1] + i], bit.at[2] - i);
+            if (p) fn(p, bit, i);
+            i += p?.n ?? 1;
           }
-          if (next) {
-            if (i + n < item.length) Y.getItemCleanStart(tr, Y.createID(to[0], to[1] + i + n));
-            Y.getItemCleanStart(tr, Y.createID(to[0], to[1] + i)).redone = Y.createID(...next);
-          }
-          i += n;
+      };
+      const ranks = (bits: Bit[] = []) => {
+        const out = new Set<number>();
+        each(bits, (p) => {
+          for (let k = 0; k < p.n; k++) out.add(p.rank + k);
+        });
+        return out;
+      };
+      const only = (list: typeof was, others: typeof was, fn: (x: Struck, p: State) => void) => {
+        for (const [id, { of, bits }] of list) {
+          const there = ranks(others.get(id)?.bits);
+          each(bits, (p, bit, off) => {
+            for (let a = 0; a < p.n;) {
+              const skip = there.has(p.rank + a);
+              let b = a + 1;
+              while (b < p.n && there.has(p.rank + b) === skip) b++;
+              const at: Stretch = [p.newest[0], p.newest[1] + a, b - a];
+              if (!skip) fn({ of, at, s: bit.s.slice(off + a, off + b), ...(bit.ins && { ins: bit.ins }) }, p);
+              a = b;
+            }
+          });
         }
+      };
+      const old = (id: Id) => id[1] < (tr.beforeState.get(id[0]) ?? 0) && Y.isDeleted(tr.deleteSet, Y.createID(...id));
+      only(is, was, (x) => {
+        // Piece by piece, since what stands together now may have been apart.
+        for (let i = 0; i < x.at[2]; i++) {
+          const at: Id = [x.at[0], x.at[1] + i];
+          const held = l.state(at, 1)!.by.some((b) => b.id !== x.of.id && (was.has(b.id) || !is.has(b.id)));
+          put(act.struck, { ...x, at: [...at, 1], s: x.s[i], gone: !held && !l.copies(at).some(old) }, sameStrike);
+        }
+      });
+      only(was, is, (x, p) => {
+        act.freed.push({ ...x, back: p.live.length > 0 || p.by.length > 0 });
+        if (p.live.length) for (const id of p.live) note(back, [...id, x.at[2]]);
+      });
+      const seen = new Set<Id[]>();
+      // Words that a suggestion took away are none that were deleted, whichever copy of them it was.
+      for (const x of [...act.struck, ...act.freed]) for (let i = 0; i < x.at[2]; i++) seen.add(l.copies([x.at[0], x.at[1] + i]));
+      for (const ids of seen) for (const id of ids) struck.add(String(id));
+    }
+    const bits = (item: Y.Item, except: Set<string>, into: Bit[]) => {
+      if (item.parent !== text || !(item.content instanceof Y.ContentString)) return;
+      const { str } = item.content;
+      const { client, clock } = item.id;
+      for (let a = 0; a < str.length;) {
+        const skip = except.has(`${client},${clock + a}`);
+        const mark = l?.mark([client, clock + a]);
+        const end = Math.min(str.length, a + (mark?.n ?? Infinity));
+        let b = a + 1;
+        while (b < end && except.has(`${client},${clock + b}`) === skip) b++;
+        if (!skip) put(into, { at: [client, clock + a, b - a], s: str.slice(a, b), ...(mark?.ins && { ins: mark.ins }) });
+        a = b;
+      }
+    };
+    tr.afterState.forEach((end, client) => {
+      let clock = tr.beforeState.get(client) ?? 0;
+      while (clock < end) {
+        const item = Y.getItem(doc.store, Y.createID(client, clock)) as Y.Item | Y.GC;
+        if (item instanceof Y.Item && !item.deleted) bits(item, back, act.typed);
+        clock = item.id.clock + item.length;
+      }
     });
+    Y.iterateDeletedStructs(tr, tr.deleteSet, (item) => {
+      // What came and went in one step never was there.
+      if (item instanceof Y.Item && item.id.clock < (tr.beforeState.get(item.id.client) ?? 0)) bits(item, struck, act.deleted);
+    });
+    return act;
+  }
+
+  // ---------------------------------------------------------------- the way back
+  private turnRound(act: Act) {
+    const { doc } = this;
+    adopt(doc);
+    const l = this.letters();
+    const owed = new Set(l.owed().map((p) => p.rank));
+    const each = <T extends { at: Stretch }>(list: T[], fn: (x: T, p: State, off: number) => void) => {
+      for (const x of list)
+        for (let i = 0; i < x.at[2];) {
+          const p = l.state([x.at[0], x.at[1] + i], x.at[2] - i);
+          if (p) fn(x, p, i);
+          i += p?.n ?? 1;
+        }
+    };
+    const out: Stretch[] = [];
+    const back: Piece[] = [];
+    const again = new Map<string, { of: Mark; pieces: Piece[] }>();
+    const free = new Map<string, Map<number, boolean>>();
+    const [suggest, yes]: [Piece[], Piece[]] = [[], []];
+    const [there, gone] = [(p: State) => p.live.length > 0 && !p.by.length, (p: State) => !p.live.length && !p.by.length];
+    /** Nobody brought it back and took it away again since. */
+    const same = (p: State, at: Stretch, off: number) => p.newest[0] === at[0] && p.newest[1] === at[1] + off;
+    each(act.typed, (x, p) => {
+      if (there(p) && sameMark(p.ins, x.ins)) for (const id of p.live) out.push([...id, p.n]);
+    });
+    each(act.deleted, (x, p, off) => {
+      if (gone(p) && same(p, x.at, off) && !owed.has(p.rank)) back.push({ rank: p.rank, s: x.s.slice(off, off + p.n), ins: x.ins, at: [...p.newest, p.n] });
+    });
+    each(act.marked, (x, p) => {
+      if (!there(p) || !sameMark(p.ins, x.now)) return;
+      for (const id of p.live) {
+        const piece: Piece = { rank: p.rank, s: '', at: [...id, p.n], ins: x.was ?? p.ins };
+        (x.was ? suggest : yes).push(piece);
+      }
+    });
+    each(act.freed, (x, p, off) => {
+      // They have struck it anew meanwhile.
+      if (p.by.some((b) => b.u === x.of.u)) return;
+      // Somebody has accepted it as a new word, or taken that back.
+      if (there(p) && !sameMark(p.ins, x.ins)) return;
+      if (gone(p) && !owed.has(p.rank) && (x.back || !same(p, x.at, off))) return;
+      const y = again.get(x.of.id) ?? { of: x.of, pieces: [] };
+      again.set(x.of.id, y);
+      const s = x.s.slice(off, off + p.n);
+      y.pieces.push({ rank: p.rank, s, ins: p.by[0]?.ins ?? (p.live.length ? p.ins : x.ins), at: [...p.newest, p.n] });
+      for (const id of p.live) out.push([...id, p.n]);
+    });
+    each(act.struck, (x, p) => {
+      for (const b of p.by) {
+        if (b.id !== x.of.id) continue;
+        const f = free.get(b.key) ?? new Map<number, boolean>();
+        free.set(b.key, f);
+        for (let k = 0; k < p.n; k++) f.set(p.rank + k, x.gone);
+      }
+    });
+
+    const map = deletionMap(doc);
+    forgetTook(
+      doc,
+      l,
+      [...again.values()].flatMap((x) => x.pieces.map((p) => p.at)),
+    );
+    accept(doc, yes);
+    suggestAgain(doc, l, suggest);
+    const entries = new Map(entriesOf(doc));
+    if (free.size) {
+      const list: Parameters<typeof giveBack>[1] = [];
+      const rest = new Map<string, Piece[]>([...free.keys()].map((key) => [key, []]));
+      for (const g of l.gone) {
+        const mine = g.by.filter((b) => free.has(b.key));
+        for (let a = 0; mine.length && a < g.s.length;) {
+          const has = (k: number) => mine.map((b) => free.get(b.key)!.get(g.rank + k)).join();
+          let b = a + 1;
+          while (b < g.s.length && has(b) === has(a)) b++;
+          const cut = (c: { s: string }) => c.s.slice(a, b);
+          const at: Stretch = [g.at[0], g.at[1] + a, b - a];
+          const freed: Claim[] = [];
+          const by = g.by.map((c) => {
+            const claim = { ...c, s: cut(c) };
+            if (!free.has(c.key)) return claim;
+            if (free.get(c.key)!.has(g.rank + a)) freed.push(claim);
+            else rest.get(c.key)!.push({ rank: g.rank + a, s: claim.s, ins: c.ins, at });
+            return claim;
+          });
+          if (freed.length)
+            list.push({
+              g: { rank: g.rank + a, s: cut(g), ins: g.ins, at, by, live: g.live.map(([c, k]): Id => [c, k + a]) },
+              freed,
+              drop: mine.some((b) => free.get(b.key)!.get(g.rank + a)),
+            });
+          a = b;
+        }
+      }
+      const made = (map as unknown as { _map: Map<string, Y.Item> })._map;
+      for (const [key, pieces] of rest) {
+        const d = entries.get(key)!;
+        const mine = made.get(key)?.id.client === doc.clientID;
+        if (!pieces.length || !mine) map.delete(key);
+        if (pieces.length) map.set(mine ? key : `${idOf(key, d)}~${newMarkId()}`, { ...d, id: idOf(key, d), ...runsOf(pieces) });
+      }
+      giveBack(doc, list);
+    }
+    for (const { of, pieces } of again.values()) {
+      // Under a name of its own. Whoever made the first one may have written it anew at the same moment.
+      map.set(`${of.id}~${newMarkId()}`, { ...of, ...runsOf(pieces) });
+    }
+    putBack(doc, back);
+    erase(doc, out);
   }
 }
 
-const each = ([client, clock, n]: Stretch): Id[] => Array.from({ length: n }, (_, i): Id => [client, clock + i]);
+const touches = (a: { at: Stretch }[], b: { at: Stretch }[]) => a.some(({ at: [c, k, n] }) => b.some(({ at: [d, i, m] }) => c === d && k < i + m && i < k + n));
 
-/** The marks of the letters that are in the text now. An undo takes the end of one away when the next one began right there, and then it spreads. */
-class Marks {
-  private were: Spans<{ from: Id; n: number; ins?: Mark }>;
-  constructor(private doc: Y.Doc) {
-    this.were = new Spans(piecesOf(doc).map(({ at: [[client, clock, n]], ins }) => ({ from: [client, clock], n, ins })));
-  }
-  keep() {
-    const text = this.doc.getText('content');
-    const wrong: { from: number; to: number; ins: Mark | null }[] = [];
-    let at = 0;
-    for (const {
-      at: [[client, clock, length]],
-      ins,
-    } of piecesOf(this.doc))
-      for (let i = 0; i < length;) {
-        const { list, n } = this.were.at([client, clock + i]);
-        const step = Math.min(n, length - i);
-        if (list[0] && list[0].ins?.id !== ins?.id) wrong.push({ from: at, to: at + step, ins: list[0].ins ?? null });
-        at += step;
-        i += step;
+/** Adds letters to a list, and to the last ones in it where they go on from there. */
+function put<T extends Bit>(list: T[], x: T, same: (a: T, b: T) => boolean = (a, b) => sameMark(a.ins, b.ins)): void {
+  const last = list.at(-1);
+  const goesOn = last && last.at[0] === x.at[0] && same(last, x);
+  if (goesOn && last.at[1] + last.at[2] === x.at[1]) list[list.length - 1] = { ...last, at: [last.at[0], last.at[1], last.at[2] + x.at[2]], s: last.s + x.s };
+  else if (goesOn && x.at[1] + x.at[2] === last.at[1]) list[list.length - 1] = { ...last, at: [x.at[0], x.at[1], last.at[2] + x.at[2]], s: x.s + last.s };
+  else list.push(x);
+}
+
+const sameStrike = (a: Act['struck'][number], b: Act['struck'][number]) => a.of.id === b.of.id && a.gone === b.gone && sameMark(a.ins, b.ins);
+
+/** Makes one act of two, where the second did nothing to letters of the first but delete what that had typed. */
+function join(a: Act, b: Act): boolean {
+  const lists = (x: Act) => [x.typed, x.deleted, x.struck, x.freed, x.marked];
+  const typed = b.deleted.filter((x) => touches([x], a.typed));
+  for (const x of lists(b)) for (const y of lists(a)) if (y !== a.typed || x !== b.deleted) if (touches(x, y)) return false;
+  if (typed.length) {
+    // All of it, or it stays two.
+    const kept: Bit[] = [];
+    for (const t of a.typed) {
+      let [clock, s] = [t.at[1], t.s];
+      const holes = typed.filter((x) => touches([x], [t])).sort((x, y) => x.at[1] - y.at[1]);
+      for (const h of holes) {
+        if (h.at[1] < clock || h.at[1] + h.at[2] > t.at[1] + t.at[2]) return false;
+        const n = h.at[1] - clock;
+        if (n) kept.push({ ...t, at: [t.at[0], clock, n], s: s.slice(0, n) });
+        s = s.slice(n + h.at[2]);
+        clock = h.at[1] + h.at[2];
       }
-    for (const w of wrong) text.format(w.from, w.to - w.from, { ins: w.ins });
+      if (s) kept.push({ ...t, at: [t.at[0], clock, s.length], s });
+    }
+    a.typed = kept;
   }
+  for (const x of b.typed) put(a.typed, x);
+  for (const x of b.deleted) if (!typed.includes(x)) put(a.deleted, x);
+  for (const x of b.struck) put(a.struck, x, sameStrike);
+  a.freed.push(...b.freed);
+  a.marked.push(...b.marked);
+  return true;
+}
+
+function note(into: Set<string>, [client, clock, n]: Stretch) {
+  for (let i = 0; i < n; i++) into.add(`${client},${clock + i}`);
 }

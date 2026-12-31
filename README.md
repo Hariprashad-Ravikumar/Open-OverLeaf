@@ -353,7 +353,7 @@ What to know before you send a link:
 - **What you trust besides:** the web page itself. Whoever hosts the page that you and the others open could change its code. Someone with the link to read can also show a false name or cursor while they are there, and they and the relay can show an old one again.
 - **After 30 days** without a visit the relay deletes its copy. Everyone who opened the project still has theirs, and the next one who may edit sends it to the relay again.
 - Files can have up to 50 MB, and 30 people can be there at once. A path can have 500 letters and be 30 folders deep. When two people change the same picture at the same time, one of the two stays, and the other is in the History of whoever made it.
-- When two people strike, accept, reject or undo the same words at the same moment, the words are there once and in their place. In random tests with many changes in one short line, about 1 run in 100 without a connection still ended with the mark of a suggestion on a word beside it, or a suggested word without its mark. Look at what a suggestion covers before you reject it. The versions in History have the text from before. Each browser makes its own PDF and keeps its own history. The answers to reviewers stay in the browser where they were written.
+- Two people can strike, accept, reject or undo the same words at the same moment. See [what happens to those words](#limitations). The versions in History have the text from before. Each browser makes its own PDF and keeps its own history. The answers to reviewers stay in the browser where they were written.
 - Sharing needs Chrome or Edge 137, Firefox 129 or Safari 17, or newer.
 
 ## Git access
@@ -539,6 +539,7 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 - Single sign-on, audit logs and managed accounts are not built in.
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.
 - A main document in a subfolder can use files beside it and files named from the top folder, but not `../` paths. Version 0.2.0 and older only find files named from the top folder.
+- Two or three people can strike, accept, reject or undo the same words at the same moment, on a server and in shared browser projects, also when one of them has no connection for a while. In more than 200,000 random tests with many changes in one short line, no word was lost, doubled or moved. Your undo turns round only what you did, and leaves what somebody else has decided meanwhile. After time without a connection, a reviewer's change can still be turned down (in about 1 of 300 such tests). The file then opens again, and what they typed comes back as suggestions.
 - Offline typing is kept only while the tab stays open.
 - A GitLab server that lives under a path, like `https://example.org/gitlab`, can't be connected with a token. A token here belongs to a whole server, never to a part of one. SSH addresses work.
 - With more than 250 repositories on Gitea, or on Forgejo before version 11, the list to pick from can miss the newest ones. Type the address instead.

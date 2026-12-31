@@ -67,7 +67,14 @@ test('a document that an older version kept with Windows line ends is put right 
   const { doc, text } = await join(ada, id, 'main.tex');
   assert.equal(text.toString(), 'One.\nTwo\n');
   const del: any = doc.getMap('deletions').get('d1');
-  assert.deepEqual([del.runs, del.inner], [[{ s: ' three' }, { s: '\n.' }], [['d2', 6]]]);
+  assert.deepEqual(
+    del.runs.map((r: any) => [r.s, r.at.length]),
+    [
+      [' three', 1],
+      ['\n.', 1],
+    ],
+    'and each struck word knows its letters',
+  );
 });
 
 const MAIN = '\\documentclass{article}\n\\usepackage[latin1]{inputenc}\n\\begin{document}\nSchrödinger in Zürich.\n\\input{two}\nEnd.\n\\end{document}\n';

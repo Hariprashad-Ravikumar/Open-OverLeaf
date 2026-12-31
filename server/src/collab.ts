@@ -8,12 +8,13 @@ import * as decoding from 'lib0/decoding';
 import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
 import { diskTrouble, walk, writeFileAtomic } from './fsutil.js';
-import { Decisions } from './decisions.js';
 import { Follow } from './follow.js';
+import { Trial } from './reviewer.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
-import { mend } from '../../shared/letters.js';
+import { adopt } from '../../shared/adopt.js';
+import { entriesOf, idOf, mend } from '../../shared/letters.js';
 import { COPY_NOTE } from '../../shared/linked.js';
 import { NOT_FOR_GUESTS, runsElsewhere } from '../../shared/paths.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
@@ -28,7 +29,6 @@ import {
   listChanges,
   namesOf,
   settle,
-  viewWithout,
   type Change,
   type Edit,
   type TrackedUser,
@@ -127,16 +127,10 @@ class SharedDoc {
   closed = false;
   /** When the people in the file last heard that it is not saved, or 0 while all is well. */
   private troubleAt = 0;
-  /** Copy of the doc where a reviewer's update is tried before it is let in. */
-  private trial: Y.Doc | null = null;
+  private trial = new Trial(this.ydoc);
   private toMend = false;
-  /** Two people can bring the same words back at once, or each leave it to the other. */
-  mend() {
-    if (!this.toMend) return;
-    mend(this.ydoc, 'server');
-    this.toMend = false;
-  }
-  readonly decisions = new Decisions(this.ydoc);
+  /** Who writes with which number. A reviewer can't go on in the name of somebody else's window. */
+  private owners = new Map<number, string>();
   /** Who wants to know when the text so far is on disk, and the number to answer with. */
   private waiting = new Map<WebSocket, number>();
 
@@ -149,8 +143,18 @@ class SharedDoc {
     this.text = this.ydoc.getText('content');
     this.follow = new Follow(this.text);
     const struck = deletionMap(this.ydoc);
-    struck.observe(() => (this.toMend = true));
-    struck.observe((e) => this.follow.struck(e.keysChanged, (id) => struck.has(id)));
+    struck.observe((e) => {
+      this.toMend = true;
+      // Somebody accepted new words.
+      if ([...e.keysChanged].some((key) => key?.startsWith('yes-'))) this.follow.news = true;
+      // An entry that is written anew can have another name than its suggestion.
+      const ids = [...e.changes.keys].flatMap(([key, { oldValue }]) =>
+        [oldValue, struck.get(key)].flatMap((d) => (Array.isArray(d?.runs) ? [idOf(key, d)] : [])),
+      );
+      if (!ids.length) return;
+      const there = new Set(entriesOf(this.ydoc).map(([key, d]) => idOf(key, d)));
+      this.follow.struck(ids, (id) => there.has(id));
+    });
     this.awareness = new awarenessProtocol.Awareness(this.ydoc);
     this.awareness.setLocalState(null);
     this.ydoc.on('update', (update: Uint8Array, origin: unknown) => this.onUpdate(update, origin));
@@ -169,7 +173,7 @@ class SharedDoc {
   }
 
   private onUpdate(update: Uint8Array, origin: unknown) {
-    if (this.trial) Y.applyUpdate(this.trial, update);
+    this.trial.hear(update);
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
     syncProtocol.writeUpdate(enc, update);
@@ -240,23 +244,40 @@ class SharedDoc {
     }
   }
 
-  /** Applies a reviewer's update if, leaving their own suggestions aside, the document stays the same. */
-  suggest(update: Uint8Array, conn: Conn, live: boolean): boolean {
-    if (!this.trial) {
-      this.trial = new Y.Doc();
-      Y.applyUpdate(this.trial, Y.encodeStateAsUpdate(this.ydoc));
+  /** Lets in what somebody sent. False when they may only suggest and it is more than that. */
+  take(update: Uint8Array, conn: Conn): boolean {
+    const { user, ws } = conn;
+    if (user.canWrite) Y.applyUpdate(this.ydoc, update, ws);
+    else {
+      const named = (after: Y.Doc) => !user.guest || namesOf(after, user.id).every((n) => isGuestName(n));
+      const next = this.isTheirs(update, conn) ? this.trial.take(update, user.id, named) : null;
+      if (!next) return false;
+      Y.applyUpdate(this.ydoc, next, ws);
     }
-    const before = viewWithout(this.ydoc, conn.user.id);
-    this.decisions.on(this.trial).take(update, null, live);
-    const { pendingStructs, pendingDs } = this.trial.store;
-    const posing = conn.user.guest && namesOf(this.trial, conn.user.id).some((n) => !isGuestName(n));
-    if (posing || pendingStructs || pendingDs || viewWithout(this.trial, conn.user.id) !== before) {
-      this.trial.destroy();
-      this.trial = null;
-      return false;
-    }
-    this.decisions.take(update, conn.ws, live);
+    // After the server was cut off, a window can also bring back what others wrote. Its own number is the one its cursor has.
+    for (const id of conn.awarenessIds) if (!this.owners.has(id)) this.owners.set(id, user.id);
+    this.mend();
     return true;
+  }
+
+  /** Words that come under the number of somebody else's window would stand in the way of what that one sends next. */
+  private isTheirs(update: Uint8Array, { user }: Conn): boolean {
+    const others = new Set([...this.conns.values()].flatMap((c) => (c.user.id === user.id ? [] : [...c.awarenessIds])));
+    for (const { id, length } of Y.decodeUpdate(update).structs) {
+      if (id.clock + length <= Y.getState(this.ydoc.store, id.client)) continue;
+      if (id.client === this.ydoc.clientID || others.has(id.client)) return false;
+      if ((this.owners.get(id.client) ?? user.id) !== user.id) return false;
+    }
+    return true;
+  }
+
+  /** Two people can bring the same words back at once, or each leave it to the other. */
+  private mend() {
+    if (!this.toMend) return;
+    // A window from before 0.3 can still be open.
+    adopt(this.ydoc, 'server');
+    mend(this.ydoc, 'server');
+    this.toMend = false;
   }
 
   broadcast(msg: Uint8Array) {
@@ -425,7 +446,7 @@ class SharedDoc {
     for (const { ws } of this.conns.values()) ws.close(code, reason);
     this.conns.clear();
     this.awareness.destroy();
-    this.trial?.destroy();
+    this.trial.destroy();
     this.ydoc.destroy();
   }
 }
@@ -546,8 +567,11 @@ export class DocManager {
         Y.applyUpdate(doc.ydoc, state, 'disk');
         // Until 0.3 the ends of Windows lines were kept as two letters.
         evenLines(doc.ydoc, 'disk');
+        // And suggestions didn't say which letters they took out. All windows have to get the same answer to that.
+        const changed = adopt(doc.ydoc, 'disk');
         doc.diskText = doc.text.toString();
         doc.baseUpdate = Y.encodeStateAsUpdate(doc.ydoc);
+        if (changed) writeFileAtomic(this.statePath(projectId, docId), Y.encodeStateAsUpdate(doc.ydoc));
         doc.reloadFromDisk(file);
         doc.catchUp();
       } catch {
@@ -822,14 +846,12 @@ export class DocManager {
       doc.turn(conn.user.id);
       decoding.readVarUint(dec);
       const update = decoding.readVarUint8Array(dec);
-      const live = subtype === syncProtocol.messageYjsUpdate;
-      if (conn.user.canWrite) doc.decisions.take(update, conn.ws, live);
-      else if (update.length > 2 && !doc.suggest(update, conn, live)) {
+      if (!conn.user.canWrite && update.length <= 2) conn.caughtUp ||= subtype !== syncProtocol.messageYjsUpdate;
+      else if (!doc.take(update, conn)) {
         conn.refused = true;
         // After a power cut a reviewer's window can hold words of others that are gone here. They come back with the others.
         conn.ws.close(CLOSE_SUGGEST_ONLY, conn.caughtUp ? 'Reviewers can only suggest changes' : NOT_YET);
-      } else if (!live) conn.caughtUp = true;
-      doc.mend();
+      } else if (subtype !== syncProtocol.messageYjsUpdate) conn.caughtUp = true;
     } else if (type === MSG_AWARENESS) {
       // A cursor carries the name of whoever sends it, not the name they say they have.
       const update = awarenessProtocol.modifyAwarenessUpdate(decoding.readVarUint8Array(dec), (state) =>

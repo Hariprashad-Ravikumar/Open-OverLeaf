@@ -9,6 +9,7 @@ import { Backend } from '../client/src/local/backend';
 import { memoryStore, type Store } from '../client/src/local/store';
 import { readLink } from '../shared/sharelink';
 import { applyTracked, listChanges, settle } from '../shared/tracking';
+import { Undo } from '../shared/undo';
 import { browser, pair, same, server, skip, stops, type Browser } from './browsers';
 import { sleep, waitFor } from './helpers';
 
@@ -391,4 +392,29 @@ test('old news of who is here, said again, brings nobody back, and without a con
   assert.deepEqual(await here(), ['Bob']);
   wss.clients.forEach((c) => c.terminate());
   await waitFor(() => hers.getStates().size === 1);
+});
+
+const HERE = 'We find no strong effect here.\n';
+const content = (d: Y.Doc) => d.getText('content').toString();
+test('strike, strike, reject, undo, undo in two browsers that share a project', async () => {
+  const { ada, bob } = await pair(await server());
+  await ada.call('POST', ada.at('/files'), { path: 'a.tex', content: HERE });
+  await same(ada, bob);
+  const [a, b] = [await ada.b.doc(ada.id, 'a.tex'), await bob.b.doc(bob.id, 'a.tex')];
+  const undo = [a, b].map((d) => new Undo(d, { captureTimeout: 0, trackedOrigins: new Set(['me']) }));
+  const both = async (text: string, struck: string[]) => {
+    await same(ada, bob);
+    for (const d of [a, b]) assert.deepEqual([content(d), listChanges(d).map((c) => c.deleted)], [text, struck]);
+  };
+  for (const w of ['strong ', 'no ']) {
+    const from = content(b).indexOf(w);
+    b.transact(() => applyTracked(b, [{ from, to: from + w.length, insert: '' }], { id: 'bob', name: 'Bob' }), 'me');
+  }
+  await both('We find effect here.\n', ['no strong ']);
+  a.transact(() => settle(a, null, false), 'me');
+  await both(HERE, []);
+  undo[1].undo();
+  await both(HERE, []);
+  undo[0].undo();
+  await both('We find effect here.\n', ['no strong ']);
 });
