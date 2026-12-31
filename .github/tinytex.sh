@@ -30,7 +30,8 @@ if [ $# -gt 1 ]; then
   # Each try gets another mirror, and some of them fail. On Windows tlmgr doesn't say so with its exit code.
   for try in 1 2 3 4 5; do
     "$tlmgr" install "${@:2}" 2>&1 | tee tlmgr.txt || true
-    grep -q 'package log updated' tlmgr.txt && ! grep -qiE 'could not|cannot|failed' tlmgr.txt && break
+    # What a try before this one got is "already present". When fetching ahead fails, it fetches the usual way.
+    grep -qE 'package log updated|already present' tlmgr.txt && ! grep -v 'prefetching failed' tlmgr.txt | grep -qiE 'could not|cannot|failed' && break
     [ $try = 5 ] && echo "tlmgr did not get the packages" && exit 1
     sleep 10
   done
