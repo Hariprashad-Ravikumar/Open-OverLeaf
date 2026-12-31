@@ -312,8 +312,11 @@ export class RelayServer {
     };
     ws.on('close', () => {
       here.leave(peer);
-      if (here.people || this.rooms.get(room) !== here) return;
-      this.rooms.delete(room);
+      // Their last words may still be under way. A second relay for the same room would give a number to a change that this
+      // one has just given away, and nothing could be stored there any more.
+      void here.quiet().then(() => {
+        if (!here.people && this.rooms.get(room) === here) this.rooms.delete(room);
+      });
     });
     let heard = 0;
     let seen = false;

@@ -101,6 +101,42 @@ test('two browsers on any web page exchange frames, and a server that starts aga
   assert.equal(known.got.length, 0);
 });
 
+test('somebody who comes back while their last change is still being checked can go on', async () => {
+  const srv = await relay();
+  const r = await newRoom();
+  const keys = await openRoom(r.room, r.edit);
+  const a = await connect(srv.ws, r.room, keys);
+  a.send(await seal(keys, Kind.LOG, none, enc('One.')));
+  await waitFor(() => a.last('last') === 1);
+  const rooms = (srv.relay as any).rooms as Map<string, any>;
+  // The relay is slow to look at the next one, and the line is gone before that.
+  const busy = rooms.get(r.room);
+  const key = await busy.key;
+  let go = () => {};
+  let asked = false;
+  busy.key = { then: (done: (k: unknown) => void) => ((asked = true), (go = () => done(key))) };
+  a.send(await seal(keys, Kind.LOG, none, enc('Two.')));
+  await waitFor(() => asked);
+  a.close();
+  await waitFor(() => !busy.people);
+  await sleep(20);
+  const coming = connect(srv.ws, r.room, keys, `from=1&epoch=${a.last('hello').epoch}`);
+  await sleep(100);
+  busy.key = Promise.resolve(key);
+  go();
+  const b = await coming;
+  b.send(await seal(keys, Kind.LOG, none, enc('Three.')));
+  await waitFor(() => b.last('last') === 3);
+  assert.equal(b.last('no'), undefined);
+  assert.deepEqual(
+    b.got.map((g) => g.n),
+    [2],
+  );
+  // And a room that everybody left is let go.
+  b.close();
+  await waitFor(() => !rooms.size);
+});
+
 test('what is no room, has no signature or comes from another room is refused', async () => {
   const srv = await relay();
   const [r, q] = [await newRoom(), await newRoom()];

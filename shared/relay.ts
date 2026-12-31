@@ -244,6 +244,11 @@ export class Relay {
     return next;
   }
 
+  /** Done when everything that was heard is dealt with, also from those who left. */
+  async quiet() {
+    for (let line; line !== this.line;) await (line = this.line);
+  }
+
   private async take(peer: Peer, data: string | Uint8Array): Promise<void> {
     const seat = this.peers.get(peer);
     if (!seat) return;
