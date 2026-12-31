@@ -46,7 +46,15 @@ export interface Plain {
   signs: boolean;
   /** It says by how much something changes, and not what it is. */
   by: boolean;
+  /** Which way the words of the sentence say that something goes: 1 up, -1 down, 0 when they say neither or both. */
+  way: number;
 }
+
+const UP =
+  /(?<!\p{L})(?:increas\p{L}*|rose|ris(?:e|es|en|ing)|gain\p{L}*|rais(?:e|es|ed|ing)|higher|faster|larger|greater|grew|grows?|improv\p{L}*)(?!\p{L})/iu;
+const DOWN =
+  /(?<!\p{L})(?:decreas\p{L}*|fell|falls?|fallen|drop\p{L}*|loss(?:es)?|lose[sd]?|lost|lower\p{L}*|slower|smaller|reduc\p{L}*|shr[au]nk\p{L}*|declin\p{L}*|worsen\p{L}*)(?!\p{L})/iu;
+const wayOf = (text: string) => (UP.test(text) ? 1 : 0) - (DOWN.test(text) ? 1 : 0);
 
 const list = (s: string) => new Set(s.split(' '));
 
@@ -247,6 +255,7 @@ export function plainText(text: string, q: Quantity, looseEnd: number | null): P
     onlySame: true,
     signs: true,
     by: /(?:^|\s)by$/.test(lead),
+    way: wayOf(all),
   };
 }
 function readPlain(text: string, q: Quantity, looseEnd: number | null): Plain | null {
@@ -336,6 +345,7 @@ function readPlain(text: string, q: Quantity, looseEnd: number | null): Plain | 
     about: said(rest).filter((w) => !limit || !/^(?:below|above|less|more|than|least|most)$/.test(w)),
     onlySame: !read,
     by: /(?:^|\s)by$/.test(lead),
+    way: wayOf(rest),
     // Powers of units are no signs, and hyphens stand between letters.
     signs: /[-−–|∣∝]/.test(rest.replace(/\^\{?[-−]\d(?:\/2)?\}?/g, '').replace(/(?<=\p{L})-(?=\p{L}{2})/gu, '')) || SAYS_SIGN.test(rest),
   };
@@ -468,6 +478,7 @@ export function plainCell(text: string, q: Quantity, cell: PlainCell): Plain | n
     onlySame: false,
     signs: false,
     by: false,
+    way: 0,
   };
 }
 
@@ -475,7 +486,7 @@ export function plainCell(text: string, q: Quantity, cell: PlainCell): Plain | n
 const bare = (p: Plain): Quantity => ({ ...p.q, symbol: '' });
 /** Both are the same result, whatever else the paper says. */
 export function surelyAgree(a: Plain | null, b: Plain | null): boolean {
-  if (!a || !b || a.by !== b.by) return false;
+  if (!a || !b || a.by !== b.by || a.way * b.way < 0) return false;
   if (a.named && a.named === b.named) return true;
   if (a.limit !== b.limit) return false;
   if (a.written && a.written === b.written) return true;

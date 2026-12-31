@@ -221,6 +221,30 @@ const addsToCells = (columns: string) =>
     return end < 0 || /[^\s$~{}]/.test(columns.slice(at + 1, end - 1).replace(HARMLESS_COLUMN, ''));
   });
 
+/** Whether what stands above a table in its float only places and dresses it. A caption has been read for itself. */
+function onlyLayout(above: string): boolean {
+  let rest = above;
+  for (
+    let m = /\\(?:caption|tablecaption)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/.exec(rest);
+    m;
+    m = /\\(?:caption|tablecaption)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/.exec(rest)
+  ) {
+    const past = closeOf(rest, m.index + m[0].length, 100_000);
+    if (past < 0) return false;
+    rest = rest.slice(0, m.index) + rest.slice(past);
+  }
+  return /^[\s{}]*$/.test(
+    rest
+      .slice(0, 20_000)
+      .replace(/\\(?:setlength|renewcommand|addtolength)\s*(?:\{[^{}]*\}|\\[A-Za-z]+)\s*\{[^{}]*\}/g, ' ')
+      .replace(/\\(?:label|vspace|hspace|captionsetup)\*?\s*\{[^{}]*\}/g, ' ')
+      .replace(/\\(?:begin|end)\s*\{(?:center|adjustbox|minipage|threeparttable|ruledtabular|small|footnotesize)\}(?:\s*(?:\{[^{}]*\}|\[[^\]]*\]))*/g, ' ')
+      .replace(/\\(?:resizebox|scalebox)\*?\s*\{[^{}]*\}(?:\s*\{[^{}]*\})?/g, ' ')
+      .replace(/^\s*\[[htbpH!]+\]/, ' ')
+      .replace(/\\(?:centering|small|footnotesize|scriptsize|normalsize|sffamily|noindent|raggedright)(?![A-Za-z])/g, ' '),
+  );
+}
+
 /** What a float says beside its caption and its table: notes, which may speak about all the numbers. */
 const notesIn = (body: string) =>
   (
@@ -349,7 +373,7 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
   let open = false;
   const titles: string[] = [];
   let under = '';
-  let float: { caption: string; label?: string; odd?: boolean; notes?: string } | null = null;
+  let float: { caption: string; label?: string; odd?: boolean; notes?: string; at: number } | null = null;
 
   const visit = function* (path: string): Generator<void, void> {
     if (seen.has(path) || seen.size > 500) return;
@@ -401,11 +425,20 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
       if (own) {
         const [a, b] = braces(from + own.index + own[0].length);
         const caption = read(src.slice(a, b));
-        float = { caption, odd: read.odd, label: float?.label ?? /\\label\s*\{([^{}]{1,200})\}/.exec(src.slice(from, to))?.[1] };
+        float = { caption, odd: read.odd, label: float?.label ?? /\\label\s*\{([^{}]{1,200})\}/.exec(src.slice(from, to))?.[1], at: around?.at ?? from };
         paragraph(a, b, 'caption');
       }
+      // Plain only under a caption of its own, or in a float that says nothing above the table.
+      const captioned = !!own || (!!float?.caption && onlyLayout(src.slice(float.at, src.lastIndexOf('\\begin', from))));
       part++;
-      const { rows, notes } = tableRows(src, from, to, ends, read, float?.odd || !simple ? null : [float?.caption, around?.notes].filter(Boolean).join(' '));
+      const { rows, notes } = tableRows(
+        src,
+        from,
+        to,
+        ends,
+        read,
+        float?.odd || !simple || !captioned ? null : [float?.caption, around?.notes].filter(Boolean).join(' '),
+      );
       const lead = [float?.caption, notes].flatMap((said) => (said ? `${clip(said, 420)} ` : [])).join('');
       for (const row of rows) {
         let [a, b] = [row.from, row.to];
@@ -473,6 +506,7 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
             const [a, b] = cap ? braces(past + cap.index + cap[0].length) : [0, 0];
             const caption = cap ? read(src.slice(a, b)) : null;
             float = {
+              at: past,
               caption: caption ?? was?.caption ?? '',
               odd: caption === null ? was?.odd : read.odd,
               notes: /table/i.test(env) ? notesIn(body) : '',

@@ -138,6 +138,12 @@ function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
   const name = (q: Quantity) =>
     (q.unit?.percent && !q.errors.length && /^ ?(?:C\.?[IL](?!\p{L})|confidence|credible)/u.test(reading.text.slice(q.end, q.end + 12))) ||
     /[\p{L}\p{N}] ?\p{L}{1,3}[-−]$/u.test(reading.text.slice(Math.max(0, q.start - 8), q.start));
+  // In "1.23(4) and 5.61(4)\times10^{-3}" the power may be meant for both.
+  const open: boolean[] = [];
+  for (let i = reading.numbers.length - 2; i >= 0; i--) {
+    const [q, next] = [reading.numbers[i], reading.numbers[i + 1]];
+    open[i] = !hasPower(q) && (hasPower(next) || !!open[i + 1]) && inOneList(reading.text.slice(q.end, next.start));
+  }
   return reading.numbers.flatMap((read, i) => {
     if (name(read)) return [];
     let q = read;
@@ -163,6 +169,7 @@ function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
       powers: said && !hasPower(q) ? said.powers : [],
       spread: !table && (SPREAD.test(reading.text.slice(q.end, q.end + 14)) || INTERVAL.test(reading.text.slice(Math.max(0, q.start - 40), q.start))),
       next: table && !q.errors.length ? reading.numbers[i + 1] : undefined,
+      ...(open[i] && !table && { plain: null }),
     };
   });
 }
@@ -593,6 +600,14 @@ function before(n: Num, sections: Sections): { paragraph: string; section: strin
   const said = (list: Claim[]) => list.map((c) => c.text).join(' ');
   return { paragraph: said(all.filter((c) => c.part === claim.part)), section: said(all) };
 }
+/** The next sentence of the paragraph goes on from the number: "This error is only statistical." */
+const GOES_BACK =
+  /^\W*(?:this|that|these|those|it|its|here|however|but|yet|adding|including|after|before|from|with|without)(?!\p{L})|(?<!\p{L})(?:errors?|uncertaint\p{L}*|systematics?|statistical|correct\p{L}*|preliminary|magnitude|sign|updated|revised|final)(?!\p{L})/iu;
+function takenBack(n: Num, sections: Sections): boolean {
+  const claim = n.at.claim!;
+  const next = (sections.get(sectionOf(claim)) ?? []).find((c) => c.from > claim.from && c.part === claim.part);
+  return !!next && GOES_BACK.test(next.text);
+}
 /** Whether two numbers can be called different. Both have to be written in a plain way, about the same thing. */
 function differs(said: Said, c: Num, s: Num, among: Num[], sections: Sections): boolean {
   const how = HOW[said];
@@ -609,6 +624,7 @@ function differs(said: Said, c: Num, s: Num, among: Num[], sections: Sections): 
     const { paragraph, section } = before(n, sections);
     // A summary goes from one thing to the next, and there only a symbol can say what the number is.
     const text = claim.where === 'text';
+    if (text && takenBack(n, sections)) return false;
     if (!same && /\S/.test(text ? paragraph : section)) return false;
     if ((text || !same) && turnsElsewhere(section)) return false;
   }
@@ -760,10 +776,18 @@ export function* checkingOwn({ of, bare, claims }: Numbers, names: Names = {}, l
   const summaries = new Pool(of.filter(summary));
   const told = new Set<Num>();
   const sections = sectionsOf(claims);
+  /** When one of two numbers also stands somewhere else, the paper has both, and may mean both. */
+  const elsewhere = (c: Num, s: Num) => {
+    const another = (n: Num) => [c, s].every((m) => n.at !== m.at || n.q.start !== m.q.start);
+    return of.some((n) => another(n) && (agrees(judge(c, n)) || agrees(judge(s, n))));
+  };
   const tell = (c: Num, { said, other, sure }: Answer) => {
-    const level = sure ? 'fine' : other && (summary(c) || summary(other)) && differs(said, c, other, of, sections) ? 'differs' : 'look';
+    const both = !!other && (summary(c) || summary(other)) && differs(said, c, other, of, sections) && !elsewhere(c, other);
+    const level = sure ? 'fine' : both ? 'differs' : 'look';
     const found: Found = { id: idOf(c), claim: at(c), number: c.q.text, verdict: said, level, message: '' };
     const place = placeName(at(c), names);
+    // "Rose by 12.4%" and "fell by 12.4%" have the same digits and say the opposite.
+    const turned = !!other && level === 'look' && (plainOf(c)?.way ?? 0) * (plainOf(other)?.way ?? 0) < 0;
     if (other) {
       found.other = { claim: at(other), number: other.q.text };
       if (level !== 'fine') told.add(other);
@@ -773,14 +797,14 @@ export function* checkingOwn({ of, bare, claims }: Numbers, names: Names = {}, l
           : placeName(at(other), names);
       if (level === 'differs') found.message = `${place} gives ${shown(c, said)}. ${there} gives ${shown(other, said)}${tail(said, c, other)}`;
       else if (level === 'look') {
-        found.message = `${place} has ${quoteOf(c).text}. ${there} has ${quoteOf(other).text}. ${hint(said, c, other)}`;
+        found.message = `${place} has ${quoteOf(c).text}. ${there} has ${quoteOf(other).text}. ${turned ? 'One says up and the other down. Compare which way it goes.' : hint(said, c, other)}`;
         [found.quoted, found.other.quoted] = [quoteOf(c).number, quoteOf(other).number];
       }
     } else {
       found.message = `${place} has ${quoteOf(c).text}. No match for it was found in the rest of the paper.`;
       found.quoted = quoteOf(c).number;
     }
-    if (agrees(said) && level === 'look') found.alike = true;
+    if (agrees(said) && level === 'look' && !turned) found.alike = true;
     out.push(found);
   };
 

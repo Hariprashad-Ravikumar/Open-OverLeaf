@@ -67,7 +67,7 @@ export function headline(report: ClaimsReport, { differs, look, alike, left }: S
       ? `${count(cited.compared, 'number')} beside a citation compared with the paper that is cited. ${cited.agree === cited.compared ? (cited.compared === 1 ? 'It agrees.' : 'All agree.') : agreeing(cited.agree, cited.compared)}`
       : '',
     out.plain
-      ? `${count(out.plain, 'number')} in the abstract and the conclusion ${out.plain === 1 ? 'has no error and no unit and was' : 'have no error and no unit and were'} not compared.`
+      ? `${count(out.plain, 'number')} in the abstract and the conclusion ${out.plain === 1 ? 'has no error and no unit that is read here, and was' : 'have no error and no unit that is read here, and were'} not compared.`
       : '',
     out.own
       ? `${count(out.own, 'number')} beside a citation also ${out.own === 1 ? 'stands' : 'stand'} in a sentence without one. ${out.own === 1 ? 'It looks like a result' : 'They look like results'} of your own, so nothing is said about ${out.own === 1 ? 'it' : 'them'}.`

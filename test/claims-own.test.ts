@@ -97,9 +97,10 @@ test('each kind of difference is named', () => {
   );
   assert.match(found(r`Nothing.`, body, r`We found $g_A = 1.246(11)$.`), /^differs: The conclusion gives 1.246\(11\)\./);
   // The abstract is right, and the text has a slip that only the table shows.
+  // The table has the abstract's value too, so which of the two is meant is not for the page to say.
   assert.match(
     found(r`We find $g_A = 1.246(28)$.`, r`The fit gives $g_A = 1.246(82)$. ${TABLE('all & 1.246(28) & 138')}`),
-    /^differs: The text gives 1.246\(82\)\. The abstract gives 1.246\(28\)/,
+    /^look: The text has “The fit gives \$g_A = 1.246\(82\)\$\.”\. The abstract has .* Compare the errors\.$/,
   );
   // The same slip in the abstract and in the conclusion agrees with itself.
   assert.equal(check(r`We find $g_A = 1.246(11)$.`, body, r`We found $g_A = 1.246(11)$.`).length, 2);
