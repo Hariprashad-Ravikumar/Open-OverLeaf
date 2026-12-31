@@ -4,11 +4,18 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { buffer, json, text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
 import { start } from '../server/src/index.js';
+import { friendlyGitError } from '../server/src/service.js';
 import { client, startServer, tempDirSync } from './helpers.js';
 import { cleaned, newer, texFolders } from '../desktop/src/find.js';
+import { ask, socket as appSocket } from '../desktop/src/line.js';
+import { isDotNet, leftOut } from '../desktop/git-files.mjs';
+import { certificate, standIn } from './githost.js';
+import { lineTo } from './line-to.js';
 
 const run = promisify(execFile);
 const KEY = 'a'.repeat(43);
@@ -56,6 +63,7 @@ test('the app itself gets in, and learns that it is the app', async () => {
   const s = await me.call('GET', '/api/status');
   assert.equal(s.desktop, true);
   assert.equal(s.newer, '9.9.9');
+  assert.equal(s.address, srv.base);
   const { id } = await me.call('POST', '/api/projects', { name: 'Paper', template: 'blank' });
   assert.equal((await me.call('GET', '/api/projects')).length, 1);
   assert.ok(id);
@@ -176,4 +184,88 @@ test('a version is newer when a number is higher', () => {
   assert.equal(newer('v0.3.0', '0.3.0'), null);
   assert.equal(newer('v0.2.9', '0.3.0'), null);
   for (const odd of ['', 'v0.4.0-beta', 'nightly', '<b>1.0.0</b>', undefined]) assert.equal(newer(odd, '0.3.0'), null);
+});
+
+// ------------------------------------------------------------ the line between the app's window and its server
+
+test('the window reaches the server over a line that is no place on the network', async () => {
+  const app = lineTo(srv.server, KEY);
+  // Whoever has the port gets nothing: here it is one where nobody listens.
+  assert.equal(app.port, 1);
+  const s = (await json(await ask(app, { method: 'GET', path: '/api/status' }))) as { desktop: boolean };
+  assert.equal(s.desktop, true);
+  const made = await ask(app, {
+    method: 'POST',
+    path: '/api/projects',
+    headers: { 'x-open-overleaf': '1', 'content-type': 'application/json' },
+    body: Readable.from(['{"name":"Over ', 'the line","template":"blank"}']),
+  });
+  assert.equal(made.statusCode, 200);
+  const { id } = (await json(made)) as { id: string };
+
+  // The key is asked for here too.
+  assert.equal((await ask({ ...app, key: 'x'.repeat(43) }, { method: 'GET', path: '/api/status' })).statusCode, 403);
+
+  const ws = appSocket(app, `/ws/events/${id}`);
+  await new Promise((r, no) => ws.on('open', r).on('error', no));
+  const news = new Promise<string>((r) => ws.on('message', (m) => String(m).includes('"tree"') && r(String(m))));
+  await client(srv.base, withKey).call('POST', `/api/projects/${id}/files`, { path: 'notes.tex', content: 'x' });
+  assert.ok(await news);
+  const end = new Promise((r) => ws.on('close', r));
+  ws.close();
+  await end;
+});
+
+test('large files go over the line in both directions, and never pile up', async () => {
+  const app = lineTo(srv.server, KEY);
+  const [{ id }] = await client(srv.base, withKey).call('GET', '/api/projects');
+  const whole = Buffer.alloc(20_000_000, Buffer.from(Array.from({ length: 997 }, (_, i) => i % 251)));
+  const pieces = Array.from({ length: 200 }, (_, i) => whole.subarray(i * 100_000, (i + 1) * 100_000));
+  const up = await ask(app, { method: 'PUT', path: `/api/projects/${id}/upload?path=l.bin`, headers: { 'x-open-overleaf': '1' }, body: Readable.from(pieces) });
+  assert.equal(up.statusCode, 200, await text(up));
+
+  const down = await ask(app, { method: 'GET', path: `/api/projects/${id}/raw?path=l.bin` });
+  // Nobody reads yet, so only a little of it may be on its way.
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(app.sent() < 2_000_000, `${app.sent()} bytes went out with nobody reading`);
+  assert.ok(whole.equals(await buffer(down)));
+});
+
+test('when the server goes in the middle of an answer, that is an error and no short file', async () => {
+  const app = lineTo(srv.server, KEY);
+  const [{ id }] = await client(srv.base, withKey).call('GET', '/api/projects');
+  const down = await ask(app, { method: 'GET', path: `/api/projects/${id}/raw?path=l.bin` });
+  app.cut();
+  await assert.rejects(buffer(down));
+  await assert.rejects(ask({ ...app, line: () => assert.fail('The server is not running') }, { method: 'GET', path: '/' }), /not running/);
+});
+
+test('nothing of the helpers for signing in and for large files comes along with git', () => {
+  const mac =
+    'git-credential-manager git-credential-manager.deps.json git-lfs libcoreclr.dylib libSystem.Native.dylib Avalonia.Base.dll System.Text.Json.dll createdump NOTICE';
+  for (const f of mac.split(' ')) assert.equal(leftOut(`libexec/git-core/${f}`, false), true, f);
+  const windows =
+    'git-credential-manager.exe git-credential-manager.exe.config git-lfs.exe Atlassian.Bitbucket.dll Avalonia.dll Avalonia.Base.dll GitHub.dll GitLab.dll gcmcore.dll HarfBuzzSharp.dll libSkiaSharp.dll MicroCom.Runtime.dll Microsoft.Identity.Client.dll System.Buffers.dll msalruntime.dll av_libglesv2.dll';
+  for (const f of windows.split(' ')) assert.equal(leftOut(`ucrt64/bin/${f}`, true), true, f);
+  for (const f of ['git.exe', 'libcurl-4.dll', 'libcrypto-3-x64.dll', 'zlib1.dll', 'git-credential-wincred.exe', 'msys-2.0.dll', 'NOTICE'])
+    assert.equal(leftOut(`ucrt64/bin/${f}`, true), false, f);
+  for (const f of ['git', 'git-remote-https', 'git-credential-store', 'git-submodule']) assert.equal(leftOut(`libexec/git-core/${f}`, false), false, f);
+  assert.equal(isDotNet(process.execPath), false);
+});
+
+test('a certificate that this computer does not trust is for the reader to add, and nobody else', async () => {
+  const host = await standIn('gitlab', certificate());
+  const app = await startServer({ singleUser: true, localGit: true, privateUrls: true, key: KEY });
+  const me = client(app.base, withKey);
+  const words = /This computer does not trust .*Add it to the trusted certificates of your system and start the app again/;
+  await assert.rejects(me.call('PUT', '/api/me/hosts', { kind: 'gitlab', origin: host.origin, token: 'good-token' }), (e: any) => words.test(e.data.error));
+  host.add('group/paper');
+  await assert.rejects(me.call('POST', '/api/projects/import-git', { url: `${host.origin}/group/paper`, name: 'x' }), (e: any) => words.test(e.data.error));
+  await app.stop();
+  host.close();
+  const windows =
+    'fatal: unable to access: schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - The certificate chain was issued by an authority that is not trusted.';
+  assert.match(friendlyGitError(windows, host.origin, null, false, true), words);
+  // On a server the reader is often somebody else.
+  assert.match(friendlyGitError(windows, host.origin, null, false), /Whoever runs Open-OverLeaf can add it with NODE_EXTRA_CA_CERTS/);
 });

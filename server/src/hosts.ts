@@ -168,7 +168,7 @@ export class GitHosts {
   private hosts: Record<HostKind, GitHost>;
 
   constructor(
-    private config: Pick<Config, 'privateUrls' | 'gitHosts'>,
+    private config: Pick<Config, 'privateUrls' | 'gitHosts' | 'key'>,
     private db: DB,
     private secrets: SecretBox,
     private githubToken: (user: UserRow) => string | null,
@@ -270,7 +270,7 @@ export class GitHosts {
           timeoutMs: 20_000,
         });
       } catch (e) {
-        throw new HttpError(502, `Could not reach ${name}. ${why(e as NodeJS.ErrnoException, hostname)}`, 'address');
+        throw new HttpError(502, `Could not reach ${name}. ${why(e as NodeJS.ErrnoException, hostname, this.config.key !== null)}`, 'address');
       }
       if (r.status >= 300 && r.status < 400) {
         const to = r.headers.location && URL.canParse(r.headers.location, origin) ? new URL(r.headers.location, origin).origin : null;
@@ -298,11 +298,16 @@ export class GitHosts {
 const notThere = (kind: HostKind, origin: string) =>
   new HttpError(400, `There is no ${PRODUCT[kind]} at ${origin}. Check the address, and which kind of server it is.`, 'address');
 
-function why(e: NodeJS.ErrnoException, host: string): string {
+/** What to do about a certificate that nobody here knows. In the desktop app the reader is the one who can add it. */
+export const distrusted = (its: string, inApp: boolean) =>
+  inApp
+    ? `This computer does not trust ${its}. Add it to the trusted certificates of your system and start the app again. The README of Open-OverLeaf says how, under Desktop app.`
+    : `This server does not trust ${its}. Whoever runs Open-OverLeaf can add it with NODE_EXTRA_CA_CERTS and GIT_SSL_CAINFO.`;
+
+function why(e: NodeJS.ErrnoException, host: string, inApp: boolean): string {
   if (e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN') return `There is no server called ${host}, or this one is not online.`;
   if (e.code === 'ECONNREFUSED') return 'Nothing answers at that address.';
-  if (/CERT|SELF_SIGNED|UNABLE_TO/.test(e.code ?? ''))
-    return 'This server does not trust its certificate. Whoever runs Open-OverLeaf can add it with NODE_EXTRA_CA_CERTS and GIT_SSL_CAINFO.';
+  if (/CERT|SELF_SIGNED|UNABLE_TO/.test(e.code ?? '')) return distrusted('its certificate', inApp);
   if (/private network/.test(e.message))
     return `It is on a private network. The person who runs this server can allow it with OPEN_OVERLEAF_GIT_HOSTS=${host}.`;
   return `${scrubSecrets(e.message).replace(/\.$/, '')}.`;

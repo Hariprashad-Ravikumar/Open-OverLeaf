@@ -85,6 +85,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/tinytex.sh TinyTeX-1 synctex
 
+      - name: A git server with a certificate that only this system trusts
+        run: |
+          node --import tsx test/desktop-host.ts host > host.log 2>&1 &
+          for i in $(seq 60); do [ -s host/origin.txt ] && break; sleep 1; done
+          cat host.log
+          case "$RUNNER_OS" in
+            macOS) sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain host/host.crt ;;
+            Windows) powershell -NoProfile -Command 'Import-Certificate -FilePath host/host.crt -CertStoreLocation Cert:\LocalMachine\Root' ;;
+            *) sudo cp host/host.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates ;;
+          esac
+          echo "TRY_HOST=$(cat host/origin.txt)" >> "$GITHUB_ENV"
+
       - name: Install it and try it (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -93,6 +105,7 @@ jobs:
           hdiutil detach /tmp/dmg
           codesign --verify --deep --strict --verbose=2 /Applications/Open-OverLeaf.app
           codesign -dv /Applications/Open-OverLeaf.app 2>&1 | grep -i signature
+          node desktop/check-package.mjs /Applications/Open-OverLeaf.app/Contents/Resources
           /Applications/Open-OverLeaf.app/Contents/MacOS/Open-OverLeaf --smoke="$PWD/tried" || echo "It ended with $?"
       - name: Install it and try it (Windows)
         if: runner.os == 'Windows'
@@ -101,6 +114,8 @@ jobs:
           Start-Process -Wait -FilePath (Get-Item desktop/out/*.exe).FullName -ArgumentList '/S'
           $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Open-OverLeaf.exe | Select-Object -First 1
           Write-Host $app.FullName
+          node desktop/check-package.mjs "$($app.DirectoryName)\resources"
+          if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory -Force tried | Out-Null
           $p = Start-Process -PassThru -Wait -FilePath $app.FullName -ArgumentList "--smoke=$PWD\tried"
           Write-Host "It ended with $($p.ExitCode)"
@@ -108,7 +123,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./desktop/out/*.deb xvfb
+          echo "What the README says comes along"
+          apt-get install -s ./desktop/out/*.deb | grep -E '^Inst (latexmk|texlive-latex-extra) '
+          echo "And without it, so the app has to find the TinyTeX in the home folder"
+          sudo apt-get install -y xvfb
+          sudo apt-get install -y --no-install-recommends ./desktop/out/*.deb
+          if command -v pdflatex latexmk; then echo "This machine has another LaTeX" && exit 1; fi
+          node desktop/check-package.mjs /opt/Open-OverLeaf/resources
           timeout 600 xvfb-run -a open-overleaf --smoke="$PWD/tried" || echo "It ended with $?"
       - name: What it saw
         run: |

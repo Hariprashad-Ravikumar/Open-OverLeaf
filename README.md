@@ -261,8 +261,8 @@ The app is Open-OverLeaf for one person on one computer. Download the file for y
 
 The apps are not signed, because a signature costs money every year. If you'd rather not run an unsigned app, use the browser edition or npm. Your system will warn you the first time:
 
-- **macOS:** drag the app to Applications and open it once. Close the message that it can't be opened. Then go to **System Settings**, **Privacy & Security**, scroll down, press **Open Anyway**, and confirm it. Apple describes this on [its support page](https://support.apple.com/en-us/102445).
-- **Windows:** when it says "Windows protected your PC", press **More info** and then **Run anyway**.
+- **macOS:** drag the app to Applications and open it once. A message says that it can't be opened. Press **Done** there, and not **Move to Trash**. Then go to **System Settings**, **Privacy & Security**, scroll down, press **Open Anyway**, and confirm it. Apple describes this on [its support page](https://support.apple.com/en-us/102445).
+- **Windows:** if the browser holds the download back, choose to keep it. When Windows then says "Windows protected your PC", press **More info** and then **Run anyway**.
 
 To check that you have the file that GitHub's machines built, compare its SHA-256 sum with the one in `SHA256SUMS.txt` on the release page:
 
@@ -272,15 +272,25 @@ sha256sum Open-OverLeaf-0.3.0-linux-amd64.deb              # Linux
 certutil -hashfile Open-OverLeaf-0.3.0-win-x64.exe SHA256  # Windows
 ```
 
-On Ubuntu install the .deb with `sudo apt install ./Open-OverLeaf-0.3.0-linux-amd64.deb`. Ubuntu 24.04 and later don't let an AppImage use the browser's sandbox, so the AppImage says so there and closes. The .deb brings the rule that allows it.
+On Ubuntu install the .deb with `sudo apt install ./Open-OverLeaf-0.3.0-linux-amd64.deb`. This also installs LaTeX from Ubuntu, about 400 MB to download and 1.2 GB on the disk. If you have TeX Live from somewhere else, leave Ubuntu's out:
+
+```bash
+sudo apt install --no-install-recommends ./Open-OverLeaf-0.3.0-linux-amd64.deb
+```
+
+An AppImage has to be allowed to run before you open it: `chmod +x Open-OverLeaf-0.3.0-linux-x86_64.AppImage`, or tick that in the file's properties. Ubuntu 24.04 and later don't let an AppImage use the browser's sandbox, so the AppImage says so there and closes. The .deb brings the rule that allows it.
 
 What to know about it:
 
-- **LaTeX** is not in the app, because TeX Live takes several GB. The app looks for MacTeX, TeX Live, MiKTeX and TinyTeX where their installers put them. MiKTeX also needs Perl for latexmk. Without LaTeX everything works except compiling. Git is in the app.
+- **LaTeX** is not in the app, because TeX Live takes several GB. Only the .deb brings one, from Ubuntu or Debian. The app looks for MacTeX, TeX Live, MiKTeX and TinyTeX where their installers put them. MiKTeX also needs Perl for latexmk. Without LaTeX everything works except compiling. Git is in the app.
 - **Your projects** are in the app's data folder, which **File**, **Open the Data Folder** shows. If you have run Open-OverLeaf on this computer before, the app asks once whether to use those projects. Removing the app leaves them where they are.
 - **Folder sync** works with any folder that you choose.
 - **Sharing by link doesn't work from the app**, since its server answers only on your computer. Write with others through git or a shared folder, put the project on a server, or open its .zip in the browser edition and [share it from there](#writing-together-in-the-browser-edition).
-- **Only the app's window can read your projects.** Other programs and web pages get no answer without a key that is new at every start. For git or an AI assistant you make an access token, as on a server.
+- **The app's server answers only the app's window.** The two talk inside the app and not over the network. Other programs and web pages get no answer, also while the server is starting again. For git or an AI assistant you make an access token, as on a server. The projects themselves are ordinary files in the data folder, so any program that runs under your name can read them, as it can your other files.
+- **A git server with a certificate from your university or company** works once your system trusts that certificate. If the app says that it doesn't, ask for the certificate file, add it, and start the app again:
+  - **Windows:** open the file, then **Install Certificate** and **Place all certificates in the following store**, and choose **Trusted Root Certification Authorities**.
+  - **macOS:** open the file, which adds it to Keychain Access. Open it there, and under **Trust** choose **Always Trust**.
+  - **Ubuntu and Debian:** the name has to end in `.crt`. `sudo cp name.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`.
 - **It connects to two places by itself.** Once a day it asks GitHub whether there is a newer version, and shows a line if so. You can turn that off in the Help menu. On Windows and Linux it also downloads the dictionary for the spell check from Google's server, as Chrome does. It never updates itself.
 
 On every change to the code, GitHub's test machines build the app for macOS (Apple chip and Intel), Windows and Ubuntu (Intel and ARM), install it, and make, compile and import a project in it. I haven't tried the installers on computers outside GitHub yet.
