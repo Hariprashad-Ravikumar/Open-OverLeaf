@@ -63,14 +63,16 @@ const MANY = 5000;
  *
  * This is all that it may hold. Anything else is turned down, whatever it would do:
  * 1. Things under the number of a window of theirs, about letters and entries that are there.
- * 2. New letters under a mark of their own. The mark ends where they end, also for a word that somebody else types at that
+ * 2. Things put between two others that were next to each other, for somebody who had not heard of what is between them now.
+ *    Otherwise Yjs would put them at another place in one window than in the next.
+ * 3. New letters under a mark of their own. The mark ends where they end, also for a word that somebody else types at that
  *    place at the same moment. No mark of anybody else is new, moved or gone.
- * 3. Letters that go: their own, or ones that an entry of theirs strikes.
- * 4. New letters in the place of ones that they struck, when they take that back: the same letters with the same mark, right
+ * 4. Letters that go: their own, or ones that an entry of theirs strikes.
+ * 5. New letters in the place of ones that they struck, when they take that back: the same letters with the same mark, right
  *    behind the old ones. Where they are not right there, the server takes them out and puts its own there.
- * 5. Entries of their own in the map of deletions, new, changed or gone. Each names letters that are in the document, as they
+ * 6. Entries of their own in the map of deletions, new, changed or gone. Each names letters that are in the document, as they
  *    read there, each letter once.
- * 6. Notes of which new letters stand for which old ones. An editor sends them, and the server only looks up in them what to
+ * 7. Notes of which new letters stand for which old ones. An editor sends them, and the server only looks up in them what to
  *    compare. It takes all of them out and writes its own, from what it has seen itself. No other note may be there.
  *
  * And after all of it, the text without their suggestions is what it was, letter by letter: the text as it is now, and
@@ -207,11 +209,15 @@ class Look {
         } else if (inMap(trial, item)) {
           letters = null;
           if (!(content instanceof Y.ContentDeleted) && !(content instanceof Y.ContentAny && content.arr.length === 1)) return null;
+          // Nothing stands behind an entry, and in front of it only an older one of the same name.
+          const first = item.origin && Y.getItem(trial.store, item.origin);
+          if (item.rightOrigin || (first && (!(first instanceof Y.Item) || !inMap(trial, first) || first.parentSub !== item.parentSub))) return null;
           if (!this.key(item.parentSub!)) return null;
         } else return null;
         clock = item.id.clock + item.length;
       }
-    if (letters && this.inside(letters)) return 'letters';
+    if (letters && this.inside(letters) && this.seats()) return 'letters';
+    this.quick = null;
     return 'more';
   }
 
@@ -329,7 +335,7 @@ class Look {
     const now = Letters.of(trial);
     if (now.twice().length || now.owed().length || now.gone.some((g) => g.live.length)) return false;
     if (now !== after && !sameText(doc, before, now, userId)) return false;
-    return this.entries(before, now) && this.places(before, now);
+    return this.seats() && this.entries(before, now) && this.places(before, now);
   }
 
   /** What a row of theirs says of new letters. Of letters that were here before, the server knows that already. */
@@ -423,6 +429,59 @@ class Look {
     });
   }
 
+  /** Whether each new thing in the text was put between two that can have been next to each other. */
+  private seats(): boolean {
+    const { trial } = this;
+    let steps = 0;
+    for (const client of this.numbers)
+      for (let clock = this.had(client); clock < Y.getState(trial.store, client);) {
+        const item = Y.getItem(trial.store, Y.createID(client, clock)) as Y.Item;
+        if (inText(trial, item)) {
+          const others: [item: Y.Item, from: number, to: number][] = [];
+          const { rightOrigin: right } = item;
+          const left = clock > item.id.clock ? Y.createID(client, clock - 1) : item.origin;
+          /** Goes one way to where it says that it stands, and takes down what it finds on the way. */
+          const go = (end: Y.ID | null, way: 'left' | 'right'): boolean => {
+            for (let x = item[way]; x; x = x[way]) {
+              if (++steps > FAR) return false;
+              const has = !!end && x.id.client === end.client && x.id.clock <= end.clock && end.clock < x.id.clock + x.length;
+              const at = has ? end.clock - x.id.clock : 0;
+              const [from, to] = !has ? [0, x.length] : way === 'left' ? [at + 1, x.length] : [0, at];
+              if (from < to) {
+                if (x.id.client === client) {
+                  // They knew of all that they had put there before.
+                  if (x.id.clock + from < clock) return false;
+                } else others.push([x, from, to]);
+              }
+              if (has) return true;
+            }
+            return !end;
+          };
+          if ((clock === item.id.clock && !go(left, 'left')) || !go(right, 'right')) return false;
+          if (others.length) {
+            const known = this.behind([left, right]);
+            if (others.some(([x, from]) => (known.get(x) ?? -1) >= from)) return false;
+          }
+        }
+        clock = item.id.clock + item.length;
+      }
+    return true;
+  }
+  /** All that somebody knew who knew these: what each was put between, what those were put between, and so on. Of each piece up to which letter. */
+  private behind(ids: (Y.ID | null)[]): Map<Y.Item, number> {
+    const out = new Map<Y.Item, number>();
+    const todo = [...ids];
+    while (todo.length) {
+      const id = todo.pop();
+      if (!id) continue;
+      const item = Y.getItem(this.trial.store, id) as Y.Item;
+      const [was, now] = [out.get(item), id.clock - item.id.clock];
+      if (was === undefined) todo.push(item.origin, item.rightOrigin);
+      out.set(item, Math.max(was ?? 0, now));
+    }
+    return out;
+  }
+
   /**
    * Goes from one thing that was here before to the next, and looks at what is new in between. Whatever somebody else is
    * typing there at this moment comes to stand before it, behind it, or between two parts of it that don't belong together.
@@ -456,10 +515,12 @@ class Look {
     };
     for (const item of now.walk.items) {
       const { client, clock } = item.id;
-      const off = Math.min(item.length, Math.max(0, this.had(client) - clock));
+      const off = this.numbers.has(client) || client === this.trial.clientID ? Math.min(item.length, Math.max(0, this.had(client) - clock)) : item.length;
       if (off) {
-        if (!close()) return false;
-        if (gap.size) [gap, copies] = [new Map(), []];
+        if (gap.size) {
+          if (!close()) return false;
+          [gap, copies] = [new Map(), []];
+        }
         last = { item, n: off };
         if (isSign(item)) base = open = say(valueOf(item));
       }
@@ -491,6 +552,8 @@ class Look {
   }
 }
 
+/** Nobody types so much between two letters while somebody else has no connection. */
+const FAR = 500_000;
 const short = (s: unknown, most = 200): s is string => typeof s === 'string' && s.length <= most;
 const only = (x: object, keys: string[]) => Object.keys(x).every((k) => keys.includes(k));
 /** A mark as the editor makes it, and nothing more. */
@@ -613,16 +676,31 @@ function differ(before: Letters, after: Letters): { from: number; to: number; en
   const [a, b] = [before.walk, after.walk];
   /** How many letters are the same from one end on. */
   const along = (ahead: boolean): number => {
-    let [i, j] = ahead ? [0, 0] : [a.items.length - 1, b.items.length - 1];
     const step = ahead ? 1 : -1;
-    let [doneA, doneB, all] = [0, 0, 0];
-    for (let [x, y] = [a.items[i], b.items[j]]; x && y; [x, y] = [a.items[i], b.items[j]]) {
-      const [p, q] = ahead ? [x.id.clock + doneA, y.id.clock + doneB] : [x.id.clock + x.length - doneA, y.id.clock + y.length - doneB];
-      if (x.id.client !== y.id.client || p !== q || x.deleted !== y.deleted) break;
+    let i = ahead ? 0 : a.items.length - 1;
+    let j = ahead ? 0 : b.items.length - 1;
+    // Most of it is the same piece by piece. `doneA` and `doneB` are for one that is cut in two in one of them.
+    let doneA = 0;
+    let doneB = 0;
+    let all = 0;
+    while (i >= 0 && j >= 0 && i < a.items.length && j < b.items.length) {
+      const x = a.items[i];
+      const y = b.items[j];
+      const p = ahead ? x.id.clock + doneA : x.id.clock + x.length - doneA;
+      const q = ahead ? y.id.clock + doneB : y.id.clock + y.length - doneB;
+      if (p !== q || x.id.client !== y.id.client || x.deleted !== y.deleted) break;
       const n = Math.min(x.length - doneA, y.length - doneB);
       all += n;
-      if ((doneA += n) === x.length) [i, doneA] = [i + step, 0];
-      if ((doneB += n) === y.length) [j, doneB] = [j + step, 0];
+      doneA += n;
+      doneB += n;
+      if (doneA === x.length) {
+        i += step;
+        doneA = 0;
+      }
+      if (doneB === y.length) {
+        j += step;
+        doneB = 0;
+      }
     }
     return all;
   };
