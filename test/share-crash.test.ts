@@ -219,6 +219,66 @@ test('a change goes out only after the relay has the one before it', async () =>
   assert.equal(files['new.tex'], 'New');
 });
 
+test('a snapshot that takes the place of the log holds nothing that never was in the log', async () => {
+  const srv = await server();
+  let hold = false;
+  let snapshots = 0;
+  const adas = await line(srv.address, (way, d, binary) => {
+    if (way === 'up' && binary && d[0] === Kind.SNAPSHOT) snapshots++;
+    if (way === 'down' && !binary && d.toString().startsWith('{"tidy"')) return false;
+    return !(hold && way === 'up' && binary && d[0] === LOG);
+  });
+  const ada = await browser('Ada');
+  await ada.open(await ada.make());
+  const { edit } = await ada.share(adas.address);
+  const bob = await browser('Bob');
+  await bob.join(by(edit!, srv));
+  await same(ada, bob);
+  const room = [...(srv.relay as any).rooms.values()][0];
+  room.limits.tidyAfter = 1;
+  await ada.type('main.tex', 0, 'Stored. ');
+  await waitFor(() => adas.held.length === 1);
+  room.limits.tidyAfter = 1000;
+  await same(ada, bob);
+  // The relay asks for a snapshot while this is on its way. If it never came there, only those who join later would have it.
+  hold = true;
+  await ada.type('main.tex', 8, 'On its way. ');
+  await waitFor(() => adas.held.length === 2);
+  await ada.type('main.tex', 20, 'Not even that. ');
+  const [ask, change] = adas.held;
+  ask();
+  await sleep(900);
+  assert.equal(snapshots, 0);
+  hold = false;
+  change();
+  await waitFor(() => room.store.tidied() > 0);
+  assert.equal(snapshots, 1);
+  const cy = await browser('Cy');
+  await cy.join(by(edit!, srv));
+  const { files } = await same(ada, bob, cy);
+  assert.match(files['main.tex'] as string, /^Stored. On its way. Not even that. /);
+});
+
+test('when the relay has no more room, a snapshot makes some, also with changes here that it did not take', async () => {
+  const srv = await server();
+  const ada = await browser('Ada');
+  await ada.open(await ada.make());
+  const { edit } = await ada.share(srv.address);
+  const bob = await browser('Bob');
+  await bob.join(edit!);
+  for (const word of ['One ', 'two ', 'three ']) {
+    await ada.type('main.tex', 0, word);
+    await same(ada, bob);
+  }
+  const room = [...(srv.relay as any).rooms.values()][0];
+  room.limits.room = room.store.size() / 1.05;
+  await ada.type('main.tex', 0, 'No room for this. ');
+  await waitFor(() => room.store.tidied() > 0);
+  const { files } = await same(ada, bob);
+  assert.match(files['main.tex'] as string, /^No room for this. three two One /);
+  assert.equal((await ada.state()).trouble, null);
+});
+
 test('a change whose beginning somebody keeps back takes no file away, and is still there after the page died', async () => {
   const srv = await server();
   const ada = await browser('Ada');

@@ -81,6 +81,8 @@ export interface Host {
   meta(meta: Settings): void;
   comments(list: Comment[]): void;
   save(changes: Record<string, unknown>): void;
+  /** Done when all that was saved is in the database. */
+  flush(): Promise<void>;
   /** From now on this tab keeps the project. Before that it only looked at it, and nothing is written. */
   begin(): void;
   tell(event: Record<string, unknown>): void;
@@ -134,6 +136,14 @@ interface Flight {
   frames: Set<string>;
   changes: [string, Uint8Array][];
   since: number;
+  /** Goes out once these are stored. */
+  snapshot?: Whole;
+}
+/** The whole project as it is after everything up to a number, and which files nobody used any more. */
+interface Whole {
+  upTo: number;
+  data: Uint8Array;
+  drop: string[];
 }
 
 export class Shared {
@@ -172,7 +182,9 @@ export class Shared {
   private trouble: Trouble | null = null;
   /** The whole project has to go out: it is new to the relay, or the relay lost it. */
   private whole = false;
-  private tidying: { frames: Set<string>; ever: string[]; since: number } | null = null;
+  private tidying: { frames: Set<string>; drop: string[]; since: number } | null = null;
+  /** The relay asked for a snapshot while something here had not gone out. */
+  private snapshotDue = false;
   /** What is left of a snapshot that was turned away. */
   private dropped = new Set<string>();
 
@@ -573,6 +585,8 @@ export class Shared {
     const flight: Flight = { frames: new Set(), changes: [...this.waiting].map(([doc, list]) => [doc, Y.mergeUpdates(list)]), since: Date.now() };
     this.waiting.clear();
     this.flights.add(flight);
+    if (this.snapshotDue) flight.snapshot = this.everything();
+    this.snapshotDue = false;
     this.sentAt = Date.now();
     const parts = cut(packBatch({ who: this.person.id, changes: flight.changes }), PART);
     const id = randomId();
@@ -587,6 +601,7 @@ export class Shared {
   /** It was not stored, so it waits again. */
   private back(flight: Flight) {
     if (!this.flights.delete(flight)) return;
+    if (flight.snapshot) this.snapshotDue = true;
     for (const [doc, u] of flight.changes) this.waiting.set(doc, [u, ...(this.waiting.get(doc) ?? [])]);
   }
 
@@ -596,6 +611,7 @@ export class Shared {
         if (!flight.frames.delete(id) || flight.frames.size) continue;
         this.flights.delete(flight);
         for (const [doc] of flight.changes) this.keepOut(doc);
+        if (flight.snapshot) void this.sendSnapshot(flight.snapshot);
       }
       for (const [blob, frames] of this.uploads) {
         if (!frames.delete(id) || frames.size) continue;
@@ -606,7 +622,8 @@ export class Shared {
         this.sendFiles();
       }
       if (this.tidying?.frames.delete(id) && !this.tidying.frames.size) {
-        this.record.ever = this.tidying.ever;
+        const { drop } = this.tidying;
+        this.record.ever = this.record.ever.filter((b) => !drop.includes(b));
         this.tidying = null;
         // There may be room again.
         if (this.trouble === 'full') ((this.editor = this.canWrite), this.sending());
@@ -784,6 +801,7 @@ export class Shared {
     this.uploads.clear();
     this.tidying = null;
     for (const f of [...this.flights].reverse()) this.back(f);
+    this.snapshotDue = false;
     this.others.clear();
   }
   private lost(code: number) {
@@ -967,34 +985,52 @@ export class Shared {
     this.say();
   }
 
-  /** Puts one snapshot in the place of the log, but only from someone who could read all of it. */
+  /**
+   * Puts one snapshot in the place of the log, but only from someone who could read all of it. Whoever has what it stands for
+   * doesn't look at it, so it may hold nothing that never was in the log: with a change from here that is lost on its way,
+   * those who join later would have another text than the others.
+   */
   private async snapshot() {
+    if (!this.maySnapshot()) return;
+    if (!this.waiting.size && !this.flights.size) return this.sendSnapshot(this.everything());
+    if (this.editor) {
+      if (this.waiting.size) this.snapshotDue = true;
+      else for (const f of this.flights) f.snapshot = this.everything();
+      return;
+    }
+    // Nothing goes out any more until this makes room. What is in it from here is written down first, and follows later.
+    const all = this.everything();
+    await this.host.flush();
+    return this.sendSnapshot(all);
+  }
+  private maySnapshot() {
     // An answer that never comes must not be the end of all snapshots.
     const busy = this.tidying && Date.now() - this.tidying.since < 60_000;
     // This has to work when nothing else is taken any more, because it is what makes room.
-    if (busy || this.record.broken || !this.canWrite || !this.ready || this.ws?.readyState !== 1 || !this.record.seen) return;
-    const ws = this.ws!;
+    return !busy && !this.record.broken && this.canWrite && this.ready && this.ws?.readyState === 1 && this.record.seen > 0;
+  }
+  private everything(): Whole {
     const changes: [string, Uint8Array][] = [['', Y.encodeStateAsUpdate(this.manifest.doc)]];
     for (const [id, { doc }] of this.texts) changes.push([id, Y.encodeStateAsUpdate(doc)]);
     for (const s of this.strays) changes.push(s);
-    const parts = cut(packBatch({ who: this.person.id, changes, parts: this.pieces.rest() }), PART);
-    const upTo = this.record.seen;
-    if (parts.length > 30 || parts.length > upTo) return;
+    return { upTo: this.record.seen, data: packBatch({ who: this.person.id, changes, parts: this.pieces.rest() }), drop: this.unused(this.record.ever) };
+  }
+  private unused(blobs: string[]) {
     const used = new Set([...this.list().values()].map((f) => f.blob));
-    const drop = this.record.ever.filter((b) => !used.has(b));
+    return blobs.filter((b) => !used.has(b)).slice(0, 1000);
+  }
+  private async sendSnapshot({ upTo, data, drop: before }: Whole) {
+    const parts = cut(data, PART);
+    if (!this.maySnapshot() || parts.length > 30 || parts.length > upTo) return;
+    const ws = this.ws!;
+    // Somebody may have taken one of them again since.
+    const drop = this.unused(before);
     const id = randomId();
     const frames: Uint8Array[] = [];
-    for (const [part, data] of parts.entries())
-      frames.push(
-        await seal(
-          this.keys,
-          Kind.SNAPSHOT,
-          utf8.encode(JSON.stringify({ upTo, part, of: parts.length, id, drop: part ? undefined : drop.slice(0, 1000) })),
-          data,
-        ),
-      );
+    for (const [part, d] of parts.entries())
+      frames.push(await seal(this.keys, Kind.SNAPSHOT, utf8.encode(JSON.stringify({ upTo, part, of: parts.length, id, drop: part ? undefined : drop })), d));
     if (this.ws !== ws) return;
-    this.tidying = { frames: new Set(frames.map(idOf)), ever: this.record.ever.filter((b) => used.has(b)), since: Date.now() };
+    this.tidying = { frames: new Set(frames.map(idOf)), drop, since: Date.now() };
     for (const f of frames) ws.send(f as Uint8Array<ArrayBuffer>);
   }
 

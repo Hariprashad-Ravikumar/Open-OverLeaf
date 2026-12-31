@@ -1947,6 +1947,7 @@ export class Backend {
         this.emit(id, { type: 'comments' });
       },
       save: soon,
+      flush: () => this.flush(),
       tell: (event) => this.emit(id, event),
       changedBy: (name) => void p.by.add(name),
     };
