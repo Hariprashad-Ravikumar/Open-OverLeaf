@@ -49,7 +49,7 @@ test('LuaLaTeX cannot read other files, write outside its build folder, see sett
   assert.ok(!fs.existsSync(other));
 });
 
-test('LuaLaTeX with system fonts works inside the sandbox', async () => {
+test('LuaLaTeX with system fonts works inside the sandbox', { skip: process.platform !== 'linux' && 'there is no sandbox here' }, async () => {
   const r = await run(String.raw`\documentclass{article}\usepackage{fontspec}\begin{document}Grüße, \textbf{bold}\end{document}`, 'lualatex');
   assert.equal(r.status, 'success', JSON.stringify(r.entries));
 });

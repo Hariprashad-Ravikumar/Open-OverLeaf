@@ -56,9 +56,11 @@ export function getUser(token: string) {
   return gh<GitHubUser>(token, '/user');
 }
 
+export const MOST_REPOS = 500;
+
 export async function listRepos(token: string): Promise<GitHubRepo[]> {
   const out: GitHubRepo[] = [];
-  for (let page = 1; page <= 5; page++) {
+  for (let page = 1; page <= MOST_REPOS / 100; page++) {
     const batch = await gh<GitHubRepo[]>(token, `/user/repos?per_page=100&sort=updated&page=${page}`);
     out.push(...batch);
     if (batch.length < 100) break;
@@ -76,29 +78,4 @@ export function createRepo(token: string, name: string, isPrivate: boolean, desc
 /** GitHub's private commit email for a user, so commits count as theirs without exposing an address. */
 export function noreplyEmail(user: GitHubUser): string {
   return `${user.id}+${user.login}@users.noreply.github.com`;
-}
-
-/**
- * Accepts "owner/repo", a github.com URL, an SSH URL or any other git URL, and returns
- * a URL git can use. Non-GitHub hosts (GitLab, Gitea, a server of your own) pass through.
- */
-export function normalizeRemote(input: string): string {
-  const s = input.trim();
-  if (/^[\w.-]+\/[\w.-]+$/.test(s)) return `https://github.com/${s.replace(/\.git$/, '')}.git`;
-  const gh = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(s);
-  if (gh) return `https://github.com/${gh[1]}/${gh[2]}.git`;
-  if (/^(https?:\/\/|git@|ssh:\/\/|file:\/\/|\/)/.test(s)) {
-    if (/^https?:\/\/[^/]*@/.test(s)) throw Object.assign(new Error('Put the token in your account settings, not in the URL'), { status: 400 });
-    return s;
-  }
-  throw Object.assign(new Error('Enter owner/repo or a git URL'), { status: 400 });
-}
-
-export function isGitHubUrl(url: string): boolean {
-  return /^https:\/\/github\.com\//.test(url);
-}
-
-export function repoWebUrl(url: string): string | null {
-  const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(url);
-  return m ? `https://github.com/${m[1]}/${m[2]}` : null;
 }

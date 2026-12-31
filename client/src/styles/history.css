@@ -1,0 +1,438 @@
+/* History: the versions on the desk, and what changed on a sheet beside them. */
+.history {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+}
+/* It takes the focus when History opens. */
+.history-side:focus-visible {
+  outline-offset: -2px;
+}
+.history-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.history-find {
+  display: grid;
+  gap: 8px;
+  padding: 12px 12px 8px;
+}
+.history-find label.check {
+  margin: 0;
+  justify-self: start;
+}
+.history-close {
+  justify-self: start;
+}
+.history-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 8px 16px;
+}
+.history-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+}
+.history-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 12px 8px 4px;
+  background: var(--canvas);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.history-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 0 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: none;
+  background: none;
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+}
+.history-item:hover:not(:disabled) {
+  background: var(--hover);
+}
+.history-item[aria-selected='true'],
+.history-item[aria-selected='true']:hover:not(:disabled) {
+  background: var(--pressed);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.history-item:focus-visible {
+  outline-offset: -2px;
+}
+.version-name {
+  flex-basis: 100%;
+  font: 700 16px/1.35 var(--serif);
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.history-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history-line .time {
+  margin-right: 8px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.history-who {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+.history-item .kind {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.history-more {
+  color: var(--ink-2);
+}
+.history-older {
+  margin: 8px 0 0;
+}
+
+/* ------------------------------------------------------------------ one version */
+.history-main {
+  container: history / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-pane);
+}
+.history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+  padding: 16px 24px 12px;
+}
+.history-back {
+  display: none;
+}
+.history-what {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.history-what h2 {
+  display: block;
+  margin: 0 0 4px;
+  font: 20px/1.3 var(--title);
+  overflow-wrap: anywhere;
+}
+.history-what p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.history-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.history-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 0 24px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.history-bar label {
+  min-width: 0;
+  color: var(--ink-2);
+  font-weight: 450;
+}
+.history-bar select {
+  width: auto;
+  max-width: 320px;
+}
+.history-changes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.history-files {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 212px;
+  gap: 2px;
+  overflow: auto;
+  /* The first name stands as high as the name over the text. */
+  padding: 7px 8px 16px 16px;
+}
+.history-files button {
+  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 450;
+}
+.history-files button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.history-files button[aria-current='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.history-files span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history-files em {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 450;
+}
+.history-file {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.history-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 24px 8px 16px;
+}
+.history-file-head h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.history-file-head button {
+  flex-shrink: 0;
+}
+
+/* ------------------------------------------------------------------ the text with its changes */
+.diff {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0 0 32px;
+  font: 13px/1.65 var(--mono);
+}
+.diff:focus-visible,
+.history-pages:focus-visible {
+  outline-offset: -2px;
+}
+.diff.pad {
+  padding: 8px 16px;
+  font: 14px/1.45 var(--sans);
+}
+.diff-line {
+  display: flex;
+  border-left: 3px solid transparent;
+}
+.diff-line.changed {
+  border-left-color: var(--line-strong);
+}
+.diff-line.in {
+  border-left-color: var(--green-solid);
+  background: var(--green-soft);
+}
+.diff-line.out {
+  border-left-color: var(--red-solid);
+  background: var(--red-soft);
+}
+.diff-line .ln {
+  flex: 0 0 48px;
+  padding-right: 8px;
+  color: var(--ink-3);
+  text-align: right;
+  user-select: none;
+}
+.diff-line .sign {
+  flex: 0 0 16px;
+  user-select: none;
+}
+.diff-line.in .sign {
+  color: var(--green);
+}
+.diff-line.out .sign {
+  color: var(--red);
+}
+.diff-line code {
+  flex: 1;
+  min-width: 0;
+  padding-right: 24px;
+  font-size: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diff-line ins {
+  background: var(--green-soft);
+  color: var(--green);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+.diff-line del {
+  color: var(--red);
+  text-decoration: line-through;
+}
+.diff-line.in ins {
+  background: none;
+  color: inherit;
+  text-decoration: none;
+}
+.diff-fold {
+  display: flex;
+  justify-content: flex-start;
+  gap: 16px;
+  width: 100%;
+  margin: 4px 0;
+  padding: 4px 24px 4px 67px;
+  border: none;
+  border-radius: 0;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 450 13px/1.4 var(--sans);
+  text-align: left;
+}
+.diff-fold:hover:not(:disabled) {
+  background: var(--pressed);
+  color: var(--ink);
+}
+.diff-fold:focus-visible {
+  outline-offset: -2px;
+}
+.diff-section {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 700 16px/1.2 var(--serif);
+  color: var(--ink);
+}
+.diff-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  overflow: auto;
+  padding: 8px 24px 32px 16px;
+}
+.diff-pictures figure {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+}
+.diff-pictures figcaption {
+  margin-bottom: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.diff-pictures img {
+  display: block;
+  max-width: 100%;
+  /* Paper is white in the dark theme too. */
+  background: #fff;
+  box-shadow: var(--shadow-sheet);
+}
+
+/* ------------------------------------------------------------------ the page with its changes */
+.history-pages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--pdf-bg);
+}
+.pages {
+  padding: 24px 16px;
+}
+.pages canvas {
+  display: block;
+  width: min(100%, 860px);
+  margin: 0 auto 16px;
+  background: #fff;
+  box-shadow: var(--shadow-sheet);
+}
+
+@container history (max-width: 680px) {
+  .history-changes {
+    flex-direction: column;
+  }
+  .history-files {
+    flex: none;
+    max-height: 140px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .history-head,
+  .history-bar {
+    padding-inline: 16px;
+  }
+  .history-file-head {
+    padding-right: 16px;
+  }
+  .diff-line .ln {
+    flex-basis: 34px;
+  }
+  .diff-line code {
+    padding-right: 12px;
+  }
+  .diff-fold {
+    padding-left: 53px;
+  }
+}
+@media (max-width: 860px) {
+  .history {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+}
+/* A phone shows the list, and a version once someone picks it. */
+@media (max-width: 720px) {
+  .history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .history.reading .history-side,
+  .history:not(.reading) .history-main {
+    display: none;
+  }
+  .history-back {
+    display: inline-flex;
+    margin-left: -8px;
+  }
+  .history-what {
+    flex-basis: 100%;
+  }
+  .history-bar select {
+    max-width: 100%;
+  }
+  .history-bar label.inline {
+    flex: 1 1 100%;
+  }
+}
+@media (pointer: coarse) {
+  .history-item,
+  .history-files button,
+  .diff-fold {
+    min-height: 44px;
+  }
+}

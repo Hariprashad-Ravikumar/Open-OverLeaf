@@ -1,1 +1,1 @@
-{ "name": "Research article", "description": "Abstract, sections, equations, a figure and a BibTeX bibliography.", "main": "main.tex", "order": 2 }
+{ "name": "Research article", "description": "Abstract, sections, equations, a figure and a BibTeX bibliography.", "group": "Papers", "main": "main.tex", "order": 2 }

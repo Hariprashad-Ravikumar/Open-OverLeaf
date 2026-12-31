@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["vite/client", "node"] },
+  "include": [
+    "src/env.d.ts",
+    "../test/browser-tex.test.ts",
+    "../test/drop.test.ts",
+    "../test/local-compile.test.ts",
+    "../test/local-folder.test.ts",
+    "../test/local.test.ts",
+    "../test/claims-local.test.ts",
+    "../test/notes-local.test.ts",
+    "../test/page-logic.test.ts",
+    "../test/browsers.ts",
+    "../test/share-folder.test.ts",
+    "../test/share-crash.test.ts",
+    "../test/share-races.test.ts",
+    "../test/share.test.ts",
+    "../test/shell.test.ts",
+    "../test/submission.test.ts",
+    "../test/versions.test.ts"
+  ]
+}

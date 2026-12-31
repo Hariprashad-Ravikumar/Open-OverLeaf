@@ -1,0 +1,562 @@
+/* Windows, menus and messages, and what stands in the windows. The parts themselves are in controls.css. */
+
+/* ------------------------------------------------------------------ windows */
+.modal {
+  border-radius: var(--r-l);
+}
+.modal header {
+  padding: 20px 16px 8px 24px;
+}
+.modal header h2 {
+  display: block;
+  min-width: 0;
+  font: 20px/1.3 var(--title);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.modal-body {
+  padding: 8px 24px 24px;
+}
+.modal-body p {
+  margin: 0 0 12px;
+}
+.modal-body h3 {
+  margin: 24px 0 4px;
+  font-size: 14px;
+}
+.modal-body h3:first-child {
+  margin-top: 0;
+}
+.modal-body .empty p,
+.modal-body > :last-child {
+  margin-bottom: 0;
+}
+.modal footer {
+  align-items: center;
+  padding: 12px 24px 20px;
+}
+/* What to know before the button at the end is pressed. */
+.modal-says {
+  flex: 1;
+}
+.modal .spinner,
+.banner .icon {
+  flex-shrink: 0;
+}
+p > .spinner {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+/* ------------------------------------------------------------------ menus and messages */
+.menu {
+  padding: 4px;
+  border-radius: var(--r-m);
+}
+.menu button,
+.menu a,
+.menu .menu-check {
+  padding: 5px 8px;
+  font-size: 14px;
+  font-weight: 450;
+}
+.menu hr {
+  width: calc(100% - 16px);
+  margin: 4px 8px;
+}
+.menu .menu-note {
+  font-size: 13px;
+}
+/* A message is the reverse of the sheet under it, in both themes. The icon says what kind it is. */
+.toast,
+[data-theme='dark'] .toast {
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 14px;
+}
+.toast.error .icon,
+.toast.success .icon {
+  color: inherit;
+}
+.toast button {
+  margin: -2px -4px -2px 4px;
+  font-weight: 600;
+  opacity: 1;
+}
+.toast .icon-btn {
+  margin: -3px -6px -3px 0;
+  color: inherit;
+}
+.toast .icon-btn .icon {
+  margin: 0;
+}
+.toast button:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+.toast button:focus-visible {
+  outline-color: currentColor;
+}
+
+/* ------------------------------------------------------------------ settings */
+.settings .modal-body {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 32px;
+  height: min(64vh, 520px);
+  padding: 0 0 0 16px;
+  overflow: hidden;
+}
+.settings-tabs {
+  padding-bottom: 16px;
+}
+.settings-tabs > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-tabs > div + div {
+  margin-top: 24px;
+}
+.settings-who {
+  padding: 4px 8px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.settings-tabs button {
+  justify-content: flex-start;
+  padding: 5px 8px;
+  border: none;
+  background: none;
+  color: var(--ink-2);
+  font-weight: 450;
+}
+.settings-tabs button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.settings-tabs button[aria-selected='true'],
+.settings-tabs button[aria-selected='true']:hover:not(:disabled) {
+  background: var(--pressed);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--ink);
+  font-weight: 500;
+}
+.settings-body {
+  overflow: auto;
+  padding: 4px 24px 24px 0;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 48px;
+  padding: 8px 0;
+}
+.setting + .setting {
+  border-top: 1px solid var(--line);
+}
+.setting > div:first-child {
+  flex: 1 1 140px;
+}
+.setting-control {
+  display: flex;
+  flex-shrink: 0;
+}
+.setting-control select {
+  width: 176px;
+}
+.switch {
+  width: 36px;
+  height: 22px;
+  min-height: 22px;
+  padding: 2px;
+  border-radius: 11px;
+  border: none;
+  justify-content: flex-start;
+  background: var(--field-line);
+}
+.switch:hover:not(:disabled) {
+  background: var(--ink-3);
+}
+.switch span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.14s;
+}
+.switch.on,
+.switch.on:hover:not(:disabled) {
+  background: var(--accent);
+}
+.switch.on span {
+  transform: translateX(14px);
+}
+.shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+}
+.shortcut + .shortcut {
+  border-top: 1px solid var(--line);
+}
+.shortcuts:first-child h3 {
+  margin-top: 0;
+}
+.shortcuts:not(:first-child) h3 {
+  margin-top: 24px;
+}
+
+/* ------------------------------------------------------------------ people and links */
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.member-list {
+  margin-bottom: 24px;
+}
+.member-row + .member-row {
+  border-top: 1px solid var(--line);
+}
+.host-row {
+  flex-wrap: wrap;
+}
+.host-row > div {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+.member-row select {
+  width: 136px;
+  flex-shrink: 0;
+}
+.member-row button {
+  flex-shrink: 0;
+}
+.member-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+span.member-name {
+  display: block;
+}
+.share-add .row {
+  margin: 8px 0 4px;
+}
+.share-add select {
+  width: 136px;
+  flex-shrink: 0;
+}
+.requests {
+  margin-bottom: 16px;
+  padding: 4px 12px;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+}
+.requests .member-row + .member-row {
+  border-color: var(--accent-line);
+}
+.invite-link + .invite-link {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.invite-link label.check {
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}
+.modal-body .share-more {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.copy-field {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.copy-field input {
+  flex: 1;
+  background: var(--surface-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.copy-field button {
+  min-height: 34px;
+}
+.token-new {
+  margin-top: 12px;
+  padding: 12px 12px 1px;
+  border-radius: var(--r-m);
+  background: var(--green-soft);
+}
+.token-new p {
+  margin-bottom: 4px;
+}
+.token-new input {
+  background: var(--surface);
+}
+
+.token {
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* ------------------------------------------------------------------ GitHub */
+.sync-remote {
+  overflow-wrap: anywhere;
+}
+.sync-remote a {
+  font-weight: 600;
+}
+.sync-same {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sync-same .icon {
+  color: var(--green);
+}
+.sync-state,
+.change-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.sync-state li {
+  padding: 2px 0;
+}
+.sync-state b {
+  display: inline-block;
+  min-width: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.change-list {
+  max-height: 170px;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.change-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.sync-unlink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.sync-unlink button {
+  flex-shrink: 0;
+}
+.link-form :is(input:not([type='checkbox']), select) {
+  max-width: 480px;
+}
+.repo-list {
+  max-width: 480px;
+  max-height: 210px;
+  margin: 0 0 8px;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.repo-list button {
+  width: 100%;
+  border: none;
+  background: none;
+  height: auto;
+  min-height: 32px;
+  padding-block: 4px;
+  justify-content: flex-start;
+  font-weight: 450;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.repo-list button:focus-visible {
+  outline-offset: -2px;
+}
+.repo-list button .muted {
+  white-space: nowrap;
+}
+.repo-list button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.repo-list button.active,
+.repo-list button.active:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.conflict-list {
+  margin: 16px 0;
+}
+.conflict-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.conflict-row .mono {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+.conflict-list p {
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------------------------ text from TeX or a model */
+.modal .raw-log {
+  flex: none;
+  max-height: 240px;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+}
+.modal textarea.mono {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.explain {
+  max-width: 68ch;
+  white-space: pre-wrap;
+}
+/* ------------------------------------------------------------------ lists and links on any page */
+details summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.simple-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.simple-table td {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.simple-table tr:first-child td {
+  border-top: none;
+}
+.row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 14px;
+  border: 1px solid var(--brand);
+  border-radius: var(--r-s);
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+  white-space: nowrap;
+}
+a.button:hover {
+  border-color: var(--brand-hover);
+  background: var(--brand-hover);
+  text-decoration: none;
+}
+/* In a message across the screen a link is one of the quiet buttons. */
+.banner a.button {
+  min-height: 28px;
+  padding: 3px 9px;
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@media (max-width: 720px) {
+  .modal header {
+    padding: 16px 12px 8px 16px;
+  }
+  .modal-body {
+    padding: 8px 16px 20px;
+  }
+  .modal footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 12px 16px 16px;
+  }
+  .modal-says {
+    flex-basis: 100%;
+  }
+  .modal.settings .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    height: min(76dvh, 640px);
+    padding: 0;
+  }
+  .settings .settings-tabs {
+    display: flex;
+    flex-shrink: 0;
+    gap: 4px;
+    margin: 0;
+    padding: 0 12px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-tabs > div {
+    flex-direction: row;
+  }
+  .settings-tabs > div + div {
+    margin: 0;
+  }
+  .settings-who {
+    display: none;
+  }
+  .settings-body {
+    flex: 1;
+    padding: 16px 16px 24px;
+  }
+  .setting {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+  /* iOS zooms in on fields with smaller text. */
+  .copy-field input,
+  .modal textarea.mono {
+    font-size: 16px;
+  }
+  .share-add .row {
+    flex-wrap: wrap;
+  }
+  .share-add select {
+    flex: 1;
+  }
+}
+@media (pointer: coarse) {
+  .modal header .icon-btn,
+  .settings-tabs button,
+  .copy-field button,
+  .repo-list button,
+  .toast button {
+    min-height: 40px;
+  }
+}

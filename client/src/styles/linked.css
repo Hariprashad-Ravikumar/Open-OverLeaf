@@ -1,0 +1,69 @@
+/* Files that are copies from a web address or another project. */
+.link-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--ink-3);
+}
+.link-mark.newer {
+  color: var(--accent-ink);
+}
+.link-mark.broken {
+  color: var(--amber);
+}
+.linked-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.linked-bar span {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.add-from .seg {
+  margin-bottom: 16px;
+}
+.pick-list {
+  max-height: 220px;
+  overflow: auto;
+  margin: 8px 0 16px;
+  border-block: 1px solid var(--line);
+}
+.pick-list button {
+  width: 100%;
+  justify-content: flex-start;
+  border: none;
+  background: none;
+  font-weight: 450;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pick-list button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.pick-list button.active,
+.pick-list button.active:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.pick-list p {
+  margin: 8px 12px;
+}
+p.field-hint {
+  margin: -4px 0 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+p.field-error {
+  margin: -4px 0 12px;
+  color: var(--red);
+  font-size: 13px;
+}

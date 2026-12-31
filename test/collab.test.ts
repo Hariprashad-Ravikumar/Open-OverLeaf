@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
+import * as decoding from 'lib0/decoding';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
+import { docLink } from '../client/src/live.js';
 import { startServer, signedIn, client, waitFor, sleep, type Client } from './helpers.js';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
@@ -108,6 +110,48 @@ test('renaming a file keeps the live document and the main file setting', async 
   await synced(a.provider);
   a.text.insert(0, '% renamed\n');
   await waitFor(() => fs.readFileSync(path.join(srv.dataDir, 'projects', id, 'paper.tex'), 'utf8').startsWith('% renamed'));
+});
+
+test('the server says when a change is on its disk, finds a renamed file by its document, and takes nothing from viewers', async () => {
+  const { docId } = await ada.call('GET', `/api/projects/${id}/doc?path=paper.tex`);
+  class CookieWS extends WebSocket {
+    constructor(url: string, protocols?: string | string[]) {
+      super(url, protocols, { headers: { cookie: ada.cookie } });
+    }
+  }
+  const doc = new Y.Doc();
+  const link = docLink(srv.base.replace('http', 'ws') + '/ws/doc', id, docId, doc, { WebSocketPolyfill: CookieWS });
+  const heard: number[] = [];
+  link.on('stored', (n: number) => heard.push(n));
+  await new Promise<void>((r) => link.once('sync', r));
+  doc.getText('content').insert(0, '% stored?\n');
+  link.ask!(7);
+  await waitFor(() => heard.length > 0);
+  assert.deepEqual(heard, [7]);
+  const onDisk = new Y.Doc();
+  Y.applyUpdate(onDisk, fs.readFileSync(path.join(srv.dataDir, 'state', id, 'ydocs', `${docId}.bin`)));
+  assert.match(onDisk.getText('content').toString(), /^% stored\?/);
+  link.ask!(8);
+  await waitFor(() => heard.length > 1);
+  assert.deepEqual(heard, [7, 8], 'with nothing left to write it answers at once');
+
+  await ada.call('POST', `/api/projects/${id}/rename`, { from: 'paper.tex', to: 'moved.tex' });
+  assert.equal((await ada.call('GET', `/api/projects/${id}/doc?path=paper.tex&doc=${docId}`)).path, 'moved.tex');
+  await ada.call('POST', `/api/projects/${id}/rename`, { from: 'moved.tex', to: 'paper.tex' });
+  await assert.rejects(ada.call('GET', `/api/projects/${id}/doc?path=none.tex&doc=../../x`), (e: any) => e.status === 404);
+  link.destroy();
+  link.awareness.destroy();
+
+  const me = (await bob.call('GET', '/api/me')).user.id;
+  await ada.call('PATCH', `/api/projects/${id}/members/${me}`, { role: 'viewer' });
+  const b = connect(bob, id, docId);
+  const told: number[] = [];
+  b.provider.messageHandlers[4] = (_e, dec) => told.push(decoding.readVarUint(dec));
+  await synced(b.provider);
+  b.provider.ws!.send(new Uint8Array([4, 9]));
+  await waitFor(() => told.length > 0);
+  assert.deepEqual(told, [0]);
+  await ada.call('PATCH', `/api/projects/${id}/members/${me}`, { role: 'editor' });
 });
 
 test('paths cannot escape the project', async () => {

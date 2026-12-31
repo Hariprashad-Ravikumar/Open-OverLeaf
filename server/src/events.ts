@@ -59,20 +59,19 @@ export class EventHub {
     return [...seen.values()];
   }
 
+  /** Tells one person something, in every project they have open or in just one. */
+  tell(userId: string, event: Record<string, unknown>, projectId?: string) {
+    const data = JSON.stringify(event);
+    for (const [id, room] of this.rooms)
+      if (!projectId || id === projectId) for (const c of room) if (c.user.id === userId && c.ws.readyState === c.ws.OPEN) c.ws.send(data);
+  }
+
   /** Disconnects one user from a project, for example after they lose access. */
-  kick(projectId: string, userId?: string) {
-    for (const c of this.rooms.get(projectId) ?? []) if (!userId || c.user.id === userId) c.ws.close(4403, 'Access removed');
+  kick(projectId: string, userId?: string, code = 4403, reason = 'Access removed') {
+    for (const c of this.rooms.get(projectId) ?? []) if (!userId || c.user.id === userId) c.ws.close(code, reason);
   }
 
   private sendPresence(projectId: string) {
     this.emit(projectId, { type: 'presence', users: this.online(projectId) });
   }
-}
-
-const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5'];
-
-export function colorFor(id: string): string {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return COLORS[h % COLORS.length];
 }

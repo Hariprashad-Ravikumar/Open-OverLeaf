@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useKeptFocus } from './focus';
 
 // ---------------------------------------------------------------- icons
 const paths: Record<string, string> = {
+  print: 'M7 8V3h10v5M7 17H4V8h16v9h-3M7 13h10v8H7z',
   play: 'M7 5l12 7-12 7z',
   stop: 'M7 7h10v10H7z',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
@@ -17,7 +19,8 @@ const paths: Record<string, string> = {
   history: 'M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2',
   github:
     'M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7c-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7a3.9 3.9 0 0 1 1 2.7c0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z',
-  share: 'M16 8a3 3 0 1 0 0-.01M6 15a3 3 0 1 0 0-.01M16 21a3 3 0 1 0 0-.01M8.6 13.5l4.8-3M8.6 16.5l4.8 3',
+  git: 'M4.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M4.5 19a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M14.5 8a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 7.5v9M17 10.5c0 4-10 2-10 6',
+  share: 'M15 5.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 18.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M8.7 10.6l6.6-3.7M8.7 13.4l6.6 3.7',
   comment: 'M4 5h16v11H9l-5 4z',
   chat: 'M3 4h13v9H8l-5 4zM19 8h2v12l-4-3h-7v-2',
   settings:
@@ -50,12 +53,31 @@ const paths: Record<string, string> = {
   pdf: 'M6 3h8l4 4v14H6zM9 13h6M9 17h4',
   log: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
   split: 'M4 5h16v14H4zM12 5v14',
-  wand: 'M5 19l9-9M14 4v3M12.500 5.500h3M19 9v3M17.500 10.500h3M19 3v2M18 4h2',
+  column: 'M4 5h16v14H4zM9 5v14',
+  wand: 'M5 19l9-9M14 4v3M12.5 5.5h3M19 9v3M17.5 10.5h3M19 3v2M18 4h2',
   sigma: 'M17 6V4H6l6 8-6 8h11v-2',
   book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
   terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
   arrowUp: 'M12 19V5M6 11l6-6 6 6',
+  files: 'M8 3h7l4 4v10H8zM15 3v4h4M5 7v14h10',
+  sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  rows: 'M4 6h16M4 12h16M4 18h16',
+  tag: 'M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01',
+  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
+  table: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14',
+  send: 'M4 12l16-8-6 16-3-6zM11 14l9-10',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17 14h.01M7 14h7',
+  monitor: 'M3 5h18v11H3zM9 20h6M12 16v4',
+  pin: 'M9 4h6l-1 6 4 4H6l4-4zM12 14v6',
+  diff: 'M7 4v12M7 20h.01M3 10l4-4 4 4M17 20V8M17 4h.01M13 14l4 4 4-4',
+  replace: 'M4 7h11l-3-3M20 17H9l3 3',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01',
   arrowDown: 'M12 5v14M6 13l6 6 6-6',
+  box: 'M3 5h18v4H3zM5 9v10h14V9M10 13h4',
 };
 
 export function Icon({ name, size = 16, className, title }: { name: keyof typeof paths | string; size?: number; className?: string; title?: string }) {
@@ -68,7 +90,7 @@ export function Icon({ name, size = 16, className, title }: { name: keyof typeof
       viewBox="0 0 24 24"
       fill={filled ? 'currentColor' : 'none'}
       stroke={filled ? 'none' : 'currentColor'}
-      strokeWidth={1.8}
+      strokeWidth={name === 'more' ? 2.8 : 1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden={title ? undefined : true}
@@ -82,41 +104,78 @@ export function Icon({ name, size = 16, className, title }: { name: keyof typeof
 
 export function Logo({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <path d="M7 3h13l6 6v20H7z" fill="var(--accent)" />
-      <path d="M20 3v6h6" fill="var(--accent-soft-strong)" />
-      <circle cx="16" cy="16.5" r="4.6" fill="none" stroke="#fff" strokeWidth={2.4} />
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="logo">
+      <path d="M9.5 3H19l7 7v16.5a2.5 2.5 0 0 1-2.5 2.5h-14A2.5 2.5 0 0 1 7 26.5v-21A2.5 2.5 0 0 1 9.5 3z" fill="var(--brand)" />
+      <path d="M19 3v4.5A2.5 2.5 0 0 0 21.5 10H26z" fill="var(--logo-fold)" />
+      <circle cx="16.5" cy="18.5" r="4.4" fill="none" stroke="var(--on-brand)" strokeWidth={2.4} />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------- modal
+/** For a button that works for a while. `disabled` would take the focus from it, so it stays and only ignores another press. */
+export const unlessBusy = (busy: boolean, run: () => void) => ({ 'aria-disabled': busy || undefined, onClick: () => void (busy || run()) });
+
+// ---------------------------------------------------------------- dialogs
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   title,
   onClose,
   children,
   wide,
   footer,
+  className = '',
 }: {
   title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
   footer?: ReactNode;
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const heading = useId();
+  const close = useRef(onClose);
+  close.current = onClose;
+  // A field with autoFocus takes the focus before the effect below runs.
+  const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const box = ref.current!;
+    if (!box.contains(document.activeElement))
+      (box.querySelector<HTMLElement>('.modal-body input:not([readonly]), .modal-body textarea, .modal-body select, footer button.primary') ?? box).focus();
+    const onKey = (e: KeyboardEvent) => {
+      // Only the dialog on top answers.
+      const all = document.querySelectorAll('.modal');
+      if (all[all.length - 1] !== box) return;
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.stopPropagation();
+        close.current();
+      } else if (e.key === 'F6') {
+        // A message that came up meanwhile lies outside, and F6 goes there and back.
+        const there = document.querySelector<HTMLElement>('.toasts button');
+        if (!there && box.contains(document.activeElement)) return;
+        e.preventDefault();
+        (box.contains(document.activeElement) ? there! : (box.querySelector<HTMLElement>('.modal-body')?.querySelector<HTMLElement>(FOCUSABLE) ?? box)).focus();
+      } else if (e.key === 'Tab') {
+        // A list that is one stop has only one line that Tab comes to.
+        const list = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0);
+        if (!list.length) return;
+        const at = list.indexOf(document.activeElement as HTMLElement);
+        if (e.shiftKey && at <= 0) (e.preventDefault(), list[list.length - 1].focus());
+        else if (!e.shiftKey && (at === -1 || at === list.length - 1)) (e.preventDefault(), list[0].focus());
+      }
+    };
     window.addEventListener('keydown', onKey);
-    const first = ref.current?.querySelector<HTMLElement>('input, textarea, select, button.primary');
-    first?.focus();
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (before?.isConnected) before.focus();
+    };
+  }, []);
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} ref={ref}>
+      <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-labelledby={heading} ref={ref} tabIndex={-1}>
         <header>
-          <h2>{title}</h2>
+          <h2 id={heading}>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>
@@ -129,24 +188,122 @@ export function Modal({
   );
 }
 
+interface Question {
+  title: string;
+  body?: ReactNode;
+  action: string;
+  danger?: boolean;
+  /** Set for a question that needs a line of text. */
+  field?: { label: string; value: string; placeholder?: string };
+  done: (answer: string | null) => void;
+}
+let showQuestion: ((q: Question | null) => void) | null = null;
+
+/** Asks before something that is hard to undo. */
+export const askFirst = (q: { title: string; body?: ReactNode; action: string; danger?: boolean }) =>
+  new Promise<boolean>((resolve) => showQuestion?.({ ...q, done: (a) => resolve(a !== null) }));
+
+/** Asks for a line of text. Null means the person changed their mind. */
+export const askText = (q: { title: string; body?: ReactNode; action: string; label: string; value?: string; placeholder?: string }) =>
+  new Promise<string | null>((resolve) =>
+    showQuestion?.({
+      title: q.title,
+      body: q.body,
+      action: q.action,
+      field: { label: q.label, value: q.value ?? '', placeholder: q.placeholder },
+      done: resolve,
+    }),
+  );
+
+export function Questions() {
+  const [q, setQ] = useState<Question | null>(null);
+  const [text, setText] = useState('');
+  useEffect(() => {
+    showQuestion = (next) => {
+      setText(next?.field?.value ?? '');
+      setQ(next);
+    };
+    return () => {
+      showQuestion = null;
+    };
+  }, []);
+  if (!q) return null;
+  const answer = (a: string | null) => {
+    setQ(null);
+    q.done(a);
+  };
+  return (
+    <Modal
+      title={q.title}
+      className="confirm"
+      onClose={() => answer(null)}
+      footer={
+        <>
+          <button onClick={() => answer(null)}>Cancel</button>
+          <button className={q.danger ? 'danger-solid primary' : 'primary'} onClick={() => answer(text)}>
+            {q.action}
+          </button>
+        </>
+      }
+    >
+      {q.body && <div className="muted">{q.body}</div>}
+      {q.field && (
+        <label style={{ marginTop: q.body ? 12 : 0, marginBottom: 0 }}>
+          {q.field.label}
+          <input
+            autoFocus
+            value={text}
+            placeholder={q.field.placeholder}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && answer(text)}
+          />
+        </label>
+      )}
+    </Modal>
+  );
+}
+
 // ---------------------------------------------------------------- toasts
-type Toast = { id: number; text: string; kind: 'info' | 'error' | 'success' };
+/** Something to press in a message. `gone` runs once the message is no longer there. */
+type Act = { label: string; run: () => void; gone?: () => void };
+type Toast = { id: number; text: string; kind: 'info' | 'error' | 'success'; action?: Act; until: number };
 let toastId = 0;
 const listeners = new Set<(t: Toast[]) => void>();
 let toasts: Toast[] = [];
-
-export function toast(text: string, kind: Toast['kind'] = 'info', ms = 4500) {
-  const t = { id: ++toastId, text, kind };
-  toasts = [...toasts, t];
+let sweep = 0;
+/** Somebody points at the messages or has the focus in them. */
+let heldSince = 0;
+const setToasts = (next: Toast[]) => {
+  const gone = toasts.filter((t) => !next.includes(t));
+  toasts = next;
   listeners.forEach((l) => l(toasts));
-  setTimeout(() => {
-    toasts = toasts.filter((x) => x.id !== t.id);
-    listeners.forEach((l) => l(toasts));
-  }, ms);
+  for (const t of gone) t.action?.gone?.();
+  clearTimeout(sweep);
+  const first = Math.min(...toasts.map((t) => t.until));
+  if (first < Infinity && !heldSince) sweep = window.setTimeout(() => setToasts(toasts.filter((t) => t.until > Date.now())), Math.max(0, first - Date.now()));
+};
+const closeToast = (id: number) => setToasts(toasts.filter((t) => t.id !== id));
+const holdToasts = (on: boolean) => {
+  if (on === !!heldSince) return;
+  if (on) {
+    heldSince = Date.now();
+    return clearTimeout(sweep);
+  }
+  const held = Date.now() - heldSince;
+  heldSince = 0;
+  for (const t of toasts) t.until += held;
+  setToasts([...toasts]);
+};
+
+/** Says what happened. A message with something to press stays until someone closes it, and an error long enough to read it twice. */
+export function toast(text: string, kind: Toast['kind'] = 'info', ms = 4500, action?: Act) {
+  const t: Toast = { id: ++toastId, text, kind, action, until: action ? Infinity : Date.now() + (kind === 'error' ? Math.max(ms, 20_000) : ms) };
+  // The same message twice in a row is one message, and only the last thing done can be taken back.
+  setToasts([...toasts.filter((x) => x.text !== text && !(action && x.action?.label === action.label)), t].slice(-4));
 }
 
 export function toastError(e: unknown) {
-  toast(e instanceof Error ? e.message : String(e), 'error', 7000);
+  toast(e instanceof Error ? e.message : String(e), 'error', 8000);
 }
 
 export function Toasts() {
@@ -157,50 +314,177 @@ export function Toasts() {
       listeners.delete(setList);
     };
   }, []);
+  const box = useRef<HTMLDivElement>(null);
+  /** Where someone was before they came here to press something. */
+  const before = useRef<HTMLElement | null>(null);
+  useKeptFocus(box, () => (before.current?.isConnected ? before.current : null));
+  useLayoutEffect(() => {
+    // A message that goes away takes the pointer and the focus with it without a word.
+    if (heldSince && (!list.length || !(box.current!.contains(document.activeElement) || box.current!.matches(':hover')))) holdToasts(false);
+  }, [list]);
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div
+      className="toasts"
+      role="status"
+      aria-live="polite"
+      // Only the new message is read, and not once more what is still there.
+      aria-atomic="false"
+      aria-label="Messages"
+      // F6 leads here while there is something.
+      data-region={list.length ? 'messages' : undefined}
+      tabIndex={-1}
+      ref={box}
+      onMouseEnter={() => holdToasts(true)}
+      onMouseLeave={() => holdToasts(box.current!.contains(document.activeElement))}
+      onFocus={(e) => {
+        if (!box.current!.contains(e.relatedTarget)) before.current = e.relatedTarget as HTMLElement | null;
+        holdToasts(true);
+      }}
+      onBlur={() => holdToasts(false)}
+    >
       {list.map((t) => (
         <div key={t.id} className={`toast ${t.kind}`}>
           <Icon name={t.kind === 'error' ? 'alert' : t.kind === 'success' ? 'check' : 'info'} />
           <span>{t.text}</span>
+          {t.action && (
+            <button className="small" onClick={() => (t.action!.run(), closeToast(t.id))}>
+              {t.action.label}
+            </button>
+          )}
+          {(t.action || t.kind === 'error') && (
+            <button className="icon-btn tiny" onClick={() => closeToast(t.id)} aria-label="Close this message">
+              <Icon name="close" size={14} />
+            </button>
+          )}
         </div>
       ))}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- menu
+// ---------------------------------------------------------------- menus
+export interface Spot {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+const ITEMS = 'button:not(:disabled), a[href], input';
+
+/** A menu at a place on the screen. It turns up or sideways when there is no room. */
+export function Popup({
+  at,
+  align = 'left',
+  onClose,
+  owner,
+  children,
+}: {
+  at: Spot;
+  align?: 'left' | 'right';
+  onClose: (refocus: boolean) => void;
+  /** Clicks here don't count as outside. */
+  owner?: HTMLElement | null;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const left = align === 'right' ? at.right - w : at.left;
+    const below = at.bottom + 4;
+    const top = below + h > innerHeight - 8 && at.top - h - 4 >= 8 ? at.top - h - 4 : Math.min(below, Math.max(8, innerHeight - h - 8));
+    setPos({ left: Math.max(8, Math.min(left, innerWidth - w - 8)), top });
+  }, []);
+  // What stands in a menu is an item of it, so that a screen reader counts them.
+  useLayoutEffect(() => {
+    for (const x of ref.current!.querySelectorAll<HTMLElement>(ITEMS))
+      if (!x.hasAttribute('role') && (x.tagName !== 'INPUT' || (x as HTMLInputElement).type === 'checkbox'))
+        x.setAttribute('role', x.tagName === 'INPUT' ? 'menuitemcheckbox' : 'menuitem');
+  });
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const el = ref.current!;
+    const items = () => [...el.querySelectorAll<HTMLElement>(ITEMS)];
+    if (!el.contains(document.activeElement)) items()[0]?.focus({ preventScroll: true });
+    const onDown = (e: MouseEvent) => {
+      if (!el.contains(e.target as Node) && !owner?.contains(e.target as Node)) close.current(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const list = items();
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      const go = (n: number) => (e.preventDefault(), list[(n + list.length) % list.length]?.focus());
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        close.current(true);
+      } else if (e.key === 'ArrowDown') go(i + 1);
+      else if (e.key === 'ArrowUp') go(i < 0 ? list.length - 1 : i - 1);
+      else if (e.key === 'Home') go(0);
+      else if (e.key === 'End') go(list.length - 1);
+      else if (e.key === 'Tab') {
+        // From the button that opened it, Tab goes on to what comes next. A menu in the text has none, and Tab would leave the text.
+        if (!owner) e.preventDefault();
+        close.current(true);
+      }
+    };
+    const onAway = () => close.current(false);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onAway);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onAway);
+    };
+  }, []);
+  return createPortal(
+    <div className="menu" role="menu" ref={ref} style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 export function Menu({
   trigger,
   children,
   align = 'left',
 }: {
-  trigger: (open: () => void) => ReactNode;
+  trigger: (open: () => void, isOpen: boolean) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: 'left' | 'right';
 }) {
-  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<Spot | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const toggle = useCallback(() => setAt((a) => (a ? null : ref.current!.getBoundingClientRect())), []);
+  useLayoutEffect(() => {
+    const button = ref.current!.querySelector('button');
+    button?.setAttribute('aria-haspopup', 'menu');
+    button?.setAttribute('aria-expanded', String(!!at));
+  });
   return (
     <div className="menu-wrap" ref={ref}>
-      {trigger(() => setOpen((o) => !o))}
-      {open && (
-        <div className={`menu ${align}`} role="menu">
-          {children(() => setOpen(false))}
-        </div>
+      {trigger(toggle, !!at)}
+      {at && (
+        <Popup
+          at={at}
+          align={align}
+          owner={ref.current}
+          onClose={(refocus) => {
+            setAt(null);
+            if (refocus) ref.current?.querySelector('button')?.focus();
+          }}
+        >
+          {children(() => {
+            // A dialog that opens from here gives the focus back to this button later.
+            ref.current?.querySelector('button')?.focus();
+            setAt(null);
+          })}
+        </Popup>
       )}
     </div>
   );
@@ -209,7 +493,7 @@ export function Menu({
 export function Avatar({ name, color, size = 26, title }: { name: string; color: string; size?: number; title?: string }) {
   const initials = name
     .split(/\s+/)
-    .filter(Boolean)
+    .filter((w) => /^[\p{L}\p{N}]/u.test(w))
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join('');
@@ -221,29 +505,63 @@ export function Avatar({ name, color, size = 26, title }: { name: string; color:
 }
 
 export function Spinner({ size = 14 }: { size?: number }) {
-  return <span className="spinner" style={{ width: size, height: size }} aria-label="Working" />;
+  return <span className="spinner" style={{ width: size, height: size }} role="img" aria-label="Working" />;
 }
 
-export function useTheme(): [string, () => void] {
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? 'light');
-  const toggle = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem('ool.theme', next);
-    setTheme(next);
-    window.dispatchEvent(new Event('ool:theme'));
-  };
+export type Theme = 'light' | 'dark' | 'system';
+const systemDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+
+export function setTheme(next: Theme) {
+  if (next === 'system') localStorage.removeItem('ool.theme');
+  else localStorage.setItem('ool.theme', next);
+  document.documentElement.dataset.theme = next === 'system' ? (systemDark() ? 'dark' : 'light') : next;
+  window.dispatchEvent(new Event('ool:theme'));
+}
+
+/** The theme on screen, a switch between light and dark, and what the person chose. */
+export function useTheme(): [string, () => void, Theme] {
+  const read = () => [document.documentElement.dataset.theme ?? 'light', (localStorage.getItem('ool.theme') as Theme | null) ?? 'system'] as [string, Theme];
+  const [[theme, choice], set] = useState(read);
   useEffect(() => {
-    const on = () => setTheme(document.documentElement.dataset.theme ?? 'light');
+    const on = () => set(read());
+    const system = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const follow = () => !localStorage.getItem('ool.theme') && setTheme('system');
     window.addEventListener('ool:theme', on);
-    return () => window.removeEventListener('ool:theme', on);
+    system?.addEventListener('change', follow);
+    return () => {
+      window.removeEventListener('ool:theme', on);
+      system?.removeEventListener('change', follow);
+    };
   }, []);
-  return [theme, toggle];
+  return [theme, () => setTheme(theme === 'dark' ? 'light' : 'dark'), choice];
 }
 
 export function copyText(text: string) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast('Copied', 'success', 1800),
-    () => toast('Could not copy', 'error'),
-  );
+  const failed = () => toast('Could not copy. Select the text and copy it yourself.', 'error');
+  const done = () => toast('Copied', 'success', 1800);
+  if (navigator.clipboard) return void navigator.clipboard.writeText(text).then(done, failed);
+  // Browsers only have a clipboard for pages on localhost or https, and many servers at home are neither.
+  const box = document.createElement('textarea');
+  box.value = text;
+  box.style.cssText = 'position:fixed;opacity:0';
+  // Inside an open dialog, or its focus rules would take the selection away.
+  (document.querySelector('.modal') ?? document.body).append(box);
+  const before = document.activeElement as HTMLElement | null;
+  box.focus();
+  box.select();
+  const ok = document.execCommand?.('copy');
+  box.remove();
+  before?.focus?.();
+  if (ok) done();
+  else failed();
 }
+
+/** ⌘ on a Mac, Ctrl elsewhere. */
+export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const keys = (combo: string) =>
+  isMac
+    ? combo
+        .replace(/Mod\+/g, '⌘')
+        .replace(/Shift\+/g, '⇧')
+        .replace(/Alt\+/g, '⌥')
+    : combo.replace(/Mod/g, 'Ctrl');

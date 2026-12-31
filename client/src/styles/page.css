@@ -1,0 +1,415 @@
+/* Read: the pages on the desk with their notes beside them, and what lies over a page. */
+.page-notes {
+  position: relative;
+  flex: none;
+}
+.read-pane .note-card {
+  font-size: 14px;
+  cursor: default;
+}
+.read-pane .note-card.active {
+  border-left-width: 3px;
+  padding-left: 11px;
+}
+.read-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.read-by {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+span.read-by {
+  padding: 0 8px;
+}
+.read-age {
+  max-width: 640px;
+  margin: 0 auto 8px;
+  color: var(--ink-2);
+  text-align: center;
+}
+/* What became of the notes that someone left. */
+.read-outcome {
+  max-width: 640px;
+  margin: 0 auto 12px;
+  padding: 8px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--shadow-pane);
+}
+.read-outcome p {
+  margin: 0;
+}
+.read-outcome ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.read-outcome li {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.read-outcome .accepted {
+  color: var(--green);
+  font-weight: 600;
+}
+.read-outcome .rejected {
+  color: var(--red);
+  font-weight: 600;
+}
+.show-resolved {
+  margin-top: 16px;
+}
+.readers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.readers li {
+  padding: 8px 0;
+}
+.readers li + li {
+  border-top: 1px solid var(--line);
+}
+.done-words {
+  display: grid;
+  gap: 4px;
+}
+.menu-says {
+  max-width: 260px;
+  margin: 0;
+  padding: 6px 10px 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.note-moved {
+  margin: 2px 0 6px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.note-message .note-head .note-edit {
+  right: 26px;
+}
+@media (hover: none) {
+  .note-message .note-head .icon-btn {
+    opacity: 1;
+  }
+}
+/* The buttons for words that were found stand below the field where there is no room beside it. */
+.pdf-find-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+@container pdf (max-width: 680px) {
+  .pdf-find {
+    right: 12px;
+    flex-wrap: wrap;
+  }
+  .pdf-find > .icon {
+    display: none;
+  }
+  .pdf-find input {
+    flex: 1 1 110px;
+    min-width: 110px;
+    width: auto;
+  }
+  .pdf-find-acts {
+    flex-basis: 100%;
+  }
+}
+/* It takes the focus when someone comes there from a heading or a link. */
+.pdf-page:focus {
+  outline: none;
+}
+.pdf-page:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Marks and links let the pointer through to the words, so that a selection can begin on them. */
+.page-link,
+.page-mark {
+  pointer-events: none;
+}
+.pdf-page.over-link .textLayer,
+.pdf-page.over-link .textLayer span {
+  cursor: pointer;
+}
+.pdf-page > .visually-hidden {
+  user-select: none;
+}
+.print-frame {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border: 0;
+}
+.print-hint {
+  display: none;
+}
+/* A link has no box of its own: the paper decides how it looks. */
+.page-link {
+  position: absolute;
+  z-index: 2;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: none;
+}
+.page-link:focus-visible {
+  background: rgba(29, 86, 184, 0.12);
+}
+.page-mark {
+  position: absolute;
+  z-index: 1;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  mix-blend-mode: multiply;
+}
+/* A point in a figure, where there are no words to mark. */
+.page-mark.pin,
+.page-mark.pin:hover:not(:disabled) {
+  border: 1.5px solid #6b4e00;
+  border-radius: 50%;
+  background: #f2bd1d;
+  box-shadow: 0 0 0 2px #fff;
+  mix-blend-mode: normal;
+}
+.page-mark.pin.on {
+  background: #ffd34d !important;
+  box-shadow: 0 0 0 4px rgba(236, 184, 20, 0.5);
+}
+/* The page is white in both themes, so these are the colors for paper. */
+.page-mark.comment,
+.page-mark.comment:hover:not(:disabled) {
+  background: rgba(236, 184, 20, 0.3);
+  box-shadow: inset 0 -1.5px 0 #946c00;
+}
+.page-mark.insert,
+.page-mark.insert:hover:not(:disabled) {
+  background: rgba(11, 107, 58, 0.06);
+  box-shadow: inset 0 -2px 0 #0b6b3a;
+}
+.page-mark.delete,
+.page-mark.delete:hover:not(:disabled) {
+  /* The words beside it stay, so only the bar is red. */
+  background: none;
+  box-shadow: inset -2px 0 0 #b02a20;
+}
+.page-mark.beside {
+  border-radius: 2px;
+  box-shadow: none !important;
+}
+.page-mark.beside.comment {
+  background: #946c00 !important;
+}
+.page-mark.beside.insert {
+  background: #0b6b3a !important;
+}
+.page-mark.beside.delete {
+  background: #b02a20 !important;
+}
+.page-mark.on.comment {
+  background: rgba(236, 184, 20, 0.5) !important;
+}
+.page-mark.on.insert {
+  background: rgba(11, 107, 58, 0.18) !important;
+}
+.page-mark.on.delete {
+  background: rgba(176, 42, 32, 0.2) !important;
+}
+.pdf-viewer.inverted .page-mark {
+  mix-blend-mode: screen;
+}
+.page-pop {
+  position: absolute;
+  z-index: 4;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow-pop);
+}
+.page-tools {
+  display: flex;
+  padding: 3px;
+  max-width: calc(100% - 16px);
+}
+.page-tools button {
+  white-space: nowrap;
+}
+.page-tools button.ghost {
+  color: var(--ink);
+  font-size: 13px;
+}
+.page-tools.low {
+  position: fixed;
+  z-index: 20;
+  inset: auto 12px calc(16px + env(safe-area-inset-bottom));
+  max-width: none;
+  justify-content: center;
+}
+.phone .page-tools.low {
+  bottom: calc(66px + env(safe-area-inset-bottom));
+}
+.page-pop.pencil {
+  left: 8px;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  color: var(--ink-2);
+}
+.page-note {
+  right: 12px;
+  width: min(320px, calc(100% - 24px));
+  padding: 12px 12px 8px;
+}
+.source-label {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0;
+  font-size: 13px;
+  font-weight: 450;
+}
+.source-label + p {
+  margin: 4px 0;
+}
+.source-signs {
+  margin: 6px 0;
+  color: var(--ink-2);
+}
+.source-signs p {
+  margin: 0 0 4px;
+}
+.source-field {
+  font: 13px/1.6 var(--mono);
+  min-height: 72px;
+  resize: vertical;
+  display: block;
+}
+.page-tab {
+  height: 100dvh;
+  display: flex;
+  background: var(--canvas);
+  container: pdf / inline-size;
+}
+.page-tab .pdf-toolbar .small {
+  white-space: nowrap;
+}
+.present {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  cursor: none;
+  outline: none;
+}
+.present:has(.present-hint) {
+  cursor: default;
+}
+.present canvas {
+  background: #fff;
+}
+.present-hint {
+  position: absolute;
+  bottom: 24px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--r-m);
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+}
+.sheet {
+  position: fixed;
+  inset: auto 0 calc(54px + env(safe-area-inset-bottom));
+  z-index: 30;
+  max-height: 62dvh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 48px 12px 16px;
+  background: var(--surface);
+  border-radius: 14px 14px 0 0;
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
+.sheet .note-card {
+  font-size: 15px;
+}
+.sheet-close {
+  position: absolute !important;
+  top: 8px;
+  right: 8px;
+}
+.sheet:has(.panel-head) {
+  padding: 4px 0 0;
+}
+/* The list has a way back of its own. */
+.sheet:has(.panel-head) .sheet-close {
+  display: none;
+}
+
+/* The browser's own Print gives what is on the page, without the app around it. Print in the menu gives the PDF. */
+@media print {
+  html,
+  body,
+  #root,
+  .ed,
+  .ed-body,
+  .stage,
+  .pane,
+  .pdf-viewer,
+  .pdf-stage,
+  .pdf-scroll,
+  .pdf-row,
+  .pdf-column {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  .topbar,
+  .phone-bar,
+  .left-column,
+  .pdf-toolbar,
+  .pdf-find,
+  .page-notes,
+  .page-pop,
+  .page-mark,
+  .read-hint,
+  .read-age,
+  .read-outcome,
+  .toasts,
+  .divider,
+  .banner {
+    display: none !important;
+  }
+  .pdf-page {
+    margin: 0 auto !important;
+    box-shadow: none !important;
+    break-after: page;
+  }
+  .print-hint {
+    display: block;
+    margin: 0 0 12px;
+    color: #000;
+  }
+}

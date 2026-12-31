@@ -1,0 +1,25 @@
+The browser edition of Open-OverLeaf brings its own LaTeX. These are other people's programs, under their own licenses.
+
+Programs (pdftex.wasm, bibtex.wasm, makeindex.wasm)
+  pdfTeX, by Han The Thanh and others. GNU General Public License, version 2 or later.
+    It contains code from Xpdf (GPL version 2 or 3), and links zlib and libpng (each under its own license).
+  Kpathsea, by Karl Berry, Olaf Weber and others. GNU Lesser General Public License, version 2.1 or later.
+  BibTeX, by Oren Patashnik. Its source, bibtex.web, states the terms.
+  MakeIndex, by Pehong Chen. Its COPYING file, in texk/makeindexk of the TeX Live source, states the terms.
+
+  They are built from the TeX Live 2023 source that Ubuntu 24.04 ships, package texlive-bin 2023.20230311.66589:
+    https://launchpad.net/ubuntu/+source/texlive-bin
+  The one change to that source, and the script that builds it, are in the folder browser/engine of this version of
+  Open-OverLeaf:
+    https://github.com/Hariprashad-Ravikumar/Open-OverLeaf
+
+Packages, classes, styles and fonts (the folder packs, and pdflatex.fmt.pack)
+  They come from TeX Live 2023 as Ubuntu 24.04 packages it, and every file is as it is there. Most are under the LaTeX
+  Project Public License. Others are under the GNU GPL, the SIL Open Font License, the GUST Font License or similar free
+  licenses. The documentation of each package on https://ctan.org names its license.
+
+Writing checker (assets/harper-*.pack, and a part of assets/writingworker-*.js)
+  Harper, version 3.2.0. Copyright 2024 Automattic Inc. Apache License, version 2.0, which is in licenses/harper.txt.
+    https://github.com/Automattic/harper
+
+Open-OverLeaf itself is under the MIT license. It is not affiliated with or endorsed by Overleaf or the TeX Users Group.

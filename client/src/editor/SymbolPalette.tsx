@@ -75,11 +75,11 @@ export function SymbolPalette({ onInsert, onClose }: { onInsert: (tex: string) =
       <div className="symbol-head">
         <div className="search small">
           <Icon name="search" size={13} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search: integral, tensor, not in" aria-label="Search symbols" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search symbols" aria-label="Search symbols" />
         </div>
-        <div className="symbol-tabs">
+        <div className="symbol-tabs" role="group" aria-label="Kinds of symbols">
           {[...(recent.length ? ['Recent'] : []), ...Object.keys(SETS)].map((t) => (
-            <button key={t} className={!query && tab === t ? 'active' : ''} onClick={() => (setTab(t), setQuery(''))}>
+            <button key={t} className={!query && tab === t ? 'active' : ''} aria-pressed={!query && tab === t} onClick={() => (setTab(t), setQuery(''))}>
               {t}
             </button>
           ))}

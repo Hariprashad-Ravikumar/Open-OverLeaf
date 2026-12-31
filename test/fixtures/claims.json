@@ -1,0 +1,3917 @@
+{
+ "note": "Made by running Hari Ravikumar's AI-Research-Auditor (MIT) on the strings of its own tests. Numbers are strings, so nothing is lost in a float.",
+ "parse": [
+  {
+   "text": "(1.23 ± 0.05) × 10^{-26} e cm",
+   "quantities": [
+    {
+     "value": "1.23E-26",
+     "quantum": "1E-28",
+     "errors": [
+      [
+       "5E-28",
+       "5E-28",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "e cm",
+      "dim": -1,
+      "charge": true,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "(1.23 ± 0.05) × 10^{-26} e cm",
+     "start": 0,
+     "end": 29,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "-0.027",
+   "quantities": [
+    {
+     "value": "-0.027",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "-0.027",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "-0.027(13)",
+   "quantities": [
+    {
+     "value": "-0.027",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.013",
+       "0.013",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "-0.027(13)",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.0003",
+   "quantities": [
+    {
+     "value": "0.0003",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0003",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.0004",
+   "quantities": [
+    {
+     "value": "0.0004",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0004",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.0005",
+   "quantities": [
+    {
+     "value": "0.0005",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0005",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.0009",
+   "quantities": [
+    {
+     "value": "0.0009",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0009",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.0057",
+   "quantities": [
+    {
+     "value": "0.0057",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0057",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.0077",
+   "quantities": [
+    {
+     "value": "0.0077",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0077",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.011",
+   "quantities": [
+    {
+     "value": "0.011",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.011",
+     "start": 0,
+     "end": 5,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.0123",
+   "quantities": [
+    {
+     "value": "0.0123",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0123",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.013",
+   "quantities": [
+    {
+     "value": "0.013",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.013",
+     "start": 0,
+     "end": 5,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.02",
+   "quantities": [
+    {
+     "value": "0.02",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.02",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.022(1)",
+   "quantities": [
+    {
+     "value": "0.022",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.001",
+       "0.001",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.022(1)",
+     "start": 0,
+     "end": 8,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.027",
+   "quantities": [
+    {
+     "value": "0.027",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.027",
+     "start": 0,
+     "end": 5,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.028",
+   "quantities": [
+    {
+     "value": "0.028",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.028",
+     "start": 0,
+     "end": 5,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.05",
+   "quantities": [
+    {
+     "value": "0.05",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.05",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.06, 0.09 and 0.12 fm",
+   "quantities": [
+    {
+     "value": "0.06",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.06",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.09",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.09",
+     "start": 6,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.12",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.12 fm",
+     "start": 15,
+     "end": 22,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.1179",
+   "quantities": [
+    {
+     "value": "0.1179",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.1179",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.1179(9)_{stat}(3)_{sys}",
+   "quantities": [
+    {
+     "value": "0.1179",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0009",
+       "0.0009",
+       "stat"
+      ],
+      [
+       "0.0003",
+       "0.0003",
+       "sys"
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.1179(9)_{stat}(3)_{sys}",
+     "start": 0,
+     "end": 25,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.135 GeV",
+   "quantities": [
+    {
+     "value": "0.135",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "GeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.135 GeV",
+     "start": 0,
+     "end": 9,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.1409(60)_{stat}(38)_{syst}[69]",
+   "quantities": [
+    {
+     "value": "0.1409",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0060",
+       "0.0060",
+       "stat"
+      ],
+      [
+       "0.0038",
+       "0.0038",
+       "sys"
+      ]
+     ],
+     "total": "0.0069",
+     "unit": null,
+     "symbol": "",
+     "text": "0.1409(60)_{stat}(38)_{syst}[69]",
+     "start": 0,
+     "end": 32,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.434 fm",
+   "quantities": [
+    {
+     "value": "0.434",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.434 fm",
+     "start": 0,
+     "end": 8,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.71",
+   "quantities": [
+    {
+     "value": "0.71",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.71",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.71^{+0.05}_{-0.03} fm^2",
+   "quantities": [
+    {
+     "value": "0.71",
+     "quantum": "0.01",
+     "errors": [
+      [
+       "0.05",
+       "0.03",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm^2",
+      "dim": -2,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.71^{+0.05}_{-0.03} fm^2",
+     "start": 0,
+     "end": 25,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.781(22)",
+   "quantities": [
+    {
+     "value": "0.781",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.022",
+       "0.022",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.781(22)",
+     "start": 0,
+     "end": 9,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.81",
+   "quantities": [
+    {
+     "value": "0.81",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.81",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.84 fm^2",
+   "quantities": [
+    {
+     "value": "0.84",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "fm^2",
+      "dim": -2,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.84 fm^2",
+     "start": 0,
+     "end": 9,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.84(2) fm",
+   "quantities": [
+    {
+     "value": "0.84",
+     "quantum": "0.01",
+     "errors": [
+      [
+       "0.02",
+       "0.02",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.84(2) fm",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.840(4) fm",
+   "quantities": [
+    {
+     "value": "0.840",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.004",
+       "0.004",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.840(4) fm",
+     "start": 0,
+     "end": 11,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.8409",
+   "quantities": [
+    {
+     "value": "0.8409",
+     "quantum": "0.0001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.8409",
+     "start": 0,
+     "end": 6,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.8409(4) fm",
+   "quantities": [
+    {
+     "value": "0.8409",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0004",
+       "0.0004",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.8409(4) fm",
+     "start": 0,
+     "end": 12,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "0.9873(37)",
+   "quantities": [
+    {
+     "value": "0.9873",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0037",
+       "0.0037",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.9873(37)",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.0264(77)",
+   "quantities": [
+    {
+     "value": "1.0264",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0077",
+       "0.0077",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.0264(77)",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.2 1.3",
+   "quantities": [
+    {
+     "value": "1.2",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.2",
+     "start": 0,
+     "end": 3,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "1.3",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.3",
+     "start": 4,
+     "end": 7,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.2(1) GeV",
+   "quantities": [
+    {
+     "value": "1.2",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "0.1",
+       "0.1",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "GeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "1.2(1) GeV",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.2(1) fm",
+   "quantities": [
+    {
+     "value": "1.2",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "0.1",
+       "0.1",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "1.2(1) fm",
+     "start": 0,
+     "end": 9,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.23",
+   "quantities": [
+    {
+     "value": "1.23",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.23",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.23 ± 0.05",
+   "quantities": [
+    {
+     "value": "1.23",
+     "quantum": "0.01",
+     "errors": [
+      [
+       "0.05",
+       "0.05",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.23 ± 0.05",
+     "start": 0,
+     "end": 11,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.23 ± 0.05 ± 0.02 GeV",
+   "quantities": [
+    {
+     "value": "1.23",
+     "quantum": "0.01",
+     "errors": [
+      [
+       "0.05",
+       "0.05",
+       ""
+      ],
+      [
+       "0.02",
+       "0.02",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "GeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "1.23 ± 0.05 ± 0.02 GeV",
+     "start": 0,
+     "end": 22,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.23 ± 0.05 × 10^-26 e·cm",
+   "quantities": [
+    {
+     "value": "1.23E-26",
+     "quantum": "1E-28",
+     "errors": [
+      [
+       "5E-28",
+       "5E-28",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "e cm",
+      "dim": -1,
+      "charge": true,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "1.23 ± 0.05 × 10^-26 e·cm",
+     "start": 0,
+     "end": 25,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.23(5) × 10^{-2}",
+   "quantities": [
+    {
+     "value": "0.0123",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0005",
+       "0.0005",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.23(5) × 10^{-2}",
+     "start": 0,
+     "end": 17,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.23E-26",
+   "quantities": [
+    {
+     "value": "1.23",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.23",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "26",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "26",
+     "start": 6,
+     "end": 8,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.23\\pm 0.05\\times 10^{-26}\\,e\\cdot\\text{cm}",
+   "quantities": [
+    {
+     "value": "1.23",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.23",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.05",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.05",
+     "start": 8,
+     "end": 12,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "10",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "10",
+     "start": 19,
+     "end": 21,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.246",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.246",
+     "start": 0,
+     "end": 5,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.246(28)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.246(28)",
+     "start": 0,
+     "end": 9,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.246(28)(11)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ],
+      [
+       "0.011",
+       "0.011",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.246(28)(11)",
+     "start": 0,
+     "end": 13,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.25",
+   "quantities": [
+    {
+     "value": "1.25",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.25",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.271(13)",
+   "quantities": [
+    {
+     "value": "1.271",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.013",
+       "0.013",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.271(13)",
+     "start": 0,
+     "end": 9,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.32",
+   "quantities": [
+    {
+     "value": "1.32",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.32",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.4555(47)(32)[57]",
+   "quantities": [
+    {
+     "value": "1.4555",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0047",
+       "0.0047",
+       ""
+      ],
+      [
+       "0.0032",
+       "0.0032",
+       ""
+      ]
+     ],
+     "total": "0.0057",
+     "unit": null,
+     "symbol": "",
+     "text": "1.4555(47)(32)[57]",
+     "start": 0,
+     "end": 18,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.4555(57)",
+   "quantities": [
+    {
+     "value": "1.4555",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0057",
+       "0.0057",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.4555(57)",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.5 × 10^{-26} e cm",
+   "quantities": [
+    {
+     "value": "1.5E-26",
+     "quantum": "1E-27",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "e cm",
+      "dim": -1,
+      "charge": true,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "1.5 × 10^{-26} e cm",
+     "start": 0,
+     "end": 19,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1.5 × 10^{-27} e cm",
+   "quantities": [
+    {
+     "value": "1.5E-27",
+     "quantum": "1E-28",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "e cm",
+      "dim": -1,
+      "charge": true,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "1.5 × 10^{-27} e cm",
+     "start": 0,
+     "end": 19,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "1/2",
+   "quantities": [
+    {
+     "value": "1",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1",
+     "start": 0,
+     "end": 1,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "2",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "2",
+     "start": 2,
+     "end": 3,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "135",
+   "quantities": [
+    {
+     "value": "135",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "135",
+     "start": 0,
+     "end": 3,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "135 MeV",
+   "quantities": [
+    {
+     "value": "135",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "135 MeV",
+     "start": 0,
+     "end": 7,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "2.2 GeV^-1",
+   "quantities": [
+    {
+     "value": "2.2",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "GeV^-1",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "2.2 GeV^-1",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "2.2%",
+   "quantities": [
+    {
+     "value": "2.2",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "%",
+      "dim": 0,
+      "charge": false,
+      "percent": true
+     },
+     "symbol": "",
+     "text": "2.2%",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "2.5",
+   "quantities": [
+    {
+     "value": "2.5",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "2.5",
+     "start": 0,
+     "end": 3,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "2.5%",
+   "quantities": [
+    {
+     "value": "2.5",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "%",
+      "dim": 0,
+      "charge": false,
+      "percent": true
+     },
+     "symbol": "",
+     "text": "2.5%",
+     "start": 0,
+     "end": 4,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "2511.02326:Sx2.T5~2",
+   "quantities": [
+    {
+     "value": "2",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "Sx2.T5",
+     "text": "2",
+     "start": 18,
+     "end": 19,
+     "bound": "",
+     "approx": true
+    }
+   ]
+  },
+  {
+   "text": "3.363(71) MeV",
+   "quantities": [
+    {
+     "value": "3.363",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.071",
+       "0.071",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "3.363(71) MeV",
+     "start": 0,
+     "end": 13,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "3.363(71)\\penalty 10000\\ \\mathrm{MeV}",
+   "quantities": [
+    {
+     "value": "3.363",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.071",
+       "0.071",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "3.363(71)",
+     "start": 0,
+     "end": 9,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "10000",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "10000",
+     "start": 18,
+     "end": 23,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "4.257(20) GeV^-1",
+   "quantities": [
+    {
+     "value": "4.257",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.020",
+       "0.020",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "GeV^-1",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "4.257(20) GeV^-1",
+     "start": 0,
+     "end": 16,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "5 ensembles",
+   "quantities": [
+    {
+     "value": "5",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "5",
+     "start": 0,
+     "end": 1,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "5.5",
+   "quantities": [
+    {
+     "value": "5.5",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "5.5",
+     "start": 0,
+     "end": 3,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "5E-28",
+   "quantities": [
+    {
+     "value": "5",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "5",
+     "start": 0,
+     "end": 1,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "28",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "28",
+     "start": 3,
+     "end": 5,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "68.4(5)",
+   "quantities": [
+    {
+     "value": "68.4",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "0.5",
+       "0.5",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "68.4(5)",
+     "start": 0,
+     "end": 7,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "707.5",
+   "quantities": [
+    {
+     "value": "707.5",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "707.5",
+     "start": 0,
+     "end": 5,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "707.5(5.5)",
+   "quantities": [
+    {
+     "value": "707.5",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "5.5",
+       "5.5",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "707.5(5.5)",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "Ensemble a09m310 has a lattice spacing of 0.0582(4) fm.",
+   "quantities": [
+    {
+     "value": "0.0582",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0004",
+       "0.0004",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.0582(4) fm",
+     "start": 42,
+     "end": 54,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "Ensemble a09m310 has a lattice spacing of 0.0888(8) fm.",
+   "quantities": [
+    {
+     "value": "0.0888",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0008",
+       "0.0008",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.0888(8) fm",
+     "start": 42,
+     "end": 54,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "Ensemble: C32P23",
+   "quantities": []
+  },
+  {
+   "text": "Ensemble: a06m310; a [fm]: 0.0582(4).",
+   "quantities": [
+    {
+     "value": "0.0582",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0004",
+       "0.0004",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0582(4)",
+     "start": 27,
+     "end": 36,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "Ensemble: a09m310; a [fm]: 0.0888(8).",
+   "quantities": [
+    {
+     "value": "0.0888",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0008",
+       "0.0008",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.0888(8)",
+     "start": 27,
+     "end": 36,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "Eq. (7)",
+   "quantities": []
+  },
+  {
+   "text": "M_{\\pi}\\approx 135~\\text{MeV}",
+   "quantities": [
+    {
+     "value": "135",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "135",
+     "start": 15,
+     "end": 18,
+     "bound": "",
+     "approx": true
+    }
+   ]
+  },
+  {
+   "text": "M_π ≈ 135 MeV",
+   "quantities": [
+    {
+     "value": "135",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "M_π",
+     "text": "135 MeV",
+     "start": 6,
+     "end": 13,
+     "bound": "",
+     "approx": true
+    }
+   ]
+  },
+  {
+   "text": "M_π^2",
+   "quantities": []
+  },
+  {
+   "text": "N_f = 2+1+1",
+   "quantities": []
+  },
+  {
+   "text": "O(4)",
+   "quantities": []
+  },
+  {
+   "text": "On a12m220 the lattice spacing is 0.0888(8) fm.",
+   "quantities": [
+    {
+     "value": "0.0888",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0008",
+       "0.0008",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.0888(8) fm",
+     "start": 34,
+     "end": 46,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "Our result (61) agrees with the estimate, a = 68.4(5).",
+   "quantities": [
+    {
+     "value": "68.4",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "0.5",
+       "0.5",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "a",
+     "text": "68.4(5)",
+     "start": 46,
+     "end": 53,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "Ref. [12]",
+   "quantities": []
+  },
+  {
+   "text": "Refs. [3, 4]",
+   "quantities": []
+  },
+  {
+   "text": "S1",
+   "quantities": []
+  },
+  {
+   "text": "SU(3)",
+   "quantities": []
+  },
+  {
+   "text": "Section 4.2",
+   "quantities": []
+  },
+  {
+   "text": "Table 1: Ensembles. ",
+   "quantities": []
+  },
+  {
+   "text": "The axial charge is 0.989(32).",
+   "quantities": [
+    {
+     "value": "0.989",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.032",
+       "0.032",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.989(32)",
+     "start": 20,
+     "end": 29,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "The down-quark axial charge is 0.781(25).",
+   "quantities": [
+    {
+     "value": "0.781",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.025",
+       "0.025",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.781(25)",
+     "start": 31,
+     "end": 40,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "The lattice spacing is 0.0888(8) fm.",
+   "quantities": [
+    {
+     "value": "0.0888",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0008",
+       "0.0008",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "0.0888(8) fm",
+     "start": 23,
+     "end": 35,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "The tensor charge is 0.989(32).",
+   "quantities": [
+    {
+     "value": "0.989",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.032",
+       "0.032",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.989(32)",
+     "start": 21,
+     "end": 30,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "The two-state fit on C32P23 gives a tensor charge g_T of 0.9873(37).",
+   "quantities": [
+    {
+     "value": "2",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "two",
+     "start": 4,
+     "end": 7,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.9873",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0037",
+       "0.0037",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.9873(37)",
+     "start": 57,
+     "end": 67,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "The up-quark axial charge is 0.781(25).",
+   "quantities": [
+    {
+     "value": "0.781",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.025",
+       "0.025",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.781(25)",
+     "start": 29,
+     "end": 38,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "We find g_A = 1.246(28) and g_T = 0.989(32). By flavour, g_A^u = 0.781(25) and g_A^d = -0.440(39).",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246(28)",
+     "start": 14,
+     "end": 23,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.989",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.032",
+       "0.032",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_T",
+     "text": "0.989(32)",
+     "start": 34,
+     "end": 43,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.781",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.025",
+       "0.025",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A^u",
+     "text": "0.781(25)",
+     "start": 65,
+     "end": 74,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "-0.440",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.039",
+       "0.039",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A^d",
+     "text": "-0.440(39)",
+     "start": 87,
+     "end": 97,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "We find σ_πN = 41.9(8.1) MeV. An earlier review quotes 60.9(6.5) MeV.",
+   "quantities": [
+    {
+     "value": "41.9",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "8.1",
+       "8.1",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "σ_πN",
+     "text": "41.9(8.1) MeV",
+     "start": 15,
+     "end": 28,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "60.9",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "6.5",
+       "6.5",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "",
+     "text": "60.9(6.5) MeV",
+     "start": 55,
+     "end": 68,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "\\begin{matrix}1.2\\\\ 1.3\\end{matrix}",
+   "quantities": [
+    {
+     "value": "1.2",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.2",
+     "start": 14,
+     "end": 17,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "1.3",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.3",
+     "start": 20,
+     "end": 23,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "\\frac{1}{2}",
+   "quantities": [
+    {
+     "value": "1",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1",
+     "start": 6,
+     "end": 7,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "2",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "2",
+     "start": 9,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "\\left\\langle r_{E}^{2}\\right\\rangle",
+   "quantities": []
+  },
+  {
+   "text": "\\phantom{-}0.781(22)",
+   "quantities": [
+    {
+     "value": "0.781",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.022",
+       "0.022",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "0.781(22)",
+     "start": 11,
+     "end": 20,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "a 32^3 × 64 lattice",
+   "quantities": []
+  },
+  {
+   "text": "a precision of 0.7%",
+   "quantities": [
+    {
+     "value": "0.7",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "%",
+      "dim": 0,
+      "charge": false,
+      "percent": true
+     },
+     "symbol": "",
+     "text": "0.7%",
+     "start": 15,
+     "end": 19,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "a relative precision of 0.7\\%.",
+   "quantities": [
+    {
+     "value": "0.7",
+     "quantum": "0.1",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "%",
+      "dim": 0,
+      "charge": false,
+      "percent": true
+     },
+     "symbol": "",
+     "text": "0.7\\%",
+     "start": 24,
+     "end": 29,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "a12m220 is not named",
+   "quantities": []
+  },
+  {
+   "text": "arXiv:2111.09849",
+   "quantities": []
+  },
+  {
+   "text": "data/corpus/2511.02326.json",
+   "quantities": []
+  },
+  {
+   "text": "ensemble a09m130",
+   "quantities": []
+  },
+  {
+   "text": "fm^2",
+   "quantities": []
+  },
+  {
+   "text": "g_A = 1.246 ± 0.028",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246 ± 0.028",
+     "start": 6,
+     "end": 19,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_A = 1.246(11)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.011",
+       "0.011",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246(11)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_A = 1.246(28)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246(28)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_A = 1.246(28)(11)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ],
+      [
+       "0.011",
+       "0.011",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246(28)(11)",
+     "start": 6,
+     "end": 19,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_A = 1.246(28), g_S = 0.972(41) and g_T = 0.989(32)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246(28)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.972",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.041",
+       "0.041",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_S",
+     "text": "0.972(41)",
+     "start": 23,
+     "end": 32,
+     "bound": "",
+     "approx": false
+    },
+    {
+     "value": "0.989",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.032",
+       "0.032",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_T",
+     "text": "0.989(32)",
+     "start": 43,
+     "end": 52,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_A = 1.246(30)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.030",
+       "0.030",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246(30)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_A = 1.25(3)",
+   "quantities": [
+    {
+     "value": "1.25",
+     "quantum": "0.01",
+     "errors": [
+      [
+       "0.03",
+       "0.03",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.25(3)",
+     "start": 6,
+     "end": 13,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_A is 1.25",
+   "quantities": [
+    {
+     "value": "1.25",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1.25",
+     "start": 7,
+     "end": 11,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_S = 0.989(32)",
+   "quantities": [
+    {
+     "value": "0.989",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.032",
+       "0.032",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_S",
+     "text": "0.989(32)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_T = 0.989(32)",
+   "quantities": [
+    {
+     "value": "0.989",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.032",
+       "0.032",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_T",
+     "text": "0.989(32)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_T = 1.0264[77]_tot(53)_stat(13)_a(46)_FV(01)_χ(28)_ex(04)_re",
+   "quantities": [
+    {
+     "value": "1.0264",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0053",
+       "0.0053",
+       "stat"
+      ],
+      [
+       "0.0013",
+       "0.0013",
+       "a"
+      ],
+      [
+       "0.0046",
+       "0.0046",
+       "fv"
+      ],
+      [
+       "0.0001",
+       "0.0001",
+       "χ"
+      ],
+      [
+       "0.0028",
+       "0.0028",
+       "ex"
+      ],
+      [
+       "0.0004",
+       "0.0004",
+       "re"
+      ]
+     ],
+     "total": "0.0077",
+     "unit": null,
+     "symbol": "g_T",
+     "text": "1.0264[77]_tot(53)_stat(13)_a(46)_FV(01)_χ(28)_ex(04)_re",
+     "start": 6,
+     "end": 62,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_T = 1.246(28)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_T",
+     "text": "1.246(28)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "g_{A}=1.246(28)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_{A}",
+     "text": "1.246(28)",
+     "start": 6,
+     "end": 15,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "in 2024",
+   "quantities": []
+  },
+  {
+   "text": "not in the a09m310 row",
+   "quantities": []
+  },
+  {
+   "text": "p:1",
+   "quantities": [
+    {
+     "value": "1",
+     "quantum": "1",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "1",
+     "start": 2,
+     "end": 3,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "p:T1",
+   "quantities": []
+  },
+  {
+   "text": "r_p = 0.84 fm",
+   "quantities": [
+    {
+     "value": "0.84",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": {
+      "name": "fm",
+      "dim": -1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "r_p",
+     "text": "0.84 fm",
+     "start": 6,
+     "end": 13,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "r_{p}=0.84\\,\\mathrm{fm}",
+   "quantities": [
+    {
+     "value": "0.84",
+     "quantum": "0.01",
+     "errors": [],
+     "total": null,
+     "unit": null,
+     "symbol": "r_{p}",
+     "text": "0.84",
+     "start": 6,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "see Table 3",
+   "quantities": []
+  },
+  {
+   "text": "the muon g-2 and the muon g − 2",
+   "quantities": []
+  },
+  {
+   "text": "the source gives σ_πN = 41.9(8.1) MeV",
+   "quantities": [
+    {
+     "value": "41.9",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "8.1",
+       "8.1",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "σ_πN",
+     "text": "41.9(8.1) MeV",
+     "start": 24,
+     "end": 37,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "w_0 M_Ω = 1.4555(47)(32)[57]",
+   "quantities": [
+    {
+     "value": "1.4555",
+     "quantum": "0.0001",
+     "errors": [
+      [
+       "0.0047",
+       "0.0047",
+       ""
+      ],
+      [
+       "0.0032",
+       "0.0032",
+       ""
+      ]
+     ],
+     "total": "0.0057",
+     "unit": null,
+     "symbol": "M_Ω",
+     "text": "1.4555(47)(32)[57]",
+     "start": 10,
+     "end": 28,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "we find g_A = 1.246(28)",
+   "quantities": [
+    {
+     "value": "1.246",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.028",
+       "0.028",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "g_A",
+     "text": "1.246(28)",
+     "start": 14,
+     "end": 23,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "σ_πN = 41.9(8.1) MeV",
+   "quantities": [
+    {
+     "value": "41.9",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "8.1",
+       "8.1",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "σ_πN",
+     "text": "41.9(8.1) MeV",
+     "start": 7,
+     "end": 20,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "σ_πN = 60.9(6.5) MeV",
+   "quantities": [
+    {
+     "value": "60.9",
+     "quantum": "0.1",
+     "errors": [
+      [
+       "6.5",
+       "6.5",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": {
+      "name": "MeV",
+      "dim": 1,
+      "charge": false,
+      "percent": false
+     },
+     "symbol": "σ_πN",
+     "text": "60.9(6.5) MeV",
+     "start": 7,
+     "end": 20,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "−0.027(13)",
+   "quantities": [
+    {
+     "value": "-0.027",
+     "quantum": "0.001",
+     "errors": [
+      [
+       "0.013",
+       "0.013",
+       ""
+      ]
+     ],
+     "total": null,
+     "unit": null,
+     "symbol": "",
+     "text": "−0.027(13)",
+     "start": 0,
+     "end": 10,
+     "bound": "",
+     "approx": false
+    }
+   ]
+  },
+  {
+   "text": "⟨r_E^2⟩",
+   "quantities": []
+  }
+ ],
+ "check": [
+  {
+   "claim": "(1.23 ± 0.05) × 10^{-26} e cm",
+   "source": "1.23E-26",
+   "plain": [
+    {
+     "claim": "(1.23 ± 0.05) × 10^{-26} e cm",
+     "source": "1.23",
+     "verdict": "different power of ten"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "(1.23 ± 0.05) × 10^{-26} e cm",
+     "source": "1.23",
+     "verdict": "different power of ten",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "-0.027(13)",
+   "source": "-0.027",
+   "plain": [
+    {
+     "claim": "-0.027(13)",
+     "source": "-0.027",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "-0.027(13)",
+     "source": "-0.027",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "0.027",
+   "source": "-0.027(13)",
+   "plain": [
+    {
+     "claim": "0.027",
+     "source": "-0.027(13)",
+     "verdict": "opposite sign"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.027",
+     "source": "-0.027(13)",
+     "verdict": "opposite sign",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "0.1179(9)_{stat}(3)_{sys}",
+   "source": "0.1179",
+   "plain": [
+    {
+     "claim": "0.1179(9)_{stat}(3)_{sys}",
+     "source": "0.1179",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.1179(9)_{stat}(3)_{sys}",
+     "source": "0.1179",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "0.135 GeV",
+   "source": "135 MeV",
+   "plain": [
+    {
+     "claim": "0.135 GeV",
+     "source": "135 MeV",
+     "verdict": "converted"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.135 GeV",
+     "source": "135 MeV",
+     "verdict": "converted",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "0.1409(60)_{stat}(38)_{syst}[69]",
+   "source": "0.1409(60)_{stat}(38)_{syst}[69]",
+   "plain": [
+    {
+     "claim": "0.1409(60)_{stat}(38)_{syst}[69]",
+     "source": "0.1409(60)_{stat}(38)_{syst}[69]",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.1409(60)_{stat}(38)_{syst}[69]",
+     "source": "0.1409(60)_{stat}(38)_{syst}[69]",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "0.71^{+0.05}_{-0.03} fm^2",
+   "source": "0.71",
+   "plain": [
+    {
+     "claim": "0.71^{+0.05}_{-0.03} fm^2",
+     "source": "0.71",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.71^{+0.05}_{-0.03} fm^2",
+     "source": "0.71",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "0.84 fm^2",
+   "source": "0.84(2) fm",
+   "plain": [
+    {
+     "claim": "0.84 fm^2",
+     "source": "0.84(2) fm",
+     "verdict": "different unit"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.84 fm^2",
+     "source": "0.84(2) fm",
+     "verdict": "different unit",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "0.8409(4) fm",
+   "source": "0.8409",
+   "plain": [
+    {
+     "claim": "0.8409(4) fm",
+     "source": "0.8409",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.8409(4) fm",
+     "source": "0.8409",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.23 ± 0.05",
+   "source": "1.23",
+   "plain": [
+    {
+     "claim": "1.23 ± 0.05",
+     "source": "1.23",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.23 ± 0.05",
+     "source": "1.23",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.23 ± 0.05 ± 0.02 GeV",
+   "source": "1.23",
+   "plain": [
+    {
+     "claim": "1.23 ± 0.05 ± 0.02 GeV",
+     "source": "1.23",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.23 ± 0.05 ± 0.02 GeV",
+     "source": "1.23",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.23(5) × 10^{-2}",
+   "source": "0.0123",
+   "plain": [
+    {
+     "claim": "1.23(5) × 10^{-2}",
+     "source": "0.0123",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.23(5) × 10^{-2}",
+     "source": "0.0123",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.23\\pm 0.05\\times 10^{-26}\\,e\\cdot\\text{cm}",
+   "source": "1.23 ± 0.05 × 10^-26 e·cm",
+   "plain": [
+    {
+     "claim": "1.23",
+     "source": "1.23 ± 0.05 × 10^-26 e·cm",
+     "verdict": "different power of ten"
+    },
+    {
+     "claim": "0.05",
+     "source": null,
+     "verdict": "not in the source"
+    },
+    {
+     "claim": "10",
+     "source": null,
+     "verdict": "not in the source"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.23",
+     "source": "1.23 ± 0.05 × 10^-26 e·cm",
+     "verdict": "different power of ten",
+     "ok": false,
+     "reason": ""
+    },
+    {
+     "claim": "0.05",
+     "source": null,
+     "verdict": "not in the source",
+     "ok": false,
+     "reason": ""
+    },
+    {
+     "claim": "10",
+     "source": null,
+     "verdict": "not in the source",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.246(28)",
+   "source": "1.246",
+   "plain": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.246(28)(11)",
+   "source": "1.246",
+   "plain": [
+    {
+     "claim": "1.246(28)(11)",
+     "source": "1.246",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(28)(11)",
+     "source": "1.246",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.25",
+   "source": "1.23 ± 0.05",
+   "plain": [
+    {
+     "claim": "1.25",
+     "source": "1.23 ± 0.05",
+     "verdict": "inside the error bar, but not the reported value"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.25",
+     "source": "1.23 ± 0.05",
+     "verdict": "inside the error bar, but not the reported value",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.32",
+   "source": "1.23 ± 0.05",
+   "plain": [
+    {
+     "claim": "1.32",
+     "source": null,
+     "verdict": "not in the source"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.32",
+     "source": null,
+     "verdict": "not in the source",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.4555(57)",
+   "source": "1.4555(47)(32)[57]",
+   "plain": [
+    {
+     "claim": "1.4555(57)",
+     "source": "1.4555(47)(32)[57]",
+     "verdict": "combined errors"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.4555(57)",
+     "source": "1.4555(47)(32)[57]",
+     "verdict": "combined errors",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "1.5 × 10^{-26} e cm",
+   "source": "1.5 × 10^{-27} e cm",
+   "plain": [
+    {
+     "claim": "1.5 × 10^{-26} e cm",
+     "source": "1.5 × 10^{-27} e cm",
+     "verdict": "different power of ten"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.5 × 10^{-26} e cm",
+     "source": "1.5 × 10^{-27} e cm",
+     "verdict": "different power of ten",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "135 MeV",
+   "source": "135",
+   "plain": [
+    {
+     "claim": "135 MeV",
+     "source": "135",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "135 MeV",
+     "source": "135",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "2.2 GeV^-1",
+   "source": "0.434 fm",
+   "plain": [
+    {
+     "claim": "2.2 GeV^-1",
+     "source": "0.434 fm",
+     "verdict": "converted"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "2.2 GeV^-1",
+     "source": "0.434 fm",
+     "verdict": "converted",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "2.2%",
+   "source": "0.022(1)",
+   "plain": [
+    {
+     "claim": "2.2%",
+     "source": "0.022(1)",
+     "verdict": "converted"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "2.2%",
+     "source": "0.022(1)",
+     "verdict": "converted",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "2.5%",
+   "source": "2.5",
+   "plain": [
+    {
+     "claim": "2.5%",
+     "source": "2.5",
+     "verdict": "different power of ten"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "2.5%",
+     "source": "2.5",
+     "verdict": "different power of ten",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "3.363(71)\\penalty 10000\\ \\mathrm{MeV}",
+   "source": "3.363(71) MeV",
+   "plain": [
+    {
+     "claim": "3.363(71)",
+     "source": "3.363(71) MeV",
+     "verdict": "exact"
+    },
+    {
+     "claim": "10000",
+     "source": null,
+     "verdict": "not in the source"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "3.363(71)",
+     "source": "3.363(71) MeV",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    },
+    {
+     "claim": "10000",
+     "source": null,
+     "verdict": "not in the source",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "707.5(5.5)",
+   "source": "707.5",
+   "plain": [
+    {
+     "claim": "707.5(5.5)",
+     "source": "707.5",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "707.5(5.5)",
+     "source": "707.5",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "M_{\\pi}\\approx 135~\\text{MeV}",
+   "source": "M_π ≈ 135 MeV",
+   "plain": [
+    {
+     "claim": "135",
+     "source": "135 MeV",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "135",
+     "source": "135 MeV",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "\\begin{matrix}1.2\\\\ 1.3\\end{matrix}",
+   "source": "1.2 1.3",
+   "plain": [
+    {
+     "claim": "1.2",
+     "source": "1.2",
+     "verdict": "exact"
+    },
+    {
+     "claim": "1.3",
+     "source": "1.3",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.2",
+     "source": "1.2",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    },
+    {
+     "claim": "1.3",
+     "source": "1.3",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "\\frac{1}{2}",
+   "source": "1/2",
+   "plain": [
+    {
+     "claim": "1",
+     "source": "1",
+     "verdict": "exact"
+    },
+    {
+     "claim": "2",
+     "source": "2",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1",
+     "source": "1",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    },
+    {
+     "claim": "2",
+     "source": "2",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "\\left\\langle r_{E}^{2}\\right\\rangle",
+   "source": "⟨r_E^2⟩",
+   "plain": [],
+   "gate": []
+  },
+  {
+   "claim": "\\phantom{-}0.781(22)",
+   "source": "0.781(22)",
+   "plain": [
+    {
+     "claim": "0.781(22)",
+     "source": "0.781(22)",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.781(22)",
+     "source": "0.781(22)",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "a precision of 0.7%",
+   "source": "a relative precision of 0.7\\%.",
+   "plain": [
+    {
+     "claim": "0.7%",
+     "source": "0.7\\%",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.7%",
+     "source": "0.7\\%",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_A = 1.246 ± 0.028",
+   "source": "g_A = 1.246(28)",
+   "plain": [
+    {
+     "claim": "1.246 ± 0.028",
+     "source": "1.246(28)",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246 ± 0.028",
+     "source": "1.246(28)",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_A = 1.246(11)",
+   "source": "g_A = 1.246(28)",
+   "plain": [
+    {
+     "claim": "1.246(11)",
+     "source": "1.246(28)",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(11)",
+     "source": "1.246(28)",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_A = 1.246(28)",
+   "source": "g_A = 1.246(28)",
+   "plain": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_A = 1.246(28)",
+   "source": "g_A = 1.246(28)(11)",
+   "plain": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)(11)",
+     "verdict": "part of the error left out"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)(11)",
+     "verdict": "part of the error left out",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_A = 1.246(30)",
+   "source": "g_A = 1.246(28)(11)",
+   "plain": [
+    {
+     "claim": "1.246(30)",
+     "source": "1.246(28)(11)",
+     "verdict": "combined errors"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(30)",
+     "source": "1.246(28)(11)",
+     "verdict": "combined errors",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_A = 1.25(3)",
+   "source": "g_A = 1.246(28)",
+   "plain": [
+    {
+     "claim": "1.25(3)",
+     "source": "1.246(28)",
+     "verdict": "rounded"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.25(3)",
+     "source": "1.246(28)",
+     "verdict": "rounded",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_A is 1.25",
+   "source": "g_A = 1.246(28)",
+   "plain": [
+    {
+     "claim": "1.25",
+     "source": "1.246(28)",
+     "verdict": "rounded"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.25",
+     "source": "1.246(28)",
+     "verdict": "rounded",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_T = 1.246(28)",
+   "source": "g_A = 1.246(28)",
+   "plain": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)",
+     "verdict": "belongs to another quantity"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)",
+     "verdict": "belongs to another quantity",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "g_{A}=1.246(28)",
+   "source": "g_A = 1.246(28)",
+   "plain": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "1.246(28)",
+     "source": "1.246(28)",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "r_{p}=0.84\\,\\mathrm{fm}",
+   "source": "r_p = 0.84 fm",
+   "plain": [
+    {
+     "claim": "0.84",
+     "source": "0.84 fm",
+     "verdict": "exact"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "0.84",
+     "source": "0.84 fm",
+     "verdict": "exact",
+     "ok": true,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "claim": "−0.027(13)",
+   "source": "-0.027",
+   "plain": [
+    {
+     "claim": "−0.027(13)",
+     "source": "-0.027",
+     "verdict": "different uncertainty"
+    }
+   ],
+   "gate": [
+    {
+     "claim": "−0.027(13)",
+     "source": "-0.027",
+     "verdict": "different uncertainty",
+     "ok": false,
+     "reason": ""
+    }
+   ]
+  }
+ ]
+}

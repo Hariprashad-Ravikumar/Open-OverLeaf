@@ -52,7 +52,7 @@ const same = (projectDir: string, s: State, preamble: string) =>
 
 /** Flags that start TeX from the frozen preamble. TeX finds it through TEXFORMATS. */
 export const FROM_FORMAT = [`-fmt=${NAME}`, '-progname=pdflatex'];
-export const formatEnv = (buildDir: string) => ({ TEXFORMATS: `${dirOf(buildDir)}:` });
+export const formatEnv = (buildDir: string) => ({ TEXFORMATS: `${dirOf(buildDir)}${path.delimiter}` });
 
 /** Whether there is a tested format for this preamble. */
 export function readyFormat(projectDir: string, buildDir: string, mainFile: string): boolean {
@@ -89,7 +89,14 @@ function fingerprint(dir: string, base: string): string {
 }
 
 /** After a normal compile: freezes the preamble and checks it, unless that was already done. */
-export async function prepareFormat(projectDir: string, buildDir: string, mainFile: string, base: string, run: RunTex): Promise<void> {
+export async function prepareFormat(
+  projectDir: string,
+  buildDir: string,
+  mainFile: string,
+  base: string,
+  run: RunTex,
+  shell = '-no-shell-escape',
+): Promise<void> {
   const preamble = preambleOf(projectDir, mainFile);
   if (!preamble) return;
   const old = readState(buildDir);
@@ -101,17 +108,17 @@ export async function prepareFormat(projectDir: string, buildDir: string, mainFi
   const state: State = { key: sha(preamble), ok: false, deps: {} };
   const save = () => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
   save();
-  const quiet = ['-interaction=nonstopmode', '-file-line-error', '-no-shell-escape'];
+  const quiet = ['-interaction=nonstopmode', '-file-line-error', shell];
   await run('pdflatex', ['-ini', ...quiet, '-recorder', `-jobname=${NAME}`, `-output-directory=${dir}`, '&pdflatex', 'mylatexformat.ltx', mainFile]);
   if (!fs.existsSync(path.join(dir, `${NAME}.fmt`))) return;
   const root = path.resolve(projectDir) + path.sep;
   for (const m of fs.readFileSync(path.join(dir, `${NAME}.fls`), 'utf8').matchAll(/^INPUT (.*)$/gm)) {
     const abs = path.resolve(projectDir, m[1]);
-    const rel = abs.startsWith(root) ? abs.slice(root.length) : null;
+    const rel = abs.startsWith(root) ? abs.slice(root.length).split(path.sep).join('/') : null;
     if (rel && rel !== mainFile && fs.existsSync(abs)) state.deps[rel] = sha(fs.readFileSync(abs));
   }
   for (const e of walk(buildDir)) {
-    if (/^(preamble|part-|served|tmp|texmf)/.test(e.path)) continue;
+    if (/^(preamble|part-|served|tmp|texmf|pictures)/.test(e.path)) continue;
     const to = path.join(check, e.path);
     if (e.type === 'dir') fs.mkdirSync(to, { recursive: true });
     else if (!/\.(pdf|synctex\.gz|log|fls|fdb_latexmk)$/.test(e.path)) {

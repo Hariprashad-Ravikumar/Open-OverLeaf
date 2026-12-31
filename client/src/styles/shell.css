@@ -1,0 +1,1471 @@
+/* The editor screen: one header, and below it a column on the desk and sheets that run edge to edge. */
+.ed {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  height: 48px;
+  padding: 0 12px;
+  flex-shrink: 0;
+}
+.topbar-start,
+.topbar-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.topbar-end {
+  justify-content: flex-end;
+  gap: 12px;
+  grid-column: 3;
+}
+.topbar .brand {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-s);
+  flex-shrink: 0;
+}
+.topbar .brand:hover {
+  background: var(--hover);
+}
+.topbar .menu-wrap {
+  min-width: 0;
+}
+.project-title {
+  border-color: transparent;
+  background: transparent;
+  font: 20px/1.2 var(--title);
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 8px;
+}
+.project-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-title .icon {
+  color: var(--ink-3);
+}
+.project-title:hover:not(:disabled),
+.project-title.on {
+  background: var(--hover);
+  border-color: transparent;
+}
+.conn.down {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.modes {
+  display: flex;
+  align-self: stretch;
+  gap: 8px;
+}
+.modes button {
+  position: relative;
+  min-height: 48px;
+  padding: 0 10px;
+  gap: 5px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 14px;
+  /* The same weight for the current one, or the words beside it would move. */
+  font-weight: 500;
+}
+.modes button:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+.modes button:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--r-m);
+}
+.modes button.on {
+  color: var(--ink);
+}
+/* Where the button for the column stands in the stages that have one, and as wide: its icon, its padding and its edge. */
+.column-place {
+  width: 29px;
+  flex-shrink: 0;
+}
+/* Always room for the count, so that the stages stay where they are when it comes or goes. */
+.modes button[data-mode='read'] {
+  padding-right: 18px;
+}
+.modes button[data-mode='read'].on::after {
+  right: 18px;
+}
+/* The ink bar under the current stage. */
+.modes button.on::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px 0;
+  height: 3px;
+  background: var(--brand);
+}
+.mode-count {
+  position: absolute;
+  left: calc(100% - 14px);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+.palette-btn {
+  width: 200px;
+  flex-shrink: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 450;
+  background: transparent;
+  border-color: var(--line-strong);
+  padding: 4px 6px 4px 10px;
+}
+.palette-btn span {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette-btn kbd {
+  background: none;
+  border: none;
+  font-size: 12px;
+  padding: 0 2px;
+}
+.palette-btn:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--ink);
+}
+.presence {
+  display: flex;
+  align-items: center;
+  padding-left: 3px;
+}
+.avatar-btn {
+  border: 2px solid var(--canvas);
+  padding: 0;
+  min-height: 0;
+  border-radius: 50%;
+  /* More overlap would cover the letters of the one before. */
+  margin-left: -3px;
+  background: var(--canvas);
+}
+.avatar-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.presence-more {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-left: 4px;
+}
+.ed-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-top: 1px solid var(--line);
+  position: relative;
+}
+.mode-read .ed-body {
+  border-top-color: transparent;
+}
+.pane {
+  background: var(--surface);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.work {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.work-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+}
+.editor-pane {
+  flex: 1;
+  container: editor / inline-size;
+}
+.pdf-pane {
+  flex: 1;
+  container: pdf / inline-size;
+  background: var(--pdf-bg);
+}
+.read-pane {
+  flex: 1;
+  container: pdf / inline-size;
+  background: var(--canvas);
+}
+/* A hairline that is easier to grab than it looks. */
+.divider {
+  width: 1px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  touch-action: none;
+  background: var(--line);
+  z-index: 7;
+}
+.divider::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+.divider::after {
+  content: '';
+  position: absolute;
+  inset: 0 -1px;
+  background: transparent;
+}
+@media (pointer: coarse) {
+  .divider::before {
+    inset: 0 -12px;
+  }
+}
+.divider.flat {
+  width: auto;
+  height: 1px;
+  margin: 0 16px;
+  cursor: row-resize;
+}
+.divider.flat::before {
+  inset: -5px 0;
+}
+@media (pointer: coarse) {
+  .divider.flat::before {
+    inset: -12px 0;
+  }
+}
+.divider.flat::after {
+  inset: -1px 0;
+}
+.divider:hover::after,
+.divider:focus-visible::after,
+.resizing .divider:active::after {
+  background: var(--accent);
+}
+.divider:focus-visible {
+  outline: none;
+}
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.submit-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.submit-start {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 24px;
+}
+.submit-start h1 {
+  margin: 0;
+}
+.submit-view [aria-label='Close the reply'] {
+  display: none;
+}
+
+/* While a project opens. */
+.opening-name {
+  width: 200px;
+  height: 18px;
+  margin-left: 8px;
+}
+.opening-column {
+  width: 232px;
+  padding: 12px 16px;
+  border-right: 1px solid var(--line);
+}
+.opening-sheet {
+  flex: 1;
+}
+@media (max-width: 759px) {
+  .left-column.opening-column {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ focus */
+button.leave-focus {
+  position: absolute;
+  bottom: 12px;
+  right: 24px;
+  background: var(--surface);
+  z-index: 8;
+  color: var(--ink-2);
+  border-color: var(--line);
+}
+.ed[class*='focus-'] .ed-body {
+  border-top: none;
+}
+.focus-text .cm-editor .cm-content {
+  max-width: 88ch;
+}
+/* In the middle of the window, with the line numbers beside it. */
+.focus-text .cm-editor .cm-scroller {
+  justify-content: safe center;
+}
+.focus-text .cm-editor .cm-content,
+.focus-both .cm-editor .cm-content {
+  padding-top: 48px;
+}
+
+/* ------------------------------------------------------------------ file tabs */
+.tabs {
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--surface-2);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.tab {
+  display: flex;
+  align-items: center;
+  max-width: 230px;
+  min-width: 0;
+  flex-shrink: 0;
+  border-right: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.tab:hover {
+  color: var(--ink);
+}
+.tab.active {
+  background: var(--surface);
+  color: var(--ink);
+}
+.tab button {
+  border: none;
+  background: none;
+  color: inherit;
+}
+.tab-name {
+  height: 100%;
+  min-width: 0;
+  padding: 0 2px 0 12px;
+  font-size: 13px;
+  font-weight: 450;
+  border-radius: 0;
+  gap: 7px;
+}
+.tab.active .tab-name {
+  font-weight: 450;
+}
+.tab-name:hover:not(:disabled) {
+  background: none;
+}
+.tab-name:focus-visible {
+  outline-offset: -3px;
+  border-radius: 7px;
+}
+.tab-name > .icon {
+  color: var(--ink-3);
+}
+.tab-name > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-folder {
+  color: var(--ink-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* How many errors the file has. */
+.tab-bad {
+  flex-shrink: 0;
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tab-close {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+  margin: 0 6px 0 3px;
+  border-radius: 5px;
+  opacity: 0;
+}
+.tab:hover .tab-close,
+.tab.active .tab-close,
+.tab-close:focus-visible {
+  opacity: 0.75;
+}
+.tab-close:hover:not(:disabled) {
+  background: var(--pressed);
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------ formatting */
+.format-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.format-bar button {
+  flex-shrink: 0;
+}
+.format-bar .seg {
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+.format-bar button.ghost {
+  font-size: 13px;
+  font-weight: 450;
+  gap: 3px;
+  padding: 3px 8px;
+}
+.format-bar .icon-btn {
+  border: none;
+}
+.glyph {
+  width: 16px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 16px;
+}
+.serif {
+  font-family: var(--serif);
+}
+.mode-select {
+  width: auto;
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 3px 26px 3px 10px;
+  font-size: 13px;
+  border-color: transparent;
+  background-color: var(--surface);
+  field-sizing: content;
+  /* The bar can scroll sideways. How edits are made stays in sight. */
+  position: sticky;
+  right: 0;
+  box-shadow:
+    8px 0 0 var(--surface),
+    -8px 0 8px var(--surface);
+}
+.mode-select:hover:not(:disabled) {
+  background-color: var(--surface-2);
+  border-color: transparent;
+}
+.mode-select.suggesting,
+.mode-select.suggesting:hover:not(:disabled) {
+  background-color: var(--green-soft);
+  color: var(--green);
+}
+.mode-select:disabled {
+  opacity: 1;
+}
+@container editor (max-width: 620px) {
+  .hide-s {
+    display: none !important;
+  }
+}
+@container editor (max-width: 470px) {
+  .hide-xs {
+    display: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ the text */
+.editor-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.code-editor {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.code-editor .cm-editor {
+  height: 100%;
+}
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+.cm-editor .cm-gutters {
+  padding-left: 2px;
+}
+.cm-editor .cm-tooltip {
+  z-index: 60;
+}
+.cm-editor .cm-lineNumbers .cm-gutterElement {
+  padding: 0 2px 0 4px;
+  min-width: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.cm-editor .cm-foldGutter span {
+  color: var(--ink-3);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.cm-editor .cm-gutters:hover .cm-foldGutter span,
+.cm-editor .cm-foldGutter span[title='Unfold line'] {
+  opacity: 1;
+}
+.cm-editor .cm-gutter-lint {
+  width: 14px;
+}
+.cm-editor .cm-gutter-lint .cm-gutterElement {
+  padding: 7px 0 0;
+  display: flex;
+  align-items: flex-start;
+}
+.cm-editor .cm-lint-marker {
+  width: 9px;
+  height: 9px;
+  content: '';
+  border-radius: 50%;
+  margin: 0 auto;
+}
+.cm-editor .cm-lint-marker-error {
+  background: var(--red-solid);
+}
+.cm-editor .cm-lint-marker-warning {
+  background: var(--amber-solid);
+}
+.cm-editor .cm-lint-marker-info {
+  background: var(--line-strong);
+}
+.cm-editor .cm-lintRange {
+  background: none;
+  padding: 0;
+}
+.cm-editor .cm-lintRange-error {
+  text-decoration: underline wavy var(--red-solid) 1.2px !important;
+  text-underline-offset: 4px;
+}
+.cm-editor .cm-line.cm-line-error {
+  background: color-mix(in srgb, var(--red-solid) 9%, transparent);
+}
+.cm-inline-error {
+  display: inline-block;
+  margin-left: 18px;
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--red);
+  white-space: nowrap;
+  max-width: 60ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  user-select: none;
+}
+.cm-editor .cm-diagnostic {
+  font-family: var(--sans);
+  font-size: 13px;
+  padding: 8px 12px;
+  border-left-width: 3px;
+  white-space: pre-line;
+}
+.cm-editor .cm-diagnosticSource {
+  display: none;
+}
+.cm-editor .cm-tooltip-autocomplete > ul {
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 5px;
+  max-height: 16em;
+}
+.cm-editor .cm-tooltip-autocomplete > ul > li {
+  padding: 4px 9px !important;
+  border-radius: 5px;
+}
+.cm-editor .cm-tooltip.cm-completionInfo {
+  font-family: var(--sans);
+  font-size: 13px;
+  padding: 9px 12px;
+  max-width: 340px;
+}
+.cm-editor .cm-foldPlaceholder {
+  background: var(--accent-soft);
+  border: none;
+  color: var(--accent-ink);
+  padding: 0 6px;
+  border-radius: 5px;
+}
+/* CodeMirror's own find box, in our clothes. */
+.cm-editor .cm-panels-top {
+  border-bottom: 1px solid var(--line);
+}
+.cm-editor .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 36px 7px 9px;
+  font-family: var(--sans);
+}
+/* What to find, then what goes in its place, then the choices. */
+.cm-editor .cm-panel.cm-search br {
+  display: none;
+}
+/* Both fields end at the same place, with their buttons beside them. */
+.cm-editor .cm-panel.cm-search .cm-textfield,
+.cm-editor .cm-panel.cm-search .cm-textfield[name='replace'] {
+  flex: 0 1 calc(100% - 250px);
+  max-width: none;
+}
+.cm-editor .cm-panel.cm-search label {
+  order: 2;
+}
+.cm-editor .cm-panel.cm-search input,
+.cm-editor .cm-panel.cm-search button,
+.cm-editor .cm-panel.cm-search label {
+  margin: 0;
+}
+.cm-editor .cm-textfield {
+  background: var(--surface);
+  border: 1px solid var(--field-line);
+  border-radius: var(--r-s);
+  font-size: 13px;
+  min-height: 28px;
+  padding: 3px 8px;
+}
+.cm-editor .cm-button {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-s);
+  font-size: 13px;
+  min-height: 28px;
+  padding: 3px 9px;
+}
+.cm-editor .cm-button::first-letter {
+  text-transform: uppercase;
+}
+.cm-editor .cm-panel.cm-search label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 0 4px;
+}
+.cm-editor .cm-panel.cm-search [name='close'] {
+  top: 7px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 0;
+  min-height: 28px;
+  width: 28px;
+  border: none;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--ink-2);
+}
+.cm-editor .cm-panel.cm-search [name='close']:hover {
+  background: var(--hover);
+}
+.cm-editor .cm-panel.cm-search [name='close']::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+    center / contain;
+}
+.math-preview {
+  max-width: min(640px, 80vw);
+  max-height: 40vh;
+  overflow: auto;
+  padding: 8px 12px;
+  color: var(--ink);
+}
+.math-preview .v-math-block .katex-display {
+  margin: 0;
+}
+.selection-tools {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+.selection-tools button {
+  border: none;
+  background: none;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-family: var(--sans);
+  font-size: 13px;
+  border-radius: 5px;
+}
+.selection-tools button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.editor-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px 22px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 28px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.trail {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+.trail button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.trail button + button::before {
+  content: '/';
+  margin: 0 7px;
+  color: var(--ink-3);
+}
+.trail button,
+.foot-btn {
+  border: none;
+  background: none;
+  padding: 2px 0;
+  min-height: 0;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--ink-2);
+  border-radius: 3px;
+  gap: 5px;
+}
+.trail button:hover:not(:disabled),
+.foot-btn:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
+}
+.foot-btn.problems.error {
+  color: var(--red);
+  font-weight: 600;
+}
+.problem-list {
+  border-top: 1px solid var(--line);
+  max-height: 208px;
+  overflow: auto;
+  padding: 4px 6px;
+  flex-shrink: 0;
+}
+.problem {
+  width: 100%;
+  min-height: 28px;
+  height: auto;
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  white-space: normal;
+}
+.problem-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+.problem-none {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--ink-2);
+}
+.problem:disabled {
+  opacity: 1;
+}
+.problem:hover:not(:disabled) {
+  background: var(--hover);
+}
+.problem .icon {
+  align-self: center;
+  color: var(--amber);
+}
+.problem.error .icon {
+  color: var(--red);
+}
+.problem > span:first-of-type {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.problem-place {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.file-preview {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--surface-2);
+}
+.file-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: var(--shadow-pane);
+}
+.file-preview iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+.editor-main > .empty {
+  flex: 1;
+  justify-content: center;
+}
+
+/* ------------------------------------------------------------------ symbols */
+.symbol-palette {
+  border-top: 1px solid var(--line);
+  padding: 8px 10px 10px;
+  max-height: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.symbol-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.symbol-head .search {
+  width: 170px;
+  flex-shrink: 0;
+}
+.symbol-tabs {
+  display: flex;
+  gap: 1px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  /* The row goes on: the last word fades out. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.symbol-tabs button {
+  border: none;
+  background: none;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  border-radius: var(--r-s);
+}
+.symbol-tabs button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.symbol-tabs button.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 3px;
+  overflow: auto;
+}
+.symbol-grid button {
+  border: none;
+  background: none;
+  height: 34px;
+  padding: 0;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 400;
+}
+.symbol-grid button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+/* ------------------------------------------------------------------ the PDF */
+.pdf-viewer {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 12px;
+  flex-shrink: 0;
+}
+.pdf-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-pages input {
+  width: 34px;
+  min-height: 26px;
+  padding: 2px 4px;
+  text-align: center;
+  font-size: 13px;
+  border-radius: var(--r-s);
+}
+.pdf-zoom {
+  display: flex;
+  align-items: center;
+  margin-left: 4px;
+}
+button.zoom-label {
+  font-variant-numeric: tabular-nums;
+  padding: 3px;
+  min-width: 42px;
+  font-size: 13px;
+  font-weight: 450;
+}
+.pdf-return {
+  color: var(--accent-ink) !important;
+}
+/* What the compile says. It looks like text and opens the log. */
+.compile-status {
+  border: none;
+  background: none;
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+button.compile-status:hover:not(:disabled),
+button.compile-status.on {
+  background: var(--hover);
+  color: var(--ink);
+}
+.compile-status.error,
+button.compile-status.error.on,
+button.compile-status.error:hover:not(:disabled) {
+  color: var(--red);
+  font-weight: 600;
+}
+.compile-group {
+  display: flex;
+  flex-shrink: 0;
+}
+.compile-group button {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+button.compile-btn {
+  border-radius: var(--r-s) 0 0 var(--r-s);
+  min-width: 70px;
+}
+button.compile-more {
+  border-radius: 0 var(--r-s) var(--r-s) 0;
+  border-left: none;
+  padding: 3px 5px;
+}
+/* Ink only when there is something new and nobody else will compile it. */
+.compile-group.due .compile-btn,
+.compile-group.due .compile-btn:hover:not(:disabled) {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+.pdf-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-scroll {
+  flex: 1;
+  overflow: auto;
+  padding-block: 0 16px;
+  position: relative;
+}
+.pdf-scroll:focus-visible {
+  outline-offset: -3px;
+}
+.pdf-row {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  width: max-content;
+  min-width: 100%;
+}
+/* The narrow column has just the room for two buttons. */
+.cm-notes .note-actions {
+  margin-left: -6px;
+}
+.cm-notes .note-actions button {
+  padding-inline: 6px;
+}
+/* The space between pages is PAGE_GAP in page/geometry.ts. */
+.pdf-page {
+  position: relative;
+  margin: 0 auto 16px;
+  background: #fff;
+  box-shadow: var(--shadow-sheet);
+}
+.pdf-page.skeleton {
+  background: var(--surface);
+}
+.pdf-page canvas {
+  display: block;
+}
+.pdf-viewer.inverted .pdf-page canvas {
+  filter: invert(0.905) hue-rotate(180deg);
+}
+.pdf-viewer.inverted .pdf-page {
+  background: #1b1b1b;
+}
+.synctex-mark {
+  position: absolute;
+  background: rgba(255, 196, 0, 0.38);
+  border-radius: 3px;
+  animation: fadeout 2.2s ease-in forwards;
+  pointer-events: none;
+}
+@keyframes fadeout {
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+::highlight(pdf-find) {
+  background: rgba(255, 200, 0, 0.42);
+}
+::highlight(pdf-find-now) {
+  background: rgba(255, 128, 0, 0.62);
+}
+.pdf-progress {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  z-index: 6;
+}
+.pdf-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: var(--accent);
+  animation: slide 1.15s ease-in-out infinite;
+}
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+.pdf-find {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface);
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow-pop);
+  padding: 4px 5px 4px 10px;
+  max-width: calc(100% - 24px);
+}
+.pdf-find > .icon {
+  color: var(--ink-3);
+}
+.pdf-find input {
+  border: none;
+  background: none;
+  width: 170px;
+  min-height: 28px;
+  padding: 2px 4px;
+}
+.pdf-find input:focus-visible {
+  outline: none;
+}
+.pdf-find:focus-within {
+  outline: 2px solid var(--accent);
+}
+.pdf-find [role='status'] {
+  white-space: nowrap;
+  min-width: 48px;
+  text-align: right;
+  margin-right: 4px;
+}
+/* The last lines of the paper can be scrolled out from under it. */
+.pdf-stage:has(.error-strip) .pdf-scroll {
+  padding-bottom: 72px;
+}
+/* It lies over the foot of the page, so that a mistake never moves the page. */
+.error-strip {
+  position: absolute;
+  inset: auto 12px 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px 9px 14px;
+  border-radius: var(--r-m);
+  box-shadow: var(--shadow-pop);
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 13px;
+}
+.error-strip-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.error-strip-text b {
+  font-weight: 600;
+}
+.error-strip-text span {
+  color: var(--ink-2);
+}
+.error-strip button.small {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.error-strip button.ghost {
+  background: none;
+  border-color: transparent;
+  color: var(--red);
+}
+/* What goes first is what stands somewhere else too: the percentage has a menu, and More has the rest. */
+@container pdf (max-width: 560px) {
+  .log-tabs .wide-only {
+    display: none;
+  }
+}
+@container pdf (max-width: 520px) {
+  .pdf-zoom .icon-btn {
+    display: none;
+  }
+}
+@container pdf (max-width: 440px) {
+  .pdf-find-btn {
+    display: none;
+  }
+}
+@container pdf (max-width: 410px) {
+  .pdf-pages .muted {
+    display: none;
+  }
+}
+@container pdf (max-width: 480px) {
+  .error-strip {
+    flex-wrap: wrap;
+  }
+  .error-strip-text {
+    flex-basis: calc(100% - 70px);
+  }
+}
+@container pdf (max-width: 390px) {
+  .pdf-pages,
+  .compile-status.success {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ the log */
+.log-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+.log-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.log-tabs [role='tab'] {
+  border: none;
+  background: none;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+  border-radius: var(--r-s);
+}
+.log-tabs [role='tab']:hover:not(:disabled) {
+  background: var(--hover);
+}
+.log-tabs [role='tab'].active {
+  color: var(--ink);
+  background: var(--pressed);
+}
+.log-list {
+  overflow: auto;
+  padding: 14px 14px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.log-summary {
+  color: var(--ink-2);
+  margin-bottom: 4px;
+}
+.log-entry {
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.log-entry.error {
+  background: var(--red-soft);
+}
+.log-entry-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+}
+.log-entry-head > .icon {
+  margin-top: 2px;
+  color: var(--ink-3);
+}
+.log-entry.error .log-entry-head > .icon {
+  color: var(--red);
+}
+.log-entry.warning .log-entry-head > .icon {
+  color: var(--amber);
+}
+.log-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.log-entry.error .log-message {
+  font-weight: 600;
+}
+.log-entry-head .link {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding-top: 1px;
+}
+.log-hint {
+  padding-left: 23px;
+  color: var(--ink-2);
+}
+.log-entry > button {
+  margin-left: 23px;
+}
+.log-context,
+.raw-log {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.log-context {
+  margin-left: 23px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-radius: var(--r-s);
+  max-height: 240px;
+  overflow: auto;
+  align-self: stretch;
+}
+.raw-log {
+  flex: 1;
+  overflow: auto;
+  padding: 14px;
+}
+.boxes-toggle {
+  align-self: flex-start;
+}
+
+/* ------------------------------------------------------------------ files and commands */
+.palette-backdrop {
+  padding-top: 11vh;
+}
+.palette {
+  width: 100%;
+  max-width: 600px;
+  max-height: min(460px, 76vh);
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: rise 0.12s ease-out;
+}
+.palette-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-3);
+  flex-shrink: 0;
+}
+.palette-input input {
+  border: none;
+  background: none;
+  min-height: 52px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+.palette-input input:focus-visible {
+  outline: none;
+}
+.palette-list {
+  overflow: auto;
+  padding: 4px 6px 8px;
+}
+.palette-group {
+  font-size: 12px;
+  color: var(--ink-3);
+  padding: 10px 10px 4px;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--r-m);
+  cursor: pointer;
+}
+.palette-item > .icon {
+  color: var(--ink-3);
+}
+.palette-item[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.palette-item[aria-selected='true'] > .icon {
+  color: inherit;
+}
+.palette-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-note {
+  color: var(--ink-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.palette-item kbd {
+  margin-left: auto;
+}
+.palette-list:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0 0 var(--r-l) var(--r-l);
+}
+.palette-none {
+  margin: 0;
+  padding: 26px 14px;
+  text-align: center;
+  color: var(--ink-2);
+}
+
+/* A co-author's name shows while they move, then steps aside for the text above. */
+.cm-editor .cm-ySelectionInfo {
+  opacity: 1;
+  animation: name-out 0.2s 2.5s forwards;
+}
+.cm-editor .cm-ySelectionCaret:hover > .cm-ySelectionInfo {
+  animation: none;
+  opacity: 1;
+}
+@keyframes name-out {
+  to {
+    opacity: 0;
+  }
+}

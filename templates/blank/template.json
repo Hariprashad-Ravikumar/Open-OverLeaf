@@ -1,1 +1,1 @@
-{ "name": "Blank document", "description": "An empty article to start from.", "main": "main.tex", "order": 1 }
+{ "name": "Blank document", "description": "An empty article to start from.", "group": "Papers", "main": "main.tex", "order": 1 }

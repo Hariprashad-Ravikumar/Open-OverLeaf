@@ -1,0 +1,184 @@
+name: Desktop apps
+
+# Builds the apps and tries them out. It publishes nothing: release.yml calls it and puts the files on a release.
+on:
+  push:
+    branches: ['**']
+    paths: ['desktop/**', 'server/**', 'shared/**', 'client/**', 'test/**', '.github/workflows/desktop.yml', '.github/tinytex.sh']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Tests on Windows (${{ matrix.part }} of 4)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: LaTeX
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/tinytex.sh TinyTeX $(cat .github/tex-packages.txt)
+          echo "$APPDATA\\TinyTeX\\bin\\windows" >> "$GITHUB_PATH"
+      - name: Poppler
+        shell: bash
+        run: |
+          /c/msys64/usr/bin/bash -lc 'pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-poppler'
+          # The folder has other programs too, so only these go in front.
+          mkdir -p "$RUNNER_TEMP/poppler" && cp /c/msys64/ucrt64/bin/{pdftotext,pdfinfo,pdffonts,pdfimages}.exe /c/msys64/ucrt64/bin/*.dll "$RUNNER_TEMP/poppler"
+          echo "$RUNNER_TEMP\\poppler" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: node --test --test-concurrency=1 --test-timeout=120000 --test-force-exit --test-shard=${{ matrix.part }}/4 --import tsx test/*.test.ts
+
+  app:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac-arm64, machine: macos-latest }
+          - { name: mac-x64, machine: macos-15-intel }
+          - { name: win-x64, machine: windows-latest }
+          - { name: linux-x64, machine: ubuntu-24.04 }
+          - { name: linux-arm64, machine: ubuntu-24.04-arm }
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXPECT_TEX: 1
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci && npm run build:client
+      - name: Build the app
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npm run fetch
+          npm run typecheck
+          npm run pack
+          ls -l out
+      - name: LaTeX, where its installer puts it and not on the PATH
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tinytex.sh TinyTeX-1 synctex
+
+      - name: A git server with a certificate that only this system trusts
+        run: |
+          node --import tsx test/desktop-host.ts host > host.log 2>&1 &
+          for i in $(seq 60); do [ -s host/origin.txt ] && break; sleep 1; done
+          cat host.log
+          case "$RUNNER_OS" in
+            macOS) sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain host/host.crt ;;
+            Windows) powershell -NoProfile -Command 'Import-Certificate -FilePath host/host.crt -CertStoreLocation Cert:\LocalMachine\Root' ;;
+            *) sudo cp host/host.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates ;;
+          esac
+          echo "TRY_HOST=$(cat host/origin.txt)" >> "$GITHUB_ENV"
+
+      - name: Install it and try it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach desktop/out/*.dmg -mountpoint /tmp/dmg -nobrowse
+          cp -R /tmp/dmg/Open-OverLeaf.app /Applications/
+          hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict --verbose=2 /Applications/Open-OverLeaf.app
+          codesign -dv /Applications/Open-OverLeaf.app 2>&1 | grep -i signature
+          node desktop/check-package.mjs /Applications/Open-OverLeaf.app/Contents/Resources
+          /Applications/Open-OverLeaf.app/Contents/MacOS/Open-OverLeaf --smoke="$PWD/tried" || echo "It ended with $?"
+      - name: Install it and try it (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath (Get-Item desktop/out/*.exe).FullName -ArgumentList '/S'
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Open-OverLeaf.exe | Select-Object -First 1
+          Write-Host $app.FullName
+          node desktop/check-package.mjs "$($app.DirectoryName)\resources"
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force tried | Out-Null
+          $p = Start-Process -PassThru -Wait -FilePath $app.FullName -ArgumentList "--smoke=$PWD\tried"
+          Write-Host "It ended with $($p.ExitCode)"
+      - name: Install it and try it (Linux, the .deb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          echo "What the README says comes along"
+          apt-get install -s ./desktop/out/*.deb | grep -E '^Inst (latexmk|texlive-latex-extra) '
+          echo "And without it, so the app has to find the TinyTeX in the home folder"
+          sudo apt-get install -y xvfb
+          sudo apt-get install -y --no-install-recommends ./desktop/out/*.deb
+          if command -v pdflatex latexmk; then echo "This machine has another LaTeX" && exit 1; fi
+          node desktop/check-package.mjs /opt/Open-OverLeaf/resources
+          timeout 600 xvfb-run -a open-overleaf --smoke="$PWD/tried" || echo "It ended with $?"
+      - name: What it saw
+        run: |
+          cat tried/result.json || true
+          tail -50 tried/server.log || true
+          node -e 'process.exit(JSON.parse(fs.readFileSync("tried/result.json")).ok ? 0 : 1)'
+      - name: Try the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x desktop/out/*.AppImage
+          echo "As Ubuntu is: no sandbox for an AppImage, so it has to say so and end"
+          if timeout 600 xvfb-run -a desktop/out/*.AppImage --smoke="$PWD/refused"; then echo "It ran" && exit 1; fi
+          grep 'gives an AppImage no sandbox' refused/result.json
+          echo "As most other systems are"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout 600 xvfb-run -a desktop/out/*.AppImage --smoke="$PWD/tried-appimage" || true
+          cat tried-appimage/result.json
+          node -e 'process.exit(JSON.parse(fs.readFileSync("tried-appimage/result.json")).ok ? 0 : 1)'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tried-${{ matrix.name }}
+          path: tried
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.name }}
+          path: |
+            desktop/out/*.dmg
+            desktop/out/*.exe
+            desktop/out/*.AppImage
+            desktop/out/*.deb
+
+  pictures:
+    name: Pictures of the app on each system
+    if: always() && github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name != 'main'
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tried-*
+          path: pictures
+      - run: |
+          cd pictures
+          git init -q -b design-pictures-desktop
+          git config user.name "Hariprashad Ravikumar"
+          git config user.email "Hariprashad-Ravikumar@users.noreply.github.com"
+          git add -A && git commit -qm "Pictures of the desktop app on ${{ github.ref_name }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" design-pictures-desktop

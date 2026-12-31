@@ -19,9 +19,11 @@ for (const [a, p] of [
 ] as const)
   blocked.addSubnet(a, p, 'ipv4');
 for (const [a, p] of [
-  ['::', 128],
-  ['::1', 128],
+  // The first four hold an IPv4 address, which can be any.
+  ['::', 96],
   ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['2002::', 16],
   ['fc00::', 7],
   ['fe80::', 10],
   ['ff00::', 8],
@@ -41,17 +43,26 @@ export interface FetchOptions {
   /** Let the address be on this machine or the local network. */
   allowPrivate?: boolean;
   maxBytes?: number;
+  timeoutMs?: number;
+  method?: 'GET' | 'POST';
+  body?: string;
+  /** Give the answer that says where to go on, and don't go there. */
+  stay?: boolean;
+}
+
+export interface Fetched {
+  status: number;
+  data: Buffer;
+  /** The same as text. */
+  readonly body: string;
+  headers: http.IncomingHttpHeaders;
 }
 
 /**
  * Downloads a web address that a user typed. Unless allowed, it refuses to connect to this
  * machine or the local network, checked on the address actually connected to, on every redirect.
  */
-export async function fetchPublic(
-  input: string,
-  opts: FetchOptions = {},
-  hops = 0,
-): Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }> {
+export async function fetchPublic(input: string, opts: FetchOptions = {}, hops = 0): Promise<Fetched> {
   let url: URL;
   try {
     url = new URL(input);
@@ -60,7 +71,7 @@ export async function fetchPublic(
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Only http and https addresses work here');
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  const refuse = () => new Error('That address is on a private network, which this server does not fetch from');
+  const refuse = () => new Error('That address is on a private network. The person who runs this server can allow those.');
   if (!opts.allowPrivate && net.isIP(host) && isPrivateAddress(host)) throw refuse();
   const lookup: net.LookupFunction = (name, o, cb) => {
     dns.lookup(name, { ...o, all: true }, (err, list) => {
@@ -71,26 +82,49 @@ export async function fetchPublic(
       else cb(null, all[0].address, all[0].family);
     });
   };
-  const res = await new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+  const res = await new Promise<Fetched>((resolve, reject) => {
     const mod = url.protocol === 'https:' ? https : http;
-    const req = mod.get(url, { headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers }, lookup, signal: AbortSignal.timeout(25_000) }, (r) => {
-      const parts: Buffer[] = [];
-      let size = 0;
-      r.on('data', (d: Buffer) => {
-        size += d.length;
-        if (size > (opts.maxBytes ?? 20 * 1024 * 1024)) req.destroy(new Error('That file is too large'));
-        else parts.push(d);
-      });
-      r.on('end', () => resolve({ status: r.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8'), headers: r.headers }));
-      r.on('error', reject);
-    });
+    const send = (opts.method ?? 'GET') === 'GET' ? mod.get : mod.request;
+    const req = send(
+      url,
+      {
+        method: opts.method ?? 'GET',
+        headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers },
+        lookup,
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
+      },
+      (r) => {
+        const parts: Buffer[] = [];
+        let size = 0;
+        r.on('data', (d: Buffer) => {
+          size += d.length;
+          if (size > (opts.maxBytes ?? 20 * 1024 * 1024)) req.destroy(new Error('That file is too large'));
+          else parts.push(d);
+        });
+        r.on('end', () => {
+          const data = Buffer.concat(parts);
+          resolve({
+            status: r.statusCode ?? 0,
+            data,
+            get body() {
+              return data.toString('utf8');
+            },
+            headers: r.headers,
+          });
+        });
+        r.on('error', reject);
+      },
+    );
+    // A GET has been sent off already.
+    if (opts.method === 'POST') req.end(opts.body);
     req.on('error', (e) => reject(e.name === 'TimeoutError' || e.name === 'AbortError' ? new Error(`${host} took too long to answer`) : e));
   });
-  if (res.status >= 300 && res.status < 400 && res.headers.location) {
+  if (!opts.stay && res.status >= 300 && res.status < 400 && res.headers.location) {
     if (hops >= 6) throw new Error('That address redirects too many times');
     const next = new URL(res.headers.location, url);
-    // Keys are for the host they were meant for.
-    const headers = next.host === url.host ? opts.headers : opts.headers?.Accept ? { Accept: opts.headers.Accept } : undefined;
+    // Keys are for the host they were meant for, and never go on without TLS.
+    const same = next.host === url.host && !(url.protocol === 'https:' && next.protocol === 'http:');
+    const headers = same ? opts.headers : opts.headers?.Accept ? { Accept: opts.headers.Accept } : undefined;
     return fetchPublic(next.href, { ...opts, headers }, hops + 1);
   }
   return res;

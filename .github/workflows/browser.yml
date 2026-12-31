@@ -1,0 +1,110 @@
+name: Browser edition
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    # A tag starts this as a part of the release instead.
+    branches: ['**']
+    paths:
+      [
+        'browser/**',
+        'client/**',
+        'shared/**',
+        'templates/**',
+        'scripts/browser-check.mjs',
+        'scripts/share-check.mjs',
+        'server/src/relay.ts',
+        '.github/workflows/browser.yml',
+        'package-lock.json',
+      ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: browser-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tex:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: tex
+          key: tex-${{ hashFiles('browser/engine/**', 'browser/pack.mjs', 'client/src/local/tex/engine.ts', 'client/src/local/tex/node.ts', 'client/src/local/tex/packs.ts') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: engine
+          key: engine-${{ hashFiles('browser/engine/**') }}
+      - name: Build pdfTeX, BibTeX and makeindex as WebAssembly
+        if: steps.cache.outputs.cache-hit != 'true' && steps.engine.outputs.cache-hit != 'true'
+        run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends build-essential dpkg-dev pkg-config emscripten zlib1g-dev libpng-dev flex bison
+          browser/engine/build.sh $RUNNER_TEMP/work engine
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Pack the parts of TeX Live that documents use
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends lmodern cm-super texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra texlive-science texlive-pictures texlive-publishers texlive-bibtex-extra texlive-lang-european texlive-lang-greek texlive-plain-generic
+          npm ci
+          node browser/pack.mjs engine tex
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tex
+          path: tex
+          compression-level: 0
+          retention-days: 3
+
+  site:
+    needs: tex
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: tex
+          path: tex
+      - run: npm ci
+      - name: Compile every template with the browser's TeX
+        run: OPEN_OVERLEAF_TEX=$PWD/tex node --test --import tsx test/browser-tex.test.ts
+      - run: npm run build:browser && mv tex dist/browser/tex && cp browser/NOTICE.txt dist/browser/tex/ && cp browser/serve.mjs dist/browser/
+      - name: Use it in real browsers
+        run: |
+          npm i --no-save playwright && npx playwright install --with-deps chromium firefox webkit
+          mkdir -p $RUNNER_TEMP/pictures
+          status=0
+          for b in chromium firefox webkit; do node scripts/browser-check.mjs $b $RUNNER_TEMP/pictures 2>&1 | tee $RUNNER_TEMP/pictures/$b.txt || true; grep -q "^Everything works" $RUNNER_TEMP/pictures/$b.txt || status=1; done
+          for b in chromium firefox webkit; do node scripts/share-check.mjs $b $RUNNER_TEMP/pictures 2>&1 | tee $RUNNER_TEMP/pictures/share-$b.txt || true; grep -q "^Sharing works" $RUNNER_TEMP/pictures/share-$b.txt || status=1; done
+          echo $status > $RUNNER_TEMP/status
+      - name: Keep the pictures, for a branch that is still being worked on
+        if: always() && github.ref_type == 'branch' && github.ref != 'refs/heads/main'
+        run: |
+          cd $RUNNER_TEMP/pictures
+          git init -q -b design-pictures-browser
+          git config user.name "Hariprashad Ravikumar"
+          git config user.email "Hariprashad-Ravikumar@users.noreply.github.com"
+          git add -A && git commit -qm "Pictures of the browser edition on ${{ github.ref_name }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" design-pictures-browser
+      - run: exit $(cat $RUNNER_TEMP/status)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-overleaf-browser
+          path: dist/browser
+          retention-days: 14

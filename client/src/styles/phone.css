@@ -1,0 +1,492 @@
+/* Small screens. A phone shows one pane at a time, with the views at the bottom. */
+.phone-bar {
+  display: flex;
+  background: var(--surface);
+  box-shadow: 0 -1px 0 var(--line);
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  flex-shrink: 0;
+}
+.phone-bar button {
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 46px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  position: relative;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.phone-bar button:hover:not(:disabled) {
+  background: none;
+}
+.phone-bar button.on {
+  color: var(--ink);
+}
+/* The ink bar of the stages, at the edge of the screen above it. */
+.phone-bar button.on::before {
+  content: '';
+  position: absolute;
+  inset: -4px 10px auto;
+  height: 3px;
+  background: var(--brand);
+}
+/* Messages stand above the bar, one at a time, and leave the text in view. */
+body:has(.phone-bar) .toasts {
+  bottom: calc(62px + env(safe-area-inset-bottom));
+}
+body:has(.phone-bar) .toast:not(:last-child) {
+  display: none;
+}
+.phone-icon {
+  position: relative;
+}
+.phone-icon .count {
+  position: absolute;
+  top: -5px;
+  left: 14px;
+}
+.ed.phone .ed-body {
+  border-top: none;
+}
+.ed.phone .left-column {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--canvas);
+}
+.ed.phone .topbar {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 0 8px;
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--line);
+  z-index: 1;
+}
+.ed.phone .topbar-end {
+  grid-column: 2;
+}
+.ed.phone .palette-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+}
+.ed.phone .palette-btn span,
+.ed.phone .palette-btn kbd {
+  display: none;
+}
+.ed.phone .history-view {
+  flex-direction: column;
+  gap: 0;
+}
+.ed.phone .history-list {
+  width: 100%;
+  max-height: 42%;
+  border-bottom: 1px solid var(--line);
+}
+.ed.phone .palette-item kbd,
+.ed.phone .editor-foot .trail {
+  display: none;
+}
+.ed.phone .cm-content {
+  font-size: 15px;
+}
+/* All of the bar over the text fits: the two ways to show it, undo, redo, a comment, insert and how edits are made. */
+.ed.phone .format-bar {
+  gap: 0;
+  padding: 0 6px;
+}
+.ed.phone .format-bar .seg {
+  margin-right: 4px;
+}
+.ed.phone .format-bar .seg button {
+  padding-inline: 6px;
+}
+.ed.phone .format-bar .icon-btn {
+  min-width: 34px;
+}
+.ed.phone .mode-select {
+  padding: 3px 22px 3px 8px;
+  background-position: right 4px center;
+}
+.ed.phone .pdf-toolbar {
+  height: 44px;
+  padding: 0 8px;
+}
+
+/* A tablet or half a screen: the search is an icon, and the title gives way first. */
+@media (max-width: 1100px) and (min-width: 760px) {
+  .palette-btn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+  }
+  .palette-btn span,
+  .palette-btn kbd {
+    display: none;
+  }
+  .modes {
+    gap: 0;
+  }
+  .topbar {
+    gap: 8px;
+  }
+}
+@media (max-width: 1280px) and (min-width: 1101px) {
+  .palette-btn {
+    width: 160px;
+  }
+  .palette-btn kbd {
+    display: none;
+  }
+}
+/* The projects page, account and signing in. */
+@media (max-width: 1100px) {
+  .band {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 24px 32px;
+  }
+}
+@media (max-width: 940px) {
+  .band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .first-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .starts {
+    padding-top: 8px;
+  }
+}
+@media (max-width: 860px) {
+  .app-header,
+  .desk-main,
+  .narrow {
+    padding-inline: 20px;
+  }
+  .part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paper-rows .col-owner,
+  .paper-rows .col-here {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .paper-rows .tag-chip,
+  .paper-rows .col-words {
+    display: none;
+  }
+  .phone-hide {
+    display: none !important;
+  }
+  .app-header {
+    flex-wrap: wrap;
+    padding: 8px 16px;
+  }
+  .page.desk .app-header {
+    padding-bottom: 8px;
+  }
+  .app-header .brand {
+    flex: 1;
+  }
+  .app-header > .spacer {
+    display: none;
+  }
+  .desk-search {
+    order: 1;
+    flex: 0 0 100%;
+  }
+  .desk-search:empty {
+    display: none;
+  }
+  .desk-search .search {
+    max-width: none;
+  }
+  .desk-search kbd {
+    display: none;
+  }
+  .desk-main,
+  .narrow {
+    padding-inline: 16px;
+    padding-bottom: 40px;
+  }
+  .last-paper {
+    gap: 16px;
+  }
+  .last-paper .first-page {
+    width: 104px;
+    height: 136px;
+  }
+  .last-paper .first-page-blank {
+    font-size: 0;
+  }
+  .last-text {
+    padding-top: 0;
+  }
+  .last-paper h2 {
+    margin: 2px 0 6px;
+    font-size: 20px;
+  }
+  .last-facts {
+    margin-bottom: 12px;
+    line-height: 20px;
+  }
+  .last-facts li + li {
+    margin-top: 2px;
+  }
+  .desk-bar {
+    flex-wrap: wrap;
+    padding-bottom: 8px;
+    gap: 4px 8px;
+  }
+  .dash-filters {
+    flex: 0 0 calc(100% + 32px);
+    margin: 0 -16px;
+    padding: 0 16px;
+    min-height: 44px;
+  }
+  .desk-bar .sort {
+    margin-right: auto;
+    margin-left: -10px;
+  }
+  .pick-bar {
+    flex-wrap: wrap;
+    padding: 8px 0;
+  }
+  .paper-pages {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 20px 16px;
+  }
+  .paper-rows .col-words {
+    display: none;
+  }
+  .paper-rows td {
+    height: 48px;
+    padding-block: 4px;
+  }
+  /* The name has the line for itself, and what is new about the project stands under it. */
+  .paper-rows .col-title > div {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  .paper-rows .project-name {
+    flex: 0 0 100%;
+  }
+  .first-desk {
+    padding-top: 12px;
+    gap: 20px;
+  }
+  .first-move {
+    padding: 20px 18px;
+  }
+  .auth-card {
+    padding: 28px 24px 24px;
+  }
+  .template-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 20px 16px;
+  }
+  .grid2,
+  .grid3,
+  .figures {
+    grid-template-columns: 1fr;
+  }
+  .modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+  .modal,
+  .modal.wide,
+  .modal.confirm {
+    max-width: none;
+    max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+  }
+  .palette-backdrop {
+    align-items: flex-start;
+  }
+  .palette {
+    border-radius: 0 0 16px 16px;
+    max-height: 82dvh;
+  }
+  .palette-backdrop.menu-like {
+    align-items: flex-end;
+  }
+  .menu-like .palette {
+    border-radius: 16px 16px 0 0;
+  }
+  .settings .modal-body {
+    flex-direction: column;
+    gap: 14px;
+  }
+  .settings-tabs {
+    flex-direction: row;
+    width: auto;
+    margin: 0;
+  }
+  /* iOS zooms in on fields with smaller text. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  .modal .row:has(> input) {
+    flex-wrap: wrap;
+  }
+}
+/* Fingers need bigger targets than a mouse. */
+@media (pointer: coarse) {
+  .page button:not(.link, .icon-btn, .dash-filters button),
+  .page a.button {
+    min-height: 38px;
+  }
+  button.small,
+  .seg.small button,
+  .note-actions button,
+  .column-tools button,
+  .log-tabs [role='tab'] {
+    min-height: 38px;
+  }
+  .menu button,
+  .menu a,
+  .menu .menu-check,
+  .palette-item {
+    min-height: 44px;
+  }
+  .format-bar {
+    height: 48px;
+  }
+  .icon-btn.tiny {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .tree-hint {
+    display: none;
+  }
+  .icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .column-place {
+    width: 36px;
+  }
+  .palette kbd {
+    display: none;
+  }
+  .tree-row .main-badge {
+    margin-right: 40px;
+  }
+  .tree-row {
+    height: 38px;
+  }
+  .toc-line {
+    min-height: 40px;
+    padding-block: 9px;
+  }
+  .page-pop.pencil {
+    width: 40px;
+    min-height: 40px;
+  }
+  .row-menu,
+  .tab-close,
+  .note-head .icon-btn {
+    opacity: 1;
+  }
+}
+/* Without a mouse there is nothing to hover, so the box to select a page is always there. */
+@media (hover: none) {
+  .paper-top .pick {
+    opacity: 1;
+  }
+}
+/*
+ * A window that is only a few lines high: a phone on its side, or a screen at 400%. The bars at the top scroll away with the
+ * page, and the text or the pages can have all that is left above the bar at the bottom.
+ */
+@media (max-height: 420px) {
+  .ed {
+    --bar: 0px;
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .ed.phone:not([class*='focus-']) {
+    --bar: 38px;
+  }
+  .ed-body {
+    flex: none;
+    height: calc(100dvh - var(--bar));
+  }
+  .ed.phone .ed-body {
+    height: auto;
+  }
+  .ed.phone :is(.pane, .work, .work-text, .pdf-viewer) {
+    overflow: visible;
+  }
+  .ed.phone :is(.editor-main, .pdf-stage, .stage:not(:has(.read-pane))) {
+    flex: none;
+    height: calc(100dvh - var(--bar));
+  }
+  .phone-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 25;
+    padding-block: 2px calc(2px + env(safe-area-inset-bottom));
+  }
+  .phone-bar button {
+    flex-direction: row;
+    min-height: 34px;
+    font-size: 13px;
+  }
+  .phone-bar button.on::before {
+    top: -2px;
+  }
+  /* No icons, and the counts behind the words. */
+  .phone-icon {
+    order: 1;
+  }
+  .phone-icon .icon,
+  .phone-icon:not(:has(.count)) {
+    display: none;
+  }
+  .phone-icon .count {
+    position: static;
+  }
+  /* What gets the focus, or the cursor, is not put behind the bar at the bottom. */
+  html:has(.phone-bar) {
+    scroll-padding-bottom: 38px;
+  }
+  body:has(.phone-bar) .toasts {
+    bottom: 46px;
+  }
+  /* The text starts at the top, and the way out lies beside its first lines. */
+  .ed[class*='focus-'] .cm-editor .cm-content {
+    padding-top: 8px;
+  }
+  button.leave-focus {
+    inset: 4px 8px auto auto;
+  }
+  .read-hint {
+    display: none;
+  }
+  .ed.phone .left-column {
+    position: fixed;
+    inset: 0 0 var(--bar);
+  }
+  .sheet {
+    bottom: 38px;
+    max-height: calc(100dvh - 38px);
+  }
+  .modal-backdrop {
+    padding-block: 0;
+  }
+  .modal,
+  .palette {
+    max-height: 100dvh;
+  }
+}

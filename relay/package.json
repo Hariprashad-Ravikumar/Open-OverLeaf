@@ -1,0 +1,14 @@
+{
+  "name": "open-overleaf-relay",
+  "private": true,
+  "description": "The relay of Open-OverLeaf as a Cloudflare Worker, for sharing projects of the browser edition.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

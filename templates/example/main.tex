@@ -1,0 +1,104 @@
+% This is a complete small paper. Change anything you like and watch the page beside it.
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1.15in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{pict2e}
+
+\title{How fast does a cup of tea cool?}
+\author{{{AUTHOR}}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Tea is too hot, then it is right, and then it is cold. We take the oldest model of cooling there is, work out how long the good part lasts, and find that it is about a quarter of an hour.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Fresh tea is poured at about 90~degrees Celsius, and most people like to drink it between 60 and 45. A hot cup in a cool room gets cold rather quickly at first, and then more and more slowly. Isaac Newton described this in a short note on temperatures~\cite{newton1701}. His rule needs only one number for the cup, and it is good enough to plan a break with.
+
+Section~\ref{sec:model} gives the rule, and Section~\ref{sec:results} uses it for one cup.
+
+\section{Model}
+\label{sec:model}
+Let $T(t)$ be the temperature of the tea after $t$ minutes, and let $T_{\text{room}}$ be the temperature of the room. Newton's rule says that the tea loses heat in proportion to how much warmer it is than the room:
+\begin{equation}
+  \label{eq:rule}
+  \frac{dT}{dt} = -k \, \bigl( T - T_{\text{room}} \bigr).
+\end{equation}
+The number $k$ belongs to the cup: it is small for a thick mug with a lid and large for a wide, thin bowl. Equation~\eqref{eq:rule} has the solution
+\begin{equation}
+  \label{eq:solution}
+  T(t) = T_{\text{room}} + \bigl( T_0 - T_{\text{room}} \bigr) \, e^{-kt},
+\end{equation}
+where $T_0$ is the temperature at the start.
+
+\section{Results}
+\label{sec:results}
+We take a room at 20~degrees, tea poured at 90, and $k = 0.03$ per minute, which is a fair guess for a mug without a lid. Figure~\ref{fig:cooling} shows the temperature from Equation~\eqref{eq:solution} over an hour, and Table~\ref{tab:cooling} gives the same in numbers.
+
+\begin{figure}[ht]
+  \centering
+  \setlength{\unitlength}{1mm}
+  \begin{picture}(104,56)(-12,-9)
+    \put(0,0){\vector(1,0){94}}
+    \put(0,0){\vector(0,1){49}}
+    \multiput(15,0)(15,0){6}{\line(0,-1){1.2}}
+    \multiput(0,10)(0,10){4}{\line(-1,0){1.2}}
+    \put(15,-5){\makebox(0,0){\small 10}}
+    \put(30,-5){\makebox(0,0){\small 20}}
+    \put(45,-5){\makebox(0,0){\small 30}}
+    \put(60,-5){\makebox(0,0){\small 40}}
+    \put(75,-5){\makebox(0,0){\small 50}}
+    \put(90,-5){\makebox(0,0){\small 60}}
+    \put(-5,10){\makebox(0,0){\small 20}}
+    \put(-5,20){\makebox(0,0){\small 40}}
+    \put(-5,30){\makebox(0,0){\small 60}}
+    \put(-5,40){\makebox(0,0){\small 80}}
+    \put(94,3){\makebox(0,0)[r]{\small minutes}}
+    \put(2,47){\makebox(0,0)[l]{\small degrees Celsius}}
+    \linethickness{0.8pt}
+    \qbezier(0.0,45.0)(10.4,37.7)(22.5,32.3)
+    \qbezier(22.5,32.3)(36.0,26.3)(52.5,22.2)
+    \qbezier(52.5,22.2)(69.0,18.2)(90.0,15.8)
+    \linethickness{0.3pt}
+    \multiput(0,10)(3,0){31}{\line(1,0){1.5}}
+    \put(90,12.4){\makebox(0,0)[r]{\small the room}}
+  \end{picture}
+  \caption{The tea gets closer to the temperature of the room and never quite reaches it.}
+  \label{fig:cooling}
+\end{figure}
+
+\begin{table}[ht]
+  \centering
+  \caption{Temperature of the tea, from Equation~\eqref{eq:solution}.}
+  \label{tab:cooling}
+  \medskip
+  \begin{tabular}{rrl}
+    \toprule
+    Minutes & Degrees & \\
+    \midrule
+    0  & 90.0 & too hot \\
+    10 & 71.9 & still too hot \\
+    20 & 58.4 & right \\
+    30 & 48.5 & right \\
+    40 & 41.1 & lukewarm \\
+    60 & 31.6 & cold \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The tea reaches 60~degrees after 19~minutes and 45~degrees after 34. That leaves 15~minutes to drink it.
+
+\section{Conclusion}
+One rule and one number are enough to say when tea is ready. A lid makes $k$ smaller, which moves the good part later and makes it longer. To try another cup, change $k$ in Section~\ref{sec:results} and work out the table again. The commands in this document are the ordinary ones of \LaTeX~\cite{lamport1994}, so it is a fair place to try your own.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,269 @@
+/* People: what waits for someone, mentions, invitations and guests. */
+.waiting {
+  min-width: 0;
+}
+.waiting header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.waiting header h2 {
+  margin: 0;
+  border-radius: 2px;
+}
+.waiting header button {
+  /* Its words end where the line under it ends. */
+  margin: 0 -9px 0 auto;
+}
+.waiting ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.waiting li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.waiting li + li {
+  border-top: 1px solid var(--line);
+}
+.waiting li > .icon-btn {
+  opacity: 0;
+}
+.waiting li:hover > .icon-btn,
+.waiting li > .icon-btn:focus-visible {
+  opacity: 1;
+}
+.waiting-open,
+.waiting-open:hover:not(:disabled) {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  border: none;
+  border-radius: 0;
+  background: none;
+  padding: 9px 0;
+  text-align: left;
+  white-space: normal;
+  font-weight: 450;
+}
+.waiting-open:hover .waiting-what > span:first-child {
+  text-decoration: underline;
+}
+.waiting-what {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.waiting-what b {
+  font-weight: 600;
+}
+.waiting li.seen .waiting-what > span:first-child {
+  color: var(--ink-2);
+}
+/* New ones have a mark of ink before the name, and all their lines start beside it. */
+.waiting li:not(.seen) .waiting-what {
+  position: relative;
+  padding-left: 14px;
+}
+.waiting li:not(.seen) .waiting-what > span:first-child::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+.waiting-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-text,
+.waiting-where {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.waiting-answer {
+  display: flex;
+  gap: 6px;
+}
+.waiting-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 0;
+  color: var(--ink-2);
+}
+.waiting-more {
+  margin-left: -9px;
+}
+@media (max-width: 560px) {
+  .waiting li {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .waiting-open {
+    flex-basis: calc(100% - 44px);
+  }
+  .waiting-answer {
+    order: 1;
+    width: 100%;
+    padding-bottom: 10px;
+  }
+}
+@media (hover: none) {
+  .waiting li > .icon-btn {
+    opacity: 1;
+  }
+}
+
+.mention {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 500;
+}
+.mention.me {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.mention-list {
+  position: fixed;
+  z-index: 160;
+  list-style: none;
+  margin: 0;
+  padding: 5px;
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: var(--shadow-pop);
+}
+.mention-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  cursor: pointer;
+  font-size: 14px;
+}
+.mention-list li > span:not(.avatar) {
+  /* A cut name could lose the part that says it is a guest. */
+  overflow-wrap: anywhere;
+}
+.mention-list li[aria-selected='true'],
+.mention-list li:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+/* The papers of someone without an account. */
+.guest-projects {
+  list-style: none;
+  margin: 0 0 32px;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.guest-projects li {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.guest-projects .first-page {
+  width: 88px;
+  height: 112px;
+  flex-shrink: 0;
+}
+.guest-projects .first-page-blank {
+  /* The title stands beside it, and there is no room for it at a size that reads. */
+  font-size: 0;
+}
+.guest-projects li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.guest-news {
+  font-weight: 500;
+  color: var(--accent-ink);
+}
+.narrow > .waiting {
+  margin-bottom: 32px;
+}
+
+/* A link to another device, and who may open a link to the project. */
+.device-link .qr {
+  display: block;
+  width: 180px;
+  height: 180px;
+  margin: 12px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+}
+.link-who {
+  margin: 0 0 12px;
+}
+.link-who fieldset {
+  margin: 0 0 8px;
+  padding: 0;
+  border: none;
+}
+.link-who legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+.link-who label > span,
+.link-who label > span > span {
+  display: block;
+}
+.link-for {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}
+
+/* Sharing in the edition without a server. */
+.share-state {
+  min-height: 28px;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.relay-form ol {
+  margin: 0 0 16px;
+  padding-left: 24px;
+}
+.relay-form li + li {
+  margin-top: 4px;
+}
+.relay-kinds {
+  margin: 0 0 12px;
+  padding: 0;
+  border: none;
+}
+.relay-kinds legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}

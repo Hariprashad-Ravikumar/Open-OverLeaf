@@ -24,8 +24,8 @@ const gitOut = (cwd: string, ...args: string[]) => execFileSync('git', args, { c
 before(async () => {
   remote = path.join(await tempDir('ool-remote-'), 'paper.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
-  A = await startServer();
-  B = await startServer();
+  A = await startServer({ localGit: true });
+  B = await startServer({ localGit: true });
   ada = await signedIn(A.base, 'ada');
   bob = await signedIn(B.base, 'bob');
   await ada.call('PATCH', '/api/me', { name: 'Ada Lovelace', email: 'ada@example.com' });
@@ -237,4 +237,35 @@ test('a paper in a subfolder of a repository compiles after an import, and after
     'paper/sections/intro.tex',
     'paper/sections/method.tex',
   ]);
+});
+
+test('a paper with Windows line ends that both sides edited merges without a conflict', async () => {
+  const bare = path.join(await tempDir('ool-remote-'), 'win.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const work = await tempDir('ool-work-');
+  execFileSync('git', ['clone', '-q', bare, work], { stdio: 'ignore' });
+  const body = [
+    '\\documentclass{article}',
+    '\\begin{document}',
+    ...Array.from({ length: 60 }, (_, i) => `Paragraph ${i} of the paper.\r\n`),
+    '\\end{document}',
+    '',
+  ].join('\r\n');
+  const push = (text: string) => {
+    fs.writeFileSync(path.join(work, 'main.tex'), text);
+    gitOut(work, 'add', '-A');
+    gitOut(work, '-c', 'user.name=Cy', '-c', 'user.email=cy@example.com', 'commit', '-qm', 'Cy');
+    gitOut(work, 'push', '-q', 'origin', 'HEAD:main');
+  };
+  gitOut(work, 'config', 'core.autocrlf', 'false');
+  push(body);
+  const { id } = await bob.call('POST', '/api/projects/import-git', { url: bare });
+  const { docId } = await bob.call('GET', `/api/projects/${id}/doc?path=main.tex`);
+  const doc = B.core.docs.get(id, docId)!;
+  doc.text.insert(doc.text.toString().indexOf('Paragraph 3 '), 'New: ');
+  push(body.replace('Paragraph 50 of', 'Paragraph fifty of'));
+  const r = await bob.call('POST', `/api/projects/${id}/sync`, { message: 'Bob' });
+  assert.deepEqual([r.state, r.conflicts], ['ok', []]);
+  const want = body.replaceAll('\r\n', '\n').replace('Paragraph 3 ', 'New: Paragraph 3 ').replace('Paragraph 50 of', 'Paragraph fifty of');
+  assert.equal(doc.text.toString(), want);
 });

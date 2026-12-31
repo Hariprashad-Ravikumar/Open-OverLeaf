@@ -18,12 +18,31 @@ jobs:
       - name: Install TeX Live
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk lmodern
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended latexmk latexdiff pandoc poppler-utils lmodern
       - run: npm ci && npm run build
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium
-      - name: Take screenshots
+      - name: Pictures of every screen, for a branch that is still being worked on
+        if: github.ref != 'refs/heads/main'
         run: |
-          OPEN_OVERLEAF_SINGLE_USER=1 OPEN_OVERLEAF_DATA_DIR=$RUNNER_TEMP/shots node dist/server/index.js &
+          sudo apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono ffmpeg
+          node scripts/tour.mjs $RUNNER_TEMP/pictures || true
+          for s in screenshots demo; do
+            OPEN_OVERLEAF_PORT=3211 OPEN_OVERLEAF_ALLOW_SIGNUP=true OPEN_OVERLEAF_DATA_DIR=$RUNNER_TEMP/$s node dist/server/index.js &
+            sleep 3
+            node scripts/$s.mjs http://127.0.0.1:3211 $RUNNER_TEMP/pictures/docs || true
+            kill $!
+            sleep 1
+          done
+          cd $RUNNER_TEMP/pictures
+          git init -q -b design-pictures
+          git config user.name "Hariprashad Ravikumar"
+          git config user.email "Hariprashad-Ravikumar@users.noreply.github.com"
+          git add -A && git commit -qm "Pictures of every screen on ${{ github.ref_name }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" design-pictures
+      - name: Take screenshots
+        if: github.ref == 'refs/heads/main'
+        run: |
+          OPEN_OVERLEAF_LOCAL_GIT=1 OPEN_OVERLEAF_ALLOW_SIGNUP=true OPEN_OVERLEAF_DATA_DIR=$RUNNER_TEMP/shots node dist/server/index.js &
           sleep 3
           node scripts/screenshots.mjs http://127.0.0.1:3210 docs/screenshots
       - uses: actions/upload-artifact@v4

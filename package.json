@@ -1,6 +1,6 @@
 {
   "name": "open-overleaf",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A self-hosted LaTeX editor with real-time co-editing, track changes, a visual editor, and git and GitHub sync.",
   "license": "MIT",
   "author": "Hariprashad Ravikumar",
@@ -38,9 +38,10 @@
     "dev:client": "vite --config client/vite.config.ts",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build --config client/vite.config.ts",
+    "build:browser": "vite build --config client/vite.config.ts --mode browser",
     "build:server": "node scripts/build-server.mjs",
     "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
-    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit && tsc -p client/tsconfig.test.json --noEmit",
     "test": "node --test --test-concurrency=1 --test-timeout=120000 --import tsx test/*.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
@@ -77,6 +78,7 @@
     "codemirror": "^6.0.2",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",
+    "harper.js": "3.2.0",
     "jsdom": "^31.3.0",
     "katex": "^0.19.4",
     "pdfjs-dist": "^6.5.438",

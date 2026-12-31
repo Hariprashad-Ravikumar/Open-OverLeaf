@@ -8,15 +8,18 @@ const IDEAS = ['Fix grammar and spelling only', 'Make it shorter', 'Make it clea
 export function AssistDialog({
   projectId,
   selected,
+  ask = '',
   onApply,
   onClose,
 }: {
   projectId: string;
   selected: string;
+  /** What to ask for, to start with. */
+  ask?: string;
   onApply: (text: string) => void;
   onClose: () => void;
 }) {
-  const [instruction, setInstruction] = useState('');
+  const [instruction, setInstruction] = useState(ask);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,27 +36,45 @@ export function AssistDialog({
     }
   };
   return (
-    <Modal title={selected ? 'Rewrite the selection' : 'Write LaTeX from a description'} onClose={onClose} wide>
+    <Modal
+      title={selected ? 'Rewrite the selection' : 'Write LaTeX from a description'}
+      onClose={onClose}
+      wide
+      footer={
+        result !== null && (
+          <>
+            <span className="modal-says muted small">
+              It goes in as a suggestion, so you or a co-author can still reject it. Check facts and citations yourself.
+            </span>
+            <button className="primary" disabled={!result.trim()} onClick={() => onApply(result)}>
+              Suggest this
+            </button>
+          </>
+        )
+      }
+    >
       {selected && <pre className="raw-log assist-text">{selected}</pre>}
       <form
-        className="row"
         onSubmit={(e) => {
           e.preventDefault();
           if (instruction.trim()) void go();
         }}
       >
-        <input
-          autoFocus
-          value={instruction}
-          onChange={(e) => setInstruction(e.target.value)}
-          placeholder={selected ? 'What should change?' : 'A 3 by 4 table of masses and errors, with booktabs'}
-          aria-label="Instruction"
-        />
-        <button className="primary" disabled={busy || !instruction.trim()}>
-          {busy ? <Spinner /> : 'Go'}
-        </button>
+        <label htmlFor="assist-ask">{selected ? 'What should change?' : 'What should it write?'}</label>
+        <div className="row">
+          <input
+            id="assist-ask"
+            autoFocus
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+            placeholder={selected ? 'Say it in half as many words' : 'A 3 by 4 table of masses and errors, with booktabs'}
+          />
+          <button className={result === null ? 'primary' : ''} disabled={busy || !instruction.trim()}>
+            {busy && <Spinner />} {result !== null ? 'Try again' : selected ? 'Rewrite it' : 'Write it'}
+          </button>
+        </div>
       </form>
-      {selected && !result && (
+      {selected && result === null && (
         <div className="row wrap">
           {IDEAS.map((i) => (
             <button key={i} className="small" disabled={busy} onClick={() => (setInstruction(i), void go(i))}>
@@ -62,18 +83,12 @@ export function AssistDialog({
           ))}
         </div>
       )}
-      {error && <div className="banner warn inline">{error}</div>}
-      {result && (
-        <>
-          <textarea rows={8} className="mono" value={result} onChange={(e) => setResult(e.target.value)} aria-label="Result" />
-          <div className="row end">
-            <span className="muted small">Goes in as a suggestion, so you or a co-author can still reject it. Check facts and citations yourself.</span>
-            <button className="primary" onClick={() => onApply(result)}>
-              <Icon name="check" /> {selected ? 'Suggest this' : 'Insert'}
-            </button>
-          </div>
-        </>
+      {error && (
+        <div className="banner error inline" role="alert">
+          <Icon name="alert" /> {error}
+        </div>
       )}
+      {result !== null && <textarea rows={8} className="mono" value={result} onChange={(e) => setResult(e.target.value)} aria-label="Result" />}
     </Modal>
   );
 }

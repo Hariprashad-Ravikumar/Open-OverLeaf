@@ -15,8 +15,8 @@ Leave a comment on an issue before you start, so two people don't write the same
 You need Node.js 22.13 or newer, git, and TeX Live with latexmk. On Debian or Ubuntu this installs the packages that the tests use:
 
 ```bash
-sudo apt-get install --no-install-recommends latexmk lmodern texlive-latex-base texlive-latex-recommended \
-  texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers \
+sudo apt-get install --no-install-recommends latexmk latexdiff pandoc poppler-utils ghostscript python3-pygments lmodern texlive-latex-base \
+  texlive-latex-recommended texlive-latex-extra texlive-bibtex-extra biber texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers \
   texlive-science texlive-pictures texlive-plain-generic
 ```
 
@@ -45,28 +45,31 @@ The tests start real servers and run real TeX and git, so the full set takes a m
 node --test --import tsx test/compile.test.ts
 ```
 
-If tests fail with `File 'siunitx.sty' not found` or something similar, a TeX package from the list above is missing.
+Tests for a program that is not there are skipped and say so. If tests fail with `File 'siunitx.sty' not found` or something similar, a TeX package from the list above is missing.
 
 CI runs the same checks on Node 22 and 24, then drives several people through the editor in Chromium and builds the Docker image.
 
 ## Where things are
 
-| Folder       | What it holds                                                                                                                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `server/src` | The API (`app.ts`), projects and files (`service.ts`), live editing (`collab.ts`), compiling (`compile.ts`, `sandbox.ts`, `preamble.ts`), log messages (`logparser.ts`), git (`git.ts`, `githttp.ts`, `github.ts`) |
-| `client/src` | The React app. `pages/` has the project list and account pages, and `editor/` has the editor, PDF viewer and side panels                                                                                           |
-| `shared`     | Code that both sides use: BibTeX parsing and tracked changes                                                                                                                                                       |
-| `templates`  | One folder for each template                                                                                                                                                                                       |
-| `test`       | Tests, run with Node's own test runner. `helpers.ts` starts a server and signs people in                                                                                                                           |
-| `scripts`    | Browser checks, screenshots and release checks                                                                                                                                                                     |
+| Folder             | What it holds                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/src`       | The API (`app.ts`), projects and files (`service.ts`), live editing (`collab.ts`), compiling (`compile.ts`, `sandbox.ts`, `preamble.ts`), git (`git.ts`, `githttp.ts`, `github.ts`)              |
+| `client/src`       | The React app. `pages/` has the project list and account pages, and `editor/` has the screen of a project: `shell/` its frame, `notes/` comments and suggestions, `page/` the PDF and reading it |
+| `shared`           | Code that more than one side uses: BibTeX, tracked changes, search, TeX's log and the checks before submitting                                                                                   |
+| `client/src/local` | What takes the server's place in the browser edition: projects in the browser's database, and TeX in a web worker                                                                                |
+| `browser`          | Builds that TeX: `engine/build.sh` compiles pdfTeX to WebAssembly, `pack.mjs` packs TeX Live, `serve.mjs` tries the result                                                                       |
+| `templates`        | One folder for each template                                                                                                                                                                     |
+| `test`             | Tests, run with Node's own test runner. `helpers.ts` starts a server and signs people in                                                                                                         |
+| `scripts`          | Browser checks, screenshots and release checks                                                                                                                                                   |
 
 The [Architecture](README.md#architecture) section of the README shows how the parts talk to each other.
 
 ## Adding a template
 
-1. Make a folder in `templates/` with a `main.tex` and a `template.json` like the ones already there. `{{TITLE}}` and `{{AUTHOR}}` are filled in when someone creates a project.
+1. Make a folder in `templates/` with a `main.tex` and a `template.json` like the ones already there. `group` is the heading it stands under in the list. `{{TITLE}}` and `{{AUTHOR}}` are filled in when someone creates a project.
 2. Write the sample text yourself. Use a document class that TeX Live already has, so no class file has to be copied into this repository.
-3. Add the folder's name to the template test in `test/compile.test.ts`.
+3. Make its picture: `python3 scripts/template-pictures.py your-folder` (it needs Pillow and pdftoppm).
+4. Run `node --test --import tsx test/compile.test.ts`. It compiles every folder in `templates/`.
 
 ## Pull requests
 

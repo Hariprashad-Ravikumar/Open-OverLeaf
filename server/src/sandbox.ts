@@ -53,7 +53,21 @@ syscall($RESTRICT, $set, 0) == 0 or die "sandbox: restrict: $!\n";
 exec { $ARGV[0] } @ARGV or die "sandbox: $ARGV[0]: $!\n";
 `;
 
-const SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc', '/opt', '/nix', '/var/lib/texmf', '/var/cache/fonts', '/var/cache/fontconfig'];
+const SYSTEM = [
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/lib',
+  '/lib32',
+  '/lib64',
+  '/etc',
+  '/opt',
+  '/nix',
+  '/var/lib/texmf',
+  '/var/cache/fonts',
+  '/var/cache/fontconfig',
+  '/var/lib/ghostscript',
+];
 
 const KEEP_ENV =
   /^(PATH|HOME|LANG|LC_\w+|TZ|TEX\w*|TEXMF\w*|BIBINPUTS|BSTINPUTS|OSFONTDIR|FONTCONFIG_\w+|SystemRoot|COMSPEC|PATHEXT|APPDATA|LOCALAPPDATA|USERPROFILE|ProgramData|TEMP|TMP)$/i;
@@ -111,8 +125,26 @@ export interface Access {
   write: string[];
 }
 
-/** Starts a program with limits on file size and memory, and inside the sandbox when there is one. */
-export function spawnTex(cmd: string, args: string[], access: Access, opts: { cwd: string; env: NodeJS.ProcessEnv }): ChildProcess {
+/** Whether a program gets a group of its own, so that everything it starts can be ended with it. On Windows that would open a console window. */
+export const GROUPS = process.platform !== 'win32';
+
+/** Ends a program and all that it started. */
+export function endTree(child: ChildProcess, how: NodeJS.Signals = 'SIGKILL') {
+  if (process.platform === 'win32') {
+    // Windows has no groups of processes to signal. This ends the program and everything below it, and does nothing when it is gone.
+    if (child.pid && child.exitCode === null)
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill());
+    return;
+  }
+  try {
+    if (child.pid) process.kill(-child.pid, how);
+  } catch {
+    // It is gone already.
+  }
+}
+
+/** Starts a program with limits on file size and memory, and inside the sandbox when there is one. It ends when `signal` says so. */
+export function spawnTex(cmd: string, args: string[], access: Access, opts: { cwd: string; env: NodeJS.ProcessEnv; signal?: AbortSignal }): ChildProcess {
   let full = [cmd, ...args];
   if (state)
     full = [
@@ -126,5 +158,10 @@ export function spawnTex(cmd: string, args: string[], access: Access, opts: { cw
     ];
   // A runaway document can't fill the disk or the memory.
   if (process.platform !== 'win32') full = ['/bin/sh', '-c', 'ulimit -f 2097152 2>/dev/null; ulimit -v 8388608 2>/dev/null; exec "$@"', 'sh', ...full];
-  return spawn(full[0], full.slice(1), { cwd: opts.cwd, env: opts.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(full[0], full.slice(1), { cwd: opts.cwd, env: opts.env, detached: GROUPS, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const end = () => endTree(child);
+  opts.signal?.addEventListener('abort', end, { once: true });
+  child.on('close', () => opts.signal?.removeEventListener('abort', end));
+  if (opts.signal?.aborted) end();
+  return child;
 }

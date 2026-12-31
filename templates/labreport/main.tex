@@ -1,0 +1,78 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+\title{{{TITLE}}}
+\author{{{AUTHOR}}\\\small Partner: name of your partner}
+\date{Measured on \today}
+
+\begin{document}
+\maketitle
+
+\section{Aim}
+We find the acceleration of free fall from the period of a pendulum.
+
+\section{Theory}
+For small swings, a pendulum of length $L$ has the period
+\begin{equation}
+  \label{eq:period}
+  T = 2\pi \sqrt{\frac{L}{g}} , \qquad\text{so}\qquad T^2 = \frac{4\pi^2}{g} \, L .
+\end{equation}
+A plot of $T^2$ against $L$ is a straight line, and its slope gives $g$.
+
+\section{Method}
+A small weight hangs on a thread. For each length we time ten swings and divide by ten. The length is known to \SI{2}{\milli\metre} and the period to \SI{0.02}{\second}.
+
+\section{Measurements}
+Table~\ref{tab:data} has the values. Replace them with your own, and the points in Figure~\ref{fig:line} as well.
+
+\begin{table}[ht]
+  \centering
+  \caption{Length and period.}
+  \label{tab:data}
+  \medskip
+  \begin{tabular}{S[table-format=1.2] S[table-format=1.2] S[table-format=1.2]}
+    \toprule
+    {$L$ (\si{\metre})} & {$T$ (\si{\second})} & {$T^2$ (\si{\second\squared})} \\
+    \midrule
+    0.20 & 0.90 & 0.81 \\
+    0.40 & 1.27 & 1.61 \\
+    0.60 & 1.56 & 2.43 \\
+    0.80 & 1.79 & 3.20 \\
+    1.00 & 2.01 & 4.04 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.72\linewidth, height=6cm, xlabel={$L$ (\si{\metre})}, ylabel={$T^2$ (\si{\second\squared})},
+      xmin=0, xmax=1.1, ymin=0, ymax=4.6, legend pos=north west, legend cell align=left]
+      \addplot[only marks, mark=*, mark size=1.6pt, error bars/.cd, y dir=both, y fixed=0.08]
+        coordinates {(0.2,0.81) (0.4,1.61) (0.6,2.43) (0.8,3.20) (1.0,4.04)};
+      \addplot[domain=0:1.1, samples=2] {4.03*x};
+      \legend{measured, slope \SI{4.03}{\second\squared\per\metre}}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{The square of the period grows in step with the length.}
+  \label{fig:line}
+\end{figure}
+
+\section{Result}
+With Equation~\eqref{eq:period} the slope of \SI{4.03}{\second\squared\per\metre} gives
+\begin{equation*}
+  g = \frac{4\pi^2}{\SI{4.03}{\second\squared\per\metre}} = \SI{9.80}{\metre\per\second\squared} .
+\end{equation*}
+
+\section{Discussion}
+Compare the result with the accepted value. Name the largest source of error, say how large it is, and how you would make it smaller next time.
+
+\end{document}

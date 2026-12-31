@@ -1,3 +1,4 @@
+import { isLoopback } from '../../shared/loopback.js';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -17,10 +18,14 @@ export interface Config {
   dataDir: string;
   /** Anyone may create an account. The first account is always allowed and becomes admin. */
   allowSignup: boolean;
+  /** Owners may make links that let people in without an account. An admin can also turn this off in the app. */
+  guests: boolean;
   /** Seconds before a compile is stopped. */
   compileTimeout: number;
   /** Largest upload in bytes. */
   maxUpload: number;
+  /** Largest zip that becomes a project, in bytes. */
+  maxImport: number;
   /** Minutes between automatic history snapshots while a project is being edited. */
   snapshotMinutes: number;
   /** Pass -shell-escape to TeX. Off by default because it lets documents run programs. */
@@ -37,33 +42,73 @@ export interface Config {
   syncDir: string | null;
   /** Let bibliography addresses point at this machine or the local network. */
   privateUrls: boolean;
+  /** Let a folder on this machine be a repository to import from and sync with. */
+  localGit: boolean;
+  /** Whether somebody asked for that. If not, it is for the person at this computer alone. */
+  localGitForAll: boolean;
+  /** Let that person sync a project with any folder of this computer. `onlyHere` and `fromThisComputer` are the other conditions. */
+  anyFolder: boolean;
+  /** Git servers on the local network that projects may sync with, each as a name or an address, with a port or without. */
+  gitHosts: string[];
   /** Address, model and key of an OpenAI-style chat server for writing help. An admin can also set these in the app. */
   aiUrl: string;
   aiModel: string;
   aiKey: string;
+  /** In the desktop app, what its window brings with every request. Without it any program or web page on the computer could read the papers. */
+  key: string | null;
+  /** In the desktop app, the version of a newer release when it has found one. */
+  newer?: () => string | null;
+  /** Passes on sealed changes between browsers that share a project of the browser edition, and how much it keeps in bytes. */
+  relay: boolean;
+  relayMax: number;
+  /** Proxies besides those on this machine that say where a visitor comes from. */
+  trustProxy: string[];
 }
 
+/** Whether this server is meant for one person at this very computer: no sign-in, no other computer, no name for others to use. */
+export const onlyHere = (c: Pick<Config, 'singleUser' | 'host' | 'hosts'>) => c.singleUser && isLoopback(c.host) && !c.hosts.length;
+
+export { isLoopback };
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const maxUpload = int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024;
+  const host = env.OPEN_OVERLEAF_HOST ?? '127.0.0.1';
+  const singleUser = bool(env.OPEN_OVERLEAF_SINGLE_USER, false);
+  const list = (v: string | undefined) =>
+    (v ?? '')
+      .toLowerCase()
+      .split(/[\s,]+/)
+      .filter(Boolean);
+  const hosts = list(env.OPEN_OVERLEAF_HOSTS);
   return {
-    host: env.OPEN_OVERLEAF_HOST ?? '127.0.0.1',
+    host,
     port: int(env.OPEN_OVERLEAF_PORT ?? env.PORT, 3210),
     dataDir: path.resolve(env.OPEN_OVERLEAF_DATA_DIR ?? path.join(os.homedir(), '.open-overleaf')),
     allowSignup: bool(env.OPEN_OVERLEAF_ALLOW_SIGNUP, false),
+    guests: bool(env.OPEN_OVERLEAF_GUESTS, true),
     compileTimeout: int(env.OPEN_OVERLEAF_COMPILE_TIMEOUT, 240),
-    maxUpload: int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024,
+    maxUpload,
+    // Whoever raised only the other one before this one existed still gets what they asked for.
+    maxImport: Math.max(maxUpload, int(env.OPEN_OVERLEAF_MAX_IMPORT_MB, 500) * 1024 * 1024),
     snapshotMinutes: int(env.OPEN_OVERLEAF_SNAPSHOT_MINUTES, 5),
     shellEscape: bool(env.OPEN_OVERLEAF_SHELL_ESCAPE, false),
     secureCookies: bool(env.OPEN_OVERLEAF_SECURE_COOKIES, false),
-    singleUser: bool(env.OPEN_OVERLEAF_SINGLE_USER, false),
-    hosts: (env.OPEN_OVERLEAF_HOSTS ?? '')
-      .toLowerCase()
-      .split(/[\s,]+/)
-      .filter(Boolean),
+    singleUser,
+    hosts,
     sandbox: env.OPEN_OVERLEAF_SANDBOX === 'off' ? 'off' : 'auto',
     syncDir: env.OPEN_OVERLEAF_SYNC_DIR ? path.resolve(env.OPEN_OVERLEAF_SYNC_DIR) : null,
-    privateUrls: bool(env.OPEN_OVERLEAF_PRIVATE_URLS, bool(env.OPEN_OVERLEAF_SINGLE_USER, false)),
+    privateUrls: bool(env.OPEN_OVERLEAF_PRIVATE_URLS, singleUser),
+    // One person at their own computer can read these folders anyway. A host name means that others come in from outside.
+    localGit: bool(env.OPEN_OVERLEAF_LOCAL_GIT, onlyHere({ singleUser, host, hosts })),
+    localGitForAll: bool(env.OPEN_OVERLEAF_LOCAL_GIT, false),
+    anyFolder: bool(env.OPEN_OVERLEAF_ANY_FOLDER, true),
+    gitHosts: list(env.OPEN_OVERLEAF_GIT_HOSTS),
     aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),
     aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',
     aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',
+    key: null,
+    relay: bool(env.OPEN_OVERLEAF_RELAY, false),
+    relayMax: int(env.OPEN_OVERLEAF_RELAY_MB, 2000) * 1024 * 1024,
+    trustProxy: list(env.OPEN_OVERLEAF_TRUST_PROXY),
   };
 }

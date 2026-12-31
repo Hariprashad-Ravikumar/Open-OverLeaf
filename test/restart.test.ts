@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { start } from '../server/src/index.js';
-import { client, tempDir, waitFor } from './helpers.js';
+import { client, signedIn, startServer, tempDir, waitFor } from './helpers.js';
 
 test('after a server restart, an open editor reconnects to the same document without duplicating text', async () => {
   const dataDir = await tempDir();
@@ -52,4 +52,28 @@ test('after a server restart, an open editor reconnects to the same document wit
   p.destroy();
   p.awareness.destroy();
   await srv.stop();
+});
+
+test('a version that a power cut stopped halfway does not leave a project without History', async () => {
+  const srv = await startServer();
+  const ada = await signedIn(srv.base);
+  const { id } = await ada.call('POST', '/api/projects', { name: 'Paper' });
+  await ada.call('GET', `/api/projects/${id}/history`);
+  await srv.stop();
+  const git = path.join(srv.dataDir, 'projects', id, '.git');
+  const locks = ['ool-snapshot-index.lock', 'index.lock', 'refs/open-overleaf/snapshots.lock', 'refs/heads/main.lock'].map((f) => path.join(git, f));
+  for (const f of locks) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, '');
+  }
+  const next = await startServer({ dataDir: srv.dataDir });
+  const again = client(next.base, ada.cookie);
+  await again.call('PUT', `/api/projects/${id}/upload?path=new.tex`, 'Words', true);
+  assert.equal((await again.call('GET', `/api/projects/${id}/history`))[0].files[0].path, 'new.tex');
+  await again.call('DELETE', `/api/projects/${id}/files?path=new.tex`);
+  assert.deepEqual(
+    locks.filter((f) => fs.existsSync(f)),
+    [],
+  );
+  await next.stop();
 });

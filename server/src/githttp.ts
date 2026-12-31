@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import express, { type Request, type Response } from 'express';
@@ -32,21 +33,32 @@ function userFromBasic(db: DB, header: string | undefined): UserRow | undefined 
   const m = /^Basic\s+(\S+)$/i.exec(header ?? '');
   if (!m) return undefined;
   const raw = Buffer.from(m[1], 'base64').toString('utf8');
-  const token = raw.slice(raw.indexOf(':') + 1);
-  if (!token.startsWith('ool_')) return undefined;
-  const row = db.prepare('SELECT id, user_id FROM tokens WHERE hash = ?').get(sha(token)) as { id: string; user_id: string } | undefined;
-  if (!row) return undefined;
-  db.prepare('UPDATE tokens SET last_used = ? WHERE id = ?').run(Date.now(), row.id);
-  return db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id) as unknown as UserRow;
+  return userFromToken(db, raw.slice(raw.indexOf(':') + 1))?.user;
 }
 
+/** Whose token this is, and what they called it. */
+export function userFromToken(db: DB, token: string | undefined): { user: UserRow; token: string } | undefined {
+  if (!token?.startsWith('ool_')) return undefined;
+  const row = db.prepare('SELECT id, user_id, name FROM tokens WHERE hash = ?').get(sha(token)) as { id: string; user_id: string; name: string } | undefined;
+  if (!row) return undefined;
+  db.prepare('UPDATE tokens SET last_used = ? WHERE id = ?').run(Date.now(), row.id);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id) as unknown as UserRow | undefined;
+  return user && { user, token: row.name };
+}
+
+/** Git asks this about each push, and has all of its commits by then. The answer is in `ool-push` as well. */
 const HOOK = `#!/bin/sh
 if [ "$1" != "refs/heads/$OOL_BRANCH" ]; then
   echo "Open-OverLeaf keeps one branch per project. Push to $OOL_BRANCH." >&2
   exit 1
 fi
+now=$(git rev-parse -q --verify "$1")
+if [ "\${now:-0000000000000000000000000000000000000000}" != "$2" ]; then
+  echo "The project has a newer version by now. Pull it, then push again." >&2
+  exit 1
+fi
 case "$3" in
-  *[!0]*) exit 0 ;;
+  *[!0]*) echo "$3" > ool-push; exit "\${OOL_LOOK:-0}" ;;
   *) echo "The $OOL_BRANCH branch can't be deleted." >&2; exit 1 ;;
 esac
 `;
@@ -64,7 +76,8 @@ export function gitRouter(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   /** Checks the caller and answers the project id, or sends the refusal itself. */
   const enter = (req: Request, res: Response, service: Service): { id: string; user: UserRow } | null => {
-    const user = config.singleUser ? auth.singleUser() : userFromBasic(db, req.headers.authorization);
+    // The desktop app has no sign-in either, but other programs on the computer still need a token.
+    const user = config.singleUser && config.key === null ? auth.singleUser() : userFromBasic(db, req.headers.authorization);
     if (!user) {
       res.setHeader('WWW-Authenticate', 'Basic realm="Open-OverLeaf: use an access token as the password"');
       plain(res, 401, 'Use your username and an access token from your Open-OverLeaf account page.');
@@ -83,7 +96,7 @@ export function gitRouter(config: Config, db: DB, core: Workspace, auth: Auth) {
     return { id, user };
   };
 
-  const run = async (id: string, service: Service, req: Request, extra: string[], input: NodeJS.ReadableStream | null, out: Response) => {
+  const run = async (id: string, service: Service, req: Request, extra: string[], input: NodeJS.ReadableStream | null, out: Writable, look = false) => {
     const dir = core.dir(id);
     const branch = await core.branchName(id);
     const version = /^version=\d$/.exec(String(req.headers['git-protocol'] ?? ''))?.[0];
@@ -96,15 +109,29 @@ export function gitRouter(config: Config, db: DB, core: Workspace, auth: Auth) {
       ...extra,
       dir,
     ];
-    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C', OOL_BRANCH: branch, ...(version ? { GIT_PROTOCOL: version } : {}) };
-    const child = spawn('git', args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const env = {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: '1',
+      LC_ALL: 'C',
+      OOL_BRANCH: branch,
+      OOL_LOOK: look ? '1' : '0',
+      ...(version ? { GIT_PROTOCOL: version } : {}),
+    };
+    const child = spawn('git', args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     child.stderr.resume();
+    const end = () => child.kill('SIGTERM');
+    // A push that is all here comes to its end by itself.
+    if (service === 'git-upload-pack') core.life(id).addEventListener('abort', end, { once: true });
     const done = new Promise<void>((resolve, reject) => child.on('error', reject).on('close', () => resolve()));
     child.stdin.on('error', () => {});
     if (input) input.pipe(child.stdin);
     else child.stdin.end();
-    await pipeline(child.stdout, out);
-    await done;
+    try {
+      await pipeline(child.stdout, out);
+      await done;
+    } finally {
+      core.life(id).removeEventListener('abort', end);
+    }
   };
 
   const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response) => {
@@ -152,7 +179,15 @@ export function gitRouter(config: Config, db: DB, core: Workspace, auth: Auth) {
           if (size > config.maxUpload * 10) req.destroy();
         });
         await pipeline(body, fs.createWriteStream(file, { mode: 0o600 }));
-        await core.receivePush(who.id, who.user, () => run(who.id, service, req, [], fs.createReadStream(file), res));
+        const said = path.join(core.dir(who.id), '.git', 'ool-push');
+        await core.receivePush(who.id, who.user, async (look) => {
+          fs.rmSync(said, { force: true });
+          // Git comes to its end also when nobody listens any more. The folder belongs to it until then.
+          const out = new Writable({ write: (chunk, _enc, next) => (look || res.destroyed || res.write(chunk), next()) });
+          await run(who.id, service, req, [], fs.createReadStream(file), out, look);
+          return fs.existsSync(said) ? fs.readFileSync(said, 'utf8').trim() : null;
+        });
+        res.end();
       } finally {
         fs.rmSync(file, { force: true });
       }

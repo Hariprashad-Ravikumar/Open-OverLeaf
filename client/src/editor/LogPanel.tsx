@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { CompileResult, LogEntry } from '../api';
+import { plain, type CompileResult, type LogEntry } from '../api';
 import { Icon } from '../components/ui';
+import { tabKeys } from './hooks';
 
 interface Props {
   projectId: string;
@@ -11,8 +12,16 @@ interface Props {
   onExplain?: (e: LogEntry) => void;
 }
 
+type Tab = 'issues' | 'raw' | 'console';
+const TABS: [Tab, string][] = [
+  ['issues', 'Problems'],
+  ['raw', 'Raw log'],
+  ['console', 'Compile output'],
+];
+
+/** What TeX said about the last compile. The way back to the pages is in the bar above it. */
 export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }: Props) {
-  const [tab, setTab] = useState<'issues' | 'raw' | 'console'>('issues');
+  const [tab, setTab] = useState<Tab>('issues');
   const [raw, setRaw] = useState<string | null>(null);
   const [showBoxes, setShowBoxes] = useState(false);
 
@@ -22,11 +31,20 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }:
   useEffect(() => {
     if (tab === 'raw' && raw === null)
       fetch(`/api/projects/${projectId}/output.log`)
-        .then((r) => r.text())
-        .then(setRaw);
+        .then(async (r) => (r.ok ? r.text() : 'There is no log. Compile the paper to get one.'))
+        .then(setRaw, () => setRaw('The log could not be read. Check your connection and open it again.'));
   }, [tab, raw, projectId]);
 
-  if (!result) return <div className="log-panel empty-log">No compile yet.</div>;
+  if (!result)
+    return (
+      <div className="log-panel">
+        <div className="empty">
+          <Icon name="log" size={28} />
+          <b>Nothing compiled yet</b>
+          <p>Press Compile, and what TeX says shows up here.</p>
+        </div>
+      </div>
+    );
   const errors = result.entries.filter((e) => e.severity === 'error');
   const warnings = result.entries.filter((e) => e.severity === 'warning');
   const boxes = result.entries.filter((e) => e.severity === 'typesetting');
@@ -34,20 +52,18 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }:
   return (
     <div className="log-panel">
       <div className="log-tabs">
-        <button className={tab === 'issues' ? 'active' : ''} onClick={() => setTab('issues')}>
-          Issues
-          {errors.length > 0 && <span className="count error">{errors.length}</span>}
-          {warnings.length > 0 && <span className="count warning">{warnings.length}</span>}
-        </button>
-        <button className={tab === 'raw' ? 'active' : ''} onClick={() => setTab('raw')}>
-          Raw log
-        </button>
-        <button className={tab === 'console' ? 'active' : ''} onClick={() => setTab('console')}>
-          latexmk output
-        </button>
+        <div role="tablist" aria-label="Log" onKeyDown={tabKeys}>
+          {TABS.map(([id, label]) => (
+            <button key={id} role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>
+              {label}
+              {id === 'issues' && errors.length > 0 && <span className="count error">{errors.length}</span>}
+              {id === 'issues' && warnings.length > 0 && <span className="count warning">{warnings.length}</span>}
+            </button>
+          ))}
+        </div>
         <div className="spacer" />
         <button className="ghost small" onClick={onClearCache} title="Delete build files and compile from scratch">
-          <Icon name="restore" size={14} /> Recompile from scratch
+          <Icon name="restore" size={14} /> <span className="wide-only">Compile from scratch</span>
         </button>
       </div>
       {tab === 'issues' && (
@@ -61,8 +77,7 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }:
             )}
             {result.status === 'failure' && (
               <>
-                The PDF was made, but TeX reported {errors.length} error{errors.length === 1 ? '' : 's'}. Fix {errors.length === 1 ? 'it' : 'them'} so the
-                output is reliable.
+                The PDF was made, but TeX reported {errors.length} error{errors.length === 1 ? '' : 's'}, so parts of it may be wrong.
               </>
             )}
             {result.status === 'error' && <>No PDF was produced. The first error below is usually the cause.</>}
@@ -74,7 +89,7 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }:
             <Entry key={i} e={e} onJump={onJump} onExplain={e.severity === 'error' ? onExplain : undefined} />
           ))}
           {boxes.length > 0 && (
-            <button className="ghost small boxes-toggle" onClick={() => setShowBoxes(!showBoxes)}>
+            <button className="ghost small boxes-toggle" aria-expanded={showBoxes} onClick={() => setShowBoxes(!showBoxes)}>
               <Icon name={showBoxes ? 'chevronDown' : 'chevronRight'} size={12} /> {boxes.length} layout warning{boxes.length === 1 ? '' : 's'} (overfull or
               underfull boxes)
             </button>
@@ -83,8 +98,8 @@ export function LogPanel({ projectId, result, onJump, onClearCache, onExplain }:
           {errors.length === 0 && warnings.length === 0 && boxes.length === 0 && <p className="muted small pad">Nothing to report.</p>}
         </div>
       )}
-      {tab === 'raw' && <pre className="raw-log">{raw ?? 'Loading...'}</pre>}
-      {tab === 'console' && <pre className="raw-log">{result.output || '(empty)'}</pre>}
+      {tab === 'raw' && <pre className="raw-log">{raw ?? 'Reading the log'}</pre>}
+      {tab === 'console' && <pre className="raw-log">{result.output || 'The compile wrote nothing here.'}</pre>}
     </div>
   );
 }
@@ -96,10 +111,10 @@ function Entry({ e, onJump, onExplain }: { e: LogEntry; onJump: (file: string, l
     <div className={`log-entry ${e.severity}`}>
       <div className="log-entry-head">
         <Icon name={e.severity === 'error' ? 'alert' : 'info'} size={14} />
-        <span className="log-message">{e.message}</span>
+        <span className="log-message">{plain(e)}</span>
         {canJump && (
           <button className="link small" onClick={() => onJump(e.file!, e.line!)}>
-            {e.file}:{e.line}
+            {e.file}, line {e.line}
           </button>
         )}
       </div>
@@ -111,8 +126,8 @@ function Entry({ e, onJump, onExplain }: { e: LogEntry; onJump: (file: string, l
       )}
       {e.context && (
         <>
-          <button className="link small" onClick={() => setOpen(!open)}>
-            {open ? 'Hide' : 'Show'} log context
+          <button className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : 'Show'} what TeX wrote
           </button>
           {open && <pre className="log-context">{e.context}</pre>}
         </>

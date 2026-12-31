@@ -1,15 +1,14 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, signedIn, type Client } from './helpers.js';
+import { startServer, signedIn, tempDirSync, type Client } from './helpers.js';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { readLog } from '../server/src/compile.js';
-import { parseTexLog } from '../server/src/logparser.js';
+import { parseTexLog } from '../shared/logparser.js';
 
 test('TeX logs preserve UTF-8 diagnostics and tolerate legacy lines', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tex-log-'));
+  const dir = tempDirSync('tex-log-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const message = 'LaTeX Error: Unicode character α (U+03B1)';
   const data = Buffer.concat([Buffer.from(`./café.tex:7: ${message}\n\n`), Buffer.from('./old.tex:9: café\n', 'latin1')]);
@@ -123,7 +122,8 @@ test('a missing package gets an install hint and shell escape is off', async () 
   const r = await c.call('POST', `/api/projects/${xid}/compile`, {});
   const e = r.entries.find((x: any) => /doesnotexist\.sty/.test(x.message));
   assert.ok(e, JSON.stringify(r.entries));
-  assert.match(e.hint, /tlmgr install doesnotexist/);
+  assert.match(e.hint, /doesnotexist\.sty\. Upload it/);
+  assert.deepEqual([e.file, e.line], ['main.tex', 2], 'where it is loaded, and not where TeX noticed');
   const tree = await c.call('GET', `/api/projects/${xid}/tree`);
   assert.ok(!tree.some((f: any) => f.path === 'pwned'));
 });
@@ -146,13 +146,15 @@ test('documents cannot read files outside the project', async () => {
   assert.ok(!text.includes('SQLite format'), 'database was not read');
 });
 
-test('the journal, conference and CV templates compile without errors', async () => {
-  for (const template of ['revtex', 'ieee', 'cv']) {
+for (const template of fs.readdirSync('templates'))
+  test(`the ${template} template compiles without errors and has a picture`, async () => {
     const { id } = await c.call('POST', '/api/projects', { name: `Test & ${template}`, template });
-    const r = await c.call('POST', `/api/projects/${id}/compile`);
-    assert.equal(r.status, 'success', `${template}: ${JSON.stringify(r.entries.filter((e: any) => e.severity === 'error'))}`);
-  }
-});
+    const r = await c.call('POST', `/api/projects/${id}/compile`, {});
+    assert.equal(r.status, 'success', JSON.stringify(r.entries.filter((e: any) => e.severity === 'error')));
+    assert.ok(!r.entries.some((e: any) => /undefined|not found/i.test(e.message)), JSON.stringify(r.entries));
+    // The example has a button of its own and is not in the list of templates.
+    if (template !== 'example') assert.ok(fs.existsSync(`client/public/templates/${template}.webp`), 'run scripts/template-pictures.py');
+  });
 
 test('a main document in a subfolder finds its files next to it, and from the top folder', async () => {
   const { id: sid } = await c.call('POST', '/api/projects', { name: 'Subfolder', template: 'blank' });

@@ -1,0 +1,881 @@
+/* The desk with all papers, the account pages and signing in. */
+.page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.page a.button,
+.auth-page a.button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.page a.button:hover {
+  background: var(--surface-2);
+}
+.page a.button:active {
+  background: var(--pressed);
+}
+.page a.button.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+.page a.button.primary:hover {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+}
+.page a.button.small {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ the header, on the desk itself */
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 32px;
+  flex-shrink: 0;
+}
+.app-header .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+  border-radius: var(--r-s);
+}
+.app-header .brand:hover {
+  text-decoration: none;
+}
+.app-header .user-btn {
+  gap: 5px;
+  padding-inline: 6px;
+}
+.desk-search {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+.desk-search .search {
+  width: 100%;
+  max-width: 440px;
+}
+.desk-search input {
+  appearance: none;
+  outline: none;
+}
+/* The app's own cross in place of the browser's. */
+.desk-search input::-webkit-search-cancel-button {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--ink-3);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+    center / contain;
+  cursor: pointer;
+}
+.desk-search kbd {
+  font: 12px var(--mono);
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--ink-3);
+}
+
+/* ------------------------------------------------------------------ a first page, as a sheet */
+.first-page {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: var(--shadow-sheet);
+}
+/* One more sheet looks out behind a paper with more than one page. */
+.first-page.more {
+  box-shadow:
+    var(--shadow-sheet),
+    4px 4px 0 -1px var(--surface),
+    4px 4px 0 0 var(--line-strong);
+}
+.first-page:focus-visible {
+  outline-offset: 3px;
+}
+.first-page img {
+  display: block;
+  width: 100%;
+}
+[data-theme='dark'] .first-page img {
+  filter: brightness(0.9);
+}
+.first-page-blank {
+  display: block;
+  aspect-ratio: 1 / 1.3;
+  padding: 18% 12% 0;
+  overflow: hidden;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: #1b1d22;
+  font: 16px/1.3 var(--serif);
+}
+[data-theme='dark'] .first-page:has(.first-page-blank) {
+  background: #e6e6e3;
+}
+span.first-page.skeleton {
+  background: var(--hover);
+  box-shadow: none;
+  aspect-ratio: 1 / 1.3;
+}
+.skeleton.line {
+  display: block;
+  height: 14px;
+  margin: 10px 0;
+}
+.skeleton.line.tall {
+  height: 30px;
+}
+
+/* ------------------------------------------------------------------ the band: the last paper, and what waits */
+.desk-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+/* The header ends where the papers under it end, and stays there on the other pages. */
+@media (min-width: 861px) {
+  .app-header {
+    padding-inline: max(32px, calc((100% - 1296px) / 2));
+  }
+}
+.band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: 24px 56px;
+  align-items: start;
+  padding-bottom: 28px;
+}
+.last-paper {
+  display: flex;
+  gap: 28px;
+  min-width: 0;
+}
+.last-paper .first-page {
+  width: 184px;
+  height: 240px;
+  flex-shrink: 0;
+}
+/* Slides are as tall as they are. */
+.last-paper .first-page:has(img) {
+  height: auto;
+  max-height: 240px;
+  align-self: flex-start;
+}
+.last-text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 4px;
+}
+.last-when {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.last-here {
+  color: var(--green);
+}
+.last-here::before {
+  content: ', ';
+  color: var(--ink-2);
+}
+.last-paper h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 6px 0 10px;
+  font: 28px/1.22 var(--title);
+  overflow-wrap: anywhere;
+}
+.last-paper h2 a {
+  color: var(--ink);
+}
+.last-facts {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  color: var(--ink-2);
+  line-height: 24px;
+}
+.last-facts .icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 5px;
+  color: var(--red);
+}
+.last-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ------------------------------------------------------------------ filters, sorting and layout, or what to do with the selected ones */
+.desk-bar,
+.pick-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--canvas);
+}
+.pick-bar b {
+  font-weight: 600;
+  margin-right: 8px;
+}
+.pick-bar > button:last-child {
+  margin-right: -9px;
+}
+.dash-filters {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-self: stretch;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dash-tags {
+  display: flex;
+  gap: 20px;
+  padding-left: 20px;
+}
+.dash-tags::before {
+  content: '';
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  background: var(--line-strong);
+}
+.dash-filters button,
+.dash-filters button:hover:not(:disabled) {
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 0;
+  gap: 6px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.dash-filters button:hover:not(:disabled) {
+  color: var(--ink);
+}
+.dash-filters button.active {
+  color: var(--ink);
+  box-shadow: inset 0 -2px var(--brand);
+}
+.dash-filters button:focus-visible {
+  outline-offset: -2px;
+}
+.dash-filters .n {
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.desk-bar .sort {
+  width: auto;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding-block: 4px;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--ink-2);
+}
+.desk-bar .sort:hover {
+  background-color: var(--hover);
+  color: var(--ink);
+}
+/* The choices of a select are drawn on its own color, and that one is see-through. */
+.desk-bar .sort option {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ papers as pages */
+.paper-pages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 28px 24px;
+}
+.paper-pages > li {
+  min-width: 0;
+}
+.paper-top {
+  position: relative;
+  aspect-ratio: 1 / 1.08;
+}
+/* Pages are cut at the bottom, and slides stand on the same line. */
+.paper-top .first-page {
+  position: absolute;
+  inset: auto 0 0;
+}
+.project-card .first-page:hover {
+  box-shadow: 0 0 0 1px var(--ink-3);
+}
+.project-card .first-page.more:hover {
+  box-shadow:
+    0 0 0 1px var(--ink-3),
+    4px 4px 0 -1px var(--surface),
+    4px 4px 0 0 var(--ink-3);
+}
+.project-card.picked .first-page {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.pick {
+  cursor: pointer;
+}
+.paper-top .pick {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 3px #fff;
+  border-radius: 2px;
+  opacity: 0;
+}
+[data-theme='dark'] .paper-top .pick {
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.project-card:hover .pick,
+.paper-top .pick:focus-visible,
+.paper-top .pick:checked,
+.picking .pick {
+  opacity: 1;
+}
+.here-now {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.here-now .avatar + .avatar {
+  margin-left: -2px;
+}
+.here-now .avatar {
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.paper-top .here-now {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  color: #1b1d22;
+}
+.paper-under {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 4px;
+  padding-top: 11px;
+}
+.project-name {
+  color: var(--ink);
+  font: var(--serif-weight) 16px/1.3 var(--serif);
+  overflow-wrap: anywhere;
+  border-radius: 2px;
+}
+.paper-under .project-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.paper-under .menu-wrap {
+  margin-top: -3px;
+}
+.project-meta,
+.project-tags {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.project-tags {
+  gap: 4px;
+  margin-top: 5px;
+}
+.paper-flag {
+  color: var(--amber);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.paper-flag.bad {
+  color: var(--red);
+}
+.synced {
+  color: var(--ink-3);
+  display: inline-flex;
+}
+.tag-chip {
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-s);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ papers as rows */
+.paper-rows {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: -8px;
+}
+.paper-rows th {
+  padding: 0 12px 0 0;
+  height: 32px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.paper-rows th button {
+  min-height: 28px;
+  padding: 3px 6px;
+  margin-left: -6px;
+  font-size: 13px;
+}
+.paper-rows td {
+  height: 38px;
+  padding: 0 12px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.paper-rows tbody tr:hover {
+  background: var(--hover);
+}
+.paper-rows tbody tr.picked {
+  background: var(--accent-soft);
+}
+.paper-rows .pick-cell {
+  padding: 0 12px 0 8px;
+}
+.paper-rows .pick {
+  display: block;
+}
+.paper-rows .col-title {
+  width: 100%;
+  max-width: 0;
+}
+.paper-rows .col-title > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.paper-rows .project-name {
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paper-rows .project-name:focus-visible {
+  outline-offset: -1px;
+}
+.paper-rows .col-owner {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paper-rows .col-words {
+  text-align: right;
+  padding-right: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.paper-rows th.col-words button {
+  margin-right: -6px;
+}
+.paper-rows .row-actions {
+  padding-right: 4px;
+}
+
+/* ------------------------------------------------------------------ the desk before the first paper */
+.first-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr);
+  gap: 24px 56px;
+  align-items: start;
+  padding-top: 24px;
+}
+.first-head {
+  grid-column: 1 / -1;
+}
+.first-head h1 {
+  margin: 0;
+}
+.first-head p {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 16px;
+}
+.first-move {
+  background: var(--surface);
+  box-shadow: var(--shadow-sheet);
+  padding: 28px 32px;
+}
+.first-move h2,
+.starts h2 {
+  font-size: 20px;
+  margin-bottom: 16px;
+}
+.first-move > p:last-child {
+  margin: 14px 0 0;
+}
+.starts {
+  padding-top: 28px;
+}
+.starts h2 {
+  margin-bottom: 8px;
+}
+.starts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.starts li {
+  border-top: 1px solid var(--line);
+}
+.starts li:first-child {
+  border-top: none;
+}
+.starts button,
+.starts button:hover:not(:disabled) {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: 12px;
+  gap: 12px;
+  justify-content: flex-start;
+  align-items: flex-start;
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+.starts button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.starts button .icon {
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+.starts button > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.starts b {
+  font-weight: 600;
+  font-size: 14px;
+}
+.starts .muted {
+  font-weight: 450;
+  font-size: 13px;
+}
+.drop-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
+  padding: 16px;
+  pointer-events: none;
+}
+.drop-cover > div {
+  height: 100%;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-l);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+/* ------------------------------------------------------------------ templates */
+.modal.templates {
+  max-width: 940px;
+}
+.modal.templates h3 {
+  margin: 4px 0 12px;
+  font: 700 16px/1.3 var(--serif);
+}
+.modal.templates section + section h3 {
+  margin: 32px 0 12px;
+}
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+  gap: 24px 20px;
+}
+.template-card,
+.template-card:hover:not(:disabled),
+.template-card:active:not(:disabled) {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+.template-card strong {
+  font-weight: 600;
+  padding-top: 8px;
+}
+.template-card:hover strong {
+  text-decoration: underline;
+}
+.template-card > .muted {
+  font-weight: 450;
+  font-size: 13px;
+}
+.template-thumb {
+  /* As the pictures are. Slides are lower and stand on the same line. */
+  aspect-ratio: 360 / 330;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 1px;
+}
+.template-thumb img {
+  display: block;
+  width: 100%;
+  background: #fff;
+  box-shadow: var(--shadow-sheet);
+}
+.template-card:focus-visible {
+  outline-offset: 5px;
+}
+[data-theme='dark'] .template-thumb img {
+  filter: brightness(0.9);
+}
+.modal-back {
+  /* Its words start where the text above them starts. */
+  margin-left: -13px;
+  margin-right: auto;
+}
+
+/* ------------------------------------------------------------------ account, this browser, guests */
+.narrow {
+  width: 100%;
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+.narrow h1 {
+  margin-bottom: 20px;
+}
+.part {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 16px 48px;
+  padding: 28px 0;
+  border-top: 1px solid var(--line);
+}
+.part-head h2 {
+  margin: 0;
+}
+.part-head p {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.part-body > :first-child,
+.part-body > form:first-child > :first-child {
+  margin-top: 0;
+}
+.part-body > :last-child,
+.part-body > form:last-child > :last-child {
+  margin-bottom: 0;
+}
+.part-body .muted {
+  font-size: 13px;
+}
+.part-body .banner.inline {
+  margin-bottom: 12px;
+}
+.part-body .row {
+  margin: 12px 0;
+}
+.part-body .row > span {
+  min-width: 0;
+}
+.hint {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ink-2);
+}
+.inline-icon {
+  display: inline-block;
+  vertical-align: -3px;
+}
+.steps {
+  padding-left: 20px;
+}
+.steps li {
+  margin: 6px 0;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 20px;
+  margin: 0 0 16px;
+}
+.facts dt {
+  color: var(--ink-2);
+}
+.facts dd {
+  margin: 0;
+}
+.people-list {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+}
+.people-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+}
+.people-list li > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.people-list .tag {
+  display: inline-flex;
+}
+.add-account .grid3 label {
+  margin-bottom: 0;
+}
+
+/* ------------------------------------------------------------------ signing in, and pages with one message */
+.auth-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 24px 20px;
+}
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+.auth-card {
+  width: 100%;
+  max-width: 408px;
+  background: var(--surface);
+  box-shadow:
+    var(--shadow-sheet),
+    5px 5px 0 -1px var(--surface),
+    5px 5px 0 0 var(--line-strong);
+  padding: 40px 40px 32px;
+}
+.auth-card h1 {
+  margin: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.auth-lead {
+  margin: 8px 0 0;
+  text-align: center;
+  color: var(--ink-2);
+}
+.auth-error {
+  display: flex;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--red-soft);
+  color: var(--red);
+}
+.auth-error .icon {
+  margin-top: 2px;
+}
+.auth-card label:first-of-type {
+  margin-top: 28px;
+}
+.auth-card label input {
+  min-height: 38px;
+}
+.auth-card button.big {
+  margin-top: 8px;
+}
+.auth-other {
+  margin: 18px 0 0;
+  text-align: center;
+  color: var(--ink-2);
+}
+.auth-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 24px;
+}
+.auth-foot {
+  margin: 0;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.center-page {
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.center-page .empty p {
+  margin-bottom: 10px;
+}

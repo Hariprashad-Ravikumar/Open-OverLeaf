@@ -1,0 +1,76 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\begin{document}
+
+\title{{{TITLE}}}
+% A shorter title for the top of the pages, if the full one is too long:
+% \titlerunning{Short title}
+
+\author{{{AUTHOR}}\inst{1}}
+\authorrunning{{{AUTHOR}}}
+\institute{Your university, Street 1, 12345 City, Country\\
+\email{you@example.org}}
+
+\maketitle
+
+\begin{abstract}
+Between 150 and 250 words that say what the problem is, what you did about it and what came out.
+
+\keywords{First keyword \and Second keyword \and Third keyword}
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+State the problem and why it matters. Cite the work you build on~\cite{turing1937}. Section~\ref{sec:method} describes the method.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{A definition and a theorem}
+Theorems, definitions and proofs come with the class.
+
+\begin{definition}
+A number is \emph{even} if it is twice a whole number.
+\end{definition}
+
+\begin{theorem}
+\label{thm:even}
+The sum of two even numbers is even.
+\end{theorem}
+
+\begin{proof}
+Let $a = 2m$ and $b = 2n$. Then
+\begin{equation}
+  a + b = 2 (m + n) .
+\end{equation}
+\qed
+\end{proof}
+
+\section{Results}
+Table~\ref{tab:results} compares two methods. Captions stand above tables and below figures.
+
+\begin{table}[ht]
+  \centering
+  \caption{What was measured.}
+  \label{tab:results}
+  \begin{tabular}{lrr}
+    \toprule
+    Method & Time (s) & Error (\%) \\
+    \midrule
+    Baseline & 1.00 & 5.0 \\
+    Ours & 0.50 & 4.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Conclusion}
+Say what Theorem~\ref{thm:even} is good for, and what is still open.
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}

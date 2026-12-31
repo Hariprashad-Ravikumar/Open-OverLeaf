@@ -1,1 +1,1 @@
-{"name": "Physics paper (REVTeX)", "description": "APS style, two columns, for Physical Review and similar", "main": "main.tex", "order": 2.1}
+{ "name": "Physics paper (REVTeX)", "description": "APS style, two columns, for Physical Review and similar.", "group": "Papers", "main": "main.tex", "order": 2.1 }

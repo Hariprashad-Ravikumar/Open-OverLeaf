@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { get, post, timeAgo } from '../api';
+import { get, post, timeAgo, type Member } from '../api';
+import { MentionBox, MessageText, messageOf, NO_DRAFT } from '../components/Mentions';
 import { Avatar, Icon, toastError } from '../components/ui';
+import { PanelHead } from './PanelHead';
 
 export interface ChatMessage {
   id: string;
@@ -9,43 +11,54 @@ export interface ChatMessage {
   userId: string;
   userName: string;
   color: string;
+  names?: Record<string, string>;
 }
 
-export function ChatPanel({ projectId, version, meId, onClose }: { projectId: string; version: number; meId: string; onClose: () => void }) {
+export function ChatPanel({
+  projectId,
+  version,
+  members,
+  meId,
+  onClose,
+}: {
+  projectId: string;
+  version: number;
+  members: Member[];
+  meId: string;
+  onClose: () => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [text, setText] = useState('');
+  const [draft, setDraft] = useState(NO_DRAFT);
   const list = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    get<ChatMessage[]>(`/api/projects/${projectId}/chat`).then(setMessages).catch(toastError);
-  }, [projectId, version]);
+  const load = () => get<ChatMessage[]>(`/api/projects/${projectId}/chat`).then(setMessages).catch(toastError);
+  useEffect(() => void load(), [projectId, version]);
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [messages.length]);
 
   const send = async () => {
-    const body = text.trim();
+    const body = messageOf(draft, members);
     if (!body) return;
-    setText('');
+    setDraft(NO_DRAFT);
     try {
       await post(`/api/projects/${projectId}/chat`, { body });
+      await load();
     } catch (e) {
-      setText(body);
+      setDraft(draft);
       toastError(e);
     }
   };
 
   return (
-    <div className="comments-panel chat-panel">
-      <div className="panel-head">
-        <span>Chat</span>
-        <button className="icon-btn" onClick={onClose} aria-label="Close chat">
-          <Icon name="close" />
-        </button>
-      </div>
-      <div className="comment-list" ref={list}>
+    <>
+      <PanelHead title="Chat" onBack={onClose} />
+      <div className="chat-list" ref={list} role="log" aria-label="Messages">
         {messages.length === 0 && (
-          <p className="muted small pad">Messages here are seen by everyone in the project. They stay on this server and are not pushed to GitHub.</p>
+          <div className="empty small-empty">
+            <Icon name="chat" size={26} />
+            <p>Everyone in the project sees what you write here. It stays on this server and is not pushed with git.</p>
+          </div>
         )}
         {messages.map((m, i) => {
           const grouped = i > 0 && messages[i - 1].userId === m.userId && m.createdAt - messages[i - 1].createdAt < 5 * 60_000;
@@ -56,25 +69,27 @@ export function ChatPanel({ projectId, version, meId, onClose }: { projectId: st
                   <Avatar name={m.userName} color={m.color} size={20} /> <b>{m.userName}</b> <span className="muted small">{timeAgo(m.createdAt)}</span>
                 </div>
               )}
-              <div className="comment-body">{m.body}</div>
+              <MessageText body={m.body} names={m.names} people={members} meId={meId} />
             </div>
           );
         })}
       </div>
       <div className="chat-input">
-        <textarea
+        <MentionBox
           rows={2}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Message everyone in the project"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
+          value={draft}
+          onChange={setDraft}
+          people={members}
+          meId={meId}
+          placeholder="Write a message, @ to mention"
+          label="Message to everyone in the project"
+          sendOn="enter"
+          onSend={send}
         />
+        <button className="icon-btn" onClick={send} disabled={!draft.text.trim()} title="Send" aria-label="Send">
+          <Icon name="send" />
+        </button>
       </div>
-    </div>
+    </>
   );
 }

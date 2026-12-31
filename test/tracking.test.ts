@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
+import { anchorAt, readAnchor } from '../shared/anchor.js';
+import { Undo } from '../shared/undo.js';
 import { applyPlain, applyTracked, listChanges, readRuns, settle, viewWithout, deletionMap, type Edit } from '../shared/tracking.js';
 
 const ada = { id: 'a', name: 'Ada' };
@@ -165,4 +167,93 @@ test('the reviewer check notices a direct edit, an acceptance and a forged name'
   assert.ok(tryOn((c) => applyTracked(c, at(8, 9), bob)));
   assert.ok(tryOn((c) => c.getText('content').insertEmbed(0, { x: 1 }, { ins: { id: 'q', u: 'a', n: 'A', t: 1 } })));
   assert.ok(!tryOn((c) => settle(c, null, false)));
+});
+
+test('many suggestions at once read the same as one after the other, and are quick', () => {
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const eve = { id: 'eve', name: 'Eve' };
+  const bob = { id: 'bob', name: 'Bob' };
+  // Two people's deletions at one spot have no order of their own, so the list is sorted.
+  const show = (d: Y.Doc) => [
+    d.getText('content').toString(),
+    listChanges(d)
+      .map(({ ids: _ids, time: _t, ...c }) => JSON.stringify(c))
+      .sort(),
+  ];
+  for (let round = 0; round < 300; round++) {
+    const one = new Y.Doc();
+    one.getText('content').insert(0, 'the cat and the dog and the end of the day');
+    for (let k = rnd(3); k > 0; k--) {
+      const from = rnd(30);
+      applyTracked(one, [{ from, to: from + rnd(5), insert: rnd(2) ? 'new ' : '' }], rnd(2) ? eve : bob, 1);
+    }
+    const two = new Y.Doc();
+    Y.applyUpdate(two, Y.encodeStateAsUpdate(one));
+    const text = one.getText('content').toString();
+    const edits = [...text.matchAll(/the|nd| e/g)].map((m) => ({ from: m.index, to: m.index + m[0].length, insert: rnd(4) ? 'X' : '' }));
+    applyTracked(one, edits, bob, 2);
+    let adj = 0;
+    for (const e of edits) {
+      applyTracked(two, [{ from: e.from + adj, to: e.to + adj, insert: e.insert }], bob, 2);
+      adj += e.insert.length - (e.to - e.from);
+    }
+    assert.deepEqual(show(one), show(two), `round ${round}`);
+  }
+  const big = new Y.Doc();
+  big.getText('content').insert(0, 'the cat sat on the mat\n'.repeat(1000));
+  const edits = [...big.getText('content').toString().matchAll(/the/g)].map((m) => ({ from: m.index, to: m.index + 3, insert: 'THE' }));
+  const start = Date.now();
+  big.transact(() => applyTracked(big, edits, eve));
+  assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+});
+
+test('a word in the place of another one stays there when the word behind it was struck, however it is typed', () => {
+  const line = 'We find no strong effect here.\n';
+  const at = line.indexOf('no ');
+  for (const tracked of [false, true])
+    for (const steps of [['some '], [...'some ']]) {
+      const d = new Y.Doc();
+      const t = d.getText('content');
+      t.insert(0, line);
+      applyTracked(d, [{ from: at + 3, to: at + 10, insert: '' }], { id: 'emmy', name: 'Emmy' });
+      steps.forEach((s, k) => {
+        const edit = [{ from: at + k, to: k ? at + k : at + 3, insert: s }];
+        if (tracked) applyTracked(d, edit, { id: 'bob', name: 'Bob' });
+        else applyPlain(d, edit, false);
+      });
+      assert.equal(t.toString(), 'We find some effect here.\n');
+      settle(
+        d,
+        listChanges(d).flatMap((c) => (c.user === 'emmy' ? c.ids : [])),
+        false,
+      );
+      assert.equal(t.toString(), 'We find some strong effect here.\n', `${tracked} ${steps.length}`);
+      settle(d, null, false);
+      assert.equal(t.toString(), tracked ? line : 'We find some strong effect here.\n');
+    }
+});
+
+test('a comment is on its words again when they come back, whichever way', () => {
+  const line = 'First words. We find no strong effect in the first group. Last words.\n';
+  const w = 'strong effect';
+  const passage = 'We find no strong effect in the first group.';
+  const cut = [{ from: line.indexOf(passage), to: line.indexOf(passage) + passage.length, insert: '' }];
+  for (const way of ['deleted, undo', 'struck, undo', 'struck, rejected', 'deleted, undo, redo, undo']) {
+    const d = new Y.Doc();
+    d.getText('content').insert(0, line);
+    const undo = new Undo(d, { captureTimeout: 0, trackedOrigins: new Set(['me']) });
+    const from = line.indexOf(w);
+    const anchor = anchorAt(d, from, from + w.length);
+    d.transact(() => (way.startsWith('deleted') ? applyPlain(d, cut, false) : applyTracked(d, cut, { id: 'r', name: 'R' })), 'me');
+    const gone = readAnchor(d, anchor)!;
+    assert.equal(gone.from, gone.to);
+    if (way.endsWith('rejected')) settle(d, null, false);
+    else undo.undo();
+    if (way.includes('redo')) (undo.redo(), undo.undo());
+    assert.deepEqual(readAnchor(d, anchor), { from, to: from + w.length }, way);
+    // From the end, since the words behind it count too.
+    d.transact(() => applyPlain(d, [{ from: 0, to: 0, insert: 'Now. ' }], false));
+    assert.deepEqual(readAnchor(d, anchor), { from: from + 5, to: from + 5 + w.length }, way);
+  }
 });

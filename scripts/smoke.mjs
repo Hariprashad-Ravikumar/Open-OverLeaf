@@ -42,4 +42,26 @@ await call('PATCH', `/api/projects/${id}`, { compiler: 'lualatex' });
 const lua = await call('POST', `/api/projects/${id}/compile`, {});
 console.log('lualatex', lua.status, `${lua.durationMs} ms`);
 if (lua.status !== 'success') throw new Error(`LuaLaTeX failed: ${JSON.stringify(lua.entries.slice(0, 3))}`);
+if (process.env.EXPECT_SANDBOX) {
+  // Programs that TeX may start inside the sandbox: latexminted for code, and Ghostscript for EPS pictures.
+  const code = '\\begin{minted}{python}\ndef f(x):\n    return x + 1\n\\end{minted}';
+  const eps = '%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 50\n10 10 moveto 90 40 lineto stroke\nshowpage\n%%EOF\n';
+  const papers = {
+    minted: {
+      'main.tex': `\\documentclass{beamer}\n\\usepackage{minted}\n\\begin{document}\n\\begin{frame}[fragile]\n${code}\n\\end{frame}\n\\end{document}\n`,
+    },
+    eps: { 'main.tex': '\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\includegraphics{pic}\n\\end{document}\n', 'pic.eps': eps },
+  };
+  for (const [name, files] of Object.entries(papers)) {
+    const { id } = await call('POST', '/api/projects', { name: `Smoke ${name}`, template: 'blank' });
+    for (const [file, text] of Object.entries(files)) {
+      const headers = { 'x-open-overleaf': '1', 'content-type': 'application/octet-stream', cookie };
+      const res = await fetch(`${base}/api/projects/${id}/upload?path=${file}`, { method: 'PUT', headers, body: text });
+      if (!res.ok) throw new Error(`Upload of ${file}: ${res.status}`);
+    }
+    const r = await call('POST', `/api/projects/${id}/compile`, {});
+    console.log(name, r.status, `${r.durationMs} ms`);
+    if (r.status !== 'success') throw new Error(`${name} failed: ${JSON.stringify(r.entries.slice(0, 3))}\n${r.output.slice(-2000)}`);
+  }
+}
 console.log('Smoke test passed');

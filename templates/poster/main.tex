@@ -1,0 +1,117 @@
+% Sizes: a0paper, a1paper, a2paper. Put landscape in place of portrait for a wide poster.
+\documentclass[25pt, a0paper, portrait]{tikzposter}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{fixcmex}
+\usepackage{amsmath}
+\usepackage{booktabs}
+
+\title{{{TITLE}}}
+\author{{{AUTHOR}}}
+\institute{Your university, you@example.org}
+
+% Change these two and the whole poster follows.
+\definecolor{ink}{HTML}{1B2A4E}
+\definecolor{wall}{HTML}{FFFFFF}
+
+\definecolorstyle{Quiet}{}{
+  \colorlet{backgroundcolor}{wall}
+  \colorlet{framecolor}{ink}
+  \colorlet{titlefgcolor}{white}
+  \colorlet{titlebgcolor}{ink}
+  \colorlet{blocktitlebgcolor}{white}
+  \colorlet{blocktitlefgcolor}{ink}
+  \colorlet{blockbodybgcolor}{white}
+  \colorlet{blockbodyfgcolor}{black}
+}
+\usecolorstyle{Quiet}
+\usebackgroundstyle{Empty}
+\usetitlestyle[width=\paperwidth, roundedcorners=0, linewidth=0pt, innersep=36mm, titletotopverticalspace=0mm, titletoblockverticalspace=24mm]{Filled}
+\useblockstyle[titleleft, titleinnersep=10mm, bodyinnersep=10mm, linewidth=3pt]{Minimal}
+\tikzposterlatexaffectionproofoff
+
+\makeatletter
+\settitle{\centering\color{titlefgcolor}
+  {\fontsize{96}{112}\selectfont\bfseries \@title \par}
+  \vspace{18mm}{\Huge \@author \par}
+  \vspace{8mm}{\LARGE \@institute}}
+\makeatother
+
+\begin{document}
+\maketitle
+
+\begin{columns}
+  \column{0.5}
+  \block{Why}{
+    \LARGE
+    One question, in words that someone from another field understands. People decide in a few seconds whether to stop, so put the answer in the title.
+  }
+  \block{How}{
+    \LARGE
+    \begin{itemize}
+      \item What you measured, and on what
+      \item How often, and with which instrument
+      \item What you compared it with
+    \end{itemize}
+    \medskip
+    Each value is the mean of $n$ measurements:
+    \[
+      \bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i
+    \]
+  }
+  \block{The numbers}{
+    \LARGE
+    \begin{center}
+      \begin{tabular}{lrr}
+        \toprule
+        Sample & Value & Error \\
+        \midrule
+        A & 14 & 2 \\
+        B & 22 & 2 \\
+        C & 31 & 3 \\
+        D & 18 & 2 \\
+        E & 9 & 1 \\
+        \bottomrule
+      \end{tabular}
+    \end{center}
+  }
+
+  \column{0.5}
+  \block{What came out}{
+    \LARGE
+    \begin{center}
+      \begin{tikzpicture}[x=6.1cm, y=0.95cm]
+        \draw[line width=2pt, gray] (0.4, 0) -- (5.6, 0);
+        \foreach \x/\h/\name in {1/14/A, 2/22/B, 3/31/C, 4/18/D, 5/9/E}
+          {
+            \fill[ink] (\x - 0.34, 0) rectangle (\x + 0.34, \h);
+            \node[below=8pt] at (\x, 0) {\name};
+            \node[above=6pt] at (\x, \h) {\h};
+          }
+      \end{tikzpicture}
+    \end{center}
+    \medskip
+    Sample C stands out. One large figure says more than six small ones, and the words below it say what to look at.
+  }
+  \block{What it means}{
+    \LARGE
+    Two or three sentences. Say how sure you are, and what you would measure next.
+  }
+\end{columns}
+
+\block{Remember this}{
+  \Huge The one sentence that people should take home.
+}
+
+\begin{columns}
+  \column{0.5}
+  \block{Read more}{
+    \LARGE Write to you@example.org, or take a copy of the paper.
+  }
+  \column{0.5}
+  \block{Thanks}{
+    \LARGE Name the people and the funders who made it possible.
+  }
+\end{columns}
+
+\end{document}

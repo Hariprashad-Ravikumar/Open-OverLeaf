@@ -11,7 +11,7 @@ import path from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const base = process.argv[2] ?? 'http://127.0.0.1:3210';
 const outDir = process.argv[3] ?? 'docs/screenshots';
-const size = { width: 1280, height: 720 };
+const size = { width: 1440, height: 810 };
 const headers = { 'x-open-overleaf': '1' };
 const paper = path.join(import.meta.dirname, 'demo-paper');
 
@@ -39,7 +39,7 @@ await call(adaCtx, 'POST', `/api/projects/${id}/compile`, {});
 
 const open = async (ctx) => {
   const page = await ctx.newPage();
-  await page.goto(`${base}/project/${id}`);
+  await page.goto(`${base}/project/${id}?mode=write`);
   await page.waitForFunction(() => window.__oolView);
   await page.waitForSelector('.pdf-page canvas', { timeout: 60_000 });
   return page;
@@ -83,14 +83,10 @@ await Promise.all([
   })(),
 ]);
 await wait(500);
-await ada.click('button[title="Suggestions and comments"]');
-const card = ada.locator('.change-card', { hasText: 'small swings' });
-await card.waitFor();
+await ada.locator('.cm-notes .note-line', { hasText: 'small swings' }).click();
 await wait(1500);
-await card.getByText('Accept', { exact: true }).click();
-await wait(700);
-await ada.click('button[title="Suggestions and comments"]');
-await wait(300);
+await ada.locator('.cm-notes .note-card').getByText('Accept', { exact: true }).click();
+await wait(1000);
 const compiled = ada.waitForResponse((r) => r.url().includes('/compile') && r.request().method() === 'POST');
 await ada.keyboard.press('Control+Enter');
 await compiled;

@@ -1,0 +1,346 @@
+/* ------------------------------------------------------------------ what a reference is */
+.lookup {
+  box-sizing: border-box;
+  max-width: min(460px, 86vw);
+  max-height: 46vh;
+  overflow: auto;
+  padding: 12px 16px;
+  color: var(--ink);
+  font: 14px/1.45 var(--sans);
+}
+.lookup-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.lookup-text {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.lookup-note {
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.lookup-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  overflow-x: auto;
+}
+.lookup-slot .lookup-note {
+  margin: 0;
+}
+.lookup-slot > img,
+.lookup-slot > canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  /* Paper is white in the dark theme too. */
+  background: #fff;
+}
+.lookup-slot .v-math-block {
+  padding: 4px 0;
+}
+.lookup-lines {
+  margin: 0;
+  font: 13px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lookup-open {
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------------------------ mistakes, underlined */
+.cm-editor .cm-lintRange.cm-check {
+  text-decoration: underline wavy var(--amber-solid) 1.2px !important;
+  text-underline-offset: 4px;
+}
+.cm-editor .cm-diagnosticAction {
+  margin: 8px 8px 0 0;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 13px/1.4 var(--sans);
+}
+.cm-editor .cm-diagnosticAction:hover {
+  background: var(--surface-2);
+}
+.cm-editor .cm-diagnosticAction:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* ------------------------------------------------------------------ the writing checker */
+/* Dots, where a mistake in the LaTeX is a wave, so that the two are told apart without their color. */
+.cm-editor .cm-lintRange.cm-prose {
+  text-decoration: underline dotted var(--prose-better) 2px !important;
+  text-underline-offset: 4px;
+}
+.cm-editor .cm-lintRange.cm-prose.wrong {
+  text-decoration-color: var(--prose-wrong) !important;
+}
+.cm-editor .cm-diagnostic-hint {
+  border-left-color: var(--line-strong);
+  max-width: 46ch;
+}
+.cm-editor .cm-diagnostic-hint b {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.cm-editor .cm-diagnosticAction.fix {
+  border-color: var(--field-line);
+  font-weight: 600;
+}
+.writing-list {
+  padding: 0 8px 16px;
+}
+.writing-start {
+  padding: 8px;
+}
+.writing-start p {
+  margin: 0 0 12px;
+}
+.writing-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0 8px 4px;
+}
+.writing-scope .seg {
+  flex-shrink: 0;
+}
+.writing-list h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 8px 4px;
+  font-size: 13px;
+}
+.writing-row {
+  padding: 4px 0;
+  border-radius: var(--r-s);
+}
+.writing-row:hover,
+.writing-row:focus-within {
+  background: var(--hover);
+}
+.writing-go {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  font-weight: 450;
+}
+.writing-go:hover:not(:disabled) {
+  background: none;
+}
+.writing-go > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.writing-words {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.writing-words mark {
+  background: none;
+  font-weight: 600;
+}
+.writing-why {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.writing-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px 2px;
+}
+/* Plain buttons have no edge to see, so their words line up with the words above. */
+.writing-acts button.ghost:first-child {
+  margin-left: -10px;
+}
+.writing-acts button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.writing-own {
+  margin-top: 16px;
+  padding: 4px 8px 0;
+  border-top: 1px solid var(--line);
+}
+.writing-own h3 {
+  margin: 4px 0;
+}
+.writing-own textarea {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ the menu in the text */
+.text-menu {
+  display: contents;
+}
+.text-menu button {
+  white-space: normal;
+}
+.text-menu button > span {
+  flex: 1;
+  text-align: left;
+}
+.text-menu .menu-title {
+  margin: 4px 0 0;
+}
+.text-menu kbd {
+  margin-left: 16px;
+}
+
+/* ------------------------------------------------------------------ word count */
+.writing-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.writing-count.over {
+  color: var(--amber);
+}
+.count-meter {
+  display: inline-block;
+  width: 44px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+.count-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.writing-count.over .count-meter > span {
+  background: var(--amber-solid);
+}
+.count-scroll {
+  overflow-x: auto;
+}
+.count-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.count-table th,
+.count-table td {
+  padding: 6px 0 6px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-weight: 450;
+}
+.count-table thead th {
+  color: var(--ink-2);
+  font-size: 13px;
+  vertical-align: bottom;
+}
+.count-table tbody th {
+  padding-left: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.count-table .count-total {
+  font-weight: 600;
+}
+.count-goal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+}
+.count-goal label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 450;
+}
+.count-goal input {
+  width: 88px;
+  text-align: right;
+}
+.count-goal select {
+  width: auto;
+}
+.count-goal p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ shortcuts for text */
+.abbr-list {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.abbr-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.abbr-row > kbd {
+  flex-shrink: 0;
+}
+.abbr-row > code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font: 13px/1.5 var(--mono);
+}
+.abbr-row > .muted {
+  white-space: nowrap;
+}
+/* The entry that is being changed stands between two lines. */
+.abbr-form {
+  margin: 0 0 16px;
+  padding: 16px 0 8px;
+  border-block: 1px solid var(--line-strong);
+}
+.abbr-form input:not([type='checkbox']),
+.abbr-form textarea {
+  font-family: var(--mono);
+}
+.abbr-form .abbr-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-weight: 450;
+}
+.abbr-wrong {
+  margin: 8px 0;
+  color: var(--red);
+}
+@media (max-width: 700px) {
+  .abbr-row > .muted {
+    display: none;
+  }
+}
