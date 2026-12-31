@@ -1,3 +1,4 @@
+import { isLoopback } from '../../shared/loopback.js';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -67,11 +68,7 @@ export interface Config {
 /** Whether this server is meant for one person at this very computer: no sign-in, no other computer, no name for others to use. */
 export const onlyHere = (c: Pick<Config, 'singleUser' | 'host' | 'hosts'>) => c.singleUser && isLoopback(c.host) && !c.hosts.length;
 
-/** Whether a name or an address stands for this computer itself. */
-export function isLoopback(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^(::ffff:)?127(\.\d{1,3}){3}$/.test(h);
-}
+export { isLoopback };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const maxUpload = int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024;

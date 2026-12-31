@@ -1400,13 +1400,14 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h((req) => {
       const { role } = read(req);
       const c = db.prepare('SELECT * FROM comments WHERE project_id = ? AND id = ?').get(pid(req), String(req.params.commentId)) as unknown as
-        { user_id: string; thread_id: string; id: string } | undefined;
+        { user_id: string; thread_id: string; id: string; created_at: number } | undefined;
       if (!c) throw new HttpError(404, 'Comment not found');
       if (c.user_id !== req.user!.id && role !== 'owner') throw new HttpError(403, 'You can only delete your own comments');
       core.outcomes.deleting(pid(req), c.id, req.user!.id);
       if (c.thread_id === c.id) db.prepare('DELETE FROM comments WHERE project_id = ? AND thread_id = ?').run(pid(req), c.id);
       else db.prepare('DELETE FROM comments WHERE id = ?').run(c.id);
       core.waiting.drop('project_id = ? AND (comment_id = ? OR thread_id = ?)', pid(req), c.id, c.id);
+      if (c.thread_id === c.id) core.waiting.unsaid(pid(req), c.user_id, c.created_at);
       core.events.emit(pid(req), { type: 'comments' });
       return { ok: true };
     }),

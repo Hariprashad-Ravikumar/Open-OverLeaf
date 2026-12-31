@@ -139,6 +139,8 @@ export interface Made {
   id: string;
   texts: Record<string, string>;
   aux: string[];
+  /** The lists of references, as BibTeX or Biber left them. Compiles from before 0.3 don't have them. */
+  bbl?: Record<string, string>;
 }
 export const madeFile = (buildDir: string, mainFile: string) => path.join(servedDir(buildDir), `${outputBase(mainFile)}.made.json`);
 
@@ -188,6 +190,7 @@ async function serve(buildDir: string, base: string, made?: { id: string; texts:
   fs.mkdirSync(dir, { recursive: true });
   // The next run writes these again, so they are read before the first wait.
   const aux = made && auxOf(buildDir, base);
+  const bbl = made && bblOf(buildDir);
   const copies = ['pdf', 'synctex.gz'].map((ext) => ({ from: path.join(buildDir, `${base}.${ext}`), to: path.join(dir, `${base}.${ext}`) }));
   try {
     const [pdf, sync] = await Promise.all(copies.map((c, i) => copyWhole(c.from, `${c.to}.tmp`, i ? '' : '%%EOF')));
@@ -196,12 +199,23 @@ async function serve(buildDir: string, base: string, made?: { id: string; texts:
     if (sync) fs.renameSync(`${copies[1].to}.tmp`, copies[1].to);
     if (made) {
       const texts = Object.fromEntries([...made.texts].map(([rel, t]) => [rel, t.text]));
-      writeFileAtomic(path.join(dir, `${base}.made.json`), JSON.stringify({ id: made.id, texts, aux: [aux!] } satisfies Made));
+      writeFileAtomic(path.join(dir, `${base}.made.json`), JSON.stringify({ id: made.id, texts, aux: [aux!], bbl } satisfies Made));
     }
     return true;
   } finally {
     for (const c of copies) fs.rmSync(`${c.to}.tmp`, { force: true });
   }
+}
+
+/** The .bbl files of a compile. A paper with a list for each chapter has several. */
+function bblOf(buildDir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of fs.readdirSync(buildDir)) {
+    const st = name.endsWith('.bbl') ? fs.lstatSync(path.join(buildDir, name), { throwIfNoEntry: false }) : undefined;
+    if (!st?.isFile() || st.size > 5_000_000 || Object.keys(out).length >= 100) continue;
+    out[name] = textOf(fs.readFileSync(path.join(buildDir, name)));
+  }
+  return out;
 }
 
 /** What the .aux files say, those of the chapters included. */

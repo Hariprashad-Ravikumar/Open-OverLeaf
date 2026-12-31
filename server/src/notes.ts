@@ -6,7 +6,7 @@ import { gunzip } from 'node:zlib';
 import { anchorAt, anchorsIn, readAnchor } from '../../shared/anchor.js';
 import { HttpError } from '../../shared/errors.js';
 import {
-  kept,
+  keptFor,
   keptSpot,
   pagesOld,
   placeOld,
@@ -244,7 +244,9 @@ export class Notes {
         const place = { file: found.file, anchor: anchorAt(doc, found.from, found.to), quote: quote || paper.place(found.file, found.from, found.to).quote };
         ({ threadId: thread } = this.core.addComment(id, user, { body: body.body, ...place }));
         const spot = keptSpot(at, paper.boxes(found.file, found.from, found.to));
-        this.db.prepare('UPDATE comments SET source = ?, spot = ? WHERE id = ?').run(kept(paper.source(found.file, found.from, found.to)), spot, thread);
+        this.db
+          .prepare('UPDATE comments SET source = ?, spot = ? WHERE id = ?')
+          .run(keptFor(found, paper.source(found.file, found.from, found.to), quote), spot, thread);
       } else {
         if (at?.file !== undefined) throw new HttpError(404, `There is no ${at.file} in this project`);
         // Nobody loses what they wrote because the page came from somewhere else than the source.
@@ -360,6 +362,8 @@ export class Notes {
          ON CONFLICT(project_id, user_id) DO UPDATE SET at = excluded.at, remarks = excluded.remarks, body = excluded.body, version = excluded.version`,
       )
       .run(id, user.id, at, remarks, body, version);
+    // This says how many they left, so nothing else has to.
+    this.core.waiting.drop("project_id = ? AND user_id = ? AND who = ? AND kind = 'commented'", id, owner, user.id);
     this.core.waiting.add(owner, id, 'finished', user.id, { text: body, count: remarks });
     this.core.events.emit(id, { type: 'finished' });
     return { user: { id: user.id, name: user.name || user.username, color: colorIn(this.core.db, id, user.id) }, at, remarks, body };

@@ -734,7 +734,8 @@ function Project({ projectId, session }: { projectId: string; session: Session }
   };
   const withNotes = notes.onPage && !HERE;
   const toSync = sync?.linked ? sync.changes.length + sync.behind : 0;
-  const alone = !!session.status.desktop;
+  // Nobody else can come in: the desktop app answers one window, and a server in single-user mode has no accounts.
+  const alone = !!session.status.desktop || (!HERE && session.status.singleUser);
   const closed = [
     ...(HERE ? ['chat', 'sync'] : alone ? ['chat'] : []),
     ...(silent ? ['comment'] : []),
@@ -1349,7 +1350,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           autoCompile={c.auto}
           onAutoCompile={c.setAuto}
           readOnly={fixedSettings}
-          desktop={alone}
+          desktop={!!session.status.desktop}
           start={settings}
           onClose={() => setSettings(null)}
           onSaved={() => void paper.loadProject()}
@@ -1368,7 +1369,9 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           onStatus={paper.setSync}
         />
       )}
-      {dialog === 'share' && alone && <WithOthers onClose={() => setDialog(null)} onSync={() => setDialog('sync')} onFolder={() => setDialog('access')} />}
+      {dialog === 'share' && alone && (
+        <WithOthers desktop={!!session.status.desktop} onClose={() => setDialog(null)} onSync={() => setDialog('sync')} onFolder={() => setDialog('access')} />
+      )}
       {dialog === 'share' && HERE && (
         <ShareHere project={project} sharing={sharing} onClose={() => setDialog(null)} onChanged={() => void paper.loadProject()} />
       )}

@@ -3,6 +3,7 @@ import { bareName } from '../../../shared/people';
 import { del, get, patch, post, timeAgo, type Member, type ProjectInfo, type Role } from '../api';
 import { askFirst, Avatar, Icon, Menu, Modal, Spinner, toast, toastError } from '../components/ui';
 import { CopyField } from './CopyField';
+import { LinkReach, NoMail } from './LinkReach';
 import type { Presence } from './TopBar';
 
 const ROLE: Record<Role, string> = { owner: 'Owner', editor: 'Can edit', reviewer: 'Can suggest', viewer: 'Can view' };
@@ -244,6 +245,7 @@ export function ShareDialog({ project, members, present, onClose, onSaved }: Pro
         ))}
       </div>
       {isOwner && <Links url={url} guestLinks={project.guestLinks} hasGuests={list.some((m) => m.guest)} />}
+      <NoMail />
       <p className="muted small share-more">Co-authors who use git, or have an Open-OverLeaf of their own, work with you through git sync.</p>
     </Modal>
   );
@@ -323,6 +325,7 @@ function Links({ url, guestLinks, hasGuests }: { url: string; guestLinks: boolea
           ? 'Whoever opens a link joins the project. For each link you say whether they need an account on this server.'
           : 'Whoever opens a link joins the project. They need an account on this server.'}
       </p>
+      <LinkReach />
       {error && (
         <div className="banner error inline" role="alert">
           <Icon name="alert" /> <span>{error}</span>

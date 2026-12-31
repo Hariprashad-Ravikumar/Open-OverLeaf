@@ -50,7 +50,8 @@ export function OpenSharedPage({ path, session }: { path: string; session: Sessi
     try {
       const { id } = await post<{ id: string }>('/api/share/open', { ...at.link, name });
       await session.refresh();
-      navigate(`/project/${id}`, true);
+      // Many people who get a link came to read. Whoever writes goes on to Write from there.
+      navigate(`/project/${id}?mode=read`, true);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -62,8 +63,9 @@ export function OpenSharedPage({ path, session }: { path: string; session: Sessi
       title={edits ? 'Work on this paper together?' : 'Read this paper?'}
       lead={
         <>
-          Somebody shared a project with you. {edits ? 'You can change it, and you see each other type.' : 'You can read it and see how it changes.'} It comes
-          through the relay at <b>{relayHost(at.link.address)}</b>, which can't read it.
+          Somebody shared a project with you.{' '}
+          {edits ? 'You can read it, comment and change it, and you see each other type.' : 'You can read it and see how it changes.'} It comes through the
+          relay at <b>{relayHost(at.link.address)}</b>, which can't read it.
         </>
       }
       error={error}

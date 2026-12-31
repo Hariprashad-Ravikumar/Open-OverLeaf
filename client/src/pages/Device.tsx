@@ -3,6 +3,7 @@ import { bareName } from '../../../shared/people';
 import { get, post } from '../api';
 import { Icon, Modal, Spinner } from '../components/ui';
 import { CopyField } from '../editor/CopyField';
+import { LinkReach } from '../editor/LinkReach';
 import type { Session } from '../main';
 import { qrCode, qrPath } from '../qr';
 import { navigate } from '../router';
@@ -28,6 +29,7 @@ export function DeviceLink() {
     <div className="device-link">
       {link ? (
         <>
+          <LinkReach />
           <p>Point the camera of your phone or tablet at the code, or send yourself the link and open it there.</p>
           <Code text={link} />
           <CopyField label="Your link for another device" value={link} />

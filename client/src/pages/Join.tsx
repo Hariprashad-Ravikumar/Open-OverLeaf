@@ -12,6 +12,13 @@ interface Invitation {
   role: Role;
 }
 
+const LETS: Record<Role, string> = {
+  owner: 'You can read it and change the text and the files.',
+  editor: 'You can read it and change the text and the files.',
+  reviewer: 'You can read it, comment and suggest changes.',
+  viewer: 'You can read it and comment.',
+};
+
 /** Someone opened an invite link. People who are signed in join at once, and others give a name if the link takes guests. */
 export function JoinPage({ token, session }: { token: string; session: Session }) {
   const [error, setError] = useState<string | null>(null);
@@ -74,8 +81,7 @@ function GuestForm({ token, invitation, session, signIn }: { token: string; invi
       title={invitation.project}
       lead={
         <>
-          {invitation.by} shared this paper with you.{' '}
-          {invitation.role === 'reviewer' ? 'You can read it, comment and suggest changes.' : 'You can read it and comment.'}
+          {invitation.by} shared this paper with you. {LETS[invitation.role]}
         </>
       }
       error={error}

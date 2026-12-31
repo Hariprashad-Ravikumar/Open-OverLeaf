@@ -14,7 +14,7 @@ interface Props {
   onChat?: () => void;
   /** Whether this person can invite others. */
   shares: boolean;
-  /** The desktop app, where nobody else can come in. */
+  /** The desktop app or single-user mode, where nobody else can come in. */
   alone?: boolean;
   /** Came to read, without an account. */
   guest: boolean;

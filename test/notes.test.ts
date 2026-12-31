@@ -124,7 +124,8 @@ test('words with a formula and a citation, words that nobody can find, and a rem
   const at = dragged(page, 'theory,');
   const lost = await guest.call('POST', url('/notes'), { ...at, quote: '\uf0b7\uf0b7 completely different words here', body: 'Hm' });
   assert.deepEqual([lost.exact, lost.note.file, lost.note.line], [false, 'ch/two.tex', 2]);
-  assert.equal(lost.note.words, 'We find that the results agree with the theory, one after the other.');
+  // It keeps the words that were chosen, says that they aren't there, and marks no others.
+  assert.deepEqual([lost.note.near, lost.note.words, lost.note.quote], [true, '', '\uf0b7\uf0b7 completely different words here']);
   const whole = await guest.call('POST', url('/notes'), { body: 'A fine paper.' });
   assert.deepEqual([whole.note.file, whole.note.line, whole.note.boxes, whole.note.words], [null, null, [], '']);
   assert.equal((await notes())[0].id, whole.note.id, 'remarks on the whole paper come first');

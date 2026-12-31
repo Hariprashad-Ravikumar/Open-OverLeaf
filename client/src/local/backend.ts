@@ -25,7 +25,7 @@ import { bibFiles, planAdd } from '../../../shared/references';
 import { anchorAt, readAnchor } from '../../../shared/anchor';
 import { annotatedTex, markNote, notesMarkdown, onPages, rangeOf, turned, turnedSpot, type PageShape, type PageWord } from '../../../shared/notelist';
 import {
-  kept,
+  keptFor,
   keptSpot,
   lineAt,
   newText,
@@ -1527,7 +1527,8 @@ export class Backend {
     if (!b?.texts) p.paper.use(null);
     else if (p.paper.build?.id !== b.result.buildId) {
       const aux = joinAux(`${base}.aux`, (name) => (b.aux.has(name) ? new TextDecoder().decode(b.aux.get(name)) : null));
-      p.paper.use({ id: b.result.buildId, sync: await this.syncOf(p, false), texts: b.texts, aux: [aux] });
+      const bbl = Object.fromEntries([...b.aux].filter(([f]) => f.endsWith('.bbl')).map(([f, data]) => [f, textOf(data)]));
+      p.paper.use({ id: b.result.buildId, sync: await this.syncOf(p, false), texts: b.texts, aux: [aux], bbl });
     }
     p.paper.refresh();
     return p.paper;
@@ -1580,7 +1581,7 @@ export class Backend {
           file: found.file,
           anchor: anchorAt(await this.doc(id, found.file), found.from, found.to),
           quote: quote || paper.place(found.file, found.from, found.to).quote,
-          source: kept(paper.source(found.file, found.from, found.to)),
+          source: keptFor(found, paper.source(found.file, found.from, found.to), quote),
           spot: keptSpot(at, paper.boxes(found.file, found.from, found.to)),
         };
         const { id: thread } = await this.comment(p, { body: json.body, ...(place ?? { quote }) }, !place);

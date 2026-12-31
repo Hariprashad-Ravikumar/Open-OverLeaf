@@ -51,7 +51,7 @@ export function useWaiting() {
   return { items: data?.items ?? null, unseen: data?.unseen ?? 0, error, reload: load };
 }
 
-/** Mentions, replies, suggestions and requests, newest first. With `quiet` it takes no room while there is nothing to show. */
+/** Comments, mentions, replies, suggestions and requests, newest first. With `quiet` it takes no room while there is nothing to show. */
 export function WaitingList({ quiet, onAnswered }: { quiet?: boolean; onAnswered?: () => void }) {
   const { items, unseen, error, reload } = useWaiting();
   const [all, setAll] = useState(false);
@@ -106,7 +106,7 @@ export function WaitingList({ quiet, onAnswered }: { quiet?: boolean; onAnswered
           <Spinner /> Loading
         </p>
       )}
-      {items?.length === 0 && <p className="waiting-note">Nothing. Mentions, replies, suggestions and requests show up here.</p>}
+      {items?.length === 0 && <p className="waiting-note">Nothing. Comments, mentions, replies, suggestions and requests show up here.</p>}
       {!!items?.length && (
         <ul>
           {(all ? items : items.slice(0, FEW)).map((i) => (

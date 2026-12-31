@@ -256,17 +256,47 @@ export function guessWords(sync: Sync, file: string, from: Spot, to: Spot): PdfB
   });
 }
 
-/** The file and line that made what is at a point on a page, and how far into the line it is by words. */
-export function pdfToSource(sync: Sync, page: number, x: number, y: number): { file: string; line: number; part?: number } | null {
+/** The box with something from a file that is nearest to a point. `kind` asks for something from one kind of file. */
+function boxNear(sync: Sync, page: number, x: number, y: number, kind?: RegExp): Box | null {
   const apart = (b: Box) =>
     Math.hypot(Math.max(b.h - x, 0, x - b.h - b.width), Math.max(b.v - b.height - y, 0, y - b.v - b.depth)) + (b.width * (b.height + b.depth)) / 1e9;
+  const wanted = kind && new Set([...sync.files].filter(([, name]) => kind.test(name)).map(([id]) => id));
   let box: Box | null = null;
-  let best = Infinity;
+  let best = kind ? 6 : Infinity;
   for (const b of sync.pages.get(page) ?? []) {
-    if (!b.marks.length) continue;
+    if (!b.marks.length || (wanted && !b.marks.some((id, i) => i % MARK === 2 && wanted.has(id)))) continue;
     const far = apart(b);
     if (far < best) [box, best] = [b, far];
   }
+  return box;
+}
+
+/** The lines of one kind of file that made the line of text at a point, those of its spaces if there are any. The nearest comes first. Null when none did. */
+export function linesAt(sync: Sync, page: number, x: number, y: number, kind: RegExp): { file: string; lines: number[] } | null {
+  let box = boxNear(sync, page, x, y);
+  // Between two lines the point is in what holds them, a column for example, which has the line that TeX was at when it was full.
+  const line = boxNear(sync, page, x, y, kind);
+  if (box && line && (box.height + box.depth < 1 || box.height + box.depth > 2.5 * (line.height + line.depth))) box = line;
+  if (!box || box.margin) return null;
+  const list: { file: string; line: number; h: number; space: boolean }[] = [];
+  for (let i = 0; i < box.marks.length; i += MARK) {
+    const file = sync.files.get(box.marks[i + 2]) ?? '';
+    // What a class or a package put there says nothing about the paper.
+    if (kind.test(file) || !file.startsWith('/')) list.push({ file, line: box.marks[i + 1], h: box.marks[i], space: box.marks[i + 3] > 0 });
+  }
+  // A paragraph right in front of the list ends there, but its spaces know where they come from.
+  const spaces = list.filter((m) => m.space);
+  const those = spaces.length ? spaces : list;
+  const own = those.filter((m) => kind.test(m.file));
+  if (own.length * 2 <= those.length) return null;
+  const { file } = own[0];
+  own.sort((a, b) => Math.abs(a.h - x) - Math.abs(b.h - x));
+  return { file, lines: [...new Set(own.filter((m) => m.file === file).map((m) => m.line))] };
+}
+
+/** The file and line that made what is at a point on a page, and how far into the line it is by words. */
+export function pdfToSource(sync: Sync, page: number, x: number, y: number): { file: string; line: number; part?: number } | null {
+  const box = boxNear(sync, page, x, y);
   if (!box) return null;
   // Marks from a class or a package say nothing about the paper.
   const own = (i: number) => sync.files.get(box.marks[i + 2])?.startsWith('/') === false;

@@ -15,6 +15,8 @@ export interface Flow {
   soft: boolean[];
   /** The source of something that stands before this character and that nobody can tell from the source: a number, a bullet, a name. */
   gap: ([from: number, to: number] | null)[];
+  /** The part of a note at the foot of the page, a figure or a table, which stands behind the text around it. */
+  aside?: boolean[];
 }
 
 export interface Macro {
@@ -153,6 +155,8 @@ class Reader {
   readonly to: number[] = [];
   readonly soft: boolean[] = [];
   readonly gap: Flow['gap'] = [];
+  readonly aside: boolean[] = [];
+  private inAside = false;
   /** Notes and floats, which stand somewhere else on the page. They follow the paragraph. */
   private asides: [Frame, number, number][] = [];
   private pending: [number, number] | null = null;
@@ -181,6 +185,7 @@ class Reader {
       this.from.push(from);
       this.to.push(to);
       this.soft.push(soft);
+      this.aside.push(this.inAside);
       this.gap.push(space ? null : this.pending);
       if (!space) this.pending = null;
     }
@@ -198,7 +203,10 @@ class Reader {
     for (const [f, from, to] of list) {
       this.say(f, '\n', from, from);
       this.unknown(f, from, from);
+      const inside = this.inAside;
+      this.inAside = true;
       this.read(f, from, to, false, 1);
+      this.inAside = inside;
       this.say(f, '\n', to, to);
     }
     if (this.asides.length && this.left-- > 0) this.flush();
@@ -615,7 +623,7 @@ export function* flowing(src: string, facts: Facts): Generator<void, Flow> {
   }
   yield* r.reading(f, start, end > start ? end : s.length);
   r.flush();
-  return { text: r.out.join(''), from: r.from, to: r.to, soft: r.soft, gap: r.gap };
+  return { text: r.out.join(''), from: r.from, to: r.to, soft: r.soft, gap: r.gap, aside: r.aside };
 }
 
 /** The macros that these files define. */
@@ -721,6 +729,14 @@ export interface Match {
   sure: number;
   /** Words at one end of what was selected stand somewhere else in the source, behind a figure for example. */
   part?: boolean;
+  /** How many letters beside the words are the same as those beside them on the page, up to 40 on each side. */
+  around: number;
+  /** How far from the place it should be, as far as that is known. */
+  far: number | null;
+  /** Starts and ends with a whole word. */
+  apart: boolean;
+  /** Whether the same letters stand anywhere else in the text. */
+  only: boolean;
 }
 
 const common = (a: string, b: string) => {
@@ -737,6 +753,7 @@ export function locate(ix: Index, want: Wanted): Match | null {
   if (!quote) return null;
   const near = want.near ?? null;
   const offset = (k: number) => flow.from[at[k]];
+  let seen = 0;
   const range = (a: number, b: number, sure: number): Match => {
     let [from, to] = [Infinity, 0];
     for (let k = a; k < b; k++) {
@@ -751,7 +768,11 @@ export function locate(ix: Index, want: Wanted): Match | null {
     const [first, last] = [ix.gap[a], ix.gap[b]];
     if (first && key[a] !== quote[0] && from - first[0] < 300) from = Math.min(from, first[0]);
     if (last && key[b - 1] !== quote.at(-1) && last[1] - to < 300) to = Math.max(to, last[1]);
-    return { from, to, sure, ...(sure < 1 && lacksEnd(quote, key.slice(a, b)) && { part: true }) };
+    return {
+      ...{ from, to, sure, around: around(a, b), far: near === null ? null : Math.abs(offset(a) - near), only: seen === 1 },
+      ...{ apart: !!ix.start[a] && (b === key.length || !!ix.start[b]) },
+      ...(sure < 1 && lacksEnd(quote, key.slice(a, b)) && { part: true }),
+    };
   };
   const before = turned(foldText((want.before ?? '').slice(-160)));
   const after = foldText((want.after ?? '').slice(0, 160));
@@ -761,7 +782,6 @@ export function locate(ix: Index, want: Wanted): Match | null {
   // The very same letters.
   let best = -1;
   let score = -Infinity;
-  let seen = 0;
   for (let k = key.indexOf(quote); k >= 0 && seen < 5000; k = key.indexOf(quote, k + 1), seen++) {
     const end = k + quote.length;
     const words = (ix.start[k] ? 15 : 0) + (end === key.length || ix.start[end] ? 15 : 0);
@@ -962,7 +982,10 @@ function charsOf(flow: Flow, from: number, to: number, starting = false): number
 
 /** The characters of the flow that a piece of source made, as the longest stretch without a hole. */
 export function unitsIn(flow: Flow, from: number, to: number): [number, number] | null {
-  const chars = charsOf(flow, from, to);
+  let chars = charsOf(flow, from, to);
+  // Of words with a footnote in the middle, the footnote isn't meant.
+  const text = flow.aside && chars.some((i) => flow.aside![i]) ? chars.filter((i) => !flow.aside![i]) : [];
+  if (text.some((i) => /\S/.test(flow.text[i]))) chars = text;
   let best: [number, number] | null = null;
   for (let a = 0, b = 1; a < chars.length; a = b++) {
     while (b < chars.length && chars[b] === chars[b - 1] + 1) b++;

@@ -268,6 +268,8 @@ export function markNote(note: Note, words: PageWord[], boxes: PdfBox[], guess: 
     };
   }
   const lines = boxes.map((b) => wholeRow(asQuad(b), words));
+  // A comment that has no words of its own here gets a bar beside its first line. Marked words would be taken for the ones it is about.
+  if (note.kind === 'comment' && !note.words && note.quote) return { note, lines, quads: [{ ...lines[0], x0: lines[0].x0 - 6, x1: lines[0].x0 - 3 }] };
   // What stays is left alone, so that nobody takes it for what should go.
   const gap = note.kind === 'suggestion' && !note.inserted && note.gap !== undefined ? markGap(words, boxes, note.words, note.gap, guess) : null;
   // Where nothing can read the words of the page, a guess would mark the ones next to them. The whole line is right.

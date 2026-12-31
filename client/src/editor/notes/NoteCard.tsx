@@ -197,6 +197,10 @@ export function NoteCard({ note, tools, active, place, quoted, onOpen, onShow, o
             <p id={about} className="note-moved">
               The text here has changed. This was about: “{clip(note.quote)}”
             </p>
+          ) : note.near && note.quote ? (
+            <p id={about} className="note-moved">
+              These words were not found in the source, so this stands at their paragraph: “{clip(note.quote)}”
+            </p>
           ) : quoted && note.quote ? (
             <blockquote id={about}>{note.quote}</blockquote>
           ) : (

@@ -4,6 +4,7 @@ import { relayHost } from '../../../shared/sharelink';
 import { del, get, post, type ProjectInfo } from '../api';
 import { askFirst, Avatar, Icon, Modal, Spinner, toastError } from '../components/ui';
 import { CopyField } from './CopyField';
+import { LinkReach, NoMail } from './LinkReach';
 
 const STEPS = 'https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/tree/main/relay';
 const url = (link: string) => `${location.origin}${location.pathname}#${link}`;
@@ -20,7 +21,9 @@ interface Props {
 export function ShareHere({ project, sharing, onClose, onChanged }: Props) {
   return (
     <Modal title="Share" onClose={onClose}>
-      {sharing ? <Links project={project} s={sharing} onChanged={onChanged} /> : <Begin project={project} onChanged={onChanged} />}
+      {sharing ? <Links project={project} s={sharing} onChanged={onChanged} /> : <LinkReach before />}
+      {!sharing && <Begin project={project} onChanged={onChanged} />}
+      <NoMail />
       <p className="muted small share-more">
         Without a relay, you can work on the same paper through a shared Dropbox or Drive folder, or a zip. Then you don't see each other type.
       </p>
@@ -216,10 +219,11 @@ function Links({ project, s, onChanged }: { project: ProjectInfo; s: SharingStat
         ))}
       </div>
       <h3>Links</h3>
+      <LinkReach />
       {s.edit && (
         <div className="invite-link">
           <b>Can edit</b>
-          <p className="muted small">Whoever opens it can change and delete everything in this project.</p>
+          <p className="muted small">Whoever opens it reads first. They can comment, and they can change and delete everything in this project.</p>
           <CopyField label="Link to edit" value={url(s.edit)} />
         </div>
       )}

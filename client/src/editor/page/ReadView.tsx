@@ -5,7 +5,7 @@ import { Icon, keys, Menu, toast, toastError } from '../../components/ui';
 import { LogPanel } from '../LogPanel';
 import { useMedia, usePersisted } from '../hooks';
 import { keep, readKept, useKept } from '../notes/kept';
-import type { Note } from '../notes/model';
+import { whereItStands, type Note } from '../notes/model';
 import { NewNote, NoteCard, type NoteTools } from '../notes/NoteCard';
 import { Stack } from '../notes/Placed';
 import { PagesMenu, useCompileText } from '../PdfPane';
@@ -209,8 +209,7 @@ export function ReadView(p: Props) {
       const r = await post<{ note?: Note; id?: string; exact?: boolean; part?: boolean }>(`${base}/notes`, { ...place, body });
       keep(kept.comment, null);
       setMaking(null);
-      if (at?.quote && r.exact === false)
-        toast(r.part ? 'The comment stands at the first of the two passages.' : 'The comment stands at the paragraph, not at the exact words.');
+      if (at?.quote && r.exact === false) toast(whereItStands(r));
       p.reload();
       // The new note takes the focus as soon as it is there.
       onActive(r.note?.id ?? r.id ?? null, true);

@@ -65,7 +65,13 @@ export class Waiting {
   }
 
   /** Counts one more of the same news. What the person has looked at doesn't count any longer. */
-  more(userId: string, projectId: string, kind: 'resolved' | 'accepted' | 'rejected', who: string, one: { text: string; thread?: string }) {
+  more(
+    userId: string,
+    projectId: string,
+    kind: 'commented' | 'resolved' | 'accepted' | 'rejected',
+    who: string,
+    one: { text: string; thread?: string; file?: string | null },
+  ) {
     if (userId === who || !this.isMember(projectId, userId)) return;
     const before = this.db
       .prepare('DELETE FROM waiting WHERE user_id = ? AND project_id = ? AND kind = ? AND who = ? RETURNING seen, count')
@@ -75,11 +81,22 @@ export class Waiting {
   }
 
   /** One of them was taken back. */
-  less(userId: string, projectId: string, kind: 'resolved' | 'accepted' | 'rejected', who: string) {
+  less(userId: string, projectId: string, kind: 'commented' | 'resolved' | 'accepted' | 'rejected', who: string) {
     const mine = 'user_id = ? AND project_id = ? AND kind = ? AND who = ?';
     this.db.prepare(`UPDATE waiting SET count = count - 1 WHERE ${mine}`).run(userId, projectId, kind, who);
     this.drop(`${mine} AND count < 1`, userId, projectId, kind, who);
     this.events.tell(userId, { type: 'waiting' });
+  }
+
+  /** Someone took a comment back. Only one that nobody has looked at yet was counted, and those are the last ones they left. */
+  unsaid(projectId: string, who: string, at: number) {
+    const later = this.db
+      .prepare('SELECT COUNT(*) AS n FROM comments WHERE project_id = ? AND user_id = ? AND id = thread_id AND closing IS NULL AND created_at > ?')
+      .get(projectId, who, at) as { n: number };
+    const rows = this.db
+      .prepare("SELECT user_id AS user, count FROM waiting WHERE project_id = ? AND kind = 'commented' AND who = ? AND thread_id IS NULL")
+      .all(projectId, who) as { user: string; count: number }[];
+    for (const { user, count } of rows) if (later.n < count) this.less(user, projectId, 'commented', who);
   }
 
   /** Newest first, without projects the person can't open any more. */
@@ -134,7 +151,7 @@ export class Waiting {
   /** The person went to look. News is done with then; work stays, marked as seen. */
   opened(userId: string, id: string) {
     this.drop(
-      "user_id = ? AND id = ? AND (kind IN ('added', 'answer', 'owner', 'finished', 'resolved', 'accepted', 'rejected') OR (kind = 'mention' AND thread_id IS NULL))",
+      "user_id = ? AND id = ? AND (kind IN ('added', 'answer', 'owner', 'finished', 'commented', 'resolved', 'accepted', 'rejected') OR (kind = 'mention' AND thread_id IS NULL))",
       userId,
       id,
     );
@@ -153,9 +170,13 @@ export class Waiting {
     for (const id of named) this.add(id, projectId, 'mention', from, { file: thread?.file, thread: thread?.id, comment: thread?.comment, text: body });
     if (!thread) return;
     // Whoever answers has seen what the others said.
-    this.drop("user_id = ? AND thread_id = ? AND kind IN ('mention', 'reply', 'reopened')", from, thread.id);
+    this.drop("user_id = ? AND thread_id = ? AND kind IN ('mention', 'reply', 'reopened', 'commented')", from, thread.id);
     const told = new Set([...named, ...reopened]);
     for (const id of reopened) this.reopened(id, projectId, from, { ...thread, text: body });
+    if (thread.id === thread.comment) {
+      const { owner } = this.db.prepare('SELECT owner_id AS owner FROM projects WHERE id = ?').get(projectId) as { owner: string };
+      if (!told.has(owner)) this.more(owner, projectId, 'commented', from, { text: body, thread: thread.id, file: thread.file });
+    }
     const there = this.db.prepare('SELECT DISTINCT user_id FROM comments WHERE project_id = ? AND thread_id = ?').all(projectId, thread.id) as {
       user_id: string;
     }[];

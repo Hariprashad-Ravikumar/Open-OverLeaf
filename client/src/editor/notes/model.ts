@@ -53,6 +53,7 @@ export interface Note {
   since?: boolean;
   /** The words that stand there now are not the ones it was written about. */
   moved?: boolean;
+  near?: boolean;
 }
 
 const GRAY = '#64748b';
@@ -96,6 +97,16 @@ export const fromChanges = (changes: Change[], file: string, members: Member[]):
 const first = (name: string) => name.trim().split(/\s+/)[0] || 'someone';
 
 /** "Suggestion by Emmy": what a screen reader says for the whole note. */
+/** What to say about a comment that doesn't stand at the very words that were chosen. */
+export const whereItStands = ({ note, part }: { note?: Note; part?: boolean }) =>
+  part
+    ? 'The comment stands at the first of the two passages.'
+    : note?.file === null
+      ? "The app couldn't find these words in the source, so the comment is with those on the whole paper."
+      : note?.moved
+        ? 'Someone changed these words since the pages were made. The comment says which words you meant.'
+        : 'The comment stands at the paragraph, not at the exact words.';
+
 export const noteLabel = (n: Note) => `${n.kind === 'suggestion' ? 'Suggestion' : 'Comment'} by ${n.user.name}`;
 
 /** What a comment is about, for those who don't see where it stands. */

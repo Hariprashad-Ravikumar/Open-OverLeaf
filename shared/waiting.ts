@@ -1,6 +1,6 @@
 /** What waits for someone, and what to say about it. */
 export type WaitingKind =
-  'mention' | 'reply' | 'reopened' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished' | 'resolved' | 'accepted' | 'rejected';
+  'mention' | 'reply' | 'reopened' | 'suggestion' | 'access' | 'answer' | 'added' | 'owner' | 'finished' | 'commented' | 'resolved' | 'accepted' | 'rejected';
 
 export interface WaitingItem {
   id: string;
@@ -17,7 +17,7 @@ export interface WaitingItem {
   mine?: boolean;
   /** The role asked for or given. An answer without one is a no. */
   role: 'owner' | 'editor' | 'reviewer' | 'viewer' | null;
-  /** How many suggestions wait, how many notes somebody left, or how many of this person's own were dealt with. */
+  /** How many suggestions wait, how many notes or comments somebody left, or how many of this person's own were dealt with. */
   count: number;
   at: number;
   seen: boolean;
@@ -54,6 +54,8 @@ export function sayWaiting(i: WaitingItem): string {
       return 'made you the owner of this project';
     case 'finished':
       return i.count ? `has read the paper and left ${i.count === 1 ? 'one note' : `${i.count} notes`}` : 'has read the paper and left no new notes';
+    case 'commented':
+      return i.count === 1 ? `left ${theComment(i)}` : `left ${i.count} comments`;
     case 'resolved':
       return i.count === 1 ? `resolved ${theComment({ ...i, mine: true })}` : `resolved ${i.count} of your comments`;
     case 'accepted':
@@ -85,7 +87,7 @@ export function placeOf(i: WaitingItem): string {
   if (i.kind === 'suggestion') q.set('open', 'suggestions');
   if (i.kind === 'access') q.set('open', 'share');
   if (settled && !i.threadId) q.set('open', 'outcome');
-  if (settled || i.kind === 'finished') q.set('mode', 'read');
+  if (settled || i.kind === 'finished' || i.kind === 'commented') q.set('mode', 'read');
   const rest = q.toString();
   return `/project/${i.project.id}${rest ? `?${rest}` : ''}`;
 }
