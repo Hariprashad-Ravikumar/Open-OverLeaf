@@ -45,9 +45,15 @@ export function userFromToken(db: DB, token: string | undefined): { user: UserRo
   return user && { user, token: row.name };
 }
 
+/** Git asks this about each push. */
 const HOOK = `#!/bin/sh
 if [ "$1" != "refs/heads/$OOL_BRANCH" ]; then
   echo "Open-OverLeaf keeps one branch per project. Push to $OOL_BRANCH." >&2
+  exit 1
+fi
+now=$(git rev-parse -q --verify "$1")
+if [ "\${now:-0000000000000000000000000000000000000000}" != "$2" ]; then
+  echo "The project has a newer version by now. Pull it, then push again." >&2
   exit 1
 fi
 case "$3" in

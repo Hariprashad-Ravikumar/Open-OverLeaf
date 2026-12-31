@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { startServer, signedIn, client, tempDir, waitFor, type Client } from './helpers.js';
 
@@ -62,6 +64,75 @@ test('when someone typed meanwhile, git asks for a pull first and then nothing i
   await waitFor(() => /% live edit/.test(doc.text.toString()) && /second laptop edit/.test(doc.text.toString()));
 });
 
+test('a push asks for a pull when there is a newer version by the time it arrives', async () => {
+  // Every push asks for the newest version first, and sends its commits after that. This lets something happen in between.
+  let between = async () => {};
+  const line = http.createServer(async (q, r) => {
+    if (q.method === 'POST' && q.url!.endsWith('/git-receive-pack')) await between();
+    const up = http.request(srv.base + q.url, { method: q.method, headers: q.headers }, (a) => a.pipe(r.writeHead(a.statusCode!, a.headers)));
+    q.pipe(up);
+  });
+  await new Promise<void>((r) => line.listen(0, '127.0.0.1', r));
+  const said: any[] = [];
+  const { emit } = srv.core.events;
+  srv.core.events.emit = function (p, e) {
+    said.push(e);
+    return emit.call(this, p, e);
+  };
+  try {
+    const p = await ada.call('POST', '/api/projects', { name: 'Two at once', template: 'blank' });
+    const at = `/api/projects/${p.id}`;
+    const [one, two] = ['one', 'two'].map((d) => path.join(work, d));
+    const through = url.replace(id, p.id).replace(`:${srv.port}/`, `:${(line.address() as AddressInfo).port}/`);
+    for (const dir of [one, two]) {
+      await git(work, 'clone', '-q', through, dir);
+      fs.writeFileSync(path.join(dir, `${path.basename(dir)}.tex`), 'from a clone\n');
+      await git(dir, 'add', '-A');
+      await git(dir, 'commit', '-qm', 'A new part');
+    }
+    const { docId } = await ada.call('GET', `${at}/doc?path=main.tex`);
+    const doc = srv.core.docs.get(p.id, docId)!;
+    const onDisk = (rel: string) => path.join(srv.dataDir, 'projects', p.id, rel);
+    const rounds: [what: string, happens: () => Promise<unknown>, there: () => boolean][] = [
+      [
+        'a new file',
+        () => ada.call('POST', `${at}/files`, { path: 'mine.tex', content: 'mine\n' }),
+        () => fs.readFileSync(onDisk('mine.tex'), 'utf8') === 'mine\n',
+      ],
+      [
+        'words in the editor',
+        async () => doc.text.insert(0, '% typed\n'),
+        () => /% typed/.test(doc.text.toString()) && /% typed/.test(fs.readFileSync(onDisk('main.tex'), 'utf8')),
+      ],
+      [
+        'an upload',
+        () => ada.call('PUT', `${at}/upload?path=fig.png`, Buffer.from([137, 80, 0, 255]), true),
+        () => fs.readFileSync(onDisk('fig.png')).length === 4,
+      ],
+      ['another push', () => git(two, 'push', '-q'), () => fs.existsSync(onDisk('two.tex'))],
+    ];
+    for (const [what, happens, there] of rounds) {
+      let once = true;
+      between = async () => {
+        if (once) ((once = false), await happens());
+      };
+      said.length = 0;
+      if (what === 'another push') await git(two, 'pull', '-q', '--rebase');
+      await assert.rejects(git(one, 'push', '-q'), /Pull it, then push again/, what);
+      assert.ok(there(), what);
+      assert.ok(!fs.existsSync(onDisk('one.tex')), what);
+      assert.equal(said.filter((e) => e.type === 'pushed').length, what === 'another push' ? 1 : 0, 'nobody hears of a push that was not taken');
+      await git(one, 'pull', '-q', '--rebase');
+    }
+    await git(one, 'push', '-q');
+    assert.ok(rounds.every(([, , there]) => there()) && fs.existsSync(onDisk('one.tex')));
+    await waitFor(() => said.at(-1).type === 'pushed');
+  } finally {
+    srv.core.events.emit = emit;
+    line.close();
+  }
+});
+
 test('access follows the token and the role', async () => {
   const bare = `${srv.base}/git/${id}`;
   await assert.rejects(git(work, 'clone', '-q', bare, 'x1'), /could not read Username|Authentication/);
@@ -111,7 +182,6 @@ test('a version can be named and stays in the list', async () => {
 
 test('single-user mode needs no token, but refuses other host names', async () => {
   const one = await startServer({ singleUser: true });
-  const http = await import('node:http');
   const status = (host: string) =>
     new Promise<number>((resolve) =>
       http.get({ port: one.port, host: '127.0.0.1', path: '/api/me', headers: { host } }, (r) => (r.resume(), resolve(r.statusCode!))),

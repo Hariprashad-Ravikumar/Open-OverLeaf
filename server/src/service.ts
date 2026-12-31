@@ -1235,17 +1235,19 @@ export class Workspace {
   /** Runs a push while the folder belongs to git. Open editors then merge in what it changed. */
   async receivePush(projectId: string, user: UserRow, run: () => Promise<void>) {
     await this.takeSnapshot(projectId);
+    const dir = this.dir(projectId);
+    let before: string | null = null;
     await this.withGit(projectId, async () => {
-      const dir = this.dir(projectId);
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
-      // Anything typed since the client looked becomes a commit it doesn't know, so git asks it to pull first.
+      // Anything typed since the client looked becomes a commit it doesn't know, so the hook in githttp.ts asks it to pull first.
       await G.commitAll(dir, 'Edits in Open-OverLeaf', this.authorFor(user));
+      before = await G.headSha(dir);
       await run();
     });
-    if (!fs.existsSync(path.join(this.dir(projectId), this.project(projectId).main_file))) this.setMainFile(projectId, detectMainFile(this.dir(projectId)));
+    if (!fs.existsSync(path.join(dir, this.project(projectId).main_file))) this.setMainFile(projectId, detectMainFile(dir));
     this.touch(projectId);
     this.events.emit(projectId, { type: 'history' });
-    this.events.emit(projectId, { type: 'pushed', by: user.name || user.username });
+    if ((await G.headSha(dir)) !== before) this.events.emit(projectId, { type: 'pushed', by: user.name || user.username });
   }
 
   async versionFile(projectId: string, sha: string, rel: string) {
