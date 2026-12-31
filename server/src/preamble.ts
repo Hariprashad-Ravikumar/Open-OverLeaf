@@ -89,7 +89,14 @@ function fingerprint(dir: string, base: string): string {
 }
 
 /** After a normal compile: freezes the preamble and checks it, unless that was already done. */
-export async function prepareFormat(projectDir: string, buildDir: string, mainFile: string, base: string, run: RunTex): Promise<void> {
+export async function prepareFormat(
+  projectDir: string,
+  buildDir: string,
+  mainFile: string,
+  base: string,
+  run: RunTex,
+  shell = '-no-shell-escape',
+): Promise<void> {
   const preamble = preambleOf(projectDir, mainFile);
   if (!preamble) return;
   const old = readState(buildDir);
@@ -101,7 +108,7 @@ export async function prepareFormat(projectDir: string, buildDir: string, mainFi
   const state: State = { key: sha(preamble), ok: false, deps: {} };
   const save = () => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
   save();
-  const quiet = ['-interaction=nonstopmode', '-file-line-error', '-no-shell-escape'];
+  const quiet = ['-interaction=nonstopmode', '-file-line-error', shell];
   await run('pdflatex', ['-ini', ...quiet, '-recorder', `-jobname=${NAME}`, `-output-directory=${dir}`, '&pdflatex', 'mylatexformat.ltx', mainFile]);
   if (!fs.existsSync(path.join(dir, `${NAME}.fmt`))) return;
   const root = path.resolve(projectDir) + path.sep;
@@ -111,7 +118,7 @@ export async function prepareFormat(projectDir: string, buildDir: string, mainFi
     if (rel && rel !== mainFile && fs.existsSync(abs)) state.deps[rel] = sha(fs.readFileSync(abs));
   }
   for (const e of walk(buildDir)) {
-    if (/^(preamble|part-|served|tmp|texmf)/.test(e.path)) continue;
+    if (/^(preamble|part-|served|tmp|texmf|pictures)/.test(e.path)) continue;
     const to = path.join(check, e.path);
     if (e.type === 'dir') fs.mkdirSync(to, { recursive: true });
     else if (!/\.(pdf|synctex\.gz|log|fls|fdb_latexmk)$/.test(e.path)) {

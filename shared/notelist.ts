@@ -1,7 +1,8 @@
-import type { Note, NoteReply } from './notes.js';
+import type { Note, NoteReply, Spot } from './notes.js';
 import type { OutlineEntry } from './outline.js';
 import { foldText, indexOf, locate, type Flow } from './pagetext.js';
-import { readable } from './people.js';
+import { bareName, readable } from './people.js';
+import { foliosOf, pageName } from './folios.js';
 import { plainTex } from './letter.js';
 import type { PdfBox } from './synctex.js';
 
@@ -101,7 +102,31 @@ const asQuad = (b: PdfBox): Quad => ({ page: b.page, x0: b.h, y0: b.v - b.height
 /** Marks the words of a note among those of its lines, one box for each line. `guess` is where they are likely to stand. */
 export function markWords(all: PageWord[], boxes: PdfBox[], words: string, guess: PdfBox[]): Quad[] {
   const rough = (guess.length ? guess : boxes).map(asQuad);
+  if (foldText(words).length < 3) return shortWord(all, boxes, words, rough) ?? rough;
   return byLine(lettersOf(all, boxes, words, rough) ?? []) ?? rough;
+}
+
+const within = (w: PageWord, b: PdfBox) => {
+  const [x, y] = [(w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2];
+  return b.page === w.page && x > b.h - 3 && x < b.h + b.width + 3 && y < b.v + 2 && y > b.v - b.height - 3;
+};
+/** A word of one or two letters, such as dT in a formula: only where it stands alone in its lines, the one nearest to its place. */
+function shortWord(all: PageWord[], boxes: PdfBox[], word: string, rough: Quad[]): Quad[] | null {
+  const want = word.trim();
+  const spots = all
+    .filter((w) => boxes.some((b) => within(w, b)))
+    .flatMap((w) =>
+      [...w.text.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => {
+        const x = (i: number) => w.x0 + ((w.x1 - w.x0) * i) / w.text.length;
+        return { text: m[0], at: { page: w.page, x0: x(m.index), x1: x(m.index + m[0].length), y0: w.y0, y1: w.y1 } };
+      }),
+    );
+  const exact = spots.filter((s) => s.text === want);
+  const list = exact.length ? exact : spots.filter((s) => foldText(s.text) === foldText(want));
+  const [first] = rough;
+  const far = (q: Quad) => Math.abs((q.x0 + q.x1 - first.x0 - first.x1) / 2) + Math.abs(q.y1 - first.y1) * 3 + (q.page === first.page ? 0 : 1e6);
+  const best = list.sort((a, b) => far(a.at) - far(b.at))[0];
+  return best ? [best.at] : null;
 }
 
 /** The spot on the page where words were taken out, as a box without width. `gap` counts the letters of `words` before it. */
@@ -127,10 +152,7 @@ export function markGap(all: PageWord[], boxes: PdfBox[], words: string, gap: nu
 type Letter = PageWord;
 function lettersOf(all: PageWord[], boxes: PdfBox[], words: string, rough: Quad[]): Letter[] | null {
   if (!words || !rough.length) return null;
-  const inside = all.filter((w) => {
-    const [x, y] = [(w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2];
-    return boxes.some((b) => b.page === w.page && x > b.h - 3 && x < b.h + b.width + 3 && y < b.v + 2 && y > b.v - b.height - 3);
-  });
+  const inside = all.filter((w) => boxes.some((b) => within(w, b)));
   // SyncTeX doesn't know about text that a package turned on its side, so the rest of the page is worth a look.
   return found(inside, words, rough[0], 0) ?? found(all, words, rough[0], 0.95);
 }
@@ -188,6 +210,11 @@ export function turned(b: PdfBox, s: PageShape | undefined): PdfBox {
   const [x0, x1, y0, y1] = [Math.min(p[0], q[0]), Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[1], q[1])];
   return { page: b.page, h: x0, v: y1, width: x1 - x0, height: y1 - y0 };
 }
+export function turnedSpot(p: Spot | undefined, s: PageShape | undefined): Spot | undefined {
+  if (!p) return undefined;
+  const { h, v } = turned({ page: p.page, h: p.x, v: p.y, width: 0, height: 0 }, s);
+  return { page: p.page, x: h, y: v };
+}
 
 // ---------------------------------------------------------------- the PDF
 /** Text of any language as a PDF string. Broken into lines, since TeX takes no line without end. */
@@ -202,7 +229,7 @@ const COLORS = { comment: '1 0.84 0.3', add: '0.55 0.87 0.55', drop: '1 0.62 0.5
 /** All that a note says, for the little window beside its highlight. */
 function told(n: Note, most: number): string {
   const parts = [n.kind === 'suggestion' ? change(n).join('\n') : said(n)];
-  for (const r of n.replies ?? []) parts.push(`${r.user.name}, ${day(r.at)}:\n${said(r)}`);
+  for (const r of n.replies ?? []) parts.push(`${bareName(r.user.name)}, ${day(r.at)}:\n${said(r)}`);
   return clip(parts.join('\n\n'), most);
 }
 
@@ -214,6 +241,8 @@ export interface Marked {
   lines?: Quad[];
   /** In place of the words: the spot where a suggestion takes something out. */
   gap?: Quad | null;
+  /** In place of the words: a point that someone chose where there are none. `x0` and `x1` are the edges of the text beside it. */
+  spot?: Quad & { x: number };
 }
 
 /** A line of text with the words right before and after it: TeX's box of a caption starts behind "Figure 1:". */
@@ -227,11 +256,22 @@ function wholeRow(q: Quad, words: PageWord[]): Quad {
 }
 
 /** Finds the places of a note on the pages. Boxes and words are those of the page as it is shown. */
-export function markNote(note: Note, words: PageWord[], boxes: PdfBox[], guess: PdfBox[]): Marked {
+export function markNote(note: Note, words: PageWord[], boxes: PdfBox[], guess: PdfBox[], spot: Spot | undefined = note.spot): Marked {
   if (!boxes.length) return { note, quads: [] };
+  if (spot) {
+    const row = words.filter((w) => w.page === spot.page);
+    const [x0, x1] = [Math.min(...row.map((w) => w.x0)), Math.max(...row.map((w) => w.x1))];
+    return {
+      note,
+      quads: [],
+      spot: { page: spot.page, x: spot.x, y0: spot.y, y1: spot.y, x0: row.length ? x0 : spot.x - 6, x1: row.length ? x1 : spot.x + 6 },
+    };
+  }
   const lines = boxes.map((b) => wholeRow(asQuad(b), words));
   // What stays is left alone, so that nobody takes it for what should go.
   const gap = note.kind === 'suggestion' && !note.inserted && note.gap !== undefined ? markGap(words, boxes, note.words, note.gap, guess) : null;
+  // Where nothing can read the words of the page, a guess would mark the ones next to them. The whole line is right.
+  if (!gap && !words.length) return { note, lines, quads: lines };
   return gap ? { note, lines, gap, quads: [] } : { note, lines, quads: markWords(words, boxes, note.words, guess) };
 }
 export interface PdfInput {
@@ -245,6 +285,8 @@ export interface PdfInput {
   a4: boolean;
   marked: Marked[];
   outline: OutlineEntry[];
+  /** Only these pages, and the notes on them. */
+  range?: { from: number; to: number };
   /** A finished list with this many pages, when the letters need fonts that pdfTeX doesn't have. */
   list?: { pdf: string; pages: number };
   at: number;
@@ -264,6 +306,13 @@ function annotation(m: Marked, quads: Quad[], again: boolean, most: number): str
 /** A thin stroke with a foot under it, drawn on the page itself since many programs leave such marks out when they print. */
 const stroke = (q: Quad) => `\\ink{${bp(q.x0)}}{${bp(q.y1)}}{0.8 0.1 0.1 rg -0.5 -1 1 ${bp(q.y1 - q.y0 + 1)} re f -2.6 -3.4 m 2.6 -3.4 l 0 0.6 l f}`;
 
+/** A pin: a yellow dot with a dark edge around the point. */
+function pin(q: Quad & { x: number }): string {
+  const [r, k] = [3.4, 1.9];
+  const round = `${-r} 0 m ${-r} ${k} ${-k} ${r} 0 ${r} c ${k} ${r} ${r} ${k} ${r} 0 c ${r} ${-k} ${k} ${-r} 0 ${-r} c ${-k} ${-r} ${-r} ${-k} ${-r} 0 c b`;
+  return `\\ink{${bp(q.x)}}{${bp(q.y0)}}{1 0.78 0.1 rg 0.42 0.31 0 RG 1 w ${round}}`;
+}
+
 /** Numbers in the margin, left or right of the column. Those of one line stand side by side. */
 function margin(places: { n: number; at: Quad }[], width: number): string[] {
   const sides = { left: [] as { x: number; y: number; ns: number[] }[], right: [] as { x: number; y: number; ns: number[] }[] };
@@ -279,12 +328,12 @@ function margin(places: { n: number; at: Quad }[], width: number): string[] {
   return [...say('left', -8), ...say('right', 8)];
 }
 const about = (n: Note, most: number, again = false) =>
-  ` /F 4 /T ${pdfString(n.user.name)} /Subj (${n.kind === 'comment' ? 'Comment' : 'Suggestion'}) /CreationDate ${pdfDate(n.at)} /M ${pdfDate(n.at)}
+  ` /F 4 /T ${pdfString(bareName(n.user.name))} /Subj (${n.kind === 'comment' ? 'Comment' : 'Suggestion'}) /CreationDate ${pdfDate(n.at)} /M ${pdfDate(n.at)}
 /Contents ${pdfString(again ? 'Goes on from the page before.' : told(n, most))}`;
 
 /** The outline of the paper as bookmarks, since a page that is put into another document leaves them behind. */
-function bookmarks(outline: OutlineEntry[], pages: number): string[] {
-  const list = outline.filter((o) => o.kind === 'section' && o.page !== null && o.page >= 1 && o.page <= pages).slice(0, 2000);
+function bookmarks(outline: OutlineEntry[], { from, to }: { from: number; to: number }): string[] {
+  const list = outline.filter((o) => o.kind === 'section' && o.page !== null && o.page >= from && o.page <= to).slice(0, 2000);
   return list.map((o, i) => {
     let kids = 0;
     let child = Infinity;
@@ -292,16 +341,20 @@ function bookmarks(outline: OutlineEntry[], pages: number): string[] {
       if (x.level <= o.level) break;
       if (x.level <= child) (kids++, (child = x.level));
     }
-    return `\\pdfoutline goto page ${o.page} {/Fit} count ${-kids} {${pdfString(heading(o).replace(/\$/g, ''))}}`;
+    return `\\pdfoutline goto page ${o.page! - from + 1} {/Fit} count ${-kids} {${pdfString(heading(o).replace(/\$/g, ''))}}`;
   });
 }
 
 /** One line above the list, for the marks on the pages before it. */
 const LEGEND =
-  '\\legend{The number in the margin is the number in this list. Yellow marks a comment, green what a suggestion adds, and a red stroke the spot where one takes something out.}';
+  '\\legend{The number in the margin is the number in this list. Yellow marks a comment, a yellow dot one on a figure, green what a suggestion adds, and a red stroke the spot where one takes something out.}';
 
 /** How the list says something. `tex` turns plain text into LaTeX. */
-export function listBody(input: Pick<PdfInput, 'name' | 'marked' | 'outline' | 'at'>, links: boolean, tex: (s: string) => string = plainTex): string {
+export function listBody(
+  input: Pick<PdfInput, 'name' | 'marked' | 'outline' | 'at' | 'pages' | 'range'>,
+  links: boolean,
+  tex: (s: string) => string = plainTex,
+): string {
   const lines = (s: string) =>
     clip(s.trim(), 20_000)
       .split(/\n+/)
@@ -309,16 +362,18 @@ export function listBody(input: Pick<PdfInput, 'name' | 'marked' | 'outline' | '
       .join('\\par\n');
   const out = [`\\title{Notes on ${tex(one(input.name))}}{${tex(day(input.at))}}`];
   out.push(LEGEND);
+  const folios = foliosOf(input.outline, input.pages);
+  const first = input.range?.from ?? 1;
   let page: number | null | undefined;
-  for (const [i, { note: n, quads, gap }] of input.marked.entries()) {
-    const at = (gap ?? quads[0])?.page ?? null;
+  for (const [i, { note: n, quads, gap, spot }] of input.marked.entries()) {
+    const at = (spot ?? gap ?? quads[0])?.page ?? null;
     if (at !== page) {
       page = at;
-      const name = at === null ? (n.file === null ? 'The whole paper' : 'Not on a page') : `Page ${at}`;
-      out.push(`\\group{${at !== null && links ? `\\pagelink{${at}}{${name}}` : name}}`);
+      const name = at === null ? (n.file === null ? 'The whole paper' : 'Not on a page') : pageName(folios, at);
+      out.push(`\\group{${at !== null && links ? `\\pagelink{${at - first + 1}}{${name}}` : name}}`);
     }
     const s = n.file === null ? null : under(n, input.outline);
-    out.push(`\\who{${i + 1}}{${tex(n.user.name)}}{${day(n.at)}${s ? `, ${tex(clip(heading(s).replace(/\$/g, ''), 80))}` : ''}}`);
+    out.push(`\\who{${i + 1}}{${tex(bareName(n.user.name))}}{${day(n.at)}${s ? `, ${tex(clip(heading(s).replace(/\$/g, ''), 80))}` : ''}}`);
     if (n.kind === 'comment' && n.quote) out.push(`\\passage{${tex(clip(one(n.quote), 400))}}`);
     if (n.kind === 'suggestion')
       out.push(
@@ -327,7 +382,7 @@ export function listBody(input: Pick<PdfInput, 'name' | 'marked' | 'outline' | '
           .join('\n'),
       );
     else out.push(`\\body{${lines(said(n))}}`);
-    for (const r of n.replies ?? []) out.push(`\\answer{${tex(r.user.name)}}{${day(r.at)}}{${lines(said(r as NoteReply))}}`);
+    for (const r of n.replies ?? []) out.push(`\\answer{${tex(bareName(r.user.name))}}{${day(r.at)}}{${lines(said(r as NoteReply))}}`);
   }
   return out.join('\n');
 }
@@ -347,8 +402,23 @@ export const LIST_STYLE = `\\setlength{\\parindent}{0pt}
 \\newcommand{\\body}[1]{{#1\\par}}
 \\newcommand{\\answer}[3]{{\\leftskip=2em\\textbf{#1}, {\\small #2}\\par\\nobreak #3\\par}}`;
 
+/** The notes that stand on some pages, for a print of one chapter. */
+export const onPages = (marked: Marked[], { from, to }: { from: number; to: number }) =>
+  marked.filter((m) => {
+    const page = (m.spot ?? m.gap ?? m.quads[0])?.page;
+    return page !== undefined && page >= from && page <= to;
+  });
+
+/** "12-30" as a range of sheets. Null without one, or when it says something else. */
+export function rangeOf(q: unknown): { from: number; to: number } | null {
+  const m = /^(\d{1,5})-(\d{1,5})$/.exec(String(q ?? ''));
+  const [from, to] = [Number(m?.[1]), Number(m?.[2])];
+  return m && from >= 1 && to >= from ? { from, to } : null;
+}
+
 /** A document that puts the finished pages, whatever made them, into a new PDF with the notes as highlights and a list at the end. */
 export function annotatedTex(input: PdfInput): string {
+  const range = input.range ?? { from: 1, to: input.pages };
   const onPage = new Map<number, string[]>();
   const put = (page: number, s: string) => onPage.set(page, [...(onPage.get(page) ?? []), s]);
   let papers = 0;
@@ -356,6 +426,16 @@ export function annotatedTex(input: PdfInput): string {
   const most = Math.min(30_000, Math.max(1500, Math.round(600_000 / Math.max(1, input.marked.length))));
   const numbers = new Map<number, { n: number; at: Quad }[]>();
   for (const [k, m] of input.marked.entries()) {
+    if (m.spot) {
+      const { page, x, y0, x0, x1 } = m.spot;
+      put(page, pin(m.spot));
+      const box = { page, x0: x - 5, x1: x + 5, y0: y0 - 5, y1: y0 + 5 };
+      put(page, annotation(m, [box], false, most));
+      // The number stands in the margin that is nearer.
+      const right = x > input.width / 2;
+      put(page, `\\${right ? 'right' : 'left'}number{${bp(right ? Math.min(input.width - 2, x1 + 8) : Math.max(2, x0 - 8))}}{${bp(y0 + 2)}}{${k + 1}}`);
+      continue;
+    }
     // The stroke itself says nothing in a viewer, so a narrow box over it opens the note.
     const quads = m.gap ? [{ ...m.gap, x0: m.gap.x0 - 1.5, x1: m.gap.x0 + 1.5 }] : m.quads;
     const pages = [...new Set(quads.map((q) => q.page))].filter((p) => p >= 1 && p <= input.pages);
@@ -383,7 +463,9 @@ export function annotatedTex(input: PdfInput): string {
     }
   }
   for (const [p, list] of numbers) for (const line of margin(list, input.width)) put(p, line);
-  const pages = Array.from({ length: input.pages }, (_, i) => `\\sheet{${input.pdf}}{${i + 1}}{${(onPage.get(i + 1) ?? []).join('\n')}}`);
+  const pages = Array.from({ length: range.to - range.from + 1 }, (_, i) => i + range.from).map(
+    (n) => `\\sheet{${input.pdf}}{${n}}{${(onPage.get(n) ?? []).join('\n')}}`,
+  );
   const list = input.list
     ? Array.from({ length: input.list.pages }, (_, i) => `\\sheet{${input.list!.pdf}}{${i + 1}}{}`).join('\n')
     : `\\pdfpagewidth=\\paperwidth \\pdfpageheight=\\paperheight\n${listBody(input, true)}`;
@@ -419,7 +501,7 @@ export function annotatedTex(input: PdfInput): string {
 \\newcommand{\\pagelink}[2]{\\leavevmode\\pdfstartlink attr {/Border [0 0 0]} goto page #1 {/Fit}#2\\pdfendlink}
 ${LIST_STYLE}
 \\begin{document}
-${bookmarks(input.outline, input.pages).join('\n')}
+${bookmarks(input.outline, range).join('\n')}
 ${pages.join('\n')}
 ${input.marked.length ? list : ''}
 \\end{document}

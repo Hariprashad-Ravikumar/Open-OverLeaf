@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { applyTextDiff } from '../../shared/textdiff.js';
+import { applyTextDiff, takeOut } from '../../shared/textdiff.js';
 import { applyTracked, wordEdits, type TrackedUser } from '../../shared/tracking.js';
 import { ApiError, isOffline } from './api.js';
 import type { DocLink } from './live.js';
@@ -10,7 +10,8 @@ import type { Store } from './local/store.js';
  * their id and the project:
  *
  *   s/<doc>         the text as the server had it, and its path
- *   u/<doc>/<any>   a change since then. These are only added and deleted, so that two tabs can't write over each other
+ *   u/<doc>/<any>   a change since then. These are only added and deleted, so that two tabs can't write over each other.
+ *                   The name ends with the numbers under which Yjs knows this person's own letters in it
  *   p/<path>        which document a file is
  *   a/<point>       an answer to a reviewer
  */
@@ -49,6 +50,10 @@ interface Options {
   onStranded?: (path: string, text: string) => Promise<boolean>;
 }
 
+/** The server's reason when a reviewer's window brings words that the server doesn't have, and that are not the reviewer's. */
+const NOT_YET = 'Not yet';
+/** How long to wait then for the people who wrote them to come back, each time. */
+const WAITS = [2000, 4000, 8000];
 /** How long to wait for the server before showing the text as it was last seen. */
 const PATIENCE = 2500;
 const KEPT = 'kept';
@@ -96,6 +101,8 @@ export class OpenText {
   private records = new Map<string, number>();
   private baseVector: Uint8Array | undefined;
   private turn: Promise<void> = Promise.resolve();
+  /** How often the server said "not yet" since it last took something. */
+  private notYet = 0;
   private askTimer: ReturnType<typeof setTimeout> | undefined;
   private baseTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -112,6 +119,10 @@ export class OpenText {
   /** Closing the tab now would lose something. */
   get atRisk() {
     return this.unsent && (!this.owner.lasts || this.kept < this.made);
+  }
+  /** The text is safe here, and the page that shows it can't load again without a connection. */
+  get cutOff() {
+    return this.unsent && !this.connected;
   }
 
   /** `fresh` leaves out what is on this device, because the server refused it. */
@@ -180,10 +191,10 @@ export class OpenText {
       const updates = this.since;
       const upTo = this.made;
       this.since = [];
-      const key = this.owner.changeKey(this.projectId, this.docId);
       // Two hours offline make thousands of records. Every now and then one takes the place of all.
       const all = this.records.size >= 200;
       const old = all ? [...this.records.keys()] : [];
+      const key = this.owner.changeKey(this.projectId, this.docId, [this.ydoc.clientID, ...old.flatMap(ownIn)]);
       const update = all ? Y.encodeStateAsUpdate(this.ydoc, this.baseVector) : Y.mergeUpdates(updates);
       try {
         await this.owner.save({ [key]: update, ...Object.fromEntries(old.map((k) => [k, undefined])) });
@@ -237,6 +248,7 @@ export class OpenText {
     // Not a matter of how the change was made, so there is no second try.
     if (!n) return this.restart(2);
     this.owner.taken(this);
+    this.notYet = 0;
     this.stored = Math.max(this.stored, n);
     if (this.unsent) this.askSoon(250);
     else if (this.users) this.restSoon();
@@ -246,6 +258,7 @@ export class OpenText {
   private closed(e: CloseEvent) {
     // y-websocket doesn't come back by itself after a 44xx.
     if (e.code === 4409) void this.again();
+    else if (e.code === 4410 && e.reason === NOT_YET) void this.waitForOthers();
     else if (e.code === 4410) this.restart(1);
     else if (e.code === 4403) {
       this.over((ears) => ears?.onGone?.(e.reason || 'You no longer have access'));
@@ -275,11 +288,23 @@ export class OpenText {
       }
     }
   }
+  /**
+   * The server was cut off and lost the last moments of typing. This window has them, the words of others too, which only
+   * they can bring back. So it tries again with the same document, and starts over when they don't come.
+   */
+  private async waitForOthers() {
+    const wait = WAITS[this.notYet++];
+    if (wait === undefined) return this.restart(1, false);
+    await later(wait);
+    if (!this.gone) this.link.connect();
+  }
   /** Starts over with the document of the server, which then gets what was typed here. */
-  private restart(refusals: number) {
-    if (refusals) this.owner.refuse(this, refusals);
+  private restart(refusals: number, say = refusals > 0) {
+    // To have waited in vain says nothing about the next try.
+    if (say) this.owner.refuse(this, refusals);
+    else if (refusals) this.owner.setAside(this);
     this.over((ears) => {
-      if (ears?.onAgain) ears.onAgain(refusals > 0);
+      if (ears?.onAgain) ears.onAgain(say);
       else void this.owner.send(this.projectId, this.docId, this.path);
     });
   }
@@ -329,7 +354,8 @@ export class Texts {
     return this.who.lasts !== false;
   }
   key = (projectId: string) => `${this.who.user.id}/${projectId}/`;
-  changeKey = (projectId: string, docId: string) => `${this.key(projectId)}u/${docId}/${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  changeKey = (projectId: string, docId: string, own: number[]) =>
+    `${this.key(projectId)}u/${docId}/${Date.now().toString(36)}${Math.random().toString(36).slice(2)}.${[...new Set(own)].join('-')}`;
   save = (changes: Record<string, unknown>) => this.store.save(changes);
   drop = (t: OpenText) => void this.open_.delete(`${t.projectId}/${t.docId}`);
 
@@ -382,7 +408,7 @@ export class Texts {
   private async moveOver(projectId: string, from: string, to: OpenText, suggest: boolean, giveUp = false) {
     if (giveUp) return this.strand(projectId, from, to.path);
     await onlyOnce(`open-overleaf/${from}`, async () => {
-      const { before, ours, forget } = await this.unsentOf(projectId, from);
+      const { before, ours, forget } = await this.unsentOf(projectId, from, suggest);
       if (from !== to.docId) forget[`${this.key(projectId)}s/${from}`] = undefined;
       if (before !== ours) {
         const theirs = to.ytext.toString();
@@ -396,13 +422,18 @@ export class Texts {
       await this.save(forget).catch(() => {});
     });
   }
-  /** A file as the server had it, with what was typed since, and the records to delete once that has a place. */
-  private async unsentOf(projectId: string, docId: string) {
+  /**
+   * A file as the server had it, with what was typed since, and the records to delete once that has a place.
+   * `own` leaves out the new words of others. They bring these themselves, and here they would look like this person's.
+   */
+  private async unsentOf(projectId: string, docId: string, own = false) {
     const { base, changes } = await this.read(projectId, docId);
     const doc = new Y.Doc();
     if (base) Y.applyUpdate(doc, base.state);
     const before = textOf(doc).toString();
+    const known = Y.encodeStateVector(doc);
     for (const [, u] of changes) Y.applyUpdate(doc, u);
+    if (own) dropOthers(doc, known, new Set(changes.flatMap(([k]) => ownIn(k))));
     const ours = textOf(doc).toString();
     doc.destroy();
     return { before, ours, forget: Object.fromEntries(changes.map(([k]) => [k, undefined])) as Record<string, undefined> };
@@ -411,6 +442,10 @@ export class Texts {
   refuse(t: OpenText, by: number) {
     const id = `${t.projectId}/${t.docId}`;
     this.refusals.set(id, (this.refusals.get(id) ?? 0) + by);
+  }
+  setAside(t: OpenText) {
+    const id = `${t.projectId}/${t.docId}`;
+    this.refusals.set(id, this.refusals.get(id) || 1);
   }
   taken = (t: OpenText) => void this.refusals.delete(`${t.projectId}/${t.docId}`);
 
@@ -461,6 +496,8 @@ export class Texts {
 
   /** Whether something typed would be lost if the page closed now. */
   atRisk = () => [...this.open_.values()].some((t) => t.atRisk);
+  /** Someone who closes the tab now should be asked first. */
+  askToStay = () => [...this.open_.values()].some((t) => t.atRisk || t.cutOff);
 
   /** Deletes what this device holds of one project, or of all of them. */
   async forget(projectId?: string) {
@@ -480,6 +517,24 @@ export class Texts {
     const start = `${this.key(projectId)}a/`;
     return new Map((await this.store.list<KeptAnswer>(start).catch(() => [])).map(([k, a]) => [k.slice(start.length), a]));
   }
+}
+
+/** The numbers of this person's letters, from the name of a record. */
+const ownIn = (key: string) => (key.split('.')[1] ?? '').split('-').filter(Boolean).map(Number);
+
+/** Takes out what others wrote since the text was as in `known`. */
+function dropOthers(doc: Y.Doc, known: Uint8Array, own: Set<number>) {
+  const had = Y.decodeStateVector(known);
+  const spans: [number, number][] = [];
+  let at = 0;
+  for (let item = textOf(doc)._start; item; item = item.right) {
+    if (item.deleted || !item.countable) continue;
+    const { client, clock } = item.id;
+    const old = Math.min(item.length, Math.max(0, (had.get(client) ?? 0) - clock));
+    if (!own.has(client) && old < item.length) spans.push([at + old, item.length - old]);
+    at += item.length;
+  }
+  for (const [from, size] of spans.reverse()) takeOut(textOf(doc), from, size);
 }
 
 /** Two tabs that find the same text must not both put it in. */

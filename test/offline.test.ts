@@ -18,7 +18,16 @@ let c: Client;
 let id: string;
 const pages: Page[] = [];
 
-const up = async () => (srv = await start({ port, host: '127.0.0.1', dataDir, snapshotMinutes: 60 } as any));
+const up = async () => {
+  srv = await start({ port, host: '127.0.0.1', dataDir, snapshotMinutes: 60 } as any);
+  // Node may still hold a connection to the server from before.
+  await waitFor(() =>
+    fetch(`${base}/api/status`).then(
+      (r) => r.ok,
+      () => false,
+    ),
+  );
+};
 const down = () => srv.stop();
 const onDisk = (file: string) => fs.readFileSync(path.join(dataDir, 'projects', id, file), 'utf8');
 const visit = (at: string, store: Store, cookie = c.cookie) => {
@@ -55,9 +64,11 @@ test('text typed without a connection survives a closed tab and a server that re
   await waitFor(async () => (await keys(store)).some((k) => k.includes('/s/')));
   await down();
   await p.until(() => p.$('.banner.info'), 'the note about the connection');
-  assert.match(p.$('.banner.info').textContent, /kept on this device/);
+  assert.match(p.$('.banner.info').textContent, /safe on this device.*Keep this page open/);
+  assert.ok(!asks(p), 'nothing was typed yet');
   type(view, '% typed on a train\n');
-  await waitFor(() => !asks(p));
+  await waitFor(async () => (await keys(store)).some((k) => k.includes('/u/')));
+  assert.ok(asks(p), 'the text is safe, and the page would not load again');
   await p.sleep(2500);
   assert.equal(p.$('.toast.error'), null, 'compiling as you type rests and shows no error');
   p.close();
@@ -129,6 +140,19 @@ test('an answer to a reviewer goes out when the connection is back, from another
   await waitFor(async () => (await answers())[0] === 'We cut it by half.', 15_000);
   assert.deepEqual(q.errors, []);
   q.close();
+});
+
+test('someone else’s compile that ended while the connection was gone does not go on forever here', async () => {
+  const p = visit(`/project/${id}`, memoryStore());
+  await opened(p, 'documentclass');
+  const busy = () => p.byText('button', 'Stop');
+  await p.until(() => !busy() && p.byText('button', 'Compile'), 'the first compile to end', 30_000);
+  srv.core.events.emit(id, { type: 'compile', state: 'running', part: false });
+  await p.until(busy, 'the compile of somebody else');
+  await down();
+  await up();
+  await p.until(() => !busy() && p.byText('button', 'Compile'), 'the truth about the compile', 12_000);
+  p.close();
 });
 
 test('losing access clears this device, and signing out does too', async () => {

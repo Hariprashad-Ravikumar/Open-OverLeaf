@@ -3,13 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Readable } from 'node:stream';
-import { strToU8, Zip, ZipPassThrough, zipSync } from 'fflate';
 import type { Config } from './config.js';
 import type { DB, ProjectRow, Role, UserRow } from './db.js';
 import { fullReport, packFiles, type FullReport, type PackOptions } from '../../shared/report.js';
 import { latexDate } from '../../shared/submit.js';
 import { HttpError } from '../../shared/errors.js';
-import { fillTemplate, pickMainFile, symbolsOf, wordCountOf } from '../../shared/project.js';
+import { fillTemplate, partsOf, pickMainFile, symbolsOf, wordCountOf } from '../../shared/project.js';
 import { detectSettings } from '../../shared/moving.js';
 import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
@@ -22,7 +21,8 @@ import { finder, SearchLine } from './search.js';
 import { DocManager } from './collab.js';
 import { GUIDE, guideNotes } from '../../shared/example.js';
 import { listChanges, textBefore, type Edit } from '../../shared/tracking.js';
-import { colorFor, EventHub } from './events.js';
+import { colorIn } from './colors.js';
+import { EventHub } from './events.js';
 import { Outcomes } from './outcome.js';
 import { Waiting } from './waiting.js';
 import { Facts } from './facts.js';
@@ -33,15 +33,17 @@ import { newId, SecretBox } from './security.js';
 import { cleanRelPath, isTextPath, resolveInside } from './paths.js';
 import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import { receive, unzipProject } from './unzip.js';
+import { zipOf, type ZipFile } from './zipout.js';
 import * as G from './git.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { exportAs, importDocument } from './convert.js';
-import { markedPdf } from './marked.js';
+import { markedPdf, type Marked } from './marked.js';
 import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { anonymousDir } from './submit.js';
-import { isGitHubUrl, normalizeRemote, repoWebUrl } from './github.js';
+import { isGitHubUrl, repoWebUrl } from './github.js';
+import { movedTo, normalizeRemote, remoteEnv } from './remotes.js';
 
 export { HttpError };
 
@@ -168,6 +170,17 @@ export class Workspace {
     this.timers.push(setInterval(() => this.sweepPreviews(), 60 * 60_000));
   }
 
+  /** The folders are this server's alone, so a lock that is there when it starts is from one that was cut off. */
+  begin() {
+    for (const { id } of this.db.prepare('SELECT id FROM projects').all() as { id: string }[]) {
+      try {
+        G.unlock(this.dir(id));
+      } catch (e) {
+        console.error(`[git] ${id}`, (e as Error).message);
+      }
+    }
+  }
+
   private closing = false;
   /** Someone's last window of a project closed, so this is when they last had it open. */
   left(projectId: string, userId: string) {
@@ -204,6 +217,11 @@ export class Workspace {
 
   authorFor(user: UserRow): G.Author {
     return { name: user.name || user.username, email: user.email || `${user.username}@users.noreply.open-overleaf.local` };
+  }
+
+  /** The token to sign in with at this git address. The one from GitHub opens github.com and no other place. */
+  private tokenFor(user: UserRow, url: string): string | null {
+    return URL.canParse(url) && new URL(url).origin === 'https://github.com' ? this.githubToken(user) : null;
   }
 
   githubToken(user: UserRow): string | null {
@@ -262,7 +280,11 @@ export class Workspace {
          WHERE m.user_id != ? AND m.project_id IN (SELECT project_id FROM members WHERE user_id = ?) ORDER BY m.role = 'owner' DESC, u.name`,
       )
       .all(user.id, user.id) as { project_id: string; id: string; name: string }[])
-      (others.get(m.project_id) ?? others.set(m.project_id, []).get(m.project_id)!).push({ id: m.id, name: m.name, color: colorFor(m.id) });
+      (others.get(m.project_id) ?? others.set(m.project_id, []).get(m.project_id)!).push({
+        id: m.id,
+        name: m.name,
+        color: colorIn(this.db, m.project_id, m.id),
+      });
     const facts = this.facts.of(user.id);
     return rows.map((r) => ({
       ...facts(r.id),
@@ -470,19 +492,25 @@ export class Workspace {
   }
 
   async importGit(owner: UserRow, name: string, remoteInput: string, branch?: string): Promise<ProjectRow> {
-    const url = normalizeRemote(remoteInput);
+    let url = normalizeRemote(remoteInput);
+    const token = this.tokenFor(owner, url);
+    await remoteEnv(this.config, url, token);
     const project = this.insertProject(owner, name || repoNameFrom(url), 'main.tex');
     const dir = this.dir(project.id);
-    const token = this.githubToken(owner);
     try {
       fs.mkdirSync(path.dirname(dir), { recursive: true });
       // core.symlinks=false: a symlink committed by someone else becomes a plain file, so it can't point TeX at server files.
-      const args = ['-c', 'core.symlinks=false', 'clone', '--quiet', ...(branch ? ['--branch', branch] : []), url, dir];
-      await G.git(path.dirname(dir), args, { env: G.tokenAuthEnv(url, token), timeoutMs: 5 * 60_000, signal: this.life(project.id) });
+      const args = ['-c', 'core.symlinks=false', 'clone', '--quiet', ...(branch ? ['--branch', branch] : [])];
+      const r = await this.transfer(url, token, (at, env) => {
+        url = at;
+        return G.git(path.dirname(dir), [...args, at, dir], { env, check: false, timeoutMs: 5 * 60_000, signal: this.life(project.id) });
+      });
+      if (r.code !== 0 && this.life(project.id).aborted) throw new HttpError(409, STOPPED.replace('sync', 'import'));
+      if (r.code !== 0) throw new HttpError(400, friendlyGitError(r.stderr, url, !!token));
     } catch (e) {
       this.db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
       rmrf(dir);
-      throw new HttpError(400, cloneHint(e, url, !!token));
+      throw e;
     }
     await G.git(dir, ['config', 'core.autocrlf', 'false']);
     await G.git(dir, ['config', 'core.symlinks', 'false']);
@@ -817,8 +845,9 @@ export class Workspace {
     this.db
       .prepare('INSERT INTO comments (id, project_id, thread_id, file, anchor, quote, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, projectId, threadId, at.file, at.anchor, at.quote, user.id, body, Date.now());
+    const tell = this.outcomes.answered(projectId, threadId, user.id);
     this.events.emit(projectId, { type: 'comments' });
-    this.waiting.message(projectId, user.id, body, { id: threadId, file: at.file || null, comment: id });
+    this.waiting.message(projectId, user.id, body, { id: threadId, file: at.file || null, comment: id }, tell);
     return { id, threadId };
   }
 
@@ -1175,11 +1204,11 @@ export class Workspace {
     return G.showFile(this.dir(projectId), sha, cleanRelPath(rel));
   }
 
-  async diff(projectId: string, from: string | null, to: string, rel: string, whole = false) {
+  async diff(projectId: string, from: string | null, to: string, rel: string, whole = false, was = rel) {
     const ok = (s: string) => /^[0-9a-f]{7,64}$/i.test(s);
     if ((from && !ok(from)) || (to !== 'WORKTREE' && !ok(to))) throw new HttpError(400, 'Bad version id');
     await this.takeSnapshot(projectId);
-    return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel), whole);
+    return G.diffFile(this.dir(projectId), from, to, cleanRelPath(rel), whole, was);
   }
 
   async changedSince(projectId: string, from: string, to = 'WORKTREE') {
@@ -1191,27 +1220,39 @@ export class Workspace {
     });
   }
 
+  renamedSince(projectId: string, from: string) {
+    return G.renamedBetween(this.dir(projectId), from, 'WORKTREE');
+  }
+
+  /** The files the paper is made of: what its text brings in, and what TeX read in the last compile. */
+  paperFiles(projectId: string): Set<string> {
+    const main = this.project(projectId).main_file;
+    return new Set([...partsOf(main, (rel) => this.docs.readText(projectId, rel)), ...filesRead(this.dir(projectId), this.buildDir(projectId), main)]);
+  }
+
   /** The files of one version, packed. */
-  async zipVersion(projectId: string, sha: string): Promise<Uint8Array> {
-    const files: Record<string, Uint8Array> = {};
-    for (const [rel, data] of await this.filesAt(projectId, sha)) files[rel] = data;
-    if (!Object.keys(files).length) files['README.txt'] = strToU8('Empty project');
-    return zipSync(files, { level: 6 });
+  async zipVersion(projectId: string, sha: string): Promise<AsyncGenerator<Uint8Array>> {
+    const dir = this.dir(projectId);
+    const names = await this.namesAt(projectId, sha);
+    return zipOf(names.map((rel): ZipFile => ({ name: cleanRelPath(rel), from: { get: () => G.showFile(dir, sha, rel) } })));
+  }
+
+  private async namesAt(projectId: string, sha: string): Promise<string[]> {
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new HttpError(400, 'Bad version id');
+    return G.listTree(this.dir(projectId), sha).catch(() => {
+      throw new HttpError(400, 'There is no such version');
+    });
   }
 
   /** The files of a version, or of now when `sha` is 'WORKTREE'. */
   private async filesAt(projectId: string, sha: string, want: (rel: string) => boolean = () => true): Promise<Map<string, Buffer>> {
-    if (sha !== 'WORKTREE' && !/^[0-9a-f]{40}$/.test(sha)) throw new HttpError(400, 'Bad version id');
     const dir = this.dir(projectId);
     const files = new Map<string, Buffer>();
     if (sha === 'WORKTREE') {
       for (const e of walk(dir)) if (e.type === 'file' && want(e.path)) files.set(e.path, fs.readFileSync(path.join(dir, e.path)));
       return files;
     }
-    const names = await G.listTree(dir, sha).catch(() => {
-      throw new HttpError(400, 'There is no such version');
-    });
-    for (const rel of names.filter(want)) {
+    for (const rel of (await this.namesAt(projectId, sha)).filter(want)) {
       const data = await G.showFile(dir, sha, rel);
       if (data) files.set(cleanRelPath(rel), data);
     }
@@ -1219,7 +1260,7 @@ export class Workspace {
   }
 
   /** A PDF of the newer version with the changes since the older one marked. */
-  async markedPdf(projectId: string, from: string, to: string): Promise<Buffer> {
+  async markedPdf(projectId: string, from: string, to: string): Promise<Marked> {
     if (from === 'WORKTREE') throw new HttpError(400, 'Bad version id');
     const p = this.project(projectId);
     await this.saved(projectId);
@@ -1232,6 +1273,8 @@ export class Workspace {
       engine: p.compiler as Engine,
       timeoutSec: this.config.compileTimeout,
       allowUnsandboxedLua: this.config.singleUser || this.config.sandbox === 'off',
+      read: filesRead(this.dir(projectId), this.buildDir(projectId), p.main_file),
+      renamed: await G.renamedBetween(this.dir(projectId), from, to),
     };
     const work = path.join(this.config.dataDir, 'builds', `${projectId}-marked-${newId(6)}`);
     return this.compileSlot((life) => markedPdf(work, older, newer, opts, life), projectId);
@@ -1349,16 +1392,43 @@ export class Workspace {
     });
   }
 
-  private remoteEnv(p: ProjectRow, user: UserRow) {
-    return G.tokenAuthEnv(p.remote_url ?? '', this.githubToken(user));
+  /**
+   * Has git talk to a remote, if it may go there. GitLab sends an address without .git at its end on to the one with it,
+   * and GitHub sends the old name of a repository on to the new one.
+   */
+  private async transfer(url: string, token: string | null, run: (url: string, env: Record<string, string>) => Promise<G.GitResult>) {
+    // The address in its usual spelling, as new links have it.
+    if (/^https?:/i.test(url) && URL.canParse(url)) url = new URL(url).href;
+    const r = await run(url, await remoteEnv(this.config, url, token));
+    if (r.code === 0 || !MOVED.test(r.stderr)) return r;
+    const next = token ? await movedTo(url, token) : /^https?:.*[^/]$/.test(url) && !url.endsWith('.git') ? `${url}.git` : null;
+    if (!next) return r;
+    const again = await run(next, await remoteEnv(this.config, next, token));
+    return again.code === 0 ? again : r;
+  }
+
+  /** Runs a fetch or a push with the repository that the project is linked to. */
+  private withRemote(projectId: string, user: UserRow, args: string[], timeoutMs: number) {
+    const linked = this.project(projectId).remote_url;
+    if (!linked) throw new HttpError(409, 'The repository was unlinked meanwhile');
+    return this.transfer(linked, this.tokenFor(user, linked), async (url, env) => {
+      const [dir, signal] = [this.dir(projectId), this.life(projectId)];
+      // Git keeps the address as well, and it goes by its own.
+      await G.setRemote(dir, url);
+      const r = await G.git(dir, args, { env, check: false, timeoutMs, signal });
+      if (r.code !== 0 && signal.aborted) throw new HttpError(409, STOPPED);
+      if (r.code === 0 && url !== linked) this.db.prepare('UPDATE projects SET remote_url = ? WHERE id = ? AND remote_url = ?').run(url, projectId, linked);
+      return r;
+    });
   }
 
   async linkRemote(projectId: string, user: UserRow, remoteInput: string, branch?: string) {
     const url = normalizeRemote(remoteInput);
     const dir = this.dir(projectId);
-    await G.setRemote(dir, url);
     const b = (branch || (await G.currentBranch(dir)) || 'main').trim();
-    if (!/^[\w./-]+$/.test(b) || b.includes('..')) throw new HttpError(400, 'That branch name is not valid');
+    if (!/^[\w./-]+$/.test(b) || b.includes('..') || b.startsWith('-')) throw new HttpError(400, 'That branch name is not valid');
+    await remoteEnv(this.config, url, null);
+    await G.setRemote(dir, url);
     this.db.prepare('UPDATE projects SET remote_url = ?, remote_branch = ? WHERE id = ?').run(url, b, projectId);
     this.events.emit(projectId, { type: 'settings' });
     void user;
@@ -1376,13 +1446,13 @@ export class Workspace {
     await this.saved(projectId);
     let fetchError: string | null = null;
     if (fetchFirst && p.remote_url) {
-      const r = await G.git(dir, ['fetch', '--quiet', 'origin', p.remote_branch ?? 'main'], {
-        env: this.remoteEnv(p, user),
-        check: false,
-        timeoutMs: 120_000,
-        signal: this.life(projectId),
-      });
-      if (r.code !== 0) fetchError = friendlyGitError(r.stderr, p.remote_url, !!this.githubToken(user));
+      try {
+        const r = await this.withRemote(projectId, user, fetchOf(p.remote_branch ?? 'main'), 120_000);
+        if (r.code !== 0) fetchError = friendlyGitError(r.stderr, p.remote_url, !!this.tokenFor(user, p.remote_url));
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        fetchError = e.message;
+      }
     }
     const changes = (await G.status(dir)).map((s) => ({ path: s.path, change: describeStatus(s) }));
     let ahead = 0;
@@ -1431,8 +1501,7 @@ export class Workspace {
     await this.takeSnapshot(projectId);
     const branch = p.remote_branch ?? 'main';
     const author = this.authorFor(user);
-    const env = this.remoteEnv(p, user);
-    const hasToken = !!this.githubToken(user);
+    const hasToken = !!this.tokenFor(user, p.remote_url);
     const summary = await this.withGit(projectId, async (): Promise<SyncSummary> => {
       const dir = this.dir(projectId);
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'Finish or cancel the open merge first');
@@ -1440,7 +1509,7 @@ export class Workspace {
       let pulled = 0;
       let pushed = false;
       for (let attempt = 0; attempt < 3; attempt++) {
-        const f = await G.git(dir, ['fetch', '--quiet', 'origin', branch], { env, check: false, timeoutMs: 120_000, signal: this.life(projectId) });
+        const f = await this.withRemote(projectId, user, fetchOf(branch), 120_000);
         const remoteRef = `refs/remotes/origin/${branch}`;
         const missingBranch = f.code !== 0 && /couldn't find remote ref/i.test(f.stderr);
         if (f.code !== 0 && !missingBranch) throw new HttpError(502, friendlyGitError(f.stderr, p.remote_url!, hasToken));
@@ -1453,7 +1522,11 @@ export class Workspace {
             const unrelated = !base || base.code !== 0;
             const m = await G.git(
               dir,
-              ['merge', '--no-edit', ...(unrelated ? ['--allow-unrelated-histories'] : []), '-m', `Merge changes from ${branch}`, remoteRef],
+              // The first edit here gives a file from Windows other line ends. That alone is no reason for a conflict.
+              [
+                ...['merge', '--no-edit', '-Xignore-cr-at-eol', ...(unrelated ? ['--allow-unrelated-histories'] : [])],
+                ...['-m', `Merge changes from ${branch}`, remoteRef],
+              ],
               { author, check: false },
             );
             pulled += newOnes;
@@ -1476,15 +1549,10 @@ export class Workspace {
         if (!push) break;
         const ahead = remoteSha ? Number((await G.git(dir, ['rev-list', '--count', `${remoteRef}..HEAD`])).stdout.trim() || '0') : 1;
         if (ahead === 0) break;
-        const pr = await G.git(dir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], {
-          env,
-          check: false,
-          timeoutMs: 180_000,
-          signal: this.life(projectId),
-        });
+        const pr = await this.withRemote(projectId, user, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`], 180_000);
         if (pr.code === 0) {
           pushed = true;
-          await G.git(dir, ['fetch', '--quiet', 'origin', branch], { env, check: false, timeoutMs: 60_000, signal: this.life(projectId) });
+          await this.withRemote(projectId, user, fetchOf(branch), 60_000);
           break;
         }
         // Someone pushed between our fetch and push: fetch, merge and try again.
@@ -1537,7 +1605,7 @@ export class Workspace {
       if (!(await G.mergeInProgress(dir))) throw new HttpError(400, 'No merge in progress');
       const left = await G.conflictedFiles(dir);
       if (left.length) throw new HttpError(400, `Choose a version for: ${left.join(', ')}`);
-      await G.git(dir, ['add', '-A', '.']);
+      await G.git(dir, ['add', '-A', ...G.EVERYTHING]);
       await G.git(dir, ['commit', '-q', '--no-edit'], { author });
     });
     return this.sync(projectId, user, '', true);
@@ -1552,7 +1620,7 @@ export class Workspace {
 
   // ---------------------------------------------------------------- export
   private checks = new Map<string, ReturnType<Workspace['check']>>();
-  private submissions = new Map<string, { stamp: string; report: FullReport; bbl: { name: string; text: string } | null }>();
+  private submissions = new Map<string, { stamp: string; report: FullReport; bbl: { name: string; data: Buffer } | null }>();
 
   /** Builds the paper in an empty folder and looks it over. The answer holds until a file changes. */
   submission(projectId: string): ReturnType<Workspace['check']> {
@@ -1589,7 +1657,9 @@ export class Workspace {
       const r = await this.compileSlot(() => compile(opts, life), projectId);
       if (life.aborted) throw new HttpError(409, 'The check was stopped, because the project was deleted or the server is restarting.');
       const bblFile = path.join(buildDir, `${outputBase(p.main_file)}.bbl`);
-      const bbl = fs.existsSync(bblFile) ? fs.readFileSync(bblFile, 'utf8') : null;
+      // In the encoding of the paper, so the bytes go into the package as they are.
+      const bblData = fs.existsSync(bblFile) ? fs.readFileSync(bblFile) : null;
+      const bbl = bblData && textOf(bblData);
       const base = outputBase(p.main_file);
       const report = fullReport({
         mainFile: p.main_file,
@@ -1608,12 +1678,20 @@ export class Workspace {
         latex: latexDate(readHead(path.join(buildDir, `${outputBase(p.main_file)}.log`))),
       });
       const mainDir = path.posix.dirname(p.main_file);
-      const answer = { stamp, report, bbl: bbl ? { name: path.posix.join(mainDir, `${outputBase(p.main_file)}.bbl`), text: bbl } : null };
+      const answer = { stamp, report, bbl: bblData?.length ? { name: path.posix.join(mainDir, `${outputBase(p.main_file)}.bbl`), data: bblData } : null };
       this.submissions.set(projectId, answer);
       return answer;
     } finally {
       rmrf(buildDir);
     }
+  }
+
+  /** The names of the people who can change the text. They are often the authors. */
+  writers(projectId: string): string[] {
+    const rows = this.db
+      .prepare("SELECT u.name FROM members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? AND m.role != 'viewer' AND u.guest = 0")
+      .all(projectId);
+    return (rows as { name: string }[]).map((r) => r.name);
   }
 
   /** Comments that nobody settled. */
@@ -1623,46 +1701,49 @@ export class Workspace {
   }
 
   /** The source as a journal or arXiv wants it. */
-  async submissionZip(projectId: string, opts: PackOptions): Promise<Uint8Array> {
+  async submissionZip(projectId: string, opts: PackOptions): Promise<AsyncGenerator<Uint8Array>> {
     const { report, bbl } = await this.submission(projectId);
     const dir = this.dir(projectId);
-    return zipSync(
-      packFiles(report, this.project(projectId).main_file, bbl, (f) => fs.readFileSync(resolveInside(dir, f)), opts),
-      { level: 6 },
+    // What nobody has to look into stays on the disk until its turn comes.
+    const asItIs = new Map<Uint8Array, string>();
+    const files = packFiles(
+      report,
+      this.project(projectId).main_file,
+      bbl,
+      (f) => {
+        const file = resolveInside(dir, f);
+        if (texReads(f) || opts.blind) return fs.readFileSync(file);
+        const stands = new Uint8Array();
+        asItIs.set(stands, file);
+        return stands;
+      },
+      opts,
+    );
+    return zipOf(
+      Object.entries(files).map(([name, data]): ZipFile => {
+        const disk = asItIs.get(data);
+        return { name, from: disk ? { disk } : { get: () => data } };
+      }),
     );
   }
 
-  async zipProject(projectId: string): Promise<Uint8Array> {
+  async zipProject(projectId: string): Promise<AsyncGenerator<Uint8Array>> {
     await this.saved(projectId);
     const dir = this.dir(projectId);
-    const files: Record<string, Uint8Array> = {};
-    for (const e of walk(dir)) if (e.type === 'file') files[e.path] = fs.readFileSync(path.join(dir, e.path));
-    if (!Object.keys(files).length) files['README.txt'] = strToU8('Empty project');
-    return zipSync(files, { level: 6 });
+    return zipOf(
+      walk(dir)
+        .filter((e) => e.type === 'file')
+        .map((e): ZipFile => ({ name: e.path, from: { disk: path.join(dir, e.path) } })),
+    );
   }
 
-  /** Several projects in one zip, each as a zip of its own, which is also what moving in takes. One at a time is in memory. */
-  async *zipProjects(projects: ProjectRow[]): AsyncGenerator<Uint8Array> {
+  /** Several projects in one zip, each as a zip of its own, which is also what moving in takes. */
+  zipProjects(projects: ProjectRow[]): AsyncGenerator<Uint8Array> {
     const names = distinctNames(
       projects.map((p) => fileName(p.name)),
       '.zip',
     );
-    let out: Uint8Array[] = [];
-    const zip = new Zip((err, data) => {
-      if (err) throw err;
-      out.push(data);
-    });
-    for (const [i, p] of projects.entries()) {
-      const file = new ZipPassThrough(names[i]);
-      zip.add(file);
-      file.push(await this.zipProject(p.id), true);
-      yield* out;
-      out = [];
-      // Others get a turn between two projects.
-      await new Promise((r) => setImmediate(r));
-    }
-    zip.end();
-    yield* out;
+    return zipOf(projects.map((p, i) => ({ name: names[i], from: { get: () => this.zipProject(p.id) } })));
   }
 
   /** Labels, citation keys and macros across the project, for autocomplete and for looking things up. */
@@ -1758,24 +1839,33 @@ function describeStatus(s: G.StatusEntry): 'added' | 'modified' | 'deleted' | 'c
   return 'modified';
 }
 
+/** With its whole name a branch can't be read as an option. */
+const fetchOf = (branch: string) => ['fetch', '--quiet', 'origin', `refs/heads/${branch}`];
+
+/** For whoever waits for git when the server or the project goes. Nothing is lost: the text is saved, and the next sync goes on from there. */
+const STOPPED = 'The sync was stopped, because the project was deleted or the server is restarting. Try again in a minute.';
+
+/** What git says when a server answers with another address. */
+const MOVED = /returned error: 30\d/;
+
 export function friendlyGitError(stderr: string, url: string, hasToken: boolean): string {
   const s = G.scrubSecrets(stderr);
+  if (MOVED.test(s)) return `${url} sends on to another address, and git does not follow it here. Open it in a browser and use the address you end up at.`;
   if (/Repository not found|not found|404/i.test(s)) {
     return hasToken
       ? `GitHub could not find ${url}, or your token cannot reach it. Check the name, and that the token has access to this repository with Contents read and write permission.`
-      : `Could not find ${url}. If it's private, add a GitHub token in your account settings.`;
+      : isGitHubUrl(url)
+        ? `Could not find ${url}. If it's private, add a GitHub token in your account settings.`
+        : `Could not find ${url}. If it's private, use an SSH URL, if this server has a key set up.`;
   }
   if (/Authentication failed|could not read Username|403|Permission .* denied|terminal prompts disabled/i.test(s)) {
     return hasToken
       ? 'GitHub refused the token. It may have expired, or it lacks Contents read and write permission for this repository.'
-      : 'This repository needs a login. Add a GitHub token in your account settings, or use an SSH URL if this server has a key set up.';
+      : isGitHubUrl(url)
+        ? 'This repository needs a login. Add a GitHub token in your account settings, or use an SSH URL if this server has a key set up.'
+        : 'This repository needs a login. Use an SSH URL, if this server has a key set up.';
   }
   if (/protected branch|GH006/i.test(s)) return 'This branch is protected on GitHub. Unlink the repository, then link it again with another branch.';
   if (/Could not resolve host|unable to access/i.test(s)) return 'Could not reach the git server. Check the network connection.';
   return s.trim().split('\n').slice(-3).join(' ') || 'Git failed for an unknown reason.';
-}
-
-function cloneHint(e: unknown, url: string, hasToken: boolean): string {
-  const stderr = e instanceof G.GitError ? e.result.stderr : String(e);
-  return friendlyGitError(stderr, url, hasToken);
 }

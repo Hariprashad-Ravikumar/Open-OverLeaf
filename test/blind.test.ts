@@ -1,7 +1,7 @@
 /** Finding out who wrote a paper, and making a copy that does not say so. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorNames, blindCopy, checkBlind, hidePdfAuthor, pdfAuthors, workplaces } from '../shared/blind.js';
+import { authorNames, blindBbl, blindCopy, checkBlind, hidePdfAuthor, pdfAuthors, workplaces } from '../shared/blind.js';
 import type { Finding } from '../shared/submit.js';
 
 const doc = (preamble: string, body = 'Text.') => `\\documentclass{article}\n${preamble}\n\\begin{document}\n\\maketitle\n${body}\n\\end{document}\n`;
@@ -39,6 +39,25 @@ test('names come out of the author blocks that journals ask for', () => {
     ['% \\author{Real Name}\n\\author{Anonymous}', []],
     ['\\author{The ATLAS Collaboration}', ['The ATLAS Collaboration']],
     ['\\author{Maria~Clara {de}~Souza Jr.}', ['Maria Clara de Souza Jr.']],
+    [
+      '\\author{Prof. Hans Otto \\and Dr.-Ing. Eva Klein \\and Prof. Dr. rer. nat. Max Weiß \\and Drew Barrymore}',
+      ['Hans Otto', 'Eva Klein', 'Max Weiß', 'Drew Barrymore'],
+    ],
+    [
+      '\\begin{icmlauthorlist}\n\\icmlauthor{Ada Lovelace}{equal,lon}\n\\icmlauthor{Charles Babbage}{cam}\n\\end{icmlauthorlist}\n\\icmlaffiliation{lon}{University of London}\\icmlcorrespondingauthor{Ada Lovelace}{ada@x.org}',
+      ['Ada Lovelace', 'Charles Babbage'],
+    ],
+    ['\\name{Ada Lovelace$^1$, Charles Babbage$^{2,3}$}\n\\address{$^1$ University of London}', ['Ada Lovelace', 'Charles Babbage']],
+    ['\\name[affiliation={1,2}]{Ada}{Lovelace}\n\\name[affiliation={2}]{Charles}{Babbage}', ['Ada Lovelace', 'Charles Babbage']],
+    ['\\name{Ada Lovelace$^{\\star}$ \\qquad Charles Babbage$^{\\dagger}$\\sthanks{Thanks to the Crown.}}', ['Ada Lovelace', 'Charles Babbage']],
+    ['\\twoauthors{Ada Lovelace}{London}{Charles Babbage}{Cambridge}', ['Ada Lovelace', 'Charles Babbage']],
+    [
+      '\\Author{Ada Lovelace $^{1,\\dagger}$\\orcidA{} and Charles Babbage $^{2,}$*}\n\\AuthorNames{Ada Lovelace and Charles Babbage}',
+      ['Ada Lovelace', 'Charles Babbage'],
+    ],
+    ['\\author*[1]{\\fnm{Ada} \\sur{Lovelace}}\\email{a@x.org}', ['Ada Lovelace']],
+    ['\\aistatsauthor{Ada Lovelace \\And Charles Babbage}', ['Ada Lovelace', 'Charles Babbage']],
+    ['\\newcommand{\\name}{Engine\\xspace}\n\\author{Ada Lovelace}\n\\name{} is fast. \\name{Two Words}', ['Ada Lovelace']],
   ];
   for (const [src, want] of cases) assert.deepEqual(authorNames(src), want, src);
 });
@@ -89,6 +108,88 @@ test('a paper that hides nobody is told where it says who wrote it', () => {
   assert.deepEqual(find(f, /file name/)!.names, ['figs/lovelace-plot.pdf']);
   // The grant is in the acknowledgements and in \thanks, which both go.
   assert.equal(find(f, /grant/i), undefined);
+});
+
+test('"names nobody" is only said of an author block that is there and that names nobody', () => {
+  const said = (src: string) => find(report({ 'main.tex': src }).findings, /author block/i)!;
+  const nobody = said(doc('\\title{T}\n\\author{Anonymous}'));
+  assert.deepEqual([nobody.level, nobody.title], ['ok', 'The author block names nobody']);
+  assert.equal(said(doc('\\author{}')).level, 'ok');
+  // Typed by hand on a title page, or in commands of a class that nobody here knows.
+  for (const pre of ['\\title{T}', '\\title{T}\n\\writtenby{Ada Lovelace}', '% \\author{Ada}']) {
+    const f = said(doc(pre, '\\begin{center}Ada Lovelace\\end{center}'));
+    assert.deepEqual([f.level, f.title, f.handled], ['advice', 'No author block was found', undefined]);
+    assert.match(f.detail, /Look at the first page yourself/);
+    assert.deepEqual(f.places, [{ file: 'main.tex', line: 3 + pre.split('\n').length }]);
+  }
+});
+
+test('the authors go out of the copy in the commands of each class', () => {
+  const copy = (pre: string) => blindCopy(new Map([['main.tex', doc(pre)]]), 'main.tex', ['main.tex']).files.get('main.tex')!;
+  const cases = [
+    '\\twocolumn[\\icmltitle{Engines}\n\\begin{icmlauthorlist}\n\\icmlauthor{Ada Lovelace}{lon}\n\\icmlauthor{Charles Babbage}{cam}\n\\end{icmlauthorlist}\n\\icmlaffiliation{lon}{University of London}\n\\icmlaffiliation{cam}{Cambridge}\n\\icmlcorrespondingauthor{Ada Lovelace}{ada@x.org}\n\\icmlcorrespondingauthor{Charles Babbage}{cb@x.org}]',
+    '\\name{Ada Lovelace$^1$, Charles Babbage$^2$}\n\\address{$^1$ London \\\\ $^2$ Cambridge}\n\\email{ada@x.org}',
+    '\\name[affiliation={1}]{Ada}{Lovelace}\n\\name[affiliation={2}]{Charles}{Babbage}',
+    '\\newcommand{\\orcidauthorA}{0000-0001-2345-6789}\n\\Author{Ada Lovelace $^{1}$\\orcidA{}}\n\\AuthorNames{Ada Lovelace}\n\\AuthorCitation{Lovelace, A.}\n\\address{$^{1}$ London}\n\\corres{Correspondence: ada@x.org}\n\\funding{The Crown.}\n\\authorcontributions{A.L., all of it, says Lovelace.}',
+    '\\twoauthors{Ada Lovelace}{London}{Charles Babbage}{Cambridge}',
+  ];
+  for (const src of cases) {
+    const out = copy(src);
+    assert.doesNotMatch(out, /Ada|Lovelace|Babbage|London|Cambridge|x\.org|2345|Crown/, out);
+    assert.match(out, /Anonymous/);
+    assert.equal(find(report({ 'main.tex': out }).findings, /author block/i)!.level, 'ok', out);
+    assert.ok(find(report({ 'main.tex': doc(src) }).findings, /says who you are/), src);
+  }
+  assert.match(copy(cases[0]), /\\icmlauthor\{Anonymous authors\}\{anonymous\}\n\\end\{icmlauthorlist\}\n\\icmlaffiliation\{anonymous\}\{Anonymous\}/);
+});
+
+test('a co-author with a title is still known by the first name', () => {
+  const r = report({ 'main.tex': doc('\\author{Prof. Hans Otto \\and Eva Klein}', 'Hans thinks this is wrong.') });
+  assert.deepEqual(find(r.findings, /first name/)!.names, ['Hans']);
+});
+
+test('the folders and notes in a list of references stay at home', () => {
+  const bib = `% Kept.
+@article{a,
+  title = {Notes},
+  file = {:/home/mkeller/Zotero/storage/X/a.pdf:PDF},
+  note = {In press},
+  Annote = "Ask {Hans}",
+  owner = {mkeller}, year = 1843,
+  timestamp = {2020.01.01}
+}
+
+@book{b, title={T}, bdsk-file-1 = {YnBsaXN0}}
+@Comment{jabref-meta: fileDirectory-mkeller:/home/mkeller/papers;}
+@string{pra = "Phys. Rev. A"}
+`;
+  const files = new Map([
+    ['main.tex', doc('\\author{A}')],
+    ['refs.bib', bib],
+  ]);
+  const copy = blindCopy(files, 'main.tex', ['main.tex', 'refs.bib']);
+  assert.equal(
+    copy.files.get('refs.bib'),
+    `% Kept.
+@article{a,
+  title = {Notes},
+  note = {In press},
+year = 1843,
+}
+
+@book{b, title={T},}
+
+@string{pra = "Phys. Rev. A"}
+`,
+  );
+  assert.ok(
+    copy.changes.some((c) => /^refs\.bib: took out file, annote, owner, timestamp, bdsk-file-1, comments/.test(c)),
+    copy.changes.join('\n'),
+  );
+  assert.equal(
+    blindBbl('  \\field{year}{1843}\n  \\verb{file}\n  \\verb /home/mkeller/a.pdf\n  \\endverb\n  \\verb{url}\n  \\verb x\n  \\endverb\n'),
+    '  \\field{year}{1843}\n  \\verb{url}\n  \\verb x\n  \\endverb\n',
+  );
 });
 
 test('phrases that give it away, and ones that do not', () => {
@@ -329,4 +430,72 @@ test('portraits of the authors go with their biographies', () => {
   const text = doc('', '\\includegraphics{figs/plot}\n\\begin{IEEEbiography}[{\\includegraphics[width=1in]{ada}}]{Ada}\nBorn.\n\\end{IEEEbiography}');
   const { drop } = blindCopy(new Map([['main.tex', text]]), 'main.tex', ['main.tex', 'figs/plot.pdf', 'photos/ada.jpg']);
   assert.deepEqual(drop, ['photos/ada.jpg']);
+});
+
+test('names in commands that the paper made for them are found, and go out of the copy', () => {
+  const both = (files: Record<string, string>) => {
+    const texts = new Map(Object.entries(files));
+    const used = [...texts.keys()];
+    const report = checkBlind({ mainFile: 'main.tex', files: used.map((path) => ({ path, text: files[path] })), used });
+    return { ...report, copy: [...blindCopy(texts, 'main.tex', used).files.values()].join('\n') };
+  };
+  const cases: [string, string[], Record<string, string>?][] = [
+    ['\\newcommand{\\myauthor}{Maria Keller}\\author{\\myauthor}', ['Maria Keller']],
+    ['\\def\\myauthor{Maria Keller \\and Jonas Lindqvist}\n\\author{\\myauthor}', ['Maria Keller', 'Jonas Lindqvist']],
+    ['\\providecommand\\who{Maria Keller}\n\\renewcommand*{\\who}{Jonas Lindqvist}\n\\author{\\who}', ['Jonas Lindqvist', 'Maria Keller']],
+    ['\\newcommand{\\first}{Maria}\n\\newcommand{\\last}{Keller}\n\\newcommand{\\me}{\\first~\\last}\n\\author{\\me}', ['Maria Keller']],
+    [
+      '\\newcommand{\\person}[2]{\\textbf{#1}$^{#2}$}\\author{\\person{Maria Keller}{1} \\and \\person{Jonas Lindqvist}{2}}',
+      ['Maria Keller', 'Jonas Lindqvist'],
+    ],
+    ['\\newif\\ifcamera\\ifcamera\\newcommand{\\who}{Maria Keller}\\else\\newcommand{\\who}{Anonymous}\\fi\\author{\\who}', ['Maria Keller']],
+    ['\\newcommand{\\a}{Maria Keller}\\let\\b=\\a\\author{\\b}', ['Maria Keller']],
+    ['\\input{names}\\author{\\myauthor}', ['Maria Keller'], { 'names.tex': '\\newcommand{\\myauthor}{Maria Keller}\n' }],
+    ['\\usepackage{names}\\author{\\myauthor}', ['Maria Keller'], { 'names.sty': '\\newcommand{\\myauthor}{Maria Keller}\n' }],
+    ['\\newcommand{\\here}{Universität Heidelberg}\\author{Maria Keller}\\affiliation{\\here}', ['Maria Keller']],
+  ];
+  for (const [pre, names, more] of cases) {
+    const r = both({ 'main.tex': doc(pre), ...more });
+    assert.deepEqual(r.names, names, pre);
+    assert.ok(!/Maria|Keller|Jonas|Lindqvist|Heidelberg/.test(r.copy), r.copy);
+    assert.ok(
+      r.findings.every((f) => f.handled),
+      JSON.stringify(r.findings),
+    );
+  }
+
+  // What the text needs for something else stays.
+  const r = both({
+    'main.tex': doc(
+      '\\newcommand{\\mark}[1]{$^{#1}$ too}\\newcommand{\\method}{FastNet}\\newcommand{\\me}{Maria Keller}\\author{\\me\\mark{1}\\thanks{\\method}}',
+      'We call it \\method. By \\me. \\mark{2}',
+    ),
+  });
+  assert.match(r.copy, /\\newcommand\{\\mark\}\[1\]\{\$\^\{#1\}\$ too\}\\newcommand\{\\method\}\{FastNet\}\\newcommand\{\\me\}\{Anonymous authors\}/);
+  assert.match(r.copy, /We call it \\method\. By \\me\./);
+});
+
+test('a command in the author block that nothing explains is left to the person, and not called done', () => {
+  for (const block of [
+    '\\author{\\myauthor}',
+    '\\author{Maria Keller \\and \\myauthor{}}',
+    '\\author{\\myauthor{keller}}',
+    '\\author{Maria Keller}\\affiliation{\\myauthor}',
+  ]) {
+    const text = doc(block);
+    const r = checkBlind({ mainFile: 'main.tex', files: [{ path: 'main.tex', text }], used: ['main.tex'] });
+    const open = r.findings.filter((f) => !f.handled);
+    assert.deepEqual(
+      open.map((f) => [f.title, f.names]),
+      [['A command in the author block could not be read', ['\\myauthor']]],
+      block,
+    );
+    assert.equal(open[0].level, 'problem');
+  }
+  // Ways to set the names are no names.
+  for (const block of ['\\author{\\large Maria Keller \\\\ \\small MIT \\hfill}', '\\author{\\textsc{Maria Keller}\\samethanks}'])
+    assert.ok(
+      checkBlind({ mainFile: 'main.tex', files: [{ path: 'main.tex', text: doc(block) }], used: ['main.tex'] }).findings.every((f) => f.handled),
+      block,
+    );
 });

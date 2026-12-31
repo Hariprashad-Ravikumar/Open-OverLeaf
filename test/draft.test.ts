@@ -132,3 +132,12 @@ test('previews that nobody made again for a day are cleared away', () => {
   srv.core.sweepPreviews(Date.now() + 25 * 60 * 60_000);
   assert.deepEqual(parts(), []);
 });
+
+test('the first draft starts from the numbers of the last compile, so one run is enough', async () => {
+  const { id } = await ada.call('POST', '/api/projects', { name: 'Again', template: 'blank' });
+  await ada.call('PUT', `/api/projects/${id}/upload?path=main.tex`, Buffer.from(MAIN.replace(/\\cite.*\n|\\bib.*\n|\\includegraphics.*\n/g, '\n')), true);
+  const runs = async (body: object) =>
+    ((await ada.call('POST', `/api/projects/${id}/compile`, body)).output.match(/Run number \d+ of rule 'pdflatex/g) ?? []).length;
+  assert.equal(await runs({}), 2);
+  assert.equal(await runs({ draft: true }), 1);
+});

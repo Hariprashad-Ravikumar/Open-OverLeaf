@@ -231,7 +231,7 @@ try {
   await emmy.click('.format-bar button[aria-label="Comment"]');
   await emmy.fill('.note-card.new textarea', 'Which clock makers? A reference would help here.');
   await emmy.shot('10-new-remark');
-  await emmy.click('.note-card.new button:has-text("Add comment")');
+  await emmy.click('.note-card.new button:has-text("Comment")');
   await emmy.api('POST', `/api/projects/${id}/chat`, { body: 'I suggested two small edits in the introduction.' });
   await emmy.shot('10-reviewer');
 

@@ -35,10 +35,11 @@ import type { Abbreviation } from './abbreviations';
 import { textMenu } from './contextmenu';
 import { abbreviations } from './expand';
 import type { WritingHost } from './host';
+import { headingNumbers, numbersIn, setNumbers } from './headingnumbers';
 import { lookupTools } from './lookupview';
 import { inMath } from './mathat';
 import { mathPreview } from './mathpreview';
-import { measureAgain, watchWidth } from './measure';
+import { clearOfBar, measureAgain, watchWidth } from './measure';
 import { noteMargin, setActive, setAnchors, type Anchor, type NoteMargin } from './notes/margin';
 import { pasteTools } from './paste';
 import { allMacros } from './tablehost';
@@ -49,6 +50,7 @@ import { applyTracked, deletionMap, settle, wordEdits, type Change } from '../..
 import { api, isOffline, plain, type Comment, type LogEntry } from '../api';
 import { textsOf } from '../keep';
 import type { DocLink } from '../live';
+import type { OutlineEntry } from './outline';
 import type { OpenText } from '../texts';
 import { Spinner, toast, toastError } from '../components/ui';
 
@@ -122,6 +124,8 @@ interface Props {
   files: () => string[];
   symbols: SymbolSource;
   entries: LogEntry[];
+  /** The contents of the paper. */
+  outline: OutlineEntry[];
   comments: Comment[];
   /** The words of a comment that is being written. */
   draft: string | null;
@@ -578,6 +582,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
         }),
         baseTheme,
         watchWidth,
+        clearOfBar,
+        headingNumbers,
         errorField,
         EditorView.domEventHandlers({
           blur: (_e, v) => {
@@ -729,6 +735,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
     view.dispatch({ effects: setErrors.of([...notes].map(([line, text]) => ({ line, text }))) });
   }, [props.entries, props.path, loading]);
 
+  // The numbers of the headings, for the visual editor. The contents are made anew after every key, and mostly say the same.
+  const numbers = props.visual ? JSON.stringify(numbersIn(props.outline, props.path)) : '[]';
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setNumbers.of(JSON.parse(numbers)) });
+  }, [numbers, loading]);
+
   // Where the comments on this file stand, and the one that is being written.
   useEffect(() => {
     const view = viewRef.current;
@@ -750,7 +762,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   return (
     <div className="code-editor" ref={host}>
       {loading && (
-        <div className="editor-loading">
+        <div className="editor-loading" role="status">
           <Spinner /> Opening {props.path}
         </div>
       )}

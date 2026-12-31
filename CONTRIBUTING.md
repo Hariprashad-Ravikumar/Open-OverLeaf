@@ -15,8 +15,8 @@ Leave a comment on an issue before you start, so two people don't write the same
 You need Node.js 22.13 or newer, git, and TeX Live with latexmk. On Debian or Ubuntu this installs the packages that the tests use:
 
 ```bash
-sudo apt-get install --no-install-recommends latexmk latexdiff pandoc poppler-utils lmodern texlive-latex-base texlive-latex-recommended \
-  texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers \
+sudo apt-get install --no-install-recommends latexmk latexdiff pandoc poppler-utils ghostscript python3-pygments lmodern texlive-latex-base \
+  texlive-latex-recommended texlive-latex-extra texlive-bibtex-extra biber texlive-fonts-recommended texlive-xetex texlive-luatex texlive-publishers \
   texlive-science texlive-pictures texlive-plain-generic
 ```
 
@@ -45,7 +45,7 @@ The tests start real servers and run real TeX and git, so the full set takes a m
 node --test --import tsx test/compile.test.ts
 ```
 
-If tests fail with `File 'siunitx.sty' not found` or something similar, a TeX package from the list above is missing.
+Tests for a program that is not there are skipped and say so. If tests fail with `File 'siunitx.sty' not found` or something similar, a TeX package from the list above is missing.
 
 CI runs the same checks on Node 22 and 24, then drives several people through the editor in Chromium and builds the Docker image.
 

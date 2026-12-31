@@ -46,7 +46,7 @@ async function begin(user: Pick<User, 'id' | 'name'>): Promise<Texts> {
     lasts = false;
   }
   const texts = new Texts(store, server, { user, lasts, onStranded: offerCopy });
-  if (!__BROWSER_EDITION__) addEventListener('beforeunload', (e) => texts.atRisk() && e.preventDefault());
+  if (!__BROWSER_EDITION__) addEventListener('beforeunload', (e) => texts.askToStay() && e.preventDefault());
   return texts;
 }
 

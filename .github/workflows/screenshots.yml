@@ -42,7 +42,7 @@ jobs:
       - name: Take screenshots
         if: github.ref == 'refs/heads/main'
         run: |
-          OPEN_OVERLEAF_ALLOW_SIGNUP=true OPEN_OVERLEAF_DATA_DIR=$RUNNER_TEMP/shots node dist/server/index.js &
+          OPEN_OVERLEAF_LOCAL_GIT=1 OPEN_OVERLEAF_ALLOW_SIGNUP=true OPEN_OVERLEAF_DATA_DIR=$RUNNER_TEMP/shots node dist/server/index.js &
           sleep 3
           node scripts/screenshots.mjs http://127.0.0.1:3210 docs/screenshots
       - uses: actions/upload-artifact@v4

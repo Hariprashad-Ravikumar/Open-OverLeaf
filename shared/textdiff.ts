@@ -1,6 +1,14 @@
 import diff from 'fast-diff';
 import type * as Y from 'yjs';
 
+/**
+ * Takes letters out. Yjs has a shorter way, `delete`, which can start in the middle of the text without knowing which marks
+ * are open there. It then drops the end of a suggestion that stands right before, and all that follows becomes part of it.
+ */
+export function takeOut(ytext: Y.Text, index: number, length: number): void {
+  if (length > 0) ytext.applyDelta([...(index ? [{ retain: index }] : []), { delete: length }]);
+}
+
 /** Applies the change from `from` to `to` onto a Y.Text, using a character diff. */
 export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
   if (from === to) return;
@@ -8,7 +16,7 @@ export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
   let index = 0;
   for (const [op, text] of ops) {
     if (op === diff.EQUAL) index += text.length;
-    else if (op === diff.DELETE) ytext.delete(index, text.length);
+    else if (op === diff.DELETE) takeOut(ytext, index, text.length);
     else {
       // Empty attributes, or text next to someone's suggestion would become part of it.
       ytext.insert(index, text, {});

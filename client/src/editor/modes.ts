@@ -41,8 +41,10 @@ export function withMode(loc: string, m: Mode): string {
 /** Where a project opens: what the address says, then where this person was last, then what they are here for. */
 export function startMode(asked: Mode | null, last: unknown, who: Who, phone: boolean): Mode {
   if (asked) return asked;
+  // Whoever came to read starts with the pages, also after a look at the source.
+  if (who.guest || who.role === 'viewer') return 'read';
   if (last === 'write' || last === 'read') return last;
-  return phone || who.guest || who.role === 'viewer' || who.role === 'reviewer' ? 'read' : 'write';
+  return phone || who.role === 'reviewer' ? 'read' : 'write';
 }
 
 type Key = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { get, type CompileResult, type ProjectInfo } from '../../api';
 import { Icon, useTheme } from '../../components/ui';
+import type { OutlineEntry } from '../outline';
 import { PdfViewer } from '../PdfViewer';
 import { useEvents } from '../shell/useEvents';
 
@@ -8,6 +9,7 @@ import { useEvents } from '../shell/useEvents';
 export function PageTab({ projectId }: { projectId: string }) {
   const [build, setBuild] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [outline, setOutline] = useState<OutlineEntry[]>([]);
   const [error, setError] = useState('');
   const [theme] = useTheme();
   const latest = useCallback(
@@ -28,6 +30,13 @@ export function PageTab({ projectId }: { projectId: string }) {
     );
     void latest();
   }, [projectId]);
+  useEffect(() => {
+    if (build)
+      get<OutlineEntry[]>(`/api/projects/${projectId}/outline`).then(
+        (l) => setOutline(Array.isArray(l) ? l : []),
+        () => {},
+      );
+  }, [projectId, build]);
   useEvents(projectId, !error, null, {
     onLost: () => {},
     onNews: (ev) => {
@@ -36,7 +45,10 @@ export function PageTab({ projectId }: { projectId: string }) {
       if (ev.state === 'partial') setBuild(ev.buildId);
       else if (ev.state === 'done') void latest();
     },
-    onBack: () => void latest(),
+    onBack: () => {
+      setRunning(false);
+      void latest();
+    },
     onRefused: () => setError('Your access to this project changed. Open it again.'),
   });
   if (error)
@@ -54,6 +66,8 @@ export function PageTab({ projectId }: { projectId: string }) {
       <PdfViewer
         maxWidth={900}
         url={build ? `/api/projects/${projectId}/output.pdf?build=${build}` : null}
+        outline={outline}
+        remember={projectId}
         dark={theme === 'dark'}
         busy={running}
         end={

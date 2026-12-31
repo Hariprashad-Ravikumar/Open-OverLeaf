@@ -19,13 +19,12 @@ export function stack(notes: Placed[], active: string | null, gap = 6): Map<stri
     }
   };
   const at = notes.findIndex((n) => n.id === active);
-  if (at < 0) {
-    down(0, 0);
-    return tops;
-  }
+  // Where they stand when none is open. One that has no need to move stays there.
+  down(0, 0);
+  if (at < 0) return tops;
   let ceiling = Math.max(0, notes[at].want);
   for (let i = at - 1; i >= 0; i--) {
-    const top = Math.min(notes[i].want, ceiling - gap - notes[i].height);
+    const top = Math.min(tops.get(notes[i].id)!, ceiling - gap - notes[i].height);
     tops.set(notes[i].id, top);
     ceiling = top;
   }

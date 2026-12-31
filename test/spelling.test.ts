@@ -48,7 +48,7 @@ test('the text is checked in the language of the document, until someone picks a
     assert.deepEqual([text.getAttribute('lang'), text.getAttribute('spellcheck')], ['de-DE', 'true']);
     await page.press('.left-column button', 'Settings');
     const pick = await page.until(() => page.field('Language of the spelling check'), 'the setting');
-    assert.equal(page.text(pick.querySelector('option')), 'As in the document: German');
+    assert.equal(page.text(pick.querySelector('option')), "Document's: German");
     page.choose(pick, 'off');
     await page.until(() => text.getAttribute('spellcheck') === 'false' && !text.hasAttribute('lang'), 'no check');
     page.choose(pick, 'en-GB');

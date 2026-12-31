@@ -1,5 +1,6 @@
 import type { DB, Role } from './db.js';
-import { colorFor, type EventHub } from './events.js';
+import { colorIn } from './colors.js';
+import type { EventHub } from './events.js';
 import { newId } from './security.js';
 import { mentionedIn, readable } from '../../shared/people.js';
 import type { WaitingItem, WaitingKind } from '../../shared/waiting.js';
@@ -98,7 +99,7 @@ export class Waiting {
         id: r.id,
         kind: r.kind,
         project: { id: r.project_id, name: r.project },
-        who: { id: r.who, name: r.who_name, color: colorFor(r.who) },
+        who: { id: r.who, name: r.who_name, color: colorIn(this.db, r.project_id, r.who) },
         file: r.file,
         threadId: r.thread_id,
         text: text.length > 160 ? `${text.slice(0, 159)}…` : text,
@@ -146,19 +147,27 @@ export class Waiting {
     this.events.tell(userId, { type: 'waiting' });
   }
 
-  /** A message in a thread, or in the chat when there is no thread. */
-  message(projectId: string, from: string, body: string, thread?: { id: string; file: string | null; comment: string }) {
+  /** A message in a thread, or in the chat when there is no thread. `reopened` thought that the thread was dealt with. */
+  message(projectId: string, from: string, body: string, thread?: { id: string; file: string | null; comment: string }, reopened: string[] = []) {
     const named = mentionedIn(body).filter((id) => id !== from && this.isMember(projectId, id));
     for (const id of named) this.add(id, projectId, 'mention', from, { file: thread?.file, thread: thread?.id, comment: thread?.comment, text: body });
     if (!thread) return;
     // Whoever answers has seen what the others said.
-    this.drop("user_id = ? AND thread_id = ? AND kind IN ('mention', 'reply')", from, thread.id);
+    this.drop("user_id = ? AND thread_id = ? AND kind IN ('mention', 'reply', 'reopened')", from, thread.id);
+    const told = new Set([...named, ...reopened]);
+    for (const id of reopened) this.reopened(id, projectId, from, { ...thread, text: body });
     const there = this.db.prepare('SELECT DISTINCT user_id FROM comments WHERE project_id = ? AND thread_id = ?').all(projectId, thread.id) as {
       user_id: string;
     }[];
     for (const { user_id: id } of there)
-      if (id !== from && !named.includes(id) && this.isMember(projectId, id))
+      if (id !== from && !told.has(id) && this.isMember(projectId, id))
         this.add(id, projectId, 'reply', from, { file: thread.file, thread: thread.id, comment: thread.comment, text: body });
+  }
+
+  /** A thread is open again, for someone who took it as dealt with. */
+  reopened(userId: string, projectId: string, who: string, thread: { id: string; file: string | null; comment?: string; text: string }) {
+    if (this.isMember(projectId, userId))
+      this.add(userId, projectId, 'reopened', who, { file: thread.file, thread: thread.id, comment: thread.comment, text: thread.text });
   }
 
   private isMember(projectId: string, userId: string) {

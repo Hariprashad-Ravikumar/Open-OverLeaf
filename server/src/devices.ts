@@ -102,6 +102,8 @@ export class Devices {
         ['chat', 'user_id'],
         ['decided', 'user_id'],
         ['decided', 'who'],
+        ['deleted_comments', 'user_id'],
+        ['deleted_comments', 'who'],
         ['finished', 'user_id'],
         ['waiting', 'user_id'],
         ['waiting', 'who'],
@@ -112,7 +114,7 @@ export class Devices {
       ])
         this.db.prepare(`UPDATE OR IGNORE ${table} SET ${column} = ? WHERE ${column} = ?`).run(to.id, from.id);
       this.db.prepare('DELETE FROM waiting WHERE user_id = who').run();
-      for (const table of ['comments', 'chat', 'waiting', 'finished']) {
+      for (const table of ['comments', 'deleted_comments', 'chat', 'waiting', 'finished']) {
         const cell = table === 'waiting' ? 'text' : 'body';
         this.db.prepare(`UPDATE ${table} SET ${cell} = replace(${cell}, ?, ?) WHERE instr(${cell}, ?)`).run(`@[${from.id}]`, `@[${to.id}]`, `@[${from.id}]`);
       }

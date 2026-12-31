@@ -393,3 +393,59 @@ test('a paper in a folder, and a compile that makes no pages, leave the places w
   const now = await ada.call<NotesAnswer>('GET', at('/notes'));
   assert.deepEqual([now.build, now.notes[0].boxes], [broken.buildId, note.boxes]);
 });
+
+test('what a guest types into a suggestion is words, unless they say it is LaTeX', async () => {
+  await put('signs.tex', 'It was 0.03 in all cases. The next sentence.\n\nIt was \\emph{here} once.\n');
+  const open = (line: number) => paragraph(guest, { file: 'signs.tex', line });
+  const change = async (c: Client, line: number, was: string, is: string, more = {}) => {
+    const p = await open(line);
+    return c.call('POST', url('/paragraph'), { ...p, old: p.text, text: p.text.replace(was, is), ...more });
+  };
+  assert.equal((await change(guest, 1, '0.03', '5% of R&D')).text, 'It was 5\\% of R\\&D in all cases. The next sentence.');
+  assert.match(await source('signs.tex'), /5\\% of R\\&D in all cases/);
+  assert.equal((await change(guest, 1, 'next', '$n$', { latex: true })).text, 'It was 5\\% of R\\&D in all cases. The $n$ sentence.');
+  await assert.rejects(change(guest, 3, 'here}', 'here'), (e: any) => status(400)(e) && /Put it back/.test(e.data.error));
+  // Programs that write for an account send LaTeX, and the box in Read says what it sends.
+  assert.equal((await change(editor, 3, 'once', '\\textbf{once}', { suggest: true })).text, 'It was \\emph{here} \\textbf{once}.');
+  assert.equal((await change(editor, 3, 'It was', '#1 was', { suggest: true, latex: false })).text, '\\#1 was \\emph{here} \\textbf{once}.');
+  await ada.call('DELETE', url('/files?path=signs.tex'));
+});
+
+test('pages that are older than the text say so, and the text that someone read can be compared', async () => {
+  const { id: other } = await ada.call('POST', '/api/projects', { name: 'Old pages', template: 'blank' });
+  const at = (p: string) => `/api/projects/${other}${p}`;
+  const save = (file: string, text: string) => ada.call('PUT', at(`/upload?path=${encodeURIComponent(file)}`), Buffer.from(text), true);
+  const old = async () => (await ada.call('GET', at('/pages'))).old;
+  assert.deepEqual(await ada.call('GET', at('/pages')), { at: null, old: false });
+  await save('main.tex', '\\documentclass{report}\r\n\\begin{document}\r\n\\include{one}\r\n\\end{document}\r\n');
+  await save('one.tex', '\\chapter{One}\nIt was 0.03 then.\n');
+  await save('spare.tex', 'Nobody reads this.\n');
+  const began = Date.now();
+  await ada.call('POST', at('/compile'), {});
+  const age = await ada.call('GET', at('/pages'));
+  assert.deepEqual([age.old, age.at >= began - 5 && age.at <= Date.now()], [false, true]);
+  await save('spare.tex', 'Nobody reads this either.\n');
+  assert.equal(await old(), false, 'a file that TeX did not read');
+
+  // Someone reads it, and it changes afterwards.
+  assert.equal(await ada.call('GET', at('/since')), null, 'nobody has read it');
+  await ada.call('POST', at('/finished'), { body: 'See you on Tuesday.' });
+  assert.equal(await ada.call('GET', at('/since')), null, 'nothing has changed');
+  assert.equal((await ada.call('GET', at('/outcome'))).comments.total, 0, 'a closing word waits for nobody');
+  await save('one.tex', '\\chapter{One}\nIt was 0.05 then.\n');
+  assert.equal(await old(), true);
+  const since = await ada.call('GET', at('/since'));
+  assert.deepEqual(await ada.call('GET', at(`/history/changed?from=${since.version}`)), [{ status: 'M', path: 'one.tex' }]);
+
+  // One chapter alone is a preview for one person, and the pages of the paper stay as they were.
+  await ada.call('POST', at('/compile'), { only: 'one.tex' });
+  assert.equal(await old(), true);
+  await ada.call('POST', at('/compile'), {});
+  assert.equal(await old(), false);
+
+  // Words that somebody decided about are found where they stand now.
+  const box = await ada.call('GET', at('/place?file=one.tex&quote=0.05%20then'));
+  assert.equal(box.page, 1);
+  assert.equal(await ada.call('GET', at('/place?file=one.tex&quote=0.03%20then')), null);
+  await assert.rejects(ada.call('GET', at('/place?file=one.tex')), status(400));
+});

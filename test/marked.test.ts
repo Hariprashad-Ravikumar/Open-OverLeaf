@@ -90,6 +90,22 @@ test('a chapter of 3000 words, as people really write them', opts, async () => {
   assert.ok(out.includes('before') && out.includes('afterwards'));
 });
 
+test('the answers to the reviewers lie beside the paper, and a chapter that got a new name shows only what changed in it', opts, async () => {
+  const lines = (from: string) => Array.from({ length: 30 }, (_, i) => `Line ${i} is about tea${i === 9 ? ` and ${from}` : ''}.`).join('\n\n');
+  await put('part.tex', lines('milk'));
+  const from = (await ada.call('GET', `${p}/history`))[0].sha;
+  await ada.call('POST', `${p}/reply`, { points: [{ reviewer: 'Reviewer 1', text: 'Too short.' }] });
+  await ada.call('POST', `${p}/reply/export`, { file: 'response-to-reviewers.tex' });
+  await ada.call('DELETE', `${p}/files?path=part.tex`);
+  await put('chapter.tex', lines('lemon'));
+  const main = await (await ada.fetchRaw(`${p}/raw?path=main.tex`)).text();
+  await put('main.tex', main.replace('\\input{part}', '\\input{chapter}'));
+  const out = await text(`${p}/history/marked.pdf?from=${from}&to=WORKTREE`);
+  assert.ok(out.includes('milk') && out.includes('lemon'), out);
+  assert.equal(out.match(/Line 20 is about tea/g)?.length, 1, 'what did not change is there once');
+  await put('main.tex', main);
+});
+
 test('when latexdiff gives up, its own words are in the error', opts, async () => {
   await put('part.tex', 'Fine.\n');
   const from = (await ada.call('GET', `${p}/history`))[0].sha;

@@ -132,6 +132,7 @@ test('what is typed online is kept until the server has it on disk, and then let
   assert.ok(all.atRisk(), 'nothing holds the words yet');
   await t.settled();
   assert.equal(all.atRisk(), false);
+  assert.equal(all.askToStay(), false);
   assert.equal((await changes(store)).length, 1);
   assert.equal(s.text('main.tex'), 'Hello world');
   s.stores = true;
@@ -150,6 +151,7 @@ test('text typed without a connection comes back in a new tab and reaches the se
   s.down();
   first.ytext.insert(0, 'Typed on a train. ');
   await first.settled();
+  assert.ok(!first.atRisk && first.cutOff, 'the text is safe, and the page can only load again with a connection');
   // The tab is gone, and nobody says goodbye. A new one still finds no server.
   const second = texts(s, store);
   const t = await second.open('p', 'main.tex');

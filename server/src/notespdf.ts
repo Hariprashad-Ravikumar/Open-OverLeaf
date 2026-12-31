@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError } from '../../shared/errors.js';
 import { plainTex } from '../../shared/letter.js';
-import { annotatedTex, LIST_STYLE, listBody, markNote, turned, type Marked, type PdfInput } from '../../shared/notelist.js';
+import { annotatedTex, LIST_STYLE, listBody, markNote, onPages, turned, turnedSpot, type Marked, type PdfInput } from '../../shared/notelist.js';
 import type { Note } from '../../shared/notes.js';
 import type { OutlineEntry } from '../../shared/outline.js';
 import type { PdfBox } from '../../shared/synctex.js';
@@ -18,6 +18,8 @@ export interface AnnotateInput {
   outline: OutlineEntry[];
   /** How many pages there are, if nothing can read the PDF. */
   pages: number;
+  /** Only these pages, and the notes on them. */
+  range?: { from: number; to: number };
 }
 
 function grouped<T, K>(list: T[], key: (x: T) => K): Map<K, T[]> {
@@ -46,16 +48,20 @@ export async function annotate(work: string, pdf: Buffer, input: AnnotateInput, 
       const place = (list: PdfBox[]) => list.map((b) => turned(b, shapes?.[b.page - 1]));
       const boxes = place(note.boxes);
       const near = [...new Set(boxes.map((b) => b.page))].flatMap((p) => byPage.get(p) ?? []);
-      marked.push(markNote(note, near, boxes, place(guess)));
+      marked.push(markNote(note, near, boxes, place(guess), turnedSpot(note.spot, shapes?.[(note.spot?.page ?? 1) - 1])));
       yield;
     }
     return marked;
   };
-  const marked = await inTurns(marking());
+  const all = await inTurns(marking());
+  const pages = shapes?.length ?? input.pages;
+  const range = input.range && { from: Math.min(input.range.from, pages), to: Math.min(input.range.to, pages) };
+  const marked = range ? onPages(all, range) : all;
   const base: PdfInput = {
     name: input.name,
     pdf: 'paper.pdf',
-    pages: shapes?.length ?? input.pages,
+    pages,
+    range,
     width: shapes?.[0].width ?? 595,
     a4: !shapes || Math.max(shapes[0].width, shapes[0].height) > 800,
     marked,

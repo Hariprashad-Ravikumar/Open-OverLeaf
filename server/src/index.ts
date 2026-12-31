@@ -19,6 +19,8 @@ export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = 
   server.requestTimeout = 60 * 60_000;
   const wss = attachWebSockets(server, core, auth);
   await new Promise<void>((resolve) => server.listen(config.port, config.host, resolve));
+  // Only now is it certain that no other server is at work here.
+  core.begin();
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : config.port;
   const stop = async () => {

@@ -151,7 +151,7 @@
 }
 .move-name {
   color: var(--ink);
-  font: var(--serif-weight) 17px/1.3 var(--serif);
+  font: var(--serif-weight) 16px/1.3 var(--serif);
   overflow-wrap: anywhere;
 }
 .move-say,
