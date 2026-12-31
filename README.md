@@ -107,20 +107,21 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 **Checking your numbers**
 
 - Open **Submit**, then **Claims**, and every result with an error or a unit in the abstract and the conclusion is compared with the rest of the paper: `1.246(28)` in a table and `1.246(82)` in the abstract, a lost minus sign, MeV for GeV, two digits that changed places. You see both sentences, and one press opens either in the source.
-- Rounded values, other units and errors added in squares count as the same. `0.938 GeV` agrees with `938.3(4) MeV`.
+- Rounded values, other units and errors added in squares count as the same. `0.938 GeV` agrees with `938.3(4) MeV`, and `W/(m K)` with `W/m·K`.
+- It calls two numbers different only when it has read both units whole, knows where a power of ten and a minus sign come from, and both numbers clearly have the same name. Everything else that doesn't match is listed as worth a look. An adsorption energy of -1.24 eV and "it binds with 1.24 eV" may be the same result, so that is a look too.
 - A number with neither, like an AUC of 0.87 or 1204 pictures, is mostly passed over. The page says how many were not compared.
 - A number in a sentence with a citation is looked up in the paper that it cites. On a server, one press gets those papers from arXiv. In both editions you can also choose a PDF, which your browser reads and doesn't upload. The server keeps only its text, beside the project and not in it.
 - A PDF only says where its letters stand, so what is raised or lowered in it is worked out from their places and can come out wrong. What differs from a PDF is listed as worth a look and never as a difference.
 - If you have set up [your own model](#ai-help-with-your-own-model), it can look for the passage behind sentences without a number. It has to quote words that stand in the cited paper, or its answer is left out.
 - This compares numbers. It can't tell whether a claim is right, and it can't say which of two numbers to trust.
 - To see how much it finds, I took the abstracts of 20 published lattice QCD papers. As they were published, 85 of their 98 numbers agreed with the rest of the paper, 13 were listed as worth a look and none as a difference. Then I changed one of those 85 at a time.
-  - Results with an error bar: 145 of 148 changes were shown, 111 as a difference and 34 as worth a look.
-  - Numbers with a unit and no error: 104 of 131 were shown, 55 as a difference and 49 as worth a look.
+  - Results with an error bar: 145 of 148 changes were shown, 84 as a difference and 61 as worth a look.
+  - Numbers with a unit and no error: 105 of 131 were shown, 19 as a difference and 86 as worth a look.
   - Harmless rewrites, such as a rounded value: 4 of 74 were listed as worth a look, none as a difference.
 - That test leaves a lot out. It starts from text that was already read, so it says nothing about reading LaTeX or PDFs. It changes only numbers that agreed before. It doesn't test the comparison with cited papers, and all 20 papers are from one field. I used them while I built it, so expect it to do worse on yours. `scripts/claims-bench.ts` runs this again.
 - It misses numbers in pictures, a right number tied to the wrong thing (the value of another quark, for example), and changes to short numbers like 2 GeV, because those often stand somewhere else too. A number without a unit agrees with the same number that has one, because the unit may stand in the head of a table.
-- When both numbers have a unit and one of them isn't known here, such as `kt` or `furlongs`, it lists the number as worth a look and says that it can't tell, unless both are written the same. It does that too where a dash may be a minus or not, or where 5 K and 5 °C may be the same rise.
-- A power of ten in the head of a table is compared as well. Either sign of it is taken, because people write such heads both ways.
+- When both numbers have a unit and one of them isn't known here, such as `kt` or `furlongs`, it lists the number as worth a look and says that it can't tell, unless both are written the same. It does that too where a dash may be a minus or not, where 5 K and 5 °C may be the same rise, or where a unit like `mg/L·h` can be read in two ways.
+- The unit and the power of ten of a number in a table can stand in the cell, in one or two lines of heads, in the name of the row, in a column "Unit" or in the caption. A caption counts only where the head says nothing and the caption says "in units of". A power of ten there that doesn't match, or could be meant in two ways, is worth a look and never a difference.
 - Suggestions that nobody has decided yet are read as if they were accepted, and the page says how many there are.
 - The number checks come from [AI Research Auditor](https://github.com/Hariprashad-Ravikumar/AI-Research-Auditor). It knows the names of quantities in lattice QCD and uses them only in papers of that field. In others it goes by values, errors, units and symbols.
 

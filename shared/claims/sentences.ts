@@ -5,7 +5,7 @@ import { citationsIn } from '../refcheck.js';
 import { finish } from '../pagetext.js';
 import { macrosIn, numbersText, type Macros } from './onetext.js';
 import { matchAt } from './quantities.js';
-import { looseUnit, readAnyUnit } from './units.js';
+import { besideUnit, nameOf, numeric, saysUnit, UNIT_HEAD, unitFor } from './heads.js';
 
 export type Where = 'abstract' | 'conclusion' | 'text' | 'caption' | 'table';
 export interface Claim {
@@ -176,38 +176,21 @@ function rowsOf(src: string, from: number, to: number, ends: Ends): [number, num
   return rows;
 }
 
-const numeric = (cell: string) => /^[-−–+(~≈<>]*\s*\d/.test(cell) && !/[A-Za-z]{4,}/.test(cell);
-
-/** Which rows say what the columns are: all before the first that has numbers in it. */
+/** Which rows say what the columns are: all before the first that has numbers in it. `(10^19 cm^-3)` is no number. */
 function headerRows(grid: Cell[][]): number {
   for (let i = 0; i < grid.length; i++) {
     const filled = grid[i].slice(1).filter((c) => c.text);
-    if (filled.length && filled.filter((c) => numeric(c.text)).length >= Math.max(1, filled.length / 3)) return i;
+    if (i && filled.length && filled.every((c) => saysUnit(c.text) && (!grid[i][0].text || /^[([]/.test(c.text)))) continue;
+    // 10^{-19} n is the name of a column.
+    const number = (c: Cell) => numeric(c.text) && (i || !/^10\^\{?[-−]?\d+\}? ?[\p{L}|⟨]/u.test(c.text));
+    if (filled.length && filled.filter(number).length >= Math.max(1, filled.length / 3)) return i;
   }
   return Math.min(1, grid.length);
 }
 
-/** The unit that the head of a column or a row names, as in `m_π [MeV]`. */
-function unitIn(head: string): string {
-  // "[10^-3 GeV]" may mean either way, so nothing is made of it.
-  if (/10\^|×/.test(head)) return '';
-  const named = [...head.matchAll(/[([]\s*([^()[\]]{1,24}?)\s*[)\]]|(?:\/\s?|\bin |, )([^()[\]\s/,]{1,20})$/gu)].map((m) => m[1] ?? m[2]);
-  const known = named.findLast((n) => {
-    const [unit, end] = readAnyUnit(` ${n}`, 0);
-    return unit && end === n.length + 1;
-  });
-  // A unit that isn't known goes along too, so that 63.7 under "[kt]" isn't taken for 63.7 Mt.
-  return known ?? named.findLast((n) => LIKE_UNIT.test(n) && looseUnit(` ${n}`, 0)?.end === n.length + 1) ?? '';
-}
-/** `kt`, `Mt CO2/yr` and `a.u.`, but not `ours`, `HISQ` or `stat`. */
-const LIKE_UNIT =
-  /^(?![kMBG]$)(?:\p{L}{1,2}|(?:\p{L}\.){2,}|(?!stat$|sys$|syst$|tot$|this|our)\p{Ll}{1,3}|\p{Ll}{1,2}\p{Lu}\p{L}{0,3}|.*(?:\/|\^|€|\$|£|°).*)$/u;
-/** The columns "Quantity, Value, Unit" keep the unit in a cell of its own. */
-const cellUnit = (cell: string | undefined) => (cell ? unitIn(`[${cell}]`) || (looseUnit(` ${cell}`, 0)?.end === cell.length + 1 ? cell : '') : '');
 const withUnit = (cell: string, head: string, row: string, beside = '') => {
-  const unit =
-    numeric(cell) && !/[A-Za-z%°µμΩÅ]\S*$/.test(cell.replace(/_\{?\w+\}?|\((?:stat|sys|syst)\.?\)/g, '')) ? unitIn(head) || unitIn(row) || beside : '';
-  return unit ? `${/[±]/.test(cell) && !/^\(.*\)$/.test(cell) ? `(${cell})` : cell} ${unit}` : cell;
+  const unit = numeric(cell) && !/[A-Za-z%°µμΩÅ]\S*$/.test(cell.replace(/_\{?\w+\}?|\((?:stat|sys|syst)\.?\)/g, '')) ? unitFor(head, row, beside).text : '';
+  return unit ? `${/[±]/.test(cell) && !/^\(.*\)$|10[\^⁻¹²³⁴-⁹]/.test(cell) ? `(${cell})` : cell} ${unit}` : cell;
 };
 const clip = (s: string, most: number) => (s.length > most ? `${s.slice(0, most).replace(/\s\S*$/, '')} ...` : s);
 
@@ -218,7 +201,7 @@ interface Row {
 }
 const WIDE = 100;
 /** One line for each row of a table. Every cell repeats the head of its column, because `0.1184(10)` alone says nothing. */
-function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex: string) => string): Row[] {
+function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex: string) => string): { rows: Row[]; notes: string } {
   const grid: Cell[][] = [];
   const spill = new Map<number, { left: number; cell: Cell }>();
   for (const cells of rowsOf(src, from, to, ends)) {
@@ -242,12 +225,31 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
   }
   const top = headerRows(grid);
   const heads: string[] = [];
-  for (const row of grid.slice(0, top))
+  // A second line that only holds units may have them without brackets.
+  const bracketed = (c: Cell) => (c.text && !/^[([]/.test(c.text) && saysUnit(c.text) ? { ...c, text: `(${c.text})` } : c);
+  for (const row of grid.slice(0, top).map((cells, i) => (i && !cells[0].text ? cells.map(bracketed) : cells)))
     row.forEach((c, i) => c.text && !heads[i]?.includes(c.text) && (heads[i] = heads[i] ? `${heads[i]} ${c.text}` : c.text));
-  const units = heads.findIndex((h) => /^units?\.?$/i.test(h ?? ''));
-  return grid.slice(top).flatMap((row) => {
+  const units = heads.findIndex((h) => UNIT_HEAD.test(h ?? ''));
+  // "Densities in units of 10^19 cm^-3" across the last line speaks about the whole table, like its caption.
+  const isNote = (row: Cell[]) =>
+    new Set(row.map((c) => c.text).filter(Boolean)).size === 1 && /\p{L}{2,}[^]*\p{L}{2,}/u.test(row[0].text) && /10\^|\bin\b|\bunits?\b/i.test(row[0].text);
+  const notes = grid
+    .slice(top)
+    .filter(isNote)
+    .map((row) => `${row[0].text.replace(/^\^(?:\{[^{}]*\}|\S) ?/, '').replace(/\.$/, '')}.`);
+  const rows = grid.slice(top).flatMap((row) => {
     const cells = row
-      .map((c, i) => [heads[i], i ? withUnit(c.text, heads[i] ?? '', row[0].text, units >= 0 && i !== units ? cellUnit(row[units]?.text) : '') : c.text])
+      .map((c, i) => [
+        heads[i],
+        i
+          ? withUnit(
+              c.text,
+              heads[i] ?? '',
+              nameOf(row.slice(0, Math.min(i, 6)).map((c, k) => (k === units ? '' : c.text))),
+              units >= 0 ? (i !== units && row[units]?.text) || '' : heads[i + 1] ? '' : besideUnit(row[i + 1]?.text ?? ''),
+            )
+          : c.text,
+      ])
       .map(([head, text], i) => ({ ...row[i], text: text && (head ? `${head}: ${text}` : text) }));
     // A table that is wider than any page is read in parts, each with the name of the row.
     const parts: Row[] = [];
@@ -258,6 +260,7 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
     }
     return parts;
   });
+  return { rows, notes: notes.join(' ') };
 }
 
 // ---------------------------------------------------------------- the paper
@@ -333,8 +336,9 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
         paragraph(a, b, 'caption');
       }
       part++;
-      const lead = float?.caption ? `${clip(float.caption, 420)} ` : '';
-      for (const row of tableRows(src, from, to, ends, read)) {
+      const { rows, notes } = tableRows(src, from, to, ends, read);
+      const lead = [float?.caption, notes].flatMap((said) => (said ? `${clip(said, 420)} ` : [])).join('');
+      for (const row of rows) {
         let [a, b] = [row.from, row.to];
         while (a < b && /\s/.test(src[a])) a++;
         while (b > a && /\s/.test(src[b - 1])) b--;
@@ -445,17 +449,14 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
     function deluxe(head: number, from: number, end: number) {
       const first = head >= 0 ? braces(head) : null;
       part++;
-      const heads = first
-        ? src
-            .slice(first[0], first[1])
-            .split('&')
-            .map((h) => read(h))
-        : [];
+      const heads: string[] = [];
+      for (const line of first ? rowsOf(src, first[0], first[1], ends) : [])
+        line.forEach(([a, b], i) => (heads[i] = [heads[i], read(src.slice(a, b))].filter(Boolean).join(' ')));
       const lead = float?.caption ? `${clip(float.caption, 420)} ` : '';
       for (const cells of rowsOf(src, from, end, ends)) {
         const texts = cells.map(([a, b]) => read(src.slice(a, b)));
         const text = texts
-          .map((t, i) => t && (heads[i] ? `${heads[i]}: ${withUnit(t, heads[i], texts[0])}` : t))
+          .map((t, i) => t && (heads[i] ? `${heads[i]}: ${withUnit(t, heads[i], nameOf(texts.slice(0, Math.min(i, 6))))}` : t))
           .filter(Boolean)
           .join('; ');
         if (text) add(cells[0][0], cells.at(-1)![1], 'table', `${lead}${text}.`, lead.length);
@@ -480,6 +481,8 @@ export interface Passage {
   kind: 'text' | 'table' | 'caption';
   /** In a PDF. */
   page?: number;
+  /** Where the row of a table begins, behind its caption. */
+  lead?: number;
 }
 /** More than a long thesis has. */
 const MOST_PASSAGES = 6000;
@@ -490,7 +493,8 @@ export function* readingPassages(files: SourceFile[]): Generator<void, Passage[]
     const kind = c.where === 'table' || c.where === 'caption' ? c.where : 'text';
     const last = out.at(-1);
     if (kind !== 'table' && last?.part === c.part && last.text.length < 2500) last.text += ` ${c.text}`;
-    else if (out.length < MOST_PASSAGES) out.push({ id: `p${out.length + 1}`, text: c.text.slice(0, 4000), kind, part: c.part });
+    else if (out.length < MOST_PASSAGES)
+      out.push({ id: `p${out.length + 1}`, text: c.text.slice(0, 4000), kind, part: c.part, ...(kind === 'table' && c.lead && { lead: c.lead }) });
   }
   return out.map(({ part: _, ...p }) => p);
 }

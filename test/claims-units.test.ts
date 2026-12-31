@@ -387,3 +387,174 @@ test('text that is meant to keep the reader of units busy does not', () => {
     parse(s.repeat(Math.ceil(10_000 / s.length)), readAnyUnit);
   assert.ok(performance.now() - start < 8000, `${performance.now() - start} ms`);
 });
+
+// ---------------------------------------------------------------- what a third reader found
+test('a unit is read whole: slashes, products, hyphens, roots and brackets', () => {
+  const say = (unit: string) => `The coefficient is 38.4(9) ${unit} here.`;
+  for (const [a, b] of [
+    ['J/(g K)', r`J/g$\cdot$K`],
+    ['W/(m K)', r`W/m$\cdot$K`],
+    ['W/(m K)', 'W/mK'],
+    ['W/(m K)', 'W/m-K'],
+    [r`cm$^2$ V$^{-1}$ s$^{-1}$`, r`cm$^2$/V$\cdot$s`],
+    [r`cm$^2$ V$^{-1}$ s$^{-1}$`, r`cm$^2$/V s`],
+    [r`cm$^2$ V$^{-1}$ s$^{-1}$`, r`cm$^2$/Vs`],
+    ['mg/kg/day', r`mg/kg$\cdot$day`],
+    ['mg/kg/day', 'mg/kg-day'],
+    ['kJ/(kg K)', 'kJ/kg-K'],
+    [r`kcal/(mol \AA)`, r`kcal/mol-\AA`],
+    [r`$\Omega$ cm`, r`$\Omega$-cm`],
+    [r`$\Omega$ cm`, 'ohm-cm'],
+    ['Pa s', 'Pa-s'],
+    ['mN m', 'mN-m'],
+    ['eV nm', 'eV-nm'],
+    ['kWh', 'kW-h'],
+    [r`MPa m$^{1/2}$`, r`MPa$\sqrt{\mathrm{m}}$`],
+    [r`MPa m$^{1/2}$`, r`MPa~$\sqrt{m}$`],
+    [r`km s$^{-1}$ Mpc$^{-1}$`, r`$\frac{\mathrm{km}}{\mathrm{s\,Mpc}}$`],
+    [r`$\mu_B$`, r`$\mu_\mathrm{B}$`],
+    [r`$k_BT$`, r`$k_{\rm B} T$`],
+    ['days', 'd'],
+    [r`fb$^{-1}$`, 'inverse femtobarns'],
+  ])
+    agrees(say(a), say(b));
+  // Here nobody can tell whether the hour stands above the line, or whether it is a millikelvin.
+  for (const [a, b] of [
+    ['mg h/L', r`mg/L$\cdot$h`],
+    ['mg/(L h)', r`mg/L$\cdot$h`],
+    [r`mW/(m K)`, 'mW/mK'],
+  ])
+    look(say(a), say(b));
+  for (const [a, b] of [
+    ['MPa', r`MPa$\sqrt{m}$`],
+    ['W/(m K)', 'W/m'],
+    ['mg h/L', 'mg/(L h)'],
+    [r`$\Omega$ cm`, r`$\Omega$-m`],
+    ['person-years', 'person-days'],
+  ])
+    shown(say(a), say(b));
+  // The end of an interval in per cent, and a word behind a unit.
+  harmless(r`It takes $12.3\pm0.4$ s.`, r`It takes $12.3\pm3.3\%$ s.`);
+  agrees('It takes 12.3(4) nm.', 'It takes a 12.3(4) nm-thick film.');
+});
+
+test('the head of a table is read whole, or its unit is said to be unclear', () => {
+  const q = (unit: string, head: string, cell = '12.7(3)', caption?: string): [string, string, 1] => [
+    `The coefficient is 12.7(3) ${unit}.`,
+    table(head, cell, caption),
+    1,
+  ];
+  for (const [unit, head] of [
+    ['cm$^2$/(V s)', r`$\mu$ (cm$^2$/(V\,s))`],
+    ['J/(kg K)', r`$c_p$ (J/(kg$\cdot$K))`],
+    [r`kcal/(mol \AA)`, r`Force (kcal/(mol\,\AA))`],
+    ['mL/(min kg)', r`CL (mL/(min\,kg))`],
+    [r`km s$^{-1}$ Mpc$^{-1}$`, r`$H_0$ [$\frac{\mathrm{km}}{\mathrm{s\,Mpc}}$]`],
+    ['images/s', 'Images/s'],
+    ['days', '$P$ (d)'],
+  ])
+    agrees(...q(unit, head));
+  for (const [unit, head] of [
+    ['W/(m K)', r`$\kappa$ (mW/(m\,K))`],
+    ['W/(m K)', r`$\kappa$ (W/(cm\,K))`],
+    ['V s', r`$\mu$ (cm$^2$/(V\,s))`],
+    ['s', 'Images/s'],
+    ['s', 'Rate (1/s)'],
+    ['m', '$q$ (1/m)'],
+    ['s', 'Rate/s'],
+    ['eV', 'Gap meV'],
+    ['eV', r`Gap$_{\rm meV}$`],
+  ])
+    shown(...q(unit, head));
+  shown(...q('GPa', '$E$', '12.7(3)', 'Moduli in MPa.'));
+  // A label in brackets is no current.
+  look(...q('K', 'Sample (A)'));
+});
+
+test('a sign that a word, a head or a caption may say is never called wrong', () => {
+  const both = (a: string, b: string) => {
+    for (const [x, y] of [
+      [a, b],
+      [b, a],
+    ])
+      assert.doesNotMatch(loud(own(x, y)).join(), /differs|opposite/, `${x} | ${y}`);
+  };
+  both(r`Pressure changed by $-8.71$~mmHg (95\% CI $-10.52$ to $-6.93$).`, r`Pressure fell by 8.71~mmHg (95\% CI 6.93 to 10.52).`);
+  both(
+    'Pressure changed by $-8.71(12)$ mmHg at 12 weeks and $-7.33(14)$~mmHg at 24 weeks.',
+    'Pressure fell by 8.71(12)~mmHg at 12 weeks and 7.33(14)~mmHg at 24 weeks.',
+  );
+  for (const s of [
+    'The molecule binds with 1.24(3)~eV.',
+    'The binding energy is 1.24(3)~eV.',
+    'It is stable by 1.24(3)~eV.',
+    'The energy released is 1.24(3)~eV.',
+  ])
+    both('The adsorption energy is $-1.24(3)$~eV.', s);
+  both('The trend is $-1.24(3)$~mV.', table(r`$-\Delta H$ (mV)`, '1.24(3)'));
+  both('The trend is $-1.24(3)$~mV.', table(r`$|\Delta V|$ (mV)`, '1.24(3)'));
+  both('The trend is $-1.24(3)$~mV.', table('Trend (mV)', '1.24(3)', 'Cathodic trends.'));
+  // The minus that Word types.
+  agrees('The shift is $-4.75(3)$ mV.', 'The shift is \u20114.75(3) mV.');
+  // Copied without its sign, or the same name with another one.
+  differs('The shift is $-4.75(3)$ mV.', 'The shift is 4.75(3) mV.');
+  differs(r`We find $g_A = -1.246(28)$ here.`, r`The fit gives $g_A = 1.246(28)$ for all.`);
+});
+
+test('a power of ten in the caption does not take the place of the one in the head', () => {
+  const density = r`The density is $3.18(7)\times10^{19}$ cm$^{-3}$.`;
+  look(density, table(r`$n$ ($10^{18}$ cm$^{-3}$)`, '3.18(7)', r`Samples doped at $10^{19}$ cm$^{-3}$.`), 1);
+  look(density, table(r`$n$ (cm$^{-3}$)`, '3.18(7)', r`Samples doped at $10^{19}$ cm$^{-3}$.`), 1);
+  look(r`The rate is $4.52(8)\times10^{-5}$.`, table(r`Rate ($10^{-4}$)`, '4.52(8)', r`Rates for a threshold of $10^{-5}$.`), 1);
+  look('The gap is 4.52(8) meV.', table(r`Gap ($10^{-2}$ eV)`, '4.52(8)', r`Gaps, converged to $10^{-3}$ eV.`), 1);
+  // Multiplied with 10^4 is not divided by it.
+  look(r`The rate is $4.52(8)\times10^{-4}$.`, table(r`Rate ($10^{4}$)`, '4.52(8)'), 1);
+});
+
+test('a power of ten in a second line of heads, a column for units or a note is read', () => {
+  const density = r`The density is $3.18(7)\times10^{19}$ cm$^{-3}$.`;
+  const tab = (...rows: string[]) => r`\begin{table}\caption{Results.}\begin{tabular}{lll} ${rows.join(r` \\ `)} \\ \end{tabular}\end{table}`;
+  const places = (power: number) => [
+    tab('Sample & $n$ & $T$', ` & ($10^{${power}}$ cm$^{-3}$) & (K)`, 'A & 3.18(7) & 5.1'),
+    tab('Sample & $n$ & $T$', ` & $10^{${power}}$ cm$^{-3}$ & K`, 'A & 3.18(7) & 5.1'),
+    tab('Property & Unit & Value', `Density & $10^{${power}}$/cm$^3$ & 3.18(7)`),
+    tab('Property & Value & Unit', `Density & 3.18(7) & $10^{${power}}$ cm$^{-3}$`),
+    tab('Sample & $n$ $^a$ & $T$', 'A & 3.18(7) & 5.1', r`\multicolumn{3}{l}{$^a$ In units of $10^{${power}}$ cm$^{-3}$.}`),
+    tab(`Sample & $10^{${-power}} n$ (cm$^{-3}$) & $T$`, 'A & 3.18(7) & 5.1'),
+  ];
+  for (const t of places(19)) agrees(density, t, 1);
+  for (const t of places(18))
+    assert.match(loud(own(density, t)).join(), /^look: .* A table gives 3\.18\(7\)[^,]*, (?:under a head|in a table) with 10\^\{-?18\}/, t);
+  assert.match(
+    loud(own(density, tab('Sample & $n$ & $T$', 'A & 3.18(7) & 5.1'))).join(),
+    /A table gives 3\.18\(7\), without a power of ten that could be read here\.$/,
+  );
+});
+
+test('two names that may be one thing are no difference', () => {
+  look('We find $T_c = 38.6(4)$ K.', r`The fit gives $T_{\rm onset} = 38.6(4)$ K.`);
+  // The same digits for something else are worth a look, and no more.
+  look('The yield strength is 1.284(17) GPa.', 'The load at the crack is 1.284(17) MPa.');
+  // The unit and the power stand beside the symbol, in the second column.
+  agrees(
+    r`The nonlinear index is $2.44(7)\times10^{-19}$~m$^2$/W.`,
+    r`\begin{table}\caption{Results.}\begin{tabular}{lll} Quantity & Symbol & Value \\ Nonlinear index & $n_2$ ($10^{-19}$~m$^2$\,W$^{-1}$) & 2.44(7) \\ \end{tabular}\end{table}`,
+    1,
+  );
+});
+
+test('an error can have a power of ten or a unit of its own', () => {
+  const e = (error: string) => r`The width is $1.52\times10^{-4}\pm${error}$ m.`;
+  shown(e(r`3\times10^{-6}`), e(r`3\times10^{-5}`));
+  agrees(e(r`3\times10^{-6}`), r`The width is $1.52(3)\times10^{-4}$ m.`);
+  agrees('It takes $12.3\\pm0.4$ s.', r`It takes 12.3 s $\pm$ 0.4 s.`);
+  agrees('It takes $1.23\\pm0.04$ m.', r`It takes 1.23 m $\pm$ 4 cm.`);
+  agrees(r`It is $(1.52^{+0.04}_{-0.03})\times10^{-4}$ here.`, r`It is $1.52^{+0.04}_{-0.03}\times10^{-4}$ here.`);
+  // 0.31 or 3.1?
+  look(r`It is $15.2\pm3.1\times10^{-1}$ m.`, r`It is $1.52(31)$ m.`);
+});
+
+test("what can't be read is shown whole in the message", () => {
+  for (const unit of ['Earth radii', 'person-years', 'furlongs'])
+    assert.match(loud(own(`The value is 4.52(8) ${unit} here.`, 'The value is 4.52(8) km here.')).join(), new RegExp(`gives 4\\.52\\(8\\) ${unit}\\.`));
+});

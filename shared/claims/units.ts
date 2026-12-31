@@ -54,6 +54,7 @@ const PREFIXED: Record<string, Atom> = {
   lm: ['lm', '1'],
   lx: ['lx', '1'],
   Ci: ['decay T-1', '3.7e10'],
+  Ah: ['A T', '3600'],
   Wh: ['M L2 T-2', '3.6e6'],
   Ry: ['E', '13.605693'],
   Ha: ['E', '27.211386'],
@@ -148,6 +149,22 @@ const ALONE: Record<string, Atom> = {
   TB: ['byte', '1e12'],
   MiB: ['byte', '1048576'],
   GiB: ['byte', '1073741824'],
+  // Newton meters, written without a gap. A nanometer has a small n.
+  Nm: ['M L2 T-2', '1e3'],
+  kNm: ['M L2 T-2', '1e6'],
+  mNm: ['M L2 T-2', '1'],
+  Pas: ['M L-1 T-1', '1e3'],
+  mPas: ['M L-1 T-1', '1'],
+  Ωm: ['M L3 T-3 A-2', '1e3'],
+  Ωcm: ['M L3 T-3 A-2', '10'],
+  mΩcm: ['M L3 T-3 A-2', '1e-2'],
+  µΩcm: ['M L3 T-3 A-2', '1e-5'],
+  FLOPs: ['flop', '1'],
+  kFLOPs: ['flop', '1e3'],
+  MFLOPs: ['flop', '1e6'],
+  GFLOPs: ['flop', '1e9'],
+  TFLOPs: ['flop', '1e12'],
+  PFLOPs: ['flop', '1e15'],
   dex: ['dex', '1'],
   mag: ['mag', '1'],
   ly: ['L', '9.4607e15'],
@@ -171,7 +188,7 @@ const ALONE: Record<string, Atom> = {
 const SPELLED: Record<string, string> = Object.fromEntries(
   (
     'meter=m metre=m gram=g kelvin=K ampere=A amp=A volt=V watt=W joule=J pascal=Pa hertz=Hz tesla=T newton=N farad=F ohm=Ω mole=mol electronvolt=eV liter=L litre=L ' +
-    'becquerel=Bq sievert=Sv parsec=pc angstrom=Å calorie=cal dalton=Da second=s'
+    'becquerel=Bq sievert=Sv parsec=pc angstrom=Å calorie=cal dalton=Da second=s barn=b'
   )
     .split(' ')
     .map((p) => p.split('=')),
@@ -301,7 +318,7 @@ const pattern = (names: Iterable<string>) =>
 const POWER = String.raw`(?:\s?\^\{?\(?(?<p>[-−]?(?:0\.5(?!\d)|\d(?!\.\d)))(?:\/(?<half>2))?(?:(?<=\^\{?\([^()]{1,6})\))?\}?|(?<sup>⁻?[¹²³⁴]))?`;
 const atom = (names: string) =>
   rx(
-    String.raw`(?<gap>[ \u00a0]*(?:[·*][ ]*)?)(?<per>(?:\/|(?<= )per )[ ]*)?(?<root>√\(?)?(?<u>${names})(?![\p{L}\p{N}_{(=])(?!\^\{?[\p{L}(*])` +
+    String.raw`(?<gap>[ \u00a0]*(?:[·*][ ]*)?)(?<per>(?:\/|(?<= )per )[ ]*)?(?<root>√\(?)?(?<u>${names})(?![\p{L}\p{Nd}_{(=])(?!\^\{?[\p{L}(*])` +
       String.raw`(?:\/c(?:\^?2|²)?(?![\p{L}\p{N}]))?${POWER}`,
     'y',
   );
@@ -309,7 +326,6 @@ const ATOM = atom(pattern(known.keys()));
 const named = new Map([...known, ...Object.entries(ONLY_NAMED)]);
 
 /** What is counted, not measured: GeV/nucleon, 42 cells/mL. Such a word is a unit of its own. */
-const WORD = rx(String.raw`(?<gap>[ ]?)(?<per>\/[ ]?|(?<= )per )(?<u>\p{L}{3,14})(?![\p{L}\p{N}_(=^])`, 'y');
 const FIRST_WORD = rx(String.raw`[ \u00a0]?(?<u>[\p{L}µ]{1,14})(?:(?=\/|[ ·][\p{L}µ])|${POWER})`, 'y');
 const NO_UNIT = /^(?:sin|cos|tan|cot|log|ln|exp|det|dim|arg|max|min|lim|and|or|to|in|of|at|per|by|the|for|with|from|is|as|each|one|a|unit)$/;
 
@@ -339,7 +355,11 @@ class Parts {
   }
   /** What was put together so far. */
   said = () => this.names.join(' ');
-  word = (name: string, power: number) => this.add(name, [`"${name.length > 3 ? name.replace(/s$/, '') : name}"`, '1'], power);
+  word = (name: string, power: number) => {
+    // Images/s in the head of a column is images/s in the text.
+    const plain = /^\p{Lu}\p{Ll}{3,}$/u.test(name) ? name.toLowerCase() : name;
+    this.add(name, [`"${plain.length > 3 ? plain.replace(/s$/, '') : plain}"`, '1'], power);
+  };
   unit(): Unit {
     const name = this.names.join(' ');
     // In a rate one degree Celsius is one kelvin.
@@ -398,21 +418,10 @@ export function raisePowers(text: string): string {
 }
 
 /** Two units that are often said together: 45 N m, 372 mA h, 1.8 mPa s. */
-const PRODUCT = /^[fpnµμmkMG]?(?:N m|[AVWCPJ]a? [sh]|T m|C m|V m|A m|W m|K m|N s|kg m|V A)$/;
-/** 5 N may be nuclei, but 5 N m and 5 N/m^2 are units. */
-function goesOn(u: string, text: string, at: number): boolean {
-  const next = matchAt(ATOM, text, at);
-  return !!next && (!!next.groups!.per || powerIn(next.groups!) < 0 || PRODUCT.test(`${u} ${next.groups!.u}`));
-}
+const PRODUCT = /^[fpnµμmkMG]?(?:N m|[AVWCPJ]a? [sh]|T m|C m|V m|A m|W m|K m|Ω m|N s|kg m|V A)$/;
 
 /** In `mm a^{-1}` and `kg/d` it is a year and a day. Elsewhere `a` is mostly the lattice spacing. */
-const A_YEAR = /^(?:%|[kcmµ]?m(?:\^3)?|[kmµnTGMP]?g|m?L|[mµ]?mol|kcal|[kM]J|[kMG]?t)(?: (?:kg|g|ha|k?m|cm)\^-[123])?$/;
-const YEAR = rx(String.raw`[ \u00a0]*(?:(?:\/|(?<= )per )[ ]?(?<a>[ad])(?![\p{L}\p{N}_^{(=])|[·]?[ ]?(?<b>[ad])(?:\^\{?[-−]1\}?|⁻¹))`, 'y');
-
-/** What goes on behind a unit and can't be read. */
-const GOES_ON = rx(String.raw`[ ]?\/[ ]?(?:\(|√)[^\s,;:]{0,20}|[ ]?·[ ]?[\p{L}√(][^\s,;:]{0,20}|(?<=[\d}¹²³⁴])\p{L}{1,3}(?!\p{L})`, 'y');
-/** In J/kg K the last one may stand above or below, and so may the m of V m. */
-const ONE_MORE = rx(String.raw`[ ](?:K|s|m|g|V|W|J|T|h)(?![\p{L}\p{N}_=(]| =)`, 'y');
+const A_YEAR = /^(?:%|m w\.?e\.?|[kcmµ]?m(?:\^3)?|[kmµnTGMP]?g|m?L|[mµ]?mol|kcal|[kM]J|[kMG]?t)(?: (?:kg|g|ha|k?m|cm)\^-[123])?$/;
 
 // ---------------------------------------------------------------- what is not known
 /** Words that go on with the sentence. Any other word right behind a number may be its unit, or say what it counts: 1204 pictures, 42.5 furlongs. */
@@ -442,9 +451,12 @@ const PIECE = rx(
   'y',
 );
 /** The parts of a unit from `pos` on, as far as something there says that they belong together. */
-function pieces(text: string, pos: number): { list: [name: string, power: number][]; end: number } {
+function pieces(text: string, pos: number): { list: [name: string, power: number][]; end: number; doubt: boolean } {
   const list: [string, number][] = [];
   let [at, end, sure, below] = [pos, pos, 0, false];
+  /** Something was multiplied behind a slash, and may stand above or below the line. */
+  let doubt = false;
+  let slashed = false;
   while (list.length < 6) {
     const m = matchAt(PIECE, text, at);
     if (!m) break;
@@ -458,18 +470,22 @@ function pieces(text: string, pos: number): { list: [name: string, power: number
     // W/(m K) and W (m K)^{-1}. Other brackets hold a remark: 42.5 fm (coarse).
     if (open && !(below = (op ? /^[^()]{0,30}\)/ : /^[^()]{0,30}\)\^\{?[-−]1/).test(text.slice(next, next + 40)))) break;
     const power = below && !op ? -Math.abs(written) : written;
+    if (slashed && !below && power > 0) doubt = true;
+    slashed ||= !!op && power < 0;
     list.push([u, power]);
     at = next;
     if (below && text[at] === ')') [at, below] = [at + 1 + (/^\^\{?[-−]1\}?/.exec(text.slice(at + 1, at + 8))?.[0].length ?? 0), false];
     if (op || power < 0 || list.length === 1) [sure, end] = [list.length, at];
   }
-  return { list: list.slice(0, sure), end };
+  return { list: list.slice(0, sure), end, doubt };
 }
 
 /** Something behind a number that may be its unit, and isn't known for sure. */
 export interface Loose {
   unit: Unit;
   end: number;
+  /** Where all that belongs to it ends: 4.52(8) Earth radii, 3.27(4) person-years. */
+  shown: number;
   /** The words, when it is no more than that: "training images". */
   phrase: string;
 }
@@ -490,9 +506,15 @@ export function looseUnit(text: string, pos: number): Loose | null {
     const { what, n } = per.groups!;
     if (what) parts.word(what.trim(), 1);
     parts.word(amount(n), -1);
-    return { unit: parts.unit(), end: per.index + per[0].length, phrase: '' };
+    const past = per.index + per[0].length;
+    return {
+      unit: parts.unit(),
+      end: past,
+      shown: past + (/^(?:-\p{Ll}+|[ ](?:years?|days?|hours?)(?!\p{L}))/u.exec(text.slice(past, past + 40))?.[0].length ?? 0),
+      phrase: '',
+    };
   }
-  const { list, end } = pieces(text, from);
+  const { list, end, doubt } = pieces(text, from);
   if (!list.length) return null;
   const [name, power] = list[0];
   const after = text.slice(end, end + 6);
@@ -505,16 +527,35 @@ export function looseUnit(text: string, pos: number): Loose | null {
     if (atom) parts.add(u, atom, p);
     else parts.word(u, p);
   }
+  // Person-years, GPU hours
+  const long =
+    list.length === 1 && power === 1
+      ? /^(?:-(\p{Ll}{3,20})|[ ]((?:second|minute|hour|day|week|month|year)s?))(?![\p{L}\p{N}_^(=/-])/u.exec(text.slice(end, end + 24))
+      : null;
+  if (long) parts.word(long[1] ?? long[2], 1);
   const words =
     list.length === 1 && power === 1
       ? (/^[ -]?((?:\p{Ll}{3,20}[ -]){0,3}\p{Ll}{3,20})(?![\p{L}\p{N}_^(=/])/u.exec(text.slice(from, from + 90))?.[1].split(/[ -]/) ?? [])
       : [];
   const stop = words.findIndex((w) => GOING_ON.has(w));
-  return { unit: parts.unit(), end, phrase: (stop < 0 ? words : words.slice(0, stop)).map((w) => w.replace(/(?<=\p{L}{3})s$/u, '')).join(' ') };
+  const unit = parts.unit();
+  if (doubt) unit.rest = text.slice(from, end).replace(/\s/g, '');
+  // What a message shows goes on for as long as the words may belong to it.
+  const all =
+    list.length === 1 && power === 1 ? (/^[ -]?\p{L}{3,20}(?:[ -]\p{Ll}{3,20}){0,3}(?![\p{L}\p{N}_^(=/])/u.exec(text.slice(from, from + 90))?.[0] ?? '') : '';
+  const cut = [...all.matchAll(/[ -](\p{L}+)/gu)].find((m) => GOING_ON.has(m[1].toLowerCase()))?.index;
+  const spaced = /^[ -]/.test(text.slice(from, from + 1));
+  const past = long ? end + long[0].length : end;
+  return {
+    unit,
+    end: past,
+    shown: Math.max(past, spaced ? from + (cut ?? all.length) : 0),
+    phrase: (stop < 0 ? words : words.slice(0, stop)).map((w) => w.replace(/(?<=\p{L}{3})s$/u, '')).join(' '),
+  };
 }
 
 /** The same unit, whatever its parts are called. */
-export const sameUnit = (a: Unit, b: Unit) => compatible(a, b) && a.scale.eq(b.scale) && (a.rest ?? '') === (b.rest ?? '');
+export const sameUnit = (a: Unit, b: Unit): boolean => compatible(a, b) && a.scale.eq(b.scale) && (a.rest ?? '') === (b.rest ?? '') && !a.also === !b.also;
 /** 1204 training images are 1204 images. Square meters are no meters. */
 export function samePhrase(a: string, b: string): boolean {
   if (!a || !b) return false;
@@ -558,6 +599,234 @@ export function maybeSame(a: Unit, b: Unit): boolean {
   return a.kind !== undefined && b.kind !== undefined && alikeKind(a) === alikeKind(b) && a.scale.eq(b.scale);
 }
 
+// ---------------------------------------------------------------- a unit as a whole
+/** One part of a unit. Without an atom it is a word that is counted. */
+interface Part {
+  name: string;
+  atom?: Atom;
+  power: number;
+  /** Multiplied behind a slash, as the hour in mg/L·h. It may stand above the line or below. */
+  either?: boolean;
+}
+interface Gathered {
+  list: Part[];
+  /** What belongs to the unit and wasn't understood. */
+  rest: string;
+  end: number;
+}
+const NAME = rx(String.raw`(?<u>${pattern(known.keys())})(?![\p{L}\p{Nd}_{(=])(?!\^\{?[\p{L}(*])${POWER}`, 'y');
+/** `W/m2` and `kg/m3` with the power on the line. */
+const FLAT = rx(String.raw`(?<u>[fpnµμmcdk]?m)(?<flat>[23])(?![\p{N}_]|\.\d)`, 'y');
+const SEPARATOR = rx(
+  String.raw`(?<gap>[ \u00a0]*)(?:(?<slash>\/)[ ]?|(?<per>(?<= )per )|(?<dot>[·⋅*])[ ]?|(?<hyphen>-)(?=[\p{L}√°])|(?<point>(?<=\p{L})\.)(?=[\p{L}√]))?`,
+  'y',
+);
+const THERMAL = rx(String.raw`[ \u00a0]k_(?:\{B\}|B)[ ]?T(?![\p{L}\p{N}_^{(/])`, 'y');
+const INVERSE = rx(String.raw`[ ](?:inverse|reciprocal)[ ]`, 'y');
+const DAYS = rx(String.raw`[ \u00a0]d(?![\p{L}\p{N}_^{(/·-]|\s?[=<>])`, 'y');
+const LIGHT = rx(String.raw`c(?:\^\{?-?2\}?|\^\{-1\}|²)?(?![\p{L}\p{N}_^{])`, 'y');
+/** Behind a gap these may be the next word of the sentence: "a 5 GeV second beam", "2.5 mg/kg days 1 to 5". */
+const WORDY = /^(?:\p{Ll}{4,}|days?|feet|inch|bar|bit|mag|mas|dex|deg|min|sec|ft|lbs?|ha|au|AU|atm|hr|at.*)$/u;
+/** What comes behind a unit that is finished: the end, a sign, or a word that goes on with the sentence. */
+const finished = (text: string, at: number) => {
+  const next = /^[ ]?-?([\p{L}]+)/u.exec(text.slice(at, at + 24));
+  return !next || (text[at] === ' ' && GOING_ON.has(next[1].toLowerCase()));
+};
+const saidOf = (list: Part[]) => list.map(({ name, power }) => (power === 1 ? name : `${name}^${power}`)).join(' ');
+const baseOf = (p: Part) => p.atom?.[0] ?? '"';
+
+/**
+ * In W/m·K the kelvin stands below the line, whatever the rules for writing units say, and in mg/L·h the hour mostly
+ * stands above. Only the first kind is sure, and only for units that nobody writes otherwise.
+ */
+function surelyBelow(above: Part[], y: Part, z: Part): boolean {
+  const [a, b] = [baseOf(y), baseOf(z)];
+  const watts: boolean = above.some((p) => /T-3/.test(baseOf(p)) || /^l[mx]$/.test(baseOf(p)));
+  if (b === 'K' || b === 'celsius') return z.power === 1 || z.power === 4;
+  const only = (base: string) => above.length > 0 && above.every((p) => baseOf(p) === base);
+  if (b === 'Oe') return a === 'mol';
+  // Kilograms for each meter and second are a viscosity. A newton second for each meter is a friction.
+  if (b === 'T' && a === 'L' && y.power === 1) return only('M');
+  if (b === 'L' && a === 'L' && y.power === 1) return only('T');
+  if (b === 'T') return a === 'E' || a === 'M' || a === 'mol' || y.name === 'V' || (!watts && a === 'L' && y.power === 2);
+  if (b === 'M') return a === 'T';
+  if (b === 'L') return (a === 'mol' && z.power === 1) || (a === 'T' && z.name.endsWith('pc')) || (a === 'L' && y.power === 2 && /^[nµμ]m$/.test(z.name));
+  return b === 'sr' && a === 'L';
+}
+
+/** Two units behind a slash without a gap: Vs, kgK, molK. In W/mK it is no millikelvin. */
+function apart(run: string, above: Part[]): Part[] | null {
+  const milli = run === 'mK';
+  if ((milli && !above.some((p) => p.name === 'W' && p.power === 1)) || (!milli && known.has(run))) return null;
+  const m = /^(.+?)([Ksh])$/.exec(run);
+  const [y, z] = m ? [known.get(m[1]), known.get(m[2])] : [];
+  if (!y || !z) return null;
+  const parts = [
+    { name: m![1], atom: y, power: 1 },
+    { name: m![2], atom: z, power: 1 },
+  ];
+  return [parts[0], { ...parts[1], either: !surelyBelow(above, parts[0], parts[1]) }];
+}
+
+/** All parts of a unit from `pos` on, with every slash, dot, hyphen, bracket and root. What belongs to it and can't be read is its `rest`. */
+function gather(
+  text: string,
+  pos: number,
+  { start = [], share = false, inside = false }: { start?: Part[]; share?: boolean; inside?: boolean } = {},
+): Gathered {
+  const list = [...start];
+  let at = pos;
+  /** What stands behind the last slash that no bracket closes. */
+  let below: Part | null = null;
+  /** Something that can't be read, up to the next gap. */
+  const unread = (from: number): Gathered => {
+    let more = /^[ ]?[^\s,;:]{1,24}/.exec(text.slice(from))?.[0].replace(/[.]+$/, '') ?? '';
+    const open = (more.match(/[([]/g)?.length ?? 0) - (more.match(/[)\]]/g)?.length ?? 0);
+    if (open < 0) more = more.slice(0, open).replace(/[.]+$/, '');
+    return { list, rest: more.trim() || '?', end: Math.max(at, from + more.length) };
+  };
+  while (list.length < 9) {
+    const sep = matchAt(SEPARATOR, text, at)!;
+    const { gap, slash, per, dot, hyphen, point } = sep.groups!;
+    const line = slash ?? per;
+    const op = line ?? dot ?? hyphen ?? point;
+    const next = sep.index + sep[0].length;
+    const none = !list.length && !share;
+    if (none && op && !line) break;
+    // h^-1Mpc needs no gap.
+    if (!op && !gap && !none && !/[\d}¹²³⁴)⊙]/.test(text[at - 1] ?? '') && text[next] !== '√') break;
+    let found: Part[] | null = null;
+    let to = next;
+    let told = false;
+
+    if (text[next] === '√') {
+      const m = /^√(?:\(([^()]{1,30})\)|)/.exec(text.slice(next, next + 40))!;
+      const root = m[1] !== undefined ? gather(m[1], 0, { inside: true }) : null;
+      const one = root ? null : matchAt(NAME, text, next + 1);
+      to = root ? next + m[0].length : one ? one.index + one[0].length : next;
+      // √(s) = 13 TeV
+      if (!op && /^\s?[=<>≈~]/.test(text.slice(to, to + 2))) break;
+      const parts = root ? (root.rest || root.end < m[1].length || root.list.some((p) => p.either) ? null : root.list) : one ? [partOf(one)] : null;
+      if (!parts?.length) return unread(at);
+      found = parts.map((p) => ({ ...p, power: p.power / 2 }));
+    } else if (text[next] === '(') {
+      const m = /^\(([^()]{1,60})\)(?:\^\{?([-−]?\d)\}?|(⁻¹))?(?!\^)/.exec(text.slice(next, next + 72));
+      const power = m?.[2] ? Number(m[2].replace('−', '-')) : m?.[3] ? -1 : 1;
+      const leads = none && !!m && (m[2] || m[3] || /^[ ]?\//.test(text.slice(next + m[0].length, next + m[0].length + 2)));
+      // Other brackets hold a remark: 42.5 fm (coarse).
+      if (!(op || leads || (m && power < 0))) break;
+      const group = m && gather(m[1], 0, { inside: true });
+      if (!group?.list.length || group.rest || group.end < m![1].length || group.list.some((p) => p.either)) {
+        if (leads) break;
+        return unread(at);
+      }
+      found = group.list.map((p) => ({ ...p, power: p.power * power }));
+      to = next + m![0].length;
+      told = true;
+    } else {
+      const area = per ? /^(square|cubic) /.exec(text.slice(next, next + 7)) : null;
+      const much = area && matchAt(NAME, text, next + area[0].length);
+      const run = line ? /^\p{L}{2,6}(?![\p{L}\p{N}_^{(=⁻¹²³⁴])/u.exec(text.slice(next, next + 8))?.[0] : undefined;
+      const two = run && apart(run, list);
+      // Milliwatts for each millikelvin, or for each meter and kelvin.
+      if (run === 'mK' && !two && list.some((p) => /^.W$/.test(p.name))) return unread(at);
+      const name = two ? null : (matchAt(NAME, text, next) ?? matchAt(FLAT, text, next));
+      if (much && much[0] === much.groups!.u)
+        [found, to, told] = [[{ ...partOf(much), power: area[1] === 'square' ? 2 : 3 }], much.index + much[0].length, true];
+      else if (two) [found, to] = [two, next + run.length];
+      else if (name) [found, to, told] = [[partOf(name)], name.index + name[0].length, name[0] !== name.groups!.u];
+      else {
+        const light = list.length && baseOf(list.at(-1)!) === 'E' ? matchAt(LIGHT, text, next) : null;
+        // Energies over c are masses.
+        if (light && (line || /-/.test(light[0]))) {
+          at = light.index + light[0].length;
+          continue;
+        }
+        const year = /^[ad](?:\^\{?[-−]1\}?|⁻¹|(?![\p{L}\p{N}_^{(=⁻]))/u.exec(text.slice(next, next + 7))?.[0];
+        if (year && (line ? year.length === 1 : year.length > 1) && (share && !list.length ? true : A_YEAR.test(saidOf(list)))) {
+          const long = year[0] === 'a' ? 'yr' : 'day';
+          [found, to, told] = [[{ name: long, atom: known.get(long), power: line ? 1 : -1 }], next + year.length, true];
+        } else {
+          const word = /^\p{L}{3,14}(?![\p{L}\p{N}_(=^⁻])/u.exec(text.slice(next, next + 16))?.[0];
+          if ((line || dot) && word && !NO_UNIT.test(word) && !none) [found, to] = [[{ name: word, power: 1 }], next + word.length];
+          // A 12 nm-thick film, 5 T-shaped ones.
+          else if (hyphen || point ? word && /^\p{Ll}+$/u.test(word) : per || (dot && !/\S/.test(text[next] ?? ' ')) || !op) break;
+          else if (none || (slash && !/[^\s\d,;:)\]]/.test(text[next] ?? ' '))) break;
+          else return unread(at);
+        }
+      }
+    }
+    const [one] = found;
+    const plain = found.length === 1 && !told && one.power === 1;
+    // After a number without a space, these are a variable: 2m in a formula is twice the mass.
+    if (none && !inside && !gap && !op && plain && SHORT.has(one.name)) break;
+    if (!none && !inside) {
+      const last = list.at(-1);
+      if (hyphen && last && list.length === 1 && last.power === 1 && NEVER_ALONE.has(last.name) && !PRODUCT.test(`${last.name} ${one.name}`)) break;
+      if (point && !(last?.atom && found[0].atom && (told || (plain && finished(text, to))))) break;
+      if (!op && gap && plain) {
+        const couple = !!last && PRODUCT.test(`${last.name} ${one.name}`) && !below;
+        if (/^\s?=/.test(text.slice(to, to + 2))) break;
+        if (share || (SHORT.has(one.name) && !couple)) {
+          if (!finished(text, to)) {
+            if (below) return unread(at);
+            break;
+          }
+          // In mg h/L the unit goes on behind it.
+          if (!below && !/^[ ]?[/·⋅]/.test(text.slice(to, to + 2))) return unread(at);
+        } else if (!couple) {
+          if (list.length === 1 && NEVER_ALONE.has(last!.name) && last!.power === 1) break;
+          if (WORDY.test(one.name) && !SPELLED_OUT.test(`${last!.name} ${one.name}`)) return unread(at);
+        }
+      }
+    }
+    if (line) found = found.map((p) => ({ ...p, power: -p.power }));
+    else if (below && !found.some((p) => p.power < 0)) {
+      const [y, above]: [Part, Part[]] = [below, list.filter((p) => p.power > 0)];
+      found = found.map((p): Part => ({ ...p, power: -p.power, either: p.either || !surelyBelow(above, { ...y, power: Math.abs(y.power) }, p) }));
+    }
+    list.push(...found);
+    if (line) below = found.at(-1)!;
+    at = to;
+    // m^{1.5}, m^{1/3} and s^x
+    if (/^(?:\^|\/\d+\}|\.\d|_)/.test(text.slice(at, at + 6))) return unread(at);
+  }
+  // cm-1 in plain letters, but not 5 GeV-2 GeV.
+  const minus = list.length ? /^[-−–][1-4](?![\d.,]?\d)/.exec(text.slice(at, at + 4)) : null;
+  if (minus && !matchAt(NAME, text, at + (text[at + 2] === ' ' ? 3 : 2))) return unread(at);
+  return { list, rest: '', end: at };
+}
+/** Newton meters, watt hours. */
+const SPELLED_OUT = /^\p{Ll}{4,} \p{Ll}{4,}$/u;
+const partOf = (m: RegExpExecArray): Part => {
+  const u = m.groups!.u.replace(/(?<=^[µμ°]) /, '');
+  return { name: u, atom: known.get(u)!, power: m.groups!.flat ? Number(m.groups!.flat) : powerIn(m.groups!) };
+};
+function unitOf({ list, rest }: Pick<Gathered, 'list' | 'rest'>): Unit {
+  const build = (above: boolean) => {
+    const parts = new Parts();
+    for (const { name, atom, power, either } of list) {
+      const p = either && above ? -power : power;
+      if (atom) parts.add(name, atom, p);
+      else parts.word(name, p);
+    }
+    return parts.unit();
+  };
+  const unit = build(false);
+  if (rest) return { ...unit, rest };
+  return list.some((p) => p.either) ? { ...unit, also: build(true) } : unit;
+}
+/** A word that is a unit: kelvin, MeV, days. */
+export const isUnitName = (word: string) => known.has(word) || /^(?:k|M|G|T|m|µ)?(?:eV|Hz|Pa|bar|mol)$/.test(word);
+/** A unit that stands alone, in a bracket or a cell: `W/(m K)`, `1/s`. Null when a part of it can't be read. */
+export function wholeUnit(text: string): Unit | null {
+  const said = ` ${text.trim().replace(/^1[ ]?(?=\/)/, '')}`;
+  const { list, rest, end } = gather(said, 1, { inside: true });
+  if (list.length && !rest && end === said.length && list.every((p) => p.atom)) return unitOf({ list, rest });
+  const [unit, past] = readAnyUnit(said, 0);
+  return unit && !unit.rest && past === said.length ? unit : null;
+}
+
 /** The energy of heavy ions: 200 A GeV, 200 GeV/A. */
 const NUCLEON = rx(String.raw`[ \u00a0]*(?:A[ .·]?(?<a>[kMGT]eV)|(?<b>[kMGT]eV)[ ]?\/[ ]?(?:A|u|nucleon))(?![\p{L}\p{N}_(=^])`, 'y');
 const AREA = /[ \u00a0-](?:square|cubic|sq\.?|cu\.?)(?= )/uy;
@@ -598,92 +867,66 @@ export function readAnyUnit(text: string, pos: number): [Unit | null, number] {
     parts.add(m.groups!.u, known.get(m.groups!.u)!, /^\s*sq/.test(area[0]) ? 2 : 3);
     return [parts.unit(), m.index + m[0].length];
   }
+  // 3.2 k_B T and 3.2 k_BT
+  const heat = matchAt(THERMAL, text, pos);
+  if (heat) {
+    const parts = new Parts();
+    parts.word('k_BT', 1);
+    return [parts.unit(), heat.index + heat[0].length];
+  }
+  // 12.3 inverse femtobarns
+  const inverse = matchAt(INVERSE, text, pos);
+  const under = inverse && matchAt(NAME, text, inverse.index + inverse[0].length);
+  if (under) {
+    const parts = new Parts();
+    parts.add(under.groups!.u, known.get(under.groups!.u)!, -powerIn(under.groups!));
+    return [parts.unit(), under.index + under[0].length];
+  }
+  // 8.421(3) d is a time, and 3 d orbitals are none.
+  const days = matchAt(DAYS, text, pos);
+  if (days && finished(text, days.index + days[0].length)) {
+    const parts = new Parts();
+    parts.add('d', known.get('day')!, 1);
+    return [parts.unit(), days.index + days[0].length];
+  }
   const own = readUnit(text, pos);
   const share = !!own[0]?.percent;
-  const parts = new Parts();
+  const start: Part[] = [];
   let at = share ? own[1] : pos;
-  let count = 0;
-  let words = 0;
-  let slashed = false;
-  let last = '';
   // 42 cells/mL and 12 counts s^-1 begin with a word.
   const first = own[0] ? null : matchAt(FIRST_WORD, text, pos);
   if (first && !matchAt(ATOM, text, pos) && !NO_UNIT.test(first.groups!.u)) {
     const [next, power] = [first.index + first[0].length, powerIn(first.groups!)];
     const below = matchAt(ATOM, text, next);
     const { u } = first.groups!;
-    if (power < 0 ? u.length > 1 : below && (below.groups!.per || powerIn(below.groups!) < 0)) {
-      parts.word(u, power);
-      [at, count, words] = [next, 1, 1];
+    if (power < 0 ? u.length > 1 : (below && (below.groups!.per || powerIn(below.groups!) < 0)) || /^[ ]?\/[ ]?\(/.test(text.slice(next, next + 3))) {
+      start.push({ name: u, power });
+      at = next;
     }
   }
-  for (; count < 6; count++) {
-    // 5 J/(kg K)
-    const bracket = count ? /^[ ]?\/[ ]?\((?=[^()]{1,30}\))/.exec(text.slice(at, at + 40)) : null;
-    if (bracket) {
-      const inside = text.slice(at + bracket[0].length, text.indexOf(')', at));
-      const list: [string, number][] = [];
-      let k = 0;
-      for (let m; (m = matchAt(ATOM, inside, k)) && !m.groups!.per; k = m.index + m[0].length)
-        list.push([m.groups!.u.replace(/(?<=^[µμ°]) /, ''), powerIn(m.groups!)]);
-      if (k < inside.length) break;
-      for (const [u, power] of list) parts.add(u, known.get(u)!, -power);
-      at += bracket[0].length + inside.length + 1;
-      slashed = true;
-      continue;
-    }
-    const m = matchAt(ATOM, text, at);
-    const year = m || !(count || share) || !A_YEAR.test(share && !count ? '%' : parts.said()) ? null : matchAt(YEAR, text, at);
-    if (year) {
-      const u = (year.groups!.a ?? year.groups!.b)!;
-      parts.add(u === 'a' ? 'yr' : 'day', known.get(u === 'a' ? 'yr' : 'day')!, -1);
-      at = year.index + year[0].length;
-      slashed ||= !!year.groups!.a;
-      continue;
-    }
-    if (!m) {
-      const word = count || share ? matchAt(WORD, text, at) : null;
-      if (!word || NO_UNIT.test(word.groups!.u)) break;
-      parts.word(word.groups!.u, -1);
-      at = word.index + word[0].length;
-      words++;
-      slashed = true;
-      continue;
-    }
-    const { gap, per, root } = m.groups!;
-    const u = m.groups!.u.replace(/(?<=^[µμ°]) /, '');
-    const power = powerIn(m.groups!) / (root ? 2 : 1);
-    const next = m.index + m[0].length;
-    if (!count && !per && ((share && power > 0) || (NEVER_ALONE.has(u) && power === 1 && !goesOn(u, text, next)))) break;
-    // Several units stand apart or behind a slash, and 1/s has its slash behind the number. h^-1Mpc needs no space.
-    if (count ? !gap && !per && (slashed || !/[\d}¹²³⁴]/.test(text[at - 1])) : SHORT.has(u) && !gap && !per) break;
-    // "3 m s" is three meter seconds in no paper, but "5 s A" at the start of a sentence happens.
-    if (count && !per && powerIn(m.groups!) === 1 && gap === ' ' && SHORT.has(u) && !PRODUCT.test(`${last} ${u}`)) break;
-    last = u;
-    parts.add(u, known.get(u)!, per ? -power : power);
-    slashed ||= !!per;
-    at = next;
-    if (root && text[at] === ')') at++;
-  }
+  const read = gather(text, at, { start, share });
+  // 5 N may be nuclei, but 5 N m and 5 N/m^2 are units.
+  if (read.list.length === 1 && read.list[0].power === 1 && !read.rest && !start.length && !share && NEVER_ALONE.has(read.list[0].name)) return [null, pos];
+  const count = read.list.length;
   let unit = own[0];
   let end = own[1];
-  if (share ? count : count && !(unit && !words && (count === 1 || at <= end))) {
+  if (share ? count || read.rest : count > start.length && !(unit && !read.rest && !read.list.some((p) => !p.atom) && (count === 1 || read.end <= end))) {
     // 5% per year is no share.
-    if (share) parts.add('%', ['%', '1'], 1);
-    [unit, end] = [parts.unit(), at];
-  }
+    if (share) read.list.push({ name: '%', atom: ['%', '1'], power: 1 });
+    [unit, end] = [unitOf(read), read.end];
+  } else if (count) end = Math.max(end, read.end);
   if (!unit || unit.rest || unit.charge) return [unit, end];
-  const more = matchAt(GOES_ON, text, end) ?? (slashed || (unit.kind !== undefined && !isCounted(unit)) ? matchAt(ONE_MORE, text, end) : null);
-  if (more) return [{ ...unit, rest: more[0].replace(/\s|[.)]+$/g, '') }, more.index + more[0].replace(/[.)\s]+$/, '').length];
   const per = matchAt(PER_NUMBER, text, end);
   if (per && !per.groups!.what) return [{ ...unit, rest: `/${amount(per.groups!.n)}${per.groups!.of ?? ''}` }, per.index + per[0].length];
   // Something with a power below the line, or behind a slash, belongs to the unit too: 42.5 mm kyr^{-1}.
   const tail = pieces(text, end);
   if (!tail.list.some(([, p]) => p < 0)) return [unit, end];
-  if (share && !parts.said()) parts.add('%', ['%', '1'], 1);
+  if (share && !count) read.list.push({ name: '%', atom: ['%', '1'], power: 1 });
+  if (!read.list.length) return [{ ...unit, rest: text.slice(end, tail.end).trim() }, tail.end];
   for (const [u, p] of tail.list) {
-    if (named.has(u) && !/^[adtuc]$/.test(u)) parts.add(u, named.get(u)!, p);
-    else parts.word(u, p);
+    const year = /^[ad]$/.test(u) && p < 0 && A_YEAR.test(saidOf(read.list));
+    read.list.push({ name: u, atom: year ? known.get(u === 'a' ? 'yr' : 'day') : named.has(u) && !/^[adtuc]$/.test(u) ? named.get(u) : undefined, power: p });
   }
-  return [parts.unit(), tail.end];
+  if (tail.doubt) read.rest = text.slice(end, tail.end).replace(/\s/g, '');
+  return [unitOf(read), tail.end];
 }
