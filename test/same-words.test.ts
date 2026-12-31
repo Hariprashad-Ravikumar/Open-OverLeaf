@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as Y from 'yjs';
 import { Letters, mend } from '../shared/letters.js';
 import { applyTracked, deletionMap, listChanges, settle, textBefore, viewWithout, type Deletion } from '../shared/tracking.js';
+import { adopt } from '../shared/adopt.js';
 import { Undo } from '../shared/undo.js';
 
 const LINE = 'a b c d e f g h i j k l m n o p \n';
@@ -11,7 +12,7 @@ const text = (d: Y.Doc) => d.getText('content').toString();
 const seeded = (seed: number) => (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 9) % n;
 /** The words of the line that are still known, in the text or struck, whatever mark they have. */
 const known = (d: Y.Doc) => {
-  const l = Letters.of(d)!;
+  const l = new Letters(d);
   return [...l.text(), ...l.gone.filter((g) => !g.live.length)]
     .sort((a, b) => a.rank - b.rank)
     .map((p) => p.s)
@@ -193,6 +194,8 @@ for (const [name, late, undos, wrong] of [
     assert.ok(spread <= wrong, `${spread} runs with a mark on another word`);
   });
 
+/** Without the letters of what others struck, which old entries get by the way. */
+const adoptedView = (d: Y.Doc, who: string) => viewWithout(d, who).replace(/,\\"at\\":(\[\[.*?\]\])/g, '');
 test('suggestions from before they knew their letters go on working, also beside new ones', () => {
   for (let r = 1; r <= 600; r++) {
     const rnd = seeded(r * 104729);
@@ -205,12 +208,13 @@ test('suggestions from before they knew their letters go on working, also beside
       const i = rnd(words.length);
       const last = words[Math.min(words.length - 1, i + rnd(3))];
       const who = `u${rnd(2)}`;
-      const before = viewWithout(d, who);
+      const before = adoptedView(d, who);
       applyTracked(d, [{ from: words[i].index, to: last.index + last[0].length, insert: rnd(2) ? `X${k} ` : '' }], { id: who, name: who });
-      assert.equal(viewWithout(d, who), before, `run ${r} step ${k}: nobody else's work changed`);
+      assert.equal(adoptedView(d, who), before, `run ${r} step ${k}: nobody else's work changed`);
       if (k < 3)
         for (const [id, x] of [...map.entries()])
           if (Array.isArray(x?.runs)) map.set(id, { ...x, runs: x.runs.map(({ at: _at, ...run }) => run) } satisfies Deletion);
+      if (k % 2) adopt(d);
       assert.equal(textBefore(d), LINE, `run ${r} step ${k}`);
       if (k > 3 && !rnd(3)) {
         const c = listChanges(d)[0];

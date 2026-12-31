@@ -59,6 +59,7 @@ import { passagesOf, ReplyBook, type GonePoint, type Passage, type ReplyPoint } 
 import { anonymousReport, fullReport, openWork, packFiles, type FullReport } from '../../../shared/report';
 import { latexDate } from '../../../shared/submit';
 import { applyTextDiff, unifiedDiff } from '../../../shared/textdiff';
+import { adopt } from '../../../shared/adopt';
 import { applyPlain, applyTracked, evenLines, hasInsertions, listChanges, settle, textBefore, wordEdits } from '../../../shared/tracking';
 import { fromBytes, listZip, printOf, zipGuard } from '../../../shared/zip';
 import { readGoal, type WordGoal } from '../../../shared/words';
@@ -1068,6 +1069,8 @@ export class Backend {
     if (state) Y.applyUpdate(doc, state);
     // Until 0.3 the ends of Windows lines were kept as two letters.
     if (!p.shared) evenLines(doc, 'local');
+    // And suggestions didn't say which letters they took out.
+    if (!p.shared && adopt(doc, 'local')) void this.save({ [`doc/${id}/${rel}`]: Y.encodeStateAsUpdate(doc) }, true);
     // While it is shared, the document that all have is right, and nothing may change it here without the others.
     if (p.shared && state) p.files.set(rel, { ...p.files.get(rel)!, data: ytext.toString() });
     else if (ytext.toString() !== text) doc.transact(() => applyTextDiff(ytext, ytext.toString(), text));

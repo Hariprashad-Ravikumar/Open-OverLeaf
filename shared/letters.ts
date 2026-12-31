@@ -1,5 +1,4 @@
 import * as Y from 'yjs';
-import { takeOut } from './textdiff.js';
 import type { Deletion, Mark, Run } from './tracking.js';
 
 /**
@@ -11,20 +10,47 @@ import type { Deletion, Mark, Run } from './tracking.js';
  * strike made at the same time by somebody who didn't know still means the same word.
  */
 export type Stretch = [client: number, clock: number, length: number];
+export type Id = [client: number, clock: number];
+/** New letters and the ones they stand for. */
+export type Row = [client: number, clock: number, length: number, wasClient: number, wasClock: number];
+interface Again {
+  was: Row[];
+}
 /**
- * Letters that a suggestion gave back while others still had them struck. Two people can do that at the same moment, each
+ * Letters that a strike gave back while others still had them struck. Two people can do that at the same moment, each
  * leaving it to the other. So it is written down, and once all of them have, the letters come back.
  */
 interface Left {
+  /** The entry that gave them back, and the suggestion it belonged to. Empty when `mend` took them out for the ones in `by`. */
+  of: string;
+  id: string;
   left: { at: Stretch; s: string; ins?: Mark; by: string[] }[];
 }
-/** New letters and the ones they stand for. */
-interface Again {
-  was: [client: number, clock: number, length: number, wasClient: number, wasClock: number][];
+/** New words that somebody accepted, letter by letter. What the author typed into them at that moment nobody has accepted. */
+interface Yes {
+  yes: Stretch[];
+}
+/** Whether something in the map of deletions is no suggested deletion, but says something of letters. */
+export const isNote = (key: string) => /^(again|left|yes)-/.test(key);
+
+/**
+ * Yjs takes out marks that it holds for needless whenever somebody else's change comes in. The end of a suggestion is one
+ * of them when another one begins right there. If a word is typed between the two at the same moment, the mark of the first
+ * spreads over it, and rejecting that suggestion then deletes the word. So here marks are only ever added.
+ */
+const proto = Y.Text.prototype as unknown as { _callObserver(tr: Y.Transaction, keys: Set<string | null>): void; keepsMarks?: true };
+if (!proto.keepsMarks) {
+  const call = proto._callObserver;
+  proto.keepsMarks = true;
+  proto._callObserver = function (tr, keys) {
+    call.call(this, tr, keys);
+    (tr as unknown as { _needFormattingCleanup: boolean })._needFormattingCleanup = false;
+  };
 }
 
 /** A mark as this program writes it. Whoever may write can put anything there, and what is none counts as plain text. */
 export const isMark = (m: unknown): m is Mark => !!m && typeof (m as Mark).id === 'string' && typeof (m as Mark).u === 'string';
+export const sameMark = (a?: Mark, b?: Mark) => a?.id === b?.id && a?.u === b?.u;
 
 export function joinStretches(a: Stretch[], b: Stretch[]): Stretch[] {
   const out = a.map((s): Stretch => [...s]);
@@ -35,468 +61,786 @@ export function joinStretches(a: Stretch[], b: Stretch[]): Stretch[] {
   }
   return out;
 }
-export function cutStretches(list: Stretch[], from: number, to: number): Stretch[] {
-  const out: Stretch[] = [];
-  let i = 0;
-  for (const [client, clock, n] of list) {
-    const a = Math.max(from, i);
-    const b = Math.min(to, i + n);
-    if (a < b) out.push([client, clock + a - i, b - a]);
-    i += n;
-  }
-  return out;
-}
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 /** Whether a run says of each of its letters which one it is. Those from before 0.3 don't. */
 const known = (r: Run) =>
-  Array.isArray(r.at) && r.at.every((s) => Array.isArray(s) && s.length === 3 && s.every(whole)) && r.at.reduce((n, s) => n + s[2], 0) === r.s.length;
+  Array.isArray(r.at) &&
+  r.at.every((s) => Array.isArray(s) && s.length === 3 && s.every(whole) && s[2] > 0) &&
+  r.at.reduce((n, s) => n + s[2], 0) === r.s.length;
 
-export type Id = [client: number, clock: number];
+const from = ([client, clock]: Id, n: number): Id => [client, clock + n];
+const sameId = (a: Id, b: Id) => a[0] === b[0] && a[1] === b[1];
+
+/** The last in a sorted list that begins at `x` or before it, as a number in the list, or -1. */
+export function lastAt<T>(list: T[], x: number, start: (t: T) => number): number {
+  let [lo, hi] = [-1, list.length - 1];
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (start(list[mid]) <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+const clockOf = (x: { clock: number }) => x.clock;
+
+/** Stretches of letters, none over another, to find the one that a letter is in. */
+class Spans<T extends { clock: number; n: number }> {
+  readonly by = new Map<number, T[]>();
+  /** All letters that are in any of these stretches. */
+  static over(list: { client: number; clock: number; n: number }[]) {
+    const spans = new Spans<{ clock: number; n: number }>();
+    for (const { client, clock, n } of [...list].sort((a, b) => a.client - b.client || a.clock - b.clock)) {
+      const last = spans.by.get(client)?.at(-1);
+      if (last && last.clock + last.n >= clock) last.n = Math.max(last.n, clock + n - last.clock);
+      else spans.add(client, { clock, n });
+    }
+    return spans;
+  }
+  /** They come sorted by their clocks. */
+  add(client: number, x: T) {
+    const list = this.by.get(client);
+    if (list) list.push(x);
+    else this.by.set(client, [x]);
+  }
+  /** The stretch that a letter is in, and how many letters from there on are in the same one, or in none. */
+  at([client, clock]: Id): { x?: T; off: number; n: number } {
+    const list = this.by.get(client);
+    if (!list) return { off: 0, n: Infinity };
+    const i = lastAt(list, clock, clockOf);
+    const x = list[i];
+    if (x && clock < x.clock + x.n) return { x, off: clock - x.clock, n: x.clock + x.n - clock };
+    return { off: 0, n: list[i + 1] ? list[i + 1].clock - clock : Infinity };
+  }
+}
+
+interface Copy {
+  clock: number;
+  n: number;
+  to: Id;
+  /** The first letters that these go back to, piece by piece. */
+  parts: { clock: number; n: number; root: Id }[] | null;
+}
+interface Group {
+  clock: number;
+  n: number;
+  copies: Id[];
+  places: Map<number, Place | null>;
+}
+/** Where some letters stand that belong together. */
+interface Place {
+  /** How many of them do. */
+  n: number;
+  /** The newest of the letters that are the same one. It says where they stand. */
+  newest: Id;
+  rank: number;
+  /** Where they are in the text. More than one is a mistake that `mend` puts right. */
+  live: Id[];
+  /** Somebody accepted them, so no suggestion has them any more. */
+  yes: boolean;
+}
+
+/**
+ * Which letters are the same one, by what is written down beside the deletions. Everything here takes time in step with the
+ * number of letters that were brought back, whatever somebody wrote down.
+ */
+class Same {
+  private copies = new Spans<Copy>();
+  private groups = new Spans<Group>();
+  /** Letters that a newer one stands for. */
+  private older = new Spans<{ clock: number; n: number }>();
+
+  constructor(doc: Y.Doc, rows: Row[]) {
+    const there = (client: number, clock: number) => Y.getState(doc.store, client) >= clock;
+    // What nobody has written yet is made up, or on its way.
+    const all = rows.filter((r) => Array.isArray(r) && r.length === 5 && r.every(whole) && r[2] && there(r[0], r[1] + r[2]) && there(r[3], r[4] + r[2]));
+    if (!all.length) return;
+    all.sort((a, b) => a[0] - b[0] || a[1] - b[1] || b[2] - a[2] || a[3] - b[3] || a[4] - b[4]);
+    // A letter stands for one other at most.
+    for (const [client, clock, n, wasClient, wasClock] of all) {
+      const last = this.copies.by.get(client)?.at(-1);
+      const skip = last ? Math.max(0, last.clock + last.n - clock) : 0;
+      if (skip < n) this.copies.add(client, { clock: clock + skip, n: n - skip, to: [wasClient, wasClock + skip], parts: null });
+    }
+    this.older = Spans.over([...this.copies.by.values()].flatMap((l) => l.map(({ to, n }) => ({ client: to[0], clock: to[1], n }))));
+    const found = new Map<number, { clock: number; n: number; id: Id }[]>();
+    for (const [client, list] of this.copies.by)
+      for (const c of list) {
+        this.follow(c);
+        for (const p of c.parts!) {
+          const x = { clock: p.root[1], n: p.n, id: [client, p.clock] as Id };
+          const row = found.get(p.root[0]);
+          if (row) row.push(x);
+          else found.set(p.root[0], [x]);
+        }
+      }
+    for (const [client, list] of found) {
+      const cuts = [...new Set(list.flatMap((x) => [x.clock, x.clock + x.n]))].sort((a, b) => a - b);
+      const at = new Map(cuts.map((c, i) => [c, i]));
+      const made: Id[][] = cuts.map(() => []);
+      for (const x of list) for (let i = at.get(x.clock)!; cuts[i] < x.clock + x.n; i++) made[i].push(from(x.id, cuts[i] - x.clock));
+      for (const [i, copies] of made.entries())
+        if (copies.length) this.groups.add(client, { clock: cuts[i], n: cuts[i + 1] - cuts[i], copies, places: new Map() });
+    }
+  }
+
+  /** Finds the first letters that a stretch goes back to, step by step. */
+  private follow(first: Copy) {
+    const busy = new Set<Copy>();
+    const todo = [first];
+    while (todo.length) {
+      const c = todo.at(-1)!;
+      if (c.parts) {
+        todo.pop();
+        continue;
+      }
+      const seen = busy.has(c);
+      busy.add(c);
+      const parts: NonNullable<Copy['parts']> = [];
+      let waits = false;
+      for (let i = 0; i < c.n;) {
+        const id = from(c.to, i);
+        const { x, off, n } = this.copies.at(id);
+        // Somebody can write down a circle. It ends where it began.
+        if (x && !x.parts && !busy.has(x)) {
+          todo.push(x);
+          waits = true;
+        }
+        const k = x?.parts ? x.parts[lastAt(x.parts, x.clock + off, clockOf)] : undefined;
+        const step = Math.min(c.n - i, k ? k.clock + k.n - x!.clock - off : n);
+        parts.push({ clock: c.clock + i, n: step, root: k ? from(k.root, x!.clock + off - k.clock) : id });
+        i += step;
+      }
+      if (waits && !seen) continue;
+      c.parts = parts;
+      todo.pop();
+    }
+  }
+
+  /** The letters that are the same as this one, for how many letters from there on that is so, and where that is remembered. */
+  of(id: Id): { ids: Id[]; n: number; places?: Map<number, Place | null>; off: number } {
+    const c = this.copies.at(id);
+    let [root, n] = [id, c.n];
+    if (c.x) {
+      const k = c.x.parts![lastAt(c.x.parts!, id[1], clockOf)];
+      [root, n] = [from(k.root, id[1] - k.clock), k.clock + k.n - id[1]];
+    }
+    const g = this.groups.at(root);
+    n = Math.min(n, g.n);
+    if (!g.x) return { ids: [root], n, off: 0 };
+    return { ids: [root, ...g.x.copies.map((x) => from(x, g.off))], n, places: g.x.places, off: g.off };
+  }
+  isOld = (id: Id) => !!this.older.at(id).x;
+  /** All letters that were brought back, by the first one they go back to. */
+  *all(): Generator<{ id: Id; n: number }> {
+    for (const [client, list] of this.groups.by) for (const g of list) yield { id: [client, g.clock], n: g.n };
+  }
+}
+
 interface Line {
   item: Y.Item;
   rank: number;
   /** How many letters are in the text before it. */
   index: number;
 }
-/** Letters in the text, with one mark. */
+/** Letters that stand together, with one mark. */
 export interface Piece {
   rank: number;
   s: string;
   ins?: Mark;
-  at: Stretch[];
+  at: Stretch;
+}
+/** What one entry says of some letters. */
+export interface Claim {
+  key: string;
+  /** The suggestion that the entry belongs to. */
+  id: string;
+  u: string;
+  s: string;
+  ins?: Mark;
 }
 /** Letters that one or more suggestions took out. */
 export interface Gone extends Piece {
-  /** Every suggestion that did, with the words it says these are. */
-  by: { id: string; s: string; ins?: Mark }[];
+  by: Claim[];
   /** Where they stand in the text all the same, since somebody brought them back who didn't know of the suggestion. */
   live: Id[];
 }
-
-/** Stretches of letters, to find those that a letter is in. */
-export class Spans<T extends { from: Id; n: number }> {
-  private by = new Map<number, { list: T[]; ends: number[] }>();
-  constructor(all: T[]) {
-    for (const x of all) {
-      const c = this.by.get(x.from[0]);
-      if (c) c.list.push(x);
-      else this.by.set(x.from[0], { list: [x], ends: [] });
-    }
-    for (const c of this.by.values()) {
-      c.list.sort((x, y) => x.from[1] - y.from[1]);
-      let end = 0;
-      c.ends = c.list.map((x) => (end = Math.max(end, x.from[1] + x.n)));
-    }
-  }
-  /** Those that a letter is in, and how many letters from there on are in the same ones. */
-  at([client, clock]: Id): { list: T[]; n: number } {
-    const c = this.by.get(client);
-    if (!c) return { list: [], n: Infinity };
-    let [lo, hi] = [-1, c.list.length - 1];
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (c.list[mid].from[1] <= clock) lo = mid;
-      else hi = mid - 1;
-    }
-    let n = lo + 1 < c.list.length ? c.list[lo + 1].from[1] - clock : Infinity;
-    const list: T[] = [];
-    for (let i = lo; i >= 0 && c.ends[i] > clock; i--) {
-      const left = c.list[i].from[1] + c.list[i].n - clock;
-      if (left > 0) (list.push(c.list[i]), (n = Math.min(n, left)));
-    }
-    return { list, n };
-  }
-}
-const from = ([client, clock]: Id, n: number): Id => [client, clock + n];
-
-/** Which letters are the same one, by what is written down beside the deletions. */
-class Same {
-  readonly size: number;
-  private older: Spans<{ from: Id; n: number; to: Id }>;
-  private newer: Spans<{ from: Id; n: number; to: Id }>;
-  /** For each letter that never stood for another one, all that stand for it. */
-  readonly copies: { from: Id; n: number; to: Id }[] = [];
-  private stands: Spans<{ from: Id; n: number; to: Id }>;
-
-  constructor(doc: Y.Doc, map: Y.Map<unknown>) {
-    const there = ([client, clock]: Id, n: number) => Y.getState(doc.store, client) >= clock + n;
-    const rows: { from: Id; n: number; to: Id }[] = [];
-    map.forEach((v) => {
-      const was = (v as Partial<Again> | undefined)?.was;
-      if (!Array.isArray(was)) return;
-      for (const row of was) {
-        if (!Array.isArray(row) || row.length !== 5 || !row.every(whole) || !row[2]) continue;
-        const x = { from: [row[0], row[1]] as Id, n: row[2], to: [row[3], row[4]] as Id };
-        // What nobody has written yet is made up, or on its way.
-        if (there(x.from, x.n) && there(x.to, x.n)) rows.push(x);
-      }
-    });
-    this.size = rows.length;
-    this.older = new Spans(rows);
-    this.newer = new Spans(rows.map(({ from, n, to }) => ({ from: to, n, to: from })));
-    for (const x of rows)
-      for (let i = 0; i < x.n;) {
-        const root = this.root(from(x.from, i));
-        const n = Math.min(root.n, x.n - i);
-        this.copies.push({ from: root.id, n, to: from(x.from, i) });
-        i += n;
-      }
-    this.stands = new Spans(this.copies);
-  }
-
-  /** The first letter that this one goes back to, and for how many letters from there on that is so. */
-  private root(id: Id): { id: Id; n: number } {
-    let n = Infinity;
-    // Somebody can write down a circle, and that must come to an end too.
-    for (let k = 0; k < 1000; k++) {
-      const at = this.older.at(id);
-      n = Math.min(n, at.n);
-      const up = at.list[0];
-      if (!up) break;
-      id = from(up.to, id[1] - up.from[1]);
-    }
-    return { id, n };
-  }
-  /** Whether a newer letter stands for this one. */
-  isOld = (id: Id) => this.newer.at(id).list.length > 0;
-
-  /** Every letter that is the same as this one, and this one, and for how many letters from there on that is so. */
-  run(id: Id): { ids: Id[]; n: number } {
-    if (!this.size) return { ids: [id], n: Infinity };
-    const root = this.root(id);
-    const { list, n } = this.stands.at(root.id);
-    return { ids: [root.id, ...list.map((x) => from(x.to, root.id[1] - x.from[1]))], n: Math.min(root.n, n) };
-  }
-  all = (client: number, clock: number): Id[] => this.run([client, clock]).ids;
+/** What is the case with a letter, and with how many behind it. */
+export interface State {
+  n: number;
+  newest: Id;
+  rank: number;
+  live: Id[];
+  /** The mark on it, where it is in the text. */
+  ins?: Mark;
+  by: Claim[];
+  yes: boolean;
 }
 
+/** The suggestion that an entry belongs to. Up to one that was undone and done again, the key is its name. */
+export const idOf = (key: string, d: Deletion) => (typeof d.id === 'string' ? d.id : key);
+export const entriesOf = (doc: Y.Doc) =>
+  [...doc.getMap<Deletion>('deletions').entries()].filter(
+    ([key, d]) => Array.isArray(d?.runs) && d.runs.every((r) => typeof r?.s === 'string') && !/^(again|left)-/.test(key),
+  );
+const isSign = (item: Y.Item) => !item.deleted && item.content instanceof Y.ContentFormat && item.content.key === 'ins';
+const valueOf = (item: Y.Item) => {
+  const { value } = item.content as unknown as { value: unknown };
+  return isMark(value) ? value : undefined;
+};
+
+const looked = new WeakSet<Y.Text>();
+/** Whether anybody ever marked anything in this text. Yjs knows, except of what came before somebody asked for the text. */
+export function hasMarks(text: Y.Text): boolean {
+  const t = text as unknown as { _hasFormatting: boolean };
+  if (!t._hasFormatting && !looked.has(text)) {
+    looked.add(text);
+    for (let item = text._start; item && !t._hasFormatting; item = item.right) if (isSign(item)) t._hasFormatting = true;
+  }
+  return t._hasFormatting;
+}
+
+/** The letters of a document as they are now. It doesn't notice what changes later. */
 export class Letters {
   /** What was taken out, in the order in which it stands. */
   readonly gone: Gone[] = [];
+  /** Entries from before suggestions said which letters they took out. `adopt` changes that. */
+  readonly strange: string[] = [];
   private lines: Line[] = [];
   private places = new Map<Y.Item, Line>();
   private marks: { rank: number; ins?: Mark }[] = [];
-  private length = 0;
+  readonly length: number = 0;
+  /** Something is in the text that is no letter. */
+  readonly foreign: boolean = false;
+  private same: Same;
+  private yes = new Spans<{ clock: number; n: number }>();
 
-  /** Null when a suggestion is there from before suggestions said which letters they took out. */
-  static of(doc: Y.Doc): Letters | null {
-    const map = doc.getMap<Deletion>('deletions');
-    const l = new Letters(doc, new Same(doc, map as Y.Map<unknown>));
-    return l.claims(map) ? l : null;
-  }
-
-  private constructor(
-    private doc: Y.Doc,
-    readonly same: Same,
+  /** `more` are letters that only this window knows to be the same. */
+  constructor(
+    readonly doc: Y.Doc,
+    more: Row[] = [],
   ) {
+    const rows = [...more];
+    for (const [key, v] of doc.getMap<Partial<Again>>('deletions').entries()) if (key.startsWith('again-') && Array.isArray(v?.was)) rows.push(...v.was);
+    this.same = new Same(doc, rows);
+    this.accepted();
     let rank = 0;
     for (let item = doc.getText('content')._start; item; item = item.right) {
       const line = { item, rank, index: this.length };
       this.lines.push(line);
       this.places.set(item, line);
-      if (!item.deleted) {
-        if (item.countable) this.length += item.length;
-        else if (item.content instanceof Y.ContentFormat && item.content.key === 'ins')
-          this.marks.push({ rank, ins: isMark(item.content.value) ? item.content.value : undefined });
+      if (isSign(item)) this.marks.push({ rank, ins: valueOf(item) });
+      else if (!item.deleted && item.countable) {
+        this.length += item.length;
+        if (!(item.content instanceof Y.ContentString)) this.foreign = true;
       }
       rank += item.length;
     }
+    this.claims();
   }
 
-  private claims(map: Y.Map<Deletion>): boolean {
-    const found: (Omit<Gone, 'by'> & { by: string })[] = [];
-    let old = false;
-    map.forEach((del, by) => {
-      if (old || !Array.isArray(del?.runs)) return;
-      for (const r of del.runs) {
-        if (typeof r?.s !== 'string') return void (old = true);
-        if (!r.s) continue;
-        if (!known(r)) return void (old = true);
+  private accepted() {
+    const all: { client: number; clock: number; n: number }[] = [];
+    for (const [key, v] of this.doc.getMap<Partial<Yes>>('deletions').entries()) {
+      if (!key.startsWith('yes-') || !Array.isArray(v?.yes)) continue;
+      for (const at of v.yes) {
+        if (!Array.isArray(at) || !at.every(whole) || Y.getState(this.doc.store, at[0]) < at[1] + at[2]) continue;
+        for (let i = 0; i < at[2];) {
+          const { ids, n } = this.same.of([at[0], at[1] + i]);
+          const step = Math.min(n, at[2] - i);
+          all.push({ client: ids[0][0], clock: ids[0][1], n: step });
+          i += step;
+        }
+      }
+    }
+    if (all.length) this.yes = Spans.over(all);
+  }
+
+  private claims() {
+    const found: (Claim & { rank: number; n: number; newest: Id; live: Id[] })[] = [];
+    for (const [key, d] of entriesOf(this.doc)) {
+      if (!d.runs.every((r) => !r.s || known(r))) {
+        this.strange.push(key);
+        continue;
+      }
+      const [id, u] = [idOf(key, d), String(d.u)];
+      for (const r of d.runs) {
         let done = 0;
-        for (const [client, clock, n] of r.at!)
+        for (const [client, clock, n] of r.s ? r.at! : [])
           for (let i = 0; i < n;) {
-            const p = this.place(client, clock + i, n - i);
-            if (!p) return void (old = true);
-            found.push({
-              by,
-              s: r.s.slice(done, done + p.length),
-              ins: isMark(r.ins) ? r.ins : undefined,
-              rank: p.rank,
-              at: [[...p.id, p.length]],
-              live: p.live,
-            });
-            i += p.length;
-            done += p.length;
+            const p = this.place([client, clock + i]);
+            const k = p ? Math.min(p.n, n - i) : 1;
+            // Without a place the words are still on their way.
+            if (p)
+              found.push({
+                key,
+                id,
+                u,
+                s: r.s.slice(done, done + k),
+                ins: isMark(r.ins) && !p.yes ? r.ins : undefined,
+                rank: p.rank,
+                n: k,
+                newest: p.newest,
+                live: p.live,
+              });
+            i += k;
+            done += k;
           }
       }
-    });
-    if (old) return false;
-    // Cut where any of them begins or ends, so that each piece is the same letters for all that took it.
-    const cuts = [...new Set(found.flatMap((f) => [f.rank, f.rank + f.s.length]))].sort((a, b) => a - b);
+    }
+    this.sort(found);
+  }
+  /** Cuts where any of them begins or ends, so that each piece is the same letters for all that took it. */
+  private sort(found: (Claim & { rank: number; n: number; newest: Id; live: Id[] })[]) {
+    const cuts = [...new Set(found.flatMap((f) => [f.rank, f.rank + f.n]))].sort((a, b) => a - b);
     const at = new Map(cuts.map((c, i) => [c, i]));
-    const pieces = new Map<number, Gone>();
-    for (const f of found.sort((a, b) => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0)))
-      for (let i = at.get(f.rank)!; cuts[i] < f.rank + f.s.length; i++) {
-        const [from, to] = [cuts[i] - f.rank, cuts[i + 1] - f.rank];
-        const s = f.s.slice(from, to);
-        const by = { id: f.by, s, ins: f.ins };
-        const known = pieces.get(cuts[i]);
-        if (!known)
-          pieces.set(cuts[i], { rank: cuts[i], s, ins: f.ins, at: cutStretches(f.at, from, to), live: f.live.map(([c, k]): Id => [c, k + from]), by: [by] });
-        else if (!known.by.some((b) => b.id === f.by)) known.by.push(by);
+    const pieces: Gone[] = [];
+    for (const f of found.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)))
+      for (let i = at.get(f.rank)!; cuts[i] < f.rank + f.n; i++) {
+        const [a, b] = [cuts[i] - f.rank, cuts[i + 1] - f.rank];
+        const claim: Claim = { key: f.key, id: f.id, u: f.u, s: f.s.slice(a, b), ins: f.ins };
+        const g = pieces[i];
+        if (!g) pieces[i] = { rank: cuts[i], s: claim.s, ins: f.ins, at: [...from(f.newest, a), b - a], live: f.live.map((l) => from(l, a)), by: [claim] };
+        else if (g.by.at(-1)!.key !== f.key) g.by.push(claim);
       }
-    this.gone.push(...[...pieces.values()].sort((a, b) => a.rank - b.rank));
-    return true;
+    for (const g of pieces) if (g) this.gone.push(g);
   }
 
   private find([client, clock]: Id): { line: Line; off: number } | null {
     if (Y.getState(this.doc.store, client) <= clock) return null;
-    const item = Y.getItem(this.doc.store, Y.createID(client, clock));
+    const item = Y.getItem(this.doc.store, Y.createID(client, clock)) as Y.Item | Y.GC;
     const line = item instanceof Y.Item ? this.places.get(item) : undefined;
     return line ? { line, off: clock - line.item.id.clock } : null;
   }
-  /** Where some letters stand that belong together, how many of them do, and where they are in the text all the same. */
-  private place(client: number, clock: number, most: number): { id: Id; rank: number; length: number; live: Id[] } | null {
-    if (!this.find([client, clock])) return null;
-    const same = this.same.run([client, clock]);
-    let n = Math.min(most, same.n);
-    // The newest of the same letters says where they stand now: those that came back together are together.
+  private place(id: Id): Place | null {
+    const { ids, places, off, ...same } = this.same.of(id);
+    const seen = places?.get(off);
+    if (seen !== undefined) return seen && { ...seen, n: Math.min(seen.n, same.n) };
+    const yes = this.yes.at(ids[0]);
+    let n = Math.min(same.n, yes.n);
     const live: Id[] = [];
-    let best: { id: Id; rank: number } | null = null;
-    for (const id of same.ids) {
-      const p = this.find(id);
+    let best: { id: Id; rank: number; old: boolean } | null = null;
+    for (const x of ids) {
+      const p = this.find(x);
       if (!p) continue;
       n = Math.min(n, p.line.item.length - p.off);
-      if (!p.line.item.deleted) live.push(id);
-      if (!best || p.line.rank + p.off > best.rank) best = { id, rank: p.line.rank + p.off };
+      if (!p.line.item.deleted) live.push(x);
+      const [rank, old] = [p.line.rank + p.off, this.same.isOld(x)];
+      if (!best || (best.old && !old) || (best.old === old && rank > best.rank)) best = { id: x, rank, old };
     }
-    return best && { ...best, length: n, live };
+    const place: Place | null = best && { n, newest: best.id, rank: best.rank, live, yes: !!yes.x };
+    places?.set(off, place);
+    return place;
   }
 
-  /** Letters that are in the text more than once, without the last copy. That one stands in its order among the others that came back. */
-  twice(): Id[] {
-    const out: Id[] = [];
-    const seen = new Set<string>();
-    for (const x of this.same.copies)
+  /** What is the case with a letter that somebody knew, and with those behind it, `most` at most. Null while it is on its way. */
+  state(id: Id, most = Infinity): State | null {
+    const p = this.place(id);
+    if (!p) return null;
+    let n = Math.min(p.n, most);
+    const i = lastAt(this.gone, p.rank, (g) => g.rank);
+    const g = this.gone[i];
+    const struck = g && p.rank < g.rank + g.s.length;
+    n = Math.min(n, struck ? g.rank + g.s.length - p.rank : this.gone[i + 1] ? this.gone[i + 1].rank - p.rank : Infinity);
+    const off = struck ? p.rank - g.rank : 0;
+    return {
+      ...p,
+      n,
+      ...(p.live.length && !p.yes && { ins: this.markOf(p.live[0]) }),
+      by: struck ? g.by.map((c) => (off || n < c.s.length ? { ...c, s: c.s.slice(off, off + n) } : c)) : [],
+    };
+  }
+
+  /**
+   * Letters that are in the text more than once, without the last copy. Letters that come back together stand behind the last
+   * of them. So the last copy of each is the one that stands in its order among the others.
+   */
+  twice(): Stretch[] {
+    const out: Stretch[] = [];
+    for (const x of this.same.all())
       for (let i = 0; i < x.n;) {
-        const id = from(x.from, i);
-        const p = this.place(...id, x.n - i);
-        const n = p?.length ?? 1;
-        if (p && p.live.length > 1 && !seen.has(String(id))) {
-          seen.add(String(id));
-          const there = p.live.map((l) => ({ id: l, index: this.indexes([l])[0] })).sort((a, b) => b.index - a.index);
-          for (const { id: l } of there.slice(1)) for (let k = 0; k < n; k++) out.push(from(l, k));
+        const p = this.place(from(x.id, i));
+        const n = Math.min(p?.n ?? 1, x.n - i);
+        if (p && p.live.length > 1) {
+          const last = p.live.reduce((a, b) => (this.rankOf(a) > this.rankOf(b) ? a : b));
+          for (const l of p.live) if (l !== last) out.push([...l, n]);
         }
         i += n;
       }
     return out;
   }
 
-  /** Letters that everybody who had struck them gave back, and that are not in the text yet. One at a time, in their order. */
+  /** Letters that everybody who had struck them gave back, and that are not in the text yet. */
   owed(): Piece[] {
-    const map = this.doc.getMap<unknown>('deletions');
-    const rows: { id: Id; s: string; ins?: Mark; by: string[] }[] = [];
-    const given = new Map<string, Set<string>>();
-    for (const [key, v] of map.entries()) {
-      const left = (v as Partial<Left> | undefined)?.left;
-      if (!key.startsWith('left-') || !Array.isArray(left)) continue;
-      const of = key.slice(5);
-      const letters = new Set<string>();
-      given.set(of, letters);
-      for (const x of left) {
-        if (!x || typeof x.s !== 'string' || !Array.isArray(x.by) || !known({ s: x.s, at: [x.at] })) continue;
-        for (let i = 0; i < x.s.length; i++) {
-          const id: Id = [x.at[0], x.at[1] + i];
-          letters.add(String(id));
-          rows.push({ id, s: x.s[i], ins: isMark(x.ins) ? x.ins : undefined, by: x.by });
+    const rows: Left['left'] = [];
+    const given = new Map<string, { client: number; clock: number; n: number }[]>();
+    for (const [key, v] of this.doc.getMap<Partial<Left>>('deletions').entries()) {
+      if (!key.startsWith('left-') || !Array.isArray(v?.left) || typeof v.of !== 'string') continue;
+      const list = given.get(v.of) ?? [];
+      given.set(v.of, list);
+      for (const x of v.left) {
+        if (!x || typeof x.s !== 'string' || !Array.isArray(x.by) || !x.by.length || !known({ s: x.s, at: [x.at] })) continue;
+        rows.push(x);
+        for (let i = 0; i < x.at[2];) {
+          const { ids, n } = this.same.of([x.at[0], x.at[1] + i]);
+          const step = Math.min(n, x.at[2] - i);
+          list.push({ client: ids[0][0], clock: ids[0][1], n: step });
+          i += step;
         }
       }
     }
-    const out = new Map<number, Piece>();
     if (!rows.length) return [];
-    const struck = new Set(this.gone.flatMap((g) => g.at.flatMap(([c, k, n]) => Array.from({ length: n }, (_, i) => `${c},${k + i}`))));
+    const gave = new Map([...given].map(([of, list]) => [of, Spans.over(list)]));
+    const out = new Map<number, Piece>();
     for (const x of rows) {
-      if (!x.by.length || struck.has(String(x.id)) || !x.by.every((id) => given.get(id)?.has(String(x.id))) || this.same.isOld(x.id)) continue;
-      const p = this.find(x.id);
-      if (p?.line.item.deleted) out.set(p.line.rank + p.off, { rank: p.line.rank + p.off, s: x.s, ins: x.ins, at: [[...x.id, 1]] });
+      if (!x.by.every((b) => gave.has(b))) continue;
+      for (let i = 0; i < x.at[2];) {
+        const at: Id = [x.at[0], x.at[1] + i];
+        const p = this.state(at, x.at[2] - i);
+        const { ids, n: most } = this.same.of(at);
+        let n = Math.min(p?.n ?? 1, most);
+        // One that came back since then has a newer letter.
+        let all = !!p && !p.live.length && !p.by.length && !this.same.isOld(at);
+        for (const b of all ? x.by : []) {
+          const g = gave.get(b)!.at(ids[0]);
+          n = Math.min(n, g.n);
+          all &&= !!g.x;
+        }
+        const ins = isMark(x.ins) && !p?.yes ? x.ins : undefined;
+        // One letter at a time, where two of them say it with other ends.
+        if (all) for (let k = 0; k < n; k++) out.set(p!.rank + k, { rank: p!.rank + k, s: x.s[i + k], ins, at: [...from(p!.newest, k), 1] });
+        i += n;
+      }
     }
     return [...out.values()].sort((a, b) => a.rank - b.rank);
   }
 
-  /** The newest of the letters that are the same as this one. */
-  newest = ([client, clock]: Id) => this.place(client, clock, 1);
-  markOf(id: Id): Mark | undefined {
-    const p = this.find(id);
-    return p ? this.markAt(p.line.rank + p.off) : undefined;
+  /**
+   * Letters whose place is not where they are in the text. Somebody brought them back together with others, and somebody else
+   * alone, and the first took them out again. Their place is with the others, or the words are in the wrong order.
+   */
+  astray(): { piece: Piece; live: Id }[] {
+    const out: { piece: Piece; live: Id }[] = [];
+    for (const x of this.same.all())
+      for (let i = 0; i < x.n;) {
+        const p = this.state(from(x.id, i), x.n - i);
+        const n = p?.n ?? 1;
+        if (p?.live.length === 1 && !p.by.length && !sameId(p.live[0], p.newest)) {
+          const [a, b] = [this.rankOf(p.live[0]) + n, p.rank];
+          const [first, last] = a <= b ? [a, b] : [b, a - n];
+          const g = this.gone[lastAt(this.gone, last, (x) => x.rank)];
+          if (this.indexOf(last) > this.indexOf(first) || (g && g.rank >= first)) {
+            const at = this.indexOf(a - n);
+            const [{ s, ins }] = this.text(at, at + n);
+            if (s.length === n) out.push({ piece: { rank: p.rank, s, ins, at: [...p.newest, n] }, live: p.live[0] });
+          }
+        }
+        i += n;
+      }
+    return out;
   }
 
-  /** The last line or mark that begins at a rank or before it. */
-  private last<T extends { rank: number }>(list: T[], rank: number): T | undefined {
-    let [lo, hi] = [-1, list.length - 1];
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (list[mid].rank <= rank) lo = mid;
-      else hi = mid - 1;
-    }
-    return list[lo];
+  /** Every letter that is the same as this one, and this one. The first is the one that all of them go back to. */
+  copies = (id: Id): Id[] => this.same.of(id).ids;
+  rankOf(id: Id): number {
+    const p = this.find(id);
+    return p ? p.line.rank + p.off : -1;
+  }
+  private markOf(id: Id): Mark | undefined {
+    const rank = this.rankOf(id);
+    return this.marks[lastAt(this.marks, rank, (m) => m.rank)]?.ins;
+  }
+  /** The mark on a letter, in the text or not, and how many behind it could have the same. */
+  mark(id: Id): { ins?: Mark; n: number } {
+    const { ids, n } = this.same.of(id);
+    const yes = this.yes.at(ids[0]);
+    return { ...(!yes.x && { ins: this.markOf(id) }), n: Math.min(n, yes.n) };
   }
   /** How many letters of the text stand before this rank. */
   indexOf(rank: number): number {
-    const line = this.last(this.lines, rank);
+    const line = this.lines[lastAt(this.lines, rank, (l) => l.rank)];
     if (!line) return 0;
     return line.index + (!line.item.deleted && line.item.countable ? Math.min(rank - line.rank, line.item.length) : 0);
   }
-  /** The mark that is open at this rank. */
-  markAt = (rank: number) => this.last(this.marks, rank)?.ins;
 
   /** The text between two places in it. */
-  text(from = 0, to = this.length): Piece[] {
+  text(a = 0, b = this.length): Piece[] {
     const out: Piece[] = [];
-    let k = 0;
-    let ins: Mark | undefined;
-    for (const { item, rank, index } of this.lines) {
-      if (index >= to) break;
-      for (; k < this.marks.length && this.marks[k].rank <= rank; k++) ins = this.marks[k].ins;
+    if (a >= b) return out;
+    let i = Math.max(
+      0,
+      lastAt(this.lines, a, (l) => l.index),
+    );
+    // Several that are gone can begin at one place.
+    let k = lastAt(this.marks, this.lines[i]?.rank ?? 0, (m) => m.rank);
+    for (; i < this.lines.length; i++) {
+      const { item, rank, index } = this.lines[i];
+      if (index >= b) break;
+      while (this.marks[k + 1]?.rank <= rank) k++;
       if (item.deleted || !item.countable || !(item.content instanceof Y.ContentString)) continue;
-      const [a, b] = [Math.max(0, from - index), Math.min(item.length, to - index)];
-      if (a < b) out.push({ rank: rank + a, s: item.content.str.slice(a, b), ins, at: [[item.id.client, item.id.clock + a, b - a]] });
+      const [x, y] = [Math.max(0, a - index), Math.min(item.length, b - index)];
+      const ins = this.marks[k]?.ins;
+      for (let i = x; i < y;) {
+        const at: Id = [item.id.client, item.id.clock + i];
+        // Where nothing is marked nothing was accepted.
+        const same = ins && this.yes.by.size ? this.same.of(at) : null;
+        const yes = same ? this.yes.at(same.ids[0]) : null;
+        const n = Math.min(y - i, same?.n ?? Infinity, yes?.n ?? Infinity);
+        out.push({ rank: rank + i, s: item.content.str.slice(i, i + n), ins: yes?.x ? undefined : ins, at: [...at, n] });
+        i += n;
+      }
     }
     return out;
   }
-  /** What some letters of the text say. */
-  says([client, clock]: Id, length: number): string {
-    const p = this.find([client, clock]);
-    return p && p.line.item.content instanceof Y.ContentString ? p.line.item.content.str.slice(p.off, p.off + length) : '';
-  }
+  /** The letter at a place in the text. */
+  at = (index: number): Piece | undefined => (index < 0 ? undefined : this.text(index, index + 1)[0]);
 
-  /** The last of the letters that were struck between the letter before this place in the text and the one behind it. */
-  before(index: number): { after: Id; ins?: Mark } | null {
-    const g = this.gone.findLast((x) => !x.live.length && this.indexOf(x.rank) === index);
-    if (!g) return null;
-    const end = g.at.at(-1)!;
-    return { after: [end[0], end[1] + end[2] - 1], ins: this.markAt(g.rank + g.s.length - 1) };
-  }
-
-  /** The place in the text of letters that are in it. */
-  indexes(ids: Id[]): number[] {
-    return ids.flatMap((id) => {
-      const p = this.find(id);
-      return p && !p.line.item.deleted ? [p.line.index + p.off] : [];
-    });
+  /** The last of the letters that are struck between the letter before this place in the text and the one behind it. */
+  before(index: number): Id | null {
+    // They are sorted, and so are their places.
+    let [lo, hi] = [-1, this.gone.length - 1];
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.indexOf(this.gone[mid].rank) <= index) lo = mid;
+      else hi = mid - 1;
+    }
+    for (let g; (g = this.gone[lo]) && this.indexOf(g.rank) === index; lo--) if (!g.live.length) return [g.at[0], g.at[1] + g.at[2] - 1];
+    return null;
   }
 }
 
-/** Takes single letters out of the text, wherever they are. */
-export function takeLetters(doc: Y.Doc, letters: Letters, ids: Id[]): void {
+/** Yjs remembers where it was last, and that place may be another one now. */
+function forgetPlaces(text: Y.Text) {
+  const seen = (text as unknown as { _searchMarker: unknown[] | null })._searchMarker;
+  if (seen) seen.length = 0;
+}
+
+/** Takes letters out of the text, and nothing else. The marks around them stay for the words that somebody types there. */
+export function erase(doc: Y.Doc, list: Stretch[]): void {
+  if (!list.length) return;
+  doc.transact((tr) => {
+    for (const [client, clock, n] of list)
+      for (let i = 0; i < n;) {
+        const item = Y.getItemCleanStart(tr, Y.createID(client, clock + i));
+        if (!(item instanceof Y.Item)) break;
+        if (item.length > n - i) Y.getItemCleanEnd(tr, doc.store, Y.createID(client, clock + n - 1));
+        i += item.length;
+        if (!item.deleted) item.delete(tr);
+      }
+    forgetPlaces(doc.getText('content'));
+  });
+}
+
+/** The mark that is open behind an item. */
+function openAt(text: Y.Text, item: Y.Item | null): Mark | undefined {
+  if (!hasMarks(text)) return undefined;
+  while (item && !isSign(item)) item = item.left;
+  return item ? valueOf(item) : undefined;
+}
+
+/** Puts something right behind a letter, or first of all, also when that letter is gone. */
+function add(doc: Y.Doc, tr: Y.Transaction, left: Y.ID | null, content: Y.ContentString | Y.ContentFormat): Y.Item {
   const text = doc.getText('content');
-  const at = [...new Set(letters.indexes(ids))].sort((a, b) => b - a);
-  for (let i = 0; i < at.length;) {
-    let n = 1;
-    while (at[i + n] === at[i] - n) n++;
-    takeOut(text, at[i] - n + 1, n);
-    i += n;
-  }
+  const before = left && Y.getItemCleanEnd(tr, doc.store, left);
+  const next = before ? before.right : text._start;
+  const id = Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID));
+  const item = new Y.Item(id, null, left, null, next && next.id, text, null, content as never);
+  item.getMissing(tr, doc.store);
+  item.integrate(tr, 0);
+  return item;
 }
+const sign = (ins?: Mark) => new Y.ContentFormat('ins', (ins ?? null) as never);
 
-/** Puts words right behind a letter, also when that one is gone. Yjs itself puts them before all that is gone there. */
-export function putBehind(doc: Y.Doc, [client, clock]: Id, s: string, want: Mark | undefined): Id {
+/** Puts words right behind a letter, with exactly this mark. What stands behind them keeps the one it has. `quiet` leaves marks alone, for words that go at once. */
+export function putBehind(doc: Y.Doc, behind: Id | null, s: string, want: Mark | undefined, quiet = false): Id {
   const text = doc.getText('content');
   return doc.transact((tr) => {
-    const { store } = doc;
-    const before = Y.getItem(store, Y.createID(client, clock)) as Y.Item;
-    const next = clock < before.id.clock + before.length - 1 ? Y.createID(client, clock + 1) : (before.right?.id ?? null);
-    let left = Y.createID(client, clock);
-    let made: Id = [client, clock];
-    // A suggestion brings its own mark along. The one around it may be going away with somebody else's change.
-    const inside = clock < before.id.clock + before.length - 1 && !before.deleted;
-    // A suggestion that begins further on opens by itself. Opened here too, it would spread once somebody takes it back.
-    const value = (item: Y.Item) => (item.content instanceof Y.ContentFormat && isMark(item.content.value) ? item.content.value : undefined);
-    const marks = (item: Y.Item) => !item.deleted && item.content instanceof Y.ContentFormat && item.content.key === 'ins';
-    let start: Y.Item | null = before;
-    while (start && !marks(start)) start = start.left;
-    const open = start ? value(start) : undefined;
-    let then = open;
-    if (!inside) {
-      let item = before.right;
-      for (; item && (item.deleted || !item.countable); item = item.right) if (marks(item)) then = undefined;
-      if (!item) then = undefined;
-    }
-    const other = !!want || !!open || !!then;
-    const add = (content: Y.AbstractStruct | object, words = false) => {
-      const id = Y.createID(doc.clientID, Y.getState(store, doc.clientID));
-      const item = new Y.Item(id, null, left, null, next, text, null, content as never);
-      item.getMissing(tr, store);
-      item.integrate(tr, 0);
-      if (words) made = [id.client, id.clock];
-      left = item.lastId;
-    };
-    if (other) add(new Y.ContentFormat('ins', (want ?? null) as never));
-    add(new Y.ContentString(s), true);
-    if (other) add(new Y.ContentFormat('ins', (then ?? null) as never));
-    // Yjs remembers where it was last, and that place may be another one now.
-    const seen = (text as unknown as { _searchMarker: unknown[] | null })._searchMarker;
-    if (seen) seen.length = 0;
+    let left = behind && Y.createID(...behind);
+    const before = left && Y.getItemCleanEnd(tr, doc.store, left);
+    let open = openAt(text, before);
+    // Where a suggestion ends or begins right here, the words go on the side where they belong.
+    if (quiet) open = want;
+    if (!sameMark(open, want))
+      for (let item = before ? before.right : text._start; item && isSign(item); item = item.right)
+        if (sameMark(valueOf(item), want)) {
+          [left, open] = [item.id, want];
+          break;
+        }
+    const other = !sameMark(open, want);
+    if (other) left = add(doc, tr, left, sign(want)).id;
+    const words = add(doc, tr, left, new Y.ContentString(s));
+    const made: Id = [words.id.client, words.id.clock];
+    if (other) add(doc, tr, words.lastId, sign(open));
+    forgetPlaces(text);
     return made;
   });
 }
 
+/** Which words stopped to be suggested, or began to be, for the way back. */
+export const MARKED = 'marked';
+export interface Marked {
+  at: Stretch;
+  was?: Mark;
+  now?: Mark;
+}
+/** Gives letters that are in the text another mark, or none. */
+export function remark(doc: Y.Doc, list: Stretch[], want: Mark | undefined): void {
+  if (!list.length) return;
+  const text = doc.getText('content');
+  doc.transact((tr) => {
+    let ends: Y.Item | null = null;
+    for (const [client, clock, n] of list)
+      for (let i = 0; i < n;) {
+        const item = Y.getItemCleanStart(tr, Y.createID(client, clock + i));
+        if (!(item instanceof Y.Item)) break;
+        if (item.length > n - i) Y.getItemCleanEnd(tr, doc.store, Y.createID(client, clock + n - 1));
+        i += item.length;
+        const open = openAt(text, item);
+        if (item.deleted || sameMark(open, want)) continue;
+        // Behind a piece that has just got the same mark, it goes on.
+        const before = item.left;
+        if (before && before === ends && sameMark(valueOf(before), open)) before.delete(tr);
+        else add(doc, tr, before && before.lastId, sign(want));
+        ends = add(doc, tr, item.lastId, sign(open));
+      }
+    forgetPlaces(text);
+  });
+}
+
+/** A name that nobody else can take, for something written beside the deletions. */
+const fresh = (doc: Y.Doc) => `${doc.clientID.toString(36)}-${Y.getState(doc.store, doc.clientID).toString(36)}`;
+
 /** Writes down that some new letters are old ones. */
-export function noteAgain(doc: Y.Doc, was: Again['was']): void {
-  if (!was.length) return;
-  const map = doc.getMap<unknown>('deletions');
-  const [client, clock] = was[0];
-  map.set(`again-${client.toString(36)}-${clock.toString(36)}`, { was } satisfies Again);
+export function noteAgain(doc: Y.Doc, was: Row[]): void {
+  if (was.length) doc.getMap<unknown>('deletions').set(`again-${fresh(doc)}`, { was } satisfies Again);
+}
+/** Writes down that an entry gave some letters back that others still have struck. */
+export function noteLeft(doc: Y.Doc, of: string, id: string, left: Left['left']): void {
+  if (left.length) doc.getMap<unknown>('deletions').set(`left-${fresh(doc)}`, { of, id, left } satisfies Left);
+}
+
+/** Puts letters back into the text, each where it was. */
+export function putBack(doc: Y.Doc, list: Piece[]): void {
+  if (!list.length) return;
+  const back = [...list].sort((a, b) => a.rank - b.rank);
+  doc.transact(() => {
+    const was: Row[] = [];
+    for (let i = 0; i < back.length;) {
+      let j = i + 1;
+      while (back[j] && back[j].rank === back[j - 1].rank + back[j - 1].s.length && sameMark(back[j].ins, back[i].ins)) j++;
+      const row = back.slice(i, j);
+      const [client, clock, n] = row.at(-1)!.at;
+      let [to, at] = putBehind(doc, [client, clock + n - 1], row.map((g) => g.s).join(''), row[0].ins);
+      for (const s of row.reduce((all: Stretch[], g) => joinStretches(all, [g.at]), [])) {
+        was.push([to, at, s[2], s[0], s[1]]);
+        at += s[2];
+      }
+      i = j;
+    }
+    noteAgain(doc, was);
+  });
+}
+
+/** Forgets that a suggestion gave some letters back, since it has struck them again. */
+export function takeBackLeft(doc: Y.Doc, l: Letters, id: string, list: Stretch[]): void {
+  const map = doc.getMap<Partial<Left>>('deletions');
+  const rows = [...map.entries()].filter(([key, v]) => key.startsWith('left-') && v?.id === id && Array.isArray(v.left));
+  if (!rows.length) return;
+  const again = new Set<number>();
+  for (const [client, clock, n] of list) for (let i = 0; i < n; i++) again.add(l.state([client, clock + i], 1)?.rank ?? -2);
+  for (const [key, v] of rows) {
+    const left: Left['left'] = [];
+    for (const x of v.left!)
+      for (let i = 0; i < (x?.s?.length ?? 0); i++) {
+        if (again.has(l.state([x.at[0], x.at[1] + i], 1)?.rank ?? -1)) continue;
+        const last = left.at(-1);
+        if (last && last.by === x.by && i && last.at[1] + last.at[2] === x.at[1] + i) (last.at[2]++, (last.s += x.s[i]));
+        else left.push({ ...x, at: [x.at[0], x.at[1] + i, 1], s: x.s[i] });
+      }
+    if (left.length) map.set(key, { ...v, left });
+    else map.delete(key);
+  }
+}
+
+/** Accepts new words, these letters and no others. */
+export function accept(doc: Y.Doc, list: Piece[]): void {
+  if (!list.length) return;
+  doc.transact((tr) => {
+    const done: Marked[] = tr.meta.get(MARKED) ?? [];
+    tr.meta.set(MARKED, done);
+    for (const { at, ins } of list) done.push({ at, was: ins });
+    doc.getMap<unknown>('deletions').set(`yes-${fresh(doc)}`, { yes: list.reduce((all: Stretch[], p) => joinStretches(all, [p.at]), []) } satisfies Yes);
+  });
+}
+/** Takes back that this window accepted new words. They are suggested again, unless somebody else has accepted them too. */
+export function suggestAgain(doc: Y.Doc, l: Letters, list: { at: Stretch; ins?: Mark }[]): void {
+  if (!list.length) return;
+  const map = doc.getMap<Partial<Yes>>('deletions');
+  const roots = new Set<string>();
+  for (const { at } of list) for (let i = 0; i < at[2]; i++) roots.add(String(l.copies([at[0], at[1] + i])[0]));
+  const made = (map as unknown as { _map: Map<string, Y.Item> })._map;
+  doc.transact((tr) => {
+    for (const [key, v] of [...map.entries()]) {
+      if (!key.startsWith('yes-') || made.get(key)?.id.client !== doc.clientID) continue;
+      const left: Stretch[] = [];
+      let less = false;
+      for (const [c, k, n] of v.yes!)
+        for (let i = 0; i < n; i++) {
+          if (roots.has(String(l.copies([c, k + i])[0]))) less = true;
+          else left.splice(0, left.length, ...joinStretches(left, [[c, k + i, 1]]));
+        }
+      if (!less) continue;
+      if (left.length) map.set(key, { yes: left });
+      else map.delete(key);
+    }
+    const done: Marked[] = tr.meta.get(MARKED) ?? [];
+    tr.meta.set(MARKED, done);
+    for (const { at, ins } of list) {
+      done.push({ at, now: ins });
+      // Words that were struck and came back since have no mark of their own any more.
+      remark(doc, [at], ins);
+    }
+  });
 }
 
 /**
  * Takes out what should not be in the text: words that somebody brought back while somebody else struck them, and all but
- * one of the copies when several people brought the same words back. Everybody who does this does the same.
+ * one of the copies when several people brought the same words back. And it brings back what each left to the other.
+ * Everybody who does this does the same.
  */
 export function mend(doc: Y.Doc, origin: unknown): void {
-  const map = doc.getMap<unknown>('deletions');
-  if (![...map.keys()].some((k) => /^(again|left)-/.test(k))) return;
+  if (![...doc.getMap<unknown>('deletions').keys()].some((k) => /^(again|left)-/.test(k))) return;
+  let l = new Letters(doc);
+  const owed = l.owed();
+  if (owed.length) {
+    doc.transact(() => putBack(doc, owed), origin);
+    l = new Letters(doc);
+  }
+  const struck = l.gone.filter((g) => g.live.length);
+  const out: Stretch[] = [...struck.flatMap((g) => g.live.map((id): Stretch => [...id, g.s.length])), ...l.twice()];
+  if (out.length) {
+    doc.transact(() => {
+      erase(doc, out);
+      // Whoever brought them back doesn't do it again. So they come back once those who have them struck now give them back.
+      noteLeft(
+        doc,
+        '',
+        '',
+        struck.map((g) => ({ at: g.at, s: g.s, ...(g.ins && { ins: g.ins }), by: g.by.map((b) => b.key) })),
+      );
+    }, origin);
+    l = new Letters(doc);
+  }
+  const astray = l.astray();
+  if (!astray.length) return;
   doc.transact(() => {
-    const letters = Letters.of(doc);
-    if (letters) putBack(doc, letters.owed());
+    putBack(
+      doc,
+      astray.map((x) => x.piece),
+    );
+    erase(
+      doc,
+      astray.map((x): Stretch => [...x.live, x.piece.s.length]),
+    );
   }, origin);
-  const letters = Letters.of(doc);
-  if (!letters) return;
-  const out: Id[] = letters.gone.flatMap((g) => g.live.flatMap(([c, k]) => Array.from(g.s, (_, i): Id => [c, k + i])));
-  out.push(...letters.twice());
-  if (out.length) doc.transact(() => takeLetters(doc, letters, out), origin);
-}
-
-/** Puts letters back into the text, each where it was. They come in the order in which they stand. */
-export function putBack(doc: Y.Doc, back: Piece[]): void {
-  const was: Again['was'] = [];
-  for (let i = 0; i < back.length;) {
-    let j = i + 1;
-    while (back[j] && back[j].rank === back[j - 1].rank + back[j - 1].s.length && back[j].ins?.id === back[i].ins?.id) j++;
-    const row = back.slice(i, j);
-    const [client, clock, n] = row.at(-1)!.at.at(-1)!;
-    let [to, at] = putBehind(doc, [client, clock + n - 1], row.map((g) => g.s).join(''), row[0].ins);
-    for (const s of row.reduce((all: Stretch[], g) => joinStretches(all, g.at), [])) {
-      was.push([to, at, s[2], s[0], s[1]]);
-      at += s[2];
-    }
-    i = j;
-  }
-  noteAgain(doc, was);
-}
-/** Writes down that a suggestion gave some letters back that others still have struck. */
-export function noteLeft(doc: Y.Doc, by: Map<string, Left['left']>): void {
-  for (const [id, left] of by) doc.getMap<unknown>('deletions').set(`left-${id}`, { left } satisfies Left);
-}
-
-/** The text, piece by piece, with the marks on it. */
-export function piecesOf(doc: Y.Doc): Omit<Piece, 'rank'>[] {
-  const out: Omit<Piece, 'rank'>[] = [];
-  let ins: Mark | undefined;
-  for (let item = doc.getText('content')._start; item; item = item.right) {
-    if (item.deleted) continue;
-    if (item.content instanceof Y.ContentFormat && item.content.key === 'ins') ins = isMark(item.content.value) ? item.content.value : undefined;
-    else if (item.content instanceof Y.ContentString) out.push({ s: item.content.str, ins, at: [[item.id.client, item.id.clock, item.length]] });
-  }
-  return out;
 }
