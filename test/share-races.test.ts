@@ -247,22 +247,27 @@ test('a picture for which the disk had no room is fetched again after a reload',
   } as Store;
   const ada = await browser('Ada', store);
   await ada.open(await ada.make());
+  await upload('plot.png', 'as it was')(ada);
   const bob = await browser('Bob');
   await bob.join((await ada.share(srv.address)).edit!);
+  await same(ada, bob);
   full = true;
   await upload('fig.png', 'the picture')(bob);
-  await waitFor(async () => (await files(ada))['fig.png'] === 'the picture');
+  await upload('plot.png', 'as it is now')(bob);
+  const want = { 'fig.png': 'the picture', 'plot.png': 'as it is now' };
+  await waitFor(async () => JSON.stringify(await files(ada)) === JSON.stringify(want));
   await sleep(600);
   // One of one's own is refused, and the others hear nothing of it.
   await assert.rejects(upload('mine.png', 'too much')(ada), /No room/);
   await assert.rejects(upload('fig.png', 'too much')(ada), /No room/);
-  assert.deepEqual(await files(ada), { 'fig.png': 'the picture' });
+  assert.deepEqual(await files(ada), want);
   await ada.leave().catch(() => {});
   full = false;
   const back = await browser('', kept);
   await back.open(ada.id);
   await waitFor(async () => (await files(back))['fig.png'] === 'the picture');
   await same(back, bob);
+  assert.deepEqual(await files(back), want, 'the one that was replaced too');
 });
 
 test('a picture that somebody else replaces can be brought back from the history', async () => {

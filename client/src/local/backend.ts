@@ -332,6 +332,20 @@ const isSmall = (k: string, v: unknown) =>
   /^(project|doc|comments|links|reply|version|person|room|key|manifest|out|stray)/.test(k) ||
   (k.startsWith('file/') && typeof (v as Entry).data === 'string');
 
+/**
+ * What is written down about rooms, without the pictures in `missing` that the disk didn't take. Otherwise the older one that
+ * may still be there would pass for the new one, and nobody would fetch that again.
+ */
+const roomsWithout = (changes: Record<string, unknown>, missing: string[]): Record<string, RoomRecord> =>
+  Object.fromEntries(
+    Object.entries(changes).flatMap(([k, v]) => {
+      if (!k.startsWith('room/') || !v) return [];
+      const r = v as RoomRecord;
+      const here = Object.entries(r.blobs).filter(([id]) => !missing.includes(`file/${k.slice(5)}/${r.at[id]}`));
+      return [[k, { ...r, blobs: Object.fromEntries(here) }]];
+    }),
+  );
+
 /** What a paper is read from. */
 const PAPER_FILE = /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|bib|sty|cls|def)$/i;
 
@@ -419,19 +433,24 @@ export class Backend {
     const mine = what();
     const rest = Object.entries(this.dirty).filter(([k]) => !(k in mine));
     this.dirty = {};
+    this.overtook.clear();
+    // What was saved past this meanwhile is newer.
+    const current = (list: [string, unknown][]) => Object.fromEntries(list.filter(([k]) => !this.overtook.has(k)));
     const save = async (list: [string, unknown][]) => {
-      const changes = { ...Object.fromEntries(list), ...mine };
+      const changes = { ...current(list), ...mine };
       await this.store.save(changes);
       this.told(Object.keys(changes));
     };
     const saved = save(rest).catch(async (e) => {
       // Somebody else's picture that doesn't fit is no reason to refuse this one.
       const text = rest.filter(([k, v]) => isSmall(k, v));
-      this.putBack(Object.fromEntries(rest.filter(([k, v]) => !isSmall(k, v))));
-      if (text.length < rest.length) return save(text).catch((e) => (this.putBack(Object.fromEntries(text)), Promise.reject(e)));
-      this.putBack(Object.fromEntries(text));
-      throw e;
+      const large = rest.filter(([k, v]) => !isSmall(k, v)).map(([k]) => k);
+      if (!large.length) throw e;
+      const all = Object.fromEntries(text);
+      await save(Object.entries({ ...all, ...roomsWithout(all, large) }));
+      this.putBack(current(rest.filter(([k, v]) => !isSmall(k, v) || k.startsWith('room/'))));
     });
+    saved.catch(() => this.putBack(current(rest)));
     // Whoever saves something meanwhile waits for this and for what comes after it.
     const writing = saved.catch(() => {}).then(() => this.write());
     writing.catch(() => {});
@@ -475,16 +494,27 @@ export class Backend {
         } catch (e) {
           // One thing that doesn't fit must not take the rest with it. Text goes first, then everything else by itself.
           const list = Object.entries(changes);
-          const parts = [Object.fromEntries(list.filter(([k, v]) => isSmall(k, v))), ...list.filter(([k, v]) => !isSmall(k, v)).map(([k, v]) => ({ [k]: v }))];
+          const large = list.filter(([k, v]) => !isSmall(k, v)).map(([k]) => k);
+          const missing = new Set(large);
           const lost: Record<string, unknown> = {};
-          for (const part of parts) {
+          for (const one of [null, ...large]) {
+            if (one) missing.delete(one);
+            const rooms = roomsWithout(changes, [...missing]);
+            const part: Record<string, unknown> = one
+              ? { [one]: changes[one], ...rooms }
+              : { ...Object.fromEntries(list.filter(([k, v]) => isSmall(k, v))), ...rooms };
             // What was saved past this meanwhile is newer.
             for (const k of this.overtook) delete part[k];
             if (!Object.keys(part).length) continue;
             await this.store.save(part).then(
               () => this.told(Object.keys(part)),
               // A PDF can be made again.
-              () => Object.assign(lost, Object.keys(part).every((k) => /^(build|thumb)\//.test(k)) ? {} : part),
+              () => {
+                if (one) missing.add(one);
+                if (one && /^(build|thumb)\//.test(one)) return;
+                // Once there is room, what is said of the room goes with it.
+                for (const k of Object.keys(part)) lost[k] = changes[k];
+              },
             );
           }
           if (!Object.keys(lost).length) continue;

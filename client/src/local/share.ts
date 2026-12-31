@@ -154,8 +154,10 @@ export class Shared {
   private groups = 0;
   private pieces = new Pieces();
   private snapshots = new Pieces();
-  /** Numbers of frames that came before the ones that belong in front of them. */
-  private early = new Set<number>();
+  /** Frames that came before the ones that belong in front of them, and what to do with each in its turn. Those from here need nothing. */
+  private early = new Map<number, (() => void) | null>();
+  /** Since when there is a gap in front of them. */
+  private gapSince = 0;
 
   private ws: WebSocket | null = null;
   private running = false;
@@ -228,7 +230,7 @@ export class Shared {
     });
     for (const [doc, u] of kept.stray) this.strays.set(doc, u);
     const files = this.host.files();
-    const texts = new Set([...this.manifest.list().values()].filter((f) => f.kind === 'text').map((f) => f.id));
+    const texts = new Set([...this.list().values()].filter((f) => f.kind === 'text').map((f) => f.id));
     for (const [id, path] of [...this.at]) {
       const doc = this.host.doc(path);
       if (files.has(path) && (doc || !texts.has(id))) {
@@ -296,11 +298,20 @@ export class Shared {
     this.texts.get(id)?.off();
     this.texts.delete(id);
   }
-  private list = () =>
-    this.manifest.list(
-      // Its name is what everybody calls it, and its contents are the ones here.
-      [...this.held.values()].map(({ file }) => ({ ...file, path: this.manifest.pathOf(file.id) ?? file.path })),
-    );
+  private list(): Map<string, SharedFile> {
+    // Its name is what everybody calls it, and its contents are the ones here.
+    const held = [...this.held.values()].map(({ file }): SharedFile => ({ ...file, path: this.manifest.pathOf(file.id) ?? file.path }));
+    const list = this.manifest.list(held);
+    if (!this.manifest.doc.store.pendingStructs) return list;
+    // Somebody kept back a change that another one goes on from. A new name that is not here yet must not take the file away.
+    const files = this.host.files();
+    const half = [...this.at].filter(([id]) => !list.has(id) && this.manifest.has(id));
+    if (!half.length) return list;
+    return this.manifest.list([
+      ...held,
+      ...half.map(([id, path]): SharedFile => ({ id, path, kind: typeof files.get(path)?.data === 'string' ? 'text' : 'blob' })),
+    ]);
+  }
   private idAt(path: string): SharedFile | undefined {
     for (const f of this.list().values()) if (f.path === path) return f;
     return undefined;
@@ -546,7 +557,8 @@ export class Shared {
   }
 
   private async send() {
-    if (!this.online) return this.say();
+    // One after the other. If the relay turned one away and took the next, others would have changes without what they go on from.
+    if (!this.online || this.flights.size) return this.say();
     if (this.whole) {
       // Everything, in place of single changes that somebody would lack the start of.
       this.whole = false;
@@ -603,7 +615,7 @@ export class Shared {
     if (!this.flights.size && !this.waiting.size) {
       this.groups = 0;
       if (this.trouble === 'full' || this.trouble === 'spent') this.trouble = null;
-    }
+    } else if (!this.flights.size && !this.sendTimer) void this.send();
     this.keep();
     this.say();
   }
@@ -717,6 +729,7 @@ export class Shared {
     const ws = this.ws;
     for (const a of this.cursors.values()) a.off('update', this.moved);
     this.cursors.clear();
+    for (const f of [...this.flights]) this.back(f);
     void Promise.all([bye, this.send()]).finally(() => ws?.close());
     this.waiters.splice(0).forEach((w) => w.fail(new Error('Stopped')));
   }
@@ -804,6 +817,8 @@ export class Shared {
     const frame = data.slice(5);
     if (type === 3) return this.part(frame);
     const plain = await (type === 2 ? unseal(this.keys, frame, Kind.LIVE) : unseal(this.keys, frame, Kind.LOG, Kind.SNAPSHOT));
+    // The project was closed meanwhile, and may be open again already. It asks for this once more.
+    if (!this.running) return;
     if (type === 2) {
       try {
         if (plain) this.heard(plain);
@@ -813,6 +828,13 @@ export class Shared {
       return;
     }
     if (type !== 1) return;
+    // A snapshot stands for everything before it. A change is taken in only after everything before it: if a file gets two
+    // new names and the second one comes first, it has none for a moment, and would be deleted here.
+    if (kindOf(frame) === Kind.SNAPSHOT) this.see(n, this.open(n, frame, plain));
+    else this.see(n, 0, () => void this.open(n, frame, plain));
+  }
+  /** Takes in what a frame holds. For the last part of a snapshot the answer is the number up to which it stands for everything. */
+  private open(n: number, frame: Uint8Array, plain: Uint8Array | null): number {
     const kind = kindOf(frame);
     let upTo = 0;
     if (!plain) this.unreadable();
@@ -836,14 +858,22 @@ export class Shared {
         this.unreadable();
       }
     }
-    this.see(n, upTo);
+    return upTo;
   }
   /** Counts only what came without a gap, so that what the relay left out is asked for again and never tidied away. */
-  private see(n: number, upTo = 0) {
-    if (n > this.record.seen) this.early.add(n);
+  private see(n: number, upTo = 0, act: (() => void) | null = null) {
+    if (n > this.record.seen) {
+      if (this.early.get(n) !== null) this.early.set(n, act);
+    } else act?.();
     this.record.seen = Math.max(this.record.seen, upTo);
-    for (const k of this.early) if (k <= this.record.seen) this.early.delete(k);
-    while (this.early.delete(this.record.seen + 1)) this.record.seen++;
+    for (const k of this.early.keys()) if (k <= this.record.seen) this.early.delete(k);
+    for (let next = this.record.seen + 1; this.early.has(next); next++) {
+      const now = this.early.get(next);
+      this.early.delete(next);
+      now?.();
+      this.record.seen = next;
+    }
+    this.gapSince = this.early.size ? this.gapSince || Date.now() : 0;
     this.keep();
   }
   private unreadable() {
@@ -862,8 +892,10 @@ export class Shared {
         if (this.record.epoch !== null || !this.record.joined) this.whole = this.canWrite;
         Object.assign(this.record, { epoch, seen: 0 });
         this.pieces.clear();
-        this.early.clear();
       }
+      // Everything from the first gap on comes again.
+      this.early.clear();
+      this.gapSince = 0;
       this.snapshots.clear();
       if (this.trouble !== 'unreadable' && this.trouble !== 'key') this.trouble = null;
       const nonce = some(hello.nonce, 200);
@@ -1040,6 +1072,8 @@ export class Shared {
     const toSend = this.ws?.bufferedAmount ?? 0;
     if (now - this.heardAt > 30_000 && toSend >= this.toSend && [...this.flights].some((f) => now - f.since > 30_000)) this.ws?.close();
     this.toSend = toSend;
+    // Something was left out on the way. Whoever comes back gets it.
+    if (this.gapSince && now - this.gapSince > 30_000) this.ws?.close();
     if (this.fetching && now - this.fetching.at > 60_000) {
       this.lacking.set(this.fetching.id, now + 60_000);
       this.fetching = null;

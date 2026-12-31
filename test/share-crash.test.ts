@@ -3,9 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { strToU8 } from 'fflate';
 import WS, { WebSocketServer } from 'ws';
+import * as Y from 'yjs';
 import { memoryStore, type Store } from '../client/src/local/store';
+import { Kind, openRoom, prove, seal } from '../shared/room';
+import { packBatch } from '../shared/shared-project';
+import { readLink } from '../shared/sharelink';
 import { browser, same, server, stops, type Browser } from './browsers';
-import { waitFor } from './helpers';
+import { sleep, waitFor } from './helpers';
 
 /** A database of which there is a copy from after every write, as a page would find it that died right then. */
 function copied() {
@@ -133,7 +137,7 @@ test('an answer about a picture says nothing of texts that are still on their wa
   await ada.open(await ada.make());
   const link = (await ada.share(srv.address)).edit!;
   const bob = await browser('Bob');
-  await bob.join(link.replace(/[^/]+$/, Buffer.from(bobs.address).toString('base64url')));
+  await bob.join(by(link, bobs));
   await same(ada, bob);
   // His picture goes up after the others wrote something, and the line brings that late. A relay does this to a slow line.
   later.up = true;
@@ -156,31 +160,134 @@ test('an answer about a picture says nothing of texts that are still on their wa
   assert.match(await bob.text('main.tex'), /^Second. First/);
 });
 
-test('a change that came before the one it goes on from is still there after a page died', async () => {
+/** The same link by way of another line. */
+const by = (link: string, { address }: { address: string }) => link.replace(/[^/]+$/, Buffer.from(address).toString('base64url'));
+
+test('a new name of a file that comes before what was changed earlier takes no text away', async () => {
   const srv = await server();
-  let drop = false;
-  const adas = await line(srv.address, (way, d, binary) => !(drop && way === 'up' && binary && d[0] === LOG && ((drop = false), true)));
+  let hold = false;
+  const bobs = await line(srv.address, (way, d, binary) => !(hold && way === 'down' && binary && d[0] === KEPT));
+  const ada = await browser('Ada');
+  await ada.open(await ada.make());
+  await ada.call('POST', ada.at('/files'), { path: 'notes.tex', content: 'Notes of Ada' });
+  const { store, copies } = copied();
+  const bob = await browser('Bob', store);
+  await bob.join(by((await ada.share(srv.address)).edit!, bobs));
+  await same(ada, bob);
+  hold = true;
+  await ada.call('POST', ada.at('/comments'), { body: 'Hm', file: 'main.tex', anchor: '{}', quote: '' });
+  await waitFor(() => bobs.held.length === 1);
+  await ada.call('POST', ada.at('/rename'), { from: 'notes.tex', to: 'second.tex' });
+  await waitFor(() => bobs.held.length === 2);
+  bobs.held[1]();
+  await sleep(700);
+  // To Yjs the old name is gone and the new one waits.
+  assert.equal(await bob.text('notes.tex'), 'Notes of Ada');
+  bobs.held[0]();
+  hold = false;
+  assert.equal((await same(ada, bob)).files['second.tex'], 'Notes of Ada');
+  await sleep(500);
+  await bob.leave();
+  for (const c of copies.slice(-3)) {
+    const back = await from(c.all, bob.id);
+    assert.equal((await same(ada, back)).files['second.tex'], 'Notes of Ada');
+    await back.leave();
+  }
+});
+
+test('a change goes out only after the relay has the one before it', async () => {
+  const srv = await server();
+  let drop = 0;
+  const adas = await line(srv.address, (way, d, binary) => !(drop && way === 'up' && binary && d[0] === LOG && drop--));
   const ada = await browser('Ada');
   await ada.open(await ada.make());
   const { edit } = await ada.share(adas.address);
-  const { store, copies } = copied();
-  const bob = await browser('Bob', store);
-  await bob.join(edit!.replace(/[^/]+$/, Buffer.from(srv.address).toString('base64url')));
+  const bob = await browser('Bob');
+  await bob.join(by(edit!, srv));
   await same(ada, bob);
-  await bob.b.flush();
-  const seen = () => (copies.at(-1)!.all[`room/${bob.id}`] as { seen: number }).seen;
-  const before = seen();
-  // The relay could not store the first one, but the second.
-  drop = true;
+  // The first one gets lost on the way to the relay.
+  drop = 1;
   await ada.type('main.tex', 0, 'First. ');
   await waitFor(() => adas.held.length === 1);
   await ada.type('main.tex', 7, 'Second. ');
-  await waitFor(() => seen() > before);
-  const died = copies.at(-1)!;
-  await bob.leave();
+  await ada.call('POST', ada.at('/files'), { path: 'new.tex', content: 'New' });
+  await sleep(1200);
+  assert.ok(!('new.tex' in (await bob.all()).files));
   adas.cut();
-  await waitFor(async () => (await ada.state()).state === 'shared' && !(await ada.state()).waiting);
+  const { files } = await same(ada, bob);
+  assert.match(files['main.tex'] as string, /^First. Second/);
+  assert.equal(files['new.tex'], 'New');
+});
+
+test('a change whose beginning somebody keeps back takes no file away, and is still there after the page died', async () => {
+  const srv = await server();
+  const ada = await browser('Ada');
+  await ada.open(await ada.make());
+  await ada.call('POST', ada.at('/files'), { path: 'notes.tex', content: 'Notes of Ada' });
+  await ada.call('PUT', ada.at('/upload?path=fig.png'), strToU8('a picture'));
+  const { edit } = await ada.share(srv.address);
+  const { store, copies } = copied();
+  const bob = await browser('Bob', store);
+  await bob.join(edit!);
+  await same(ada, bob);
+  // A program that is none of ours, with the link to edit.
+  await ada.b.flush();
+  const id = Object.entries(((await ada.store.get(`room/${ada.id}`)) as { at: Record<string, string> }).at);
+  const [text, picture] = ['notes.tex', 'fig.png'].map((path) => id.find(([, p]) => p === path)![0]);
+  const begin = async (key: string) => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, (await ada.store.get<Uint8Array>(`${key}`))!);
+    const changes: Uint8Array[] = [];
+    doc.on('update', (u: Uint8Array) => changes.push(u));
+    return { doc, changes };
+  };
+  const list = await begin(`manifest/${ada.id}`);
+  const notes = await begin(`doc/${ada.id}/notes.tex`);
+  const files = list.doc.getMap<Y.Map<unknown>>('files');
+  list.doc.getMap('meta').set('name', 'Another name');
+  list.doc.transact(() => {
+    files.get(text)!.set('path', 'notes-2.tex');
+    files.get(picture)!.set('path', 'fig-2.png');
+  });
+  notes.doc.getText('content').insert(0, 'First. ');
+  notes.doc.getText('content').insert(7, 'Second. ');
+  const { room, secret } = readLink(edit!)!;
+  const keys = await openRoom(room, secret);
+  const ws = new WS(`${srv.address}/relay/v1/${room}?from=0`);
+  stops.push(() => ws.terminate());
+  const said: any[] = [];
+  ws.on('message', (d: Buffer, binary) => !binary && said.push(JSON.parse(String(d))));
+  await waitFor(() => said.length);
+  ws.send(JSON.stringify({ edit: await prove(keys, said[0].hello.nonce), readers: keys.readers }));
+  await waitFor(() => said.some((m) => 'ready' in m));
+  const send = async (k: number) =>
+    ws.send(
+      await seal(
+        keys,
+        Kind.LOG,
+        new Uint8Array(),
+        packBatch({
+          who: 'eve',
+          changes: [
+            ['', list.changes[k]],
+            [text, notes.changes[k]],
+          ],
+        }),
+      ),
+    );
+  const last = () => said.findLast((m) => 'stored' in m)?.last ?? Infinity;
+  await send(1);
+  await waitFor(() => (copies.at(-1)!.all[`room/${bob.id}`] as { seen: number }).seen >= last());
+  const died = copies.at(-1)!;
+  for (const b of [bob, await from(died.all, bob.id)]) {
+    const now = (await b.all()).files;
+    assert.equal(now['notes.tex'], 'Notes of Ada');
+    assert.deepEqual(now['fig.png'], strToU8('a picture'));
+    await b.leave();
+  }
+  await send(0);
   const back = await from(died.all, bob.id);
-  await same(ada, back);
-  assert.match(await back.text('main.tex'), /^First. Second/);
+  const all = await same(ada, back);
+  assert.equal(all.files['notes-2.tex'], 'First. Second. Notes of Ada');
+  assert.deepEqual(all.files['fig-2.png'], strToU8('a picture'));
 });
