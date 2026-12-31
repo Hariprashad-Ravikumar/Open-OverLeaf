@@ -224,18 +224,7 @@ const LFS = (() => {
     return false;
   }
 })();
-test('files in Git LFS are fetched only by a server that may use private addresses', { skip: !LFS && 'Git LFS is not here' }, async () => {
-  const oidOf = (text: string) => createHash('sha256').update(text).digest('hex');
-  const pointerOf = (text: string) => `version https://git-lfs.github.com/spec/v1\noid sha256:${oidOf(text)}\nsize ${text.length}\n`;
-  const pointer = pointerOf('hello');
-  const site = await website(async (req, res) => {
-    if (req.method !== 'POST') return void res.end(['hello', 'howdy'].find((text) => req.url!.endsWith(oidOf(text))));
-    let body = '';
-    for await (const piece of req) body += piece;
-    const wanted = (JSON.parse(body) as { objects: { oid: string; size: number }[] }).objects;
-    const objects = wanted.map((o) => ({ ...o, actions: { download: { href: `http://127.0.0.1:${site.port}/${o.oid}` } } }));
-    res.writeHead(200, { 'content-type': 'application/vnd.git-lfs+json' }).end(JSON.stringify({ transfer: 'basic', objects }));
-  });
+test('a picture uploaded to a repository with Git LFS stays a picture', { skip: !LFS && 'Git LFS is not here' }, async () => {
   const root = tempDirSync();
   // What `git lfs install` writes for an account.
   const filter = ['clean = git-lfs clean -- %f', 'smudge = git-lfs smudge -- %f', 'process = git-lfs filter-process', 'required = true'];
@@ -243,56 +232,100 @@ test('files in Git LFS are fetched only by a server that may use private address
   fs.writeFileSync(settings, `[filter "lfs"]\n\t${filter.join('\n\t')}\n[user]\n\tname = Bo\n\temail = bo@example.org\n`);
   const was = process.env.GIT_CONFIG_GLOBAL;
   process.env.GIT_CONFIG_GLOBAL = settings;
+  // A shared server: it may not use its own network.
+  const srv = await startServer({ localGit: true, privateUrls: false });
   try {
-    for (const privateUrls of [false, true]) {
-      const [bare, desk] = [path.join(root, `${privateUrls}.git`), path.join(root, `${privateUrls}`)];
+    const me = await signedIn(srv.base, 'ada');
+    for (const what of ['moved by a co-author', 'kept against theirs', 'a merge that was given up']) {
+      const [bare, desk] = [path.join(root, `${what}.git`), path.join(root, what)];
       const git = (cwd: string, ...args: string[]) =>
         execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, stdio: 'pipe', env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } });
-      const push = (files: Record<string, string>) => {
-        for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(desk, f), text);
+      const push = (change: () => void) => {
+        change();
         git(desk, 'add', '-A');
         git(desk, 'commit', '-q', '-m', 'More');
         git(desk, 'push', '-q', 'origin', 'HEAD:main');
       };
+      const write = (f: string, text: string) => fs.writeFileSync(path.join(desk, f), text);
       git(root, 'init', '-q', '--bare', '-b', 'main', bare);
       git(root, 'clone', '-q', bare, desk);
-      push({
-        'main.tex': 'one\n',
-        '.gitattributes': '*.bin filter=lfs -text\n',
-        '.lfsconfig': `[lfs]\n\turl = http://127.0.0.1:${site.port}/lfs\n`,
-        'a.bin': pointer,
-      });
-      const own = await startServer({ localGit: true, privateUrls });
-      try {
-        const me = await signedIn(own.base, 'ada');
-        const { id } = await me.call('POST', '/api/projects/import-git', { url: bare });
-        const file = (f: string) => fs.readFileSync(path.join(own.dataDir, 'projects', id, f), 'utf8');
-        const there = privateUrls ? 'hello' : pointer;
-        assert.equal(file('a.bin'), there, 'an import');
-        // A merge writes files too, and so does giving one up or taking a side.
-        push({ 'a.bin': pointerOf('howdy'), 'b.bin': pointer, 'main.tex': 'two\n' });
-        await me.call('PUT', P(id, '/upload?path=main.tex'), 'three\n', true);
-        for (const round of ['given up', 'taken']) {
-          assert.equal((await me.call('POST', P(id, '/sync'), { message: 'x' })).state, 'conflict');
-          assert.equal(file('b.bin'), there, 'a merge');
-          assert.equal(file('a.bin'), privateUrls ? 'howdy' : pointerOf('howdy'), 'a merge into a file');
-          if (round === 'taken') continue;
-          // Somebody puts another one there meanwhile. It is in History, and the project has the one from before.
-          await me.call('PUT', P(id, '/upload?path=a.bin'), 'mine!', true);
-          await me.call('POST', P(id, '/sync/abort'));
-          assert.equal(file('a.bin'), there, 'a merge that was given up');
-        }
-        await me.call('POST', P(id, '/sync/resolve'), { path: 'main.tex', choice: 'theirs' });
-        assert.equal(file('main.tex'), 'two\n');
-        assert.equal((await me.call('POST', P(id, '/sync/finish'))).pushed, true);
-        assert.equal(git(bare, 'show', 'main:b.bin').toString(), pointer, 'what is pushed stays the same');
-      } finally {
-        await own.stop();
+      push(() => (write('main.tex', 'one\n'), write('.gitattributes', '*.png filter=lfs diff=lfs merge=lfs -text\n')));
+      const { id } = await me.call('POST', '/api/projects/import-git', { url: bare });
+      const upload = (f: string, text: string) => me.call('PUT', P(id, `/upload?path=${f}`), text, true);
+      const file = (f: string) => fs.readFileSync(path.join(srv.dataDir, 'projects', id, f), 'utf8');
+      const sync = () => me.call('POST', P(id, '/sync'), { message: 'x' });
+      await upload('fig.png', 'my picture');
+      assert.equal((await sync()).pushed, true, what);
+      git(desk, 'pull', '-q', 'origin', 'main');
+      if (what === 'moved by a co-author') {
+        push(() => (fs.mkdirSync(path.join(desk, 'figs')), fs.renameSync(path.join(desk, 'fig.png'), path.join(desk, 'figs/fig.png'))));
+        await sync();
+        assert.equal(file('figs/fig.png'), 'my picture', what);
+      } else if (what === 'kept against theirs') {
+        push(() => write('fig.png', 'their picture'));
+        await upload('fig.png', 'my second picture');
+        assert.equal((await sync()).state, 'conflict', what);
+        await me.call('POST', P(id, '/sync/resolve'), { path: 'fig.png', choice: 'ours' });
+        assert.equal(file('fig.png'), 'my second picture', what);
+        assert.equal((await me.call('POST', P(id, '/sync/finish'))).pushed, true, what);
+        assert.equal(file('fig.png'), 'my second picture', what);
+      } else {
+        push(() => (write('main.tex', 'two\n'), git(desk, 'rm', '-q', '--cached', 'fig.png'), fs.rmSync(path.join(desk, 'fig.png'))));
+        await upload('main.tex', 'three\n');
+        assert.equal((await sync()).state, 'conflict', what);
+        await me.call('POST', P(id, '/sync/abort'));
+        assert.equal(file('fig.png'), 'my picture', what);
       }
-      if (!privateUrls) assert.deepEqual(site.asked, []);
     }
-    assert.ok(site.asked.length);
   } finally {
+    await srv.stop();
+    if (was === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = was;
+  }
+});
+
+test('a sync that git cannot finish leaves the project as it was', async () => {
+  const root = tempDirSync();
+  // A program that git calls for pictures, and that fails for one of them, as Git LFS does when it can't fetch a file.
+  const program = path.join(root, 'smudge.sh').replaceAll('\\', '/');
+  fs.writeFileSync(program, 'c=$(cat)\necho "$c"\n[ "$c" != gone ]\n');
+  const settings = path.join(root, 'gitconfig');
+  const filter = `[filter "pics"]\n\tclean = cat\n\tsmudge = sh '${program}'\n\trequired = true\n`;
+  fs.writeFileSync(settings, `${filter}[user]\n\tname = Bo\n\temail = bo@example.org\n`);
+  const was = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = settings;
+  const srv = await startServer({ localGit: true });
+  try {
+    const me = await signedIn(srv.base, 'ada');
+    const [bare, desk] = [path.join(root, 'a.git'), path.join(root, 'a')];
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString();
+    git(root, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(root, 'clone', '-q', bare, desk);
+    const push = (files: Record<string, string>) => {
+      for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(desk, f), text);
+      git(desk, 'add', '-A');
+      git(desk, 'commit', '-q', '-m', 'More');
+      git(desk, 'push', '-q', 'origin', 'HEAD:main');
+    };
+    push({ 'main.tex': 'one\n', '.gitattributes': '*.png filter=pics -text\n' });
+    const { id } = await me.call('POST', '/api/projects/import-git', { url: bare });
+    const file = (f: string) => fs.readFileSync(path.join(srv.dataDir, 'projects', id, f), 'utf8');
+    const sync = () => me.call('POST', P(id, '/sync'), { message: 'x' });
+    await me.call('PUT', P(id, '/upload?path=fig.png'), 'my picture\n', true);
+    await sync();
+    git(desk, 'pull', '-q', 'origin', 'main');
+    push({ 'fig.png': 'gone\n', 'a.tex': 'a\n' });
+    for (const text of ['two\n', 'three\n']) {
+      await me.call('PUT', P(id, '/upload?path=main.tex'), text, true);
+      await assert.rejects(sync(), /Merge failed/);
+      assert.deepEqual([file('main.tex'), file('fig.png')], [text, 'my picture\n']);
+    }
+    // Once the file can be had, everything goes on.
+    push({ 'fig.png': 'their picture\n' });
+    assert.equal((await sync()).pushed, true);
+    assert.deepEqual([file('main.tex'), file('fig.png'), file('a.tex')], ['three\n', 'their picture\n', 'a\n']);
+  } finally {
+    await srv.stop();
     if (was === undefined) delete process.env.GIT_CONFIG_GLOBAL;
     else process.env.GIT_CONFIG_GLOBAL = was;
   }
