@@ -29,6 +29,8 @@ export interface Unit {
   kind?: string;
   /** A part of it that was not read, as in GeV/nucleon. */
   rest?: string;
+  /** What it is when it is read the other way: in mg/L·h the hour may stand above the line or below. */
+  also?: Unit;
 }
 export const compatible = (a: Unit, b: Unit) => a.massDim === b.massDim && a.charge === b.charge && a.kind === b.kind;
 
@@ -86,6 +88,8 @@ export interface Quantity {
   /** For limits. */
   bound: '' | '<' | '>';
   approx: boolean;
+  /** Its power of ten may belong to the error alone: 15.2 ± 3.1 × 10^-1. */
+  loosePower?: boolean;
 }
 
 export const totalError = (q: Quantity): Dec | null => (q.errors.length ? (q.total ?? inQuadrature(q.errors.map(errSize))) : null);
@@ -156,6 +160,10 @@ const LARGE_WORDS: Record<string, number> = { thousand: 3, million: 6, billion: 
 const LARGE = rx(String.raw`[ \u00a0-]?(thousand|million|billion|trillion)(?!\p{L})`, 'iy');
 /** 1.6e-19 */
 const E_POWER = rx(String.raw`[eE]([-−+]?\d{1,3})(?![\d\p{L}]|\.\d)`, 'y');
+/** An error behind the unit, or with a power of its own: 12.3 s ± 0.4 s, 1.52 × 10^-4 ± 3 × 10^-6. */
+const ERROR_BEHIND = rx(String.raw`\s*(?:±|\+\/-|\+-)\s*(?<e>${NUM})(?:${POW})?`, 'y');
+/** (1.52^{+0.04}_{-0.03}) × 10^-4, and (1.52 ± 0.03) 10^-4. */
+const POWER_BEHIND = rx(String.raw`(?<close>[)\]])?\s*(?:[×x*·]\s*)?10(?:\^\{?(?<x>[-−+]?\s?\d+)\}?|(?<sup>⁻?[¹²³⁴⁵⁶⁷⁸⁹⁰]+))`, 'y');
 const MINUS_BEFORE = /((?:^|[\s(=≈≃~<>≤≥:;|])\s*)[-−–]\s?$/u;
 /** `0,532` and `5,27(3)` are decimals. A comma in another number may part thousands or a list, and stays. */
 const COMMA = /(?<![\d.,])(?:0,(?=\d{2,}(?!\d*,\d))|0,(?=\d(?!\d*[,\d]))|[1-9]\d*,(?=(?:\d{1,2}|\d{4,})\s?(?:\(\d+\)|±)))/g;
@@ -211,6 +219,22 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
     const g = m.groups!;
     let past = m.index + m[0].length;
     let exp = powerOf(g.x);
+    const behind = plain || g.x || !errors.length ? null : matchAt(POWER_BEHIND, text, past);
+    if (behind && (g.open ? !behind.groups!.close : !!behind.groups!.close && /[(\[]/.test(text[m.index - 1] ?? ''))) {
+      exp = powerOf(behind.groups!.x ?? behind.groups!.sup);
+      past += behind[0].length;
+    }
+    // In 1.52 ± 3 × 10^-2 the power belongs to the error, and in 4.52 ± 0.08 × 10^-5 to both.
+    let loosePower = false;
+    if (!plain && g.x && !g.open && errors.length === 1 && /±|\+\/?-/.test(m[0])) {
+      const [size, alone] = [dec(g.v).abs(), errSize(errors[0]).scale(exp)];
+      if (alone.cmp(size) <= 0 && alone.cmp(quantumOf(g.v).scale(-1)) >= 0) {
+        if (errSize(errors[0]).cmp(size) > 0) {
+          errors = errors.map((e) => ({ ...e, plus: alone, minus: alone }));
+          exp = 0;
+        } else loosePower = true;
+      }
+    }
     const word = plain ? null : (matchAt(LARGE, text, past) ?? (g.x ? null : matchAt(E_POWER, text, past)));
     if (word) {
       exp += LARGE_WORDS[word[1].toLowerCase()] ?? powerOf(word[1]);
@@ -218,7 +242,18 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
     }
     // No quantity has a power this large, and lining such numbers up would take forever.
     if (Math.abs(exp) > 400) return;
-    const [unit, end] = unitAt(text, past);
+    let [unit, end] = unitAt(text, past);
+    const own: Err[] = [];
+    const error = plain || errors.length ? null : matchAt(ERROR_BEHIND, text, end);
+    if (error && (unit || (g.x && error.groups!.x)) && Math.abs(powerOf(error.groups!.x)) <= 400) {
+      const [same, stop] = unitAt(text, error.index + error[0].length);
+      const by = unit && same ? (compatible(unit, same) ? same.scale.div(unit.scale) : null) : Dec.one;
+      if (by) {
+        const size = dec(error.groups!.e).scale(powerOf(error.groups!.x)).mul(by);
+        own.push({ plus: size, minus: size, label: '' });
+        [unit, end] = [unit ?? same, stop];
+      }
+    }
     let before = text.slice(Math.max(0, m.index - 70), m.index);
     // The minus may stand before the bracket: x = -(4.75 ± 0.03).
     const dash = !plain && g.open?.startsWith('(') ? MINUS_BEFORE.exec(before) : null;
@@ -235,7 +270,7 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
     found.push({
       value: minus ? value.neg() : value,
       quantum: quantumOf(g.v).scale(exp),
-      errors: errors.map((e) => ({ plus: e.plus.scale(exp), minus: e.minus.scale(exp), label: e.label })),
+      errors: errors.map((e) => ({ plus: e.plus.scale(exp), minus: e.minus.scale(exp), label: e.label })).concat(own),
       total: total && total.scale(exp),
       unit,
       symbol: sym ? stripped(sym.groups!.s, '⟨|([{') : '',
@@ -244,6 +279,7 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
       end,
       bound: !bnd ? '' : ABOVE.includes(bnd[1]) ? '>' : '<',
       approx: APPROX_BEFORE.test(near),
+      ...(loosePower && { loosePower }),
     });
     taken.push([start, end]);
   };

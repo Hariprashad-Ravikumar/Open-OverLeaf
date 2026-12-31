@@ -63,6 +63,7 @@ const plain = (text: string) =>
   text
     .replace(/[\u{1d400}-\u{1d7ff}\ufb00-\ufb04\u2126\u212a\u212b\u210e]/gu, (c) => c.normalize('NFKC'))
     .replace(/\u2206/g, 'Δ')
+    .replace(/[\u2010\u2011]/g, '-')
     .replace(/[\u2217\u204e]/g, '*')
     .replace(/[˚◦∘](?= ?C(?!\p{L}))/gu, '°')
     .replace(/[˚](?=A(?!\p{L}))A|(?<=\d ?)A˚/gu, 'Å')

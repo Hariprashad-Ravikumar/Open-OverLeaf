@@ -174,7 +174,9 @@ test('a short unit of siunitx is read, and one that is not known agrees with no 
   other('It is 42.5 m long.', 'It is 42.5 furlongs long.', /^look: .* can't be told here\.$/);
   same('It is 42.5 m long.', 'It is 42.5 long, measured in m.');
   same('The force is 42.5(3) N.', r`The force is \qty{42.5(3)}{\newton}.`);
-  other('The heat is 42.5 J/kg K.', r`The heat is 42.5 J kg$^{-1}$ K$^{-1}$.`, /^look: .* Whether the two units are the same can't be told here\.$/);
+  // Nobody means a kelvin above the line here, but an hour may stand there.
+  same('The heat is 42.5 J/kg K.', r`The heat is 42.5 J kg$^{-1}$ K$^{-1}$.`);
+  other('The exposure is 42.5 mg/L h.', r`The exposure is 42.5 mg L$^{-1}$ h$^{-1}$.`, /^look: .* Whether the two units are the same can't be told here\.$/);
 });
 
 test('units that are made of letters with other uses are read where they go on', () => {
@@ -266,7 +268,7 @@ test('a number that stands somewhere with another power, unit or sign is led to'
   other(
     'It is $0.52 \\pm 0.03$ eV.',
     'We see −0.52(3) eV.',
-    /^look: .* It was not found like that anywhere else in the paper\. The text gives −0\.52\(3\) eV, with the opposite sign\.$/,
+    /^look: .* It was not found like that anywhere else in the paper\. The text gives −0\.52\(3\) eV\. Whether the two have the same sign can't be told here\.$/,
   );
   other('The gain is 42~mV.', 'We measured a gain of 42 here.', /^look: .* It was not found like that .* The text gives 42, without a unit\.$/);
   other('It weighs 5.31(4) kg.', 'We saw 53.1(4) of them.', /The text gives 53\.1\(4\), with another power of ten\.$/);

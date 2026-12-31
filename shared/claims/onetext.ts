@@ -211,6 +211,9 @@ class Reader {
   }
 
   private script(sign: string): string {
+    // \mu_\mathrm{B}: the command only says how its letters look.
+    this.skipSpace();
+    if (this.toks[this.i]?.[0] === 'cmd' && /^(?:math|text)(?:rm|bf|it|sf|cal|normal)$|^text$/.test(this.toks[this.i][1])) this.i++;
     const arg = this.group().trim();
     if (sign === '^' && arg.startsWith('°')) return arg;
     return arg ? sign + ([...arg].length === 1 || /^[-+]?[\p{L}\p{N}_]+$/u.test(arg) ? arg : `{${arg}}`) : '';
@@ -404,6 +407,7 @@ export function numbersText(src: string, macros: Macros = {}, budget = { steps: 
   budget.steps -= Math.min(MOST, budget.steps) - Math.max(0, left.steps);
   return text
     .replace(/\s+/g, ' ')
+    .replace(/[\u2010\u2011]/g, '-') // Word has a hyphen of its own that never ends a line
     .replace(/(\d\)?\}? ?[µμ]) (?=(?:m|s|g|A|V|W|J|L|l|F|T|K|N|H|M|eV|Pa|mol|Hz)(?![\p{L}\p{N}]))/gu, '$1') // 5 $\mu m$ is set without the space
     .replace(/([(⟨])\s+/g, '$1')
     .replace(/\s+([),.;⟩])(?!\d)/g, '$1')

@@ -66,9 +66,13 @@ export function signIsUnclear(text: string, start: number): boolean {
   return LINK.test(near) ? spaced : spaced || text[start] === '–';
 }
 
+/** What the number belongs to has a minus of its own: "-ΔH = 1.24 eV", "E_a - E_b = 1.24 eV". */
+export const minusBefore = (text: string, start: number) =>
+  /(?:^|[\s(=,;:])[-−–]\s?[\p{L}⟨|][^=≈≃~<>≤≥;,]{0,40}[=≈≃~<>≤≥]\s?\(?$/u.test(text.slice(Math.max(0, start - 60), start));
+
 /** A number that got smaller may be given with a minus or without: "it drops by 4.75%", "a change of −4.75%". */
 const DOWN =
-  /(?<!\p{L})(?:decreas|reduc|drop|fall|fell|lower|loss|los[et]|declin|shrink|shrank|below|less|magnitude|absolute|modulus|deficit|redshift|attenuat|negative|minus|opposite|weaken|slow)[^.;]{0,60}$|\|[^|]{1,30}\|\s?[=≈≃~<>≤≥]\s?$/iu;
+  /(?<!\p{L})(?:decreas|reduc|drop|fall|fell|lower|loss|los[et]|declin|shrink|shrank|below|less|magnitude|absolute|modulus|deficit|redshift|attenuat|negative|minus|opposite|weaken|slow)(?:[^.;]|\.(?=\d)){0,160}$|\|[^|]{1,30}\|\s?[=≈≃~<>≤≥]\s?$/iu;
 const DOWN_BEHIND = /^[^.;,\d]{0,30}(?<!\p{L})(?:decreas|reduction|drop|lower|loss|declin|below|less|smaller|in magnitude)/iu;
 export const maySayDown = (text: string, start: number, end: number) =>
-  DOWN.test(text.slice(Math.max(0, start - 90), start)) || DOWN_BEHIND.test(text.slice(end, end + 50));
+  DOWN.test(text.slice(Math.max(0, start - 190), start)) || DOWN_BEHIND.test(text.slice(end, end + 50));
