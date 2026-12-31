@@ -23,6 +23,10 @@ export class Keeper implements Server {
     private onCrash: () => void,
   ) {}
 
+  get running() {
+    return this.up;
+  }
+
   /** Settles once the server runs. */
   async whenUp(): Promise<void> {
     while (!this.up) await new Promise<void>((r) => this.waiting.push(r));

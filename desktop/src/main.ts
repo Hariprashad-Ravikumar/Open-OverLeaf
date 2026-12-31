@@ -35,7 +35,7 @@ let quitting = false;
 /** The smoke test lets the server stay away for a while. */
 let away: Promise<void> | null = null;
 
-const keeper = new Keeper(path.join(resources, 'server', 'dist', 'server', 'app.js'), () => void crashed());
+const keeper = new Keeper(path.join(resources, 'server', 'dist', 'server', 'app.js'), () => quitting || void seeTo(crashed));
 
 const front = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
 /** A message on the window when there is one. Answers which button was pressed. */
@@ -71,9 +71,16 @@ async function startOrAsk(): Promise<boolean> {
   }
 }
 
+/** Whether somebody is being asked about the server, or it is starting. */
+let seeing = false;
+async function seeTo(start: () => Promise<boolean>) {
+  seeing = true;
+  const on = await start().finally(() => (seeing = false));
+  if (!on) app.quit();
+}
+
 /** The server ended by itself. What the windows ask in the meantime waits for the next one, so they go on where they were. */
-async function crashed() {
-  if (quitting) return;
+async function crashed(): Promise<boolean> {
   crashes = [...crashes.filter((at) => at > Date.now() - 60_000), Date.now()];
   if (!testing) {
     const again = crashes.length > 1;
@@ -88,10 +95,10 @@ async function crashed() {
       cancelId: again ? 2 : 1,
     });
     if (again && answer === 1) shell.showItemInFolder(keeper.log);
-    else if (answer !== 0) return app.quit();
+    else if (answer !== 0) return false;
   }
   await away;
-  if (!(await startOrAsk())) app.quit();
+  return startOrAsk();
 }
 
 /** Projects from the npm package or from an earlier server on this computer. They are used where they are, or left alone. */
@@ -174,7 +181,11 @@ async function main() {
     dialog.showErrorBox('Open-OverLeaf needs the .deb package on this system', detail);
     return app.exit(1);
   }
-  guard();
+  guard(() => {
+    // Somebody chose Quit after the server had stopped, and then saw that something would be lost. It is saved once the server runs.
+    if (keeper.running || seeing) return;
+    void seeTo(startOrAsk);
+  });
   servePage(keeper);
   await chooseData();
   env = await serverEnv(path.join(resources, 'git'));

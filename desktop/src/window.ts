@@ -24,8 +24,8 @@ function openOutside(url: string) {
   if (['https:', 'http:', 'mailto:'].includes(new URL(url).protocol)) void shell.openExternal(url);
 }
 
-/** Keeps every page of the app on the app's own address. */
-export function guard() {
+/** Keeps every page of the app on the app's own address. `stayed` hears when somebody keeps a window open for what is not saved yet. */
+export function guard(stayed: () => void) {
   const refuse = (e: Electron.Event, url: string) => {
     if (isOwn(url)) return;
     e.preventDefault();
@@ -59,6 +59,7 @@ export function guard() {
       const answer = window ? dialog.showMessageBoxSync(window, { ...ask, ...words }) : 1;
       // Here this means: leave all the same.
       if (answer === 1) e.preventDefault();
+      else stayed();
     });
   });
   const ses = session.defaultSession;
