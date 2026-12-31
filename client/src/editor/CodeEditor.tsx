@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import * as Y from 'yjs';
-import { yUndoManagerKeymap } from 'y-codemirror.next';
+import { ySyncAnnotation, yUndoManagerKeymap } from 'y-codemirror.next';
 import { Compartment, EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
   Decoration,
@@ -40,7 +40,7 @@ import { lookupTools } from './lookupview';
 import { inMath } from './mathat';
 import { mathPreview } from './mathpreview';
 import { clearOfBar, measureAgain, watchWidth } from './measure';
-import { noteMargin, setActive, setAnchors, type Anchor, type NoteMargin } from './notes/margin';
+import { noteField, noteMargin, setActive, setAnchors, type Anchor, type NoteMargin } from './notes/margin';
 import { pasteTools } from './paste';
 import { allMacros } from './tablehost';
 import { collab, REVIEW_ORIGIN } from './tracked';
@@ -49,6 +49,7 @@ import { marksIn, typingChecks, type Mark } from './typingchecks';
 import { openText } from './opentext';
 import type { ProsePrefs } from './prose/useProse';
 import { proseMarks, refreshProse, type ProseHost } from './prose/marks';
+import { anchorAt, readAnchor } from '../../../shared/anchor';
 import { applyTracked, settle, wordEdits, type Change } from '../../../shared/tracking';
 import { Undo } from '../../../shared/undo';
 import { api, isOffline, plain, type Comment, type LogEntry } from '../api';
@@ -273,25 +274,6 @@ function selectionTools(actions: () => { label: string; run: () => void }[]) {
   });
 }
 
-function encodeAnchor(ydoc: Y.Doc, ytext: Y.Text, from: number, to: number): string {
-  const a = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, from));
-  const b = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(ytext, to, -1));
-  void ydoc;
-  return JSON.stringify({ from: a, to: b });
-}
-
-function decodeAnchor(ydoc: Y.Doc, anchor: string): { from: number; to: number } | null {
-  try {
-    const { from, to } = JSON.parse(anchor);
-    const a = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(from), ydoc);
-    const b = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(to), ydoc);
-    if (!a || !b) return null;
-    return { from: a.index, to: Math.max(a.index, b.index) };
-  } catch {
-    return null;
-  }
-}
-
 const spellingOf = (language: string | null) =>
   EditorView.contentAttributes.of({ spellcheck: String(language !== 'off'), ...(language && language !== 'off' ? { lang: language } : {}) });
 
@@ -355,11 +337,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
       if (!view || !y) return null;
       const { from, to } = view.state.selection.main;
       if (from === to) return null;
-      return { anchor: encodeAnchor(y.ydoc, y.ytext, from, to), quote: view.state.sliceDoc(from, to).slice(0, 300) };
+      return { anchor: anchorAt(y.ydoc, from, to), quote: view.state.sliceDoc(from, to).slice(0, 300) };
     },
     resolveAnchor(anchor) {
       const y = yref.current;
-      return y ? decodeAnchor(y.ydoc, anchor) : null;
+      return y ? readAnchor(y.ydoc, anchor) : null;
     },
     text: () => viewRef.current?.state.doc.toString() ?? '',
     view: () => viewRef.current,
@@ -611,6 +593,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
               { label: 'Comment', run: () => propsRef.current.onComment() },
               ...(propsRef.current.onAssist ? [{ label: 'Rewrite', run: () => propsRef.current.onAssist!() }] : []),
             ]),
+        // Words that an undo brings back, or somebody else, have their comment again.
+        EditorView.updateListener.of((u) => {
+          if (
+            u.docChanged &&
+            u.transactions.some((t) => t.annotation(ySyncAnnotation)) &&
+            u.state.field(noteField).anchors.some((a) => a.kind !== 'suggestion')
+          )
+            queueMicrotask(() => viewRef.current === u.view && putNotes.current());
+        }),
         ViewPlugin.fromClass(
           class {
             update(u: ViewUpdate) {
@@ -768,19 +759,21 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   }, [numbers, loading]);
 
   // Where the comments on this file stand, and the one that is being written.
-  useEffect(() => {
+  const putNotes = useRef(() => {});
+  putNotes.current = () => {
     const view = viewRef.current;
     const y = yref.current;
     if (!view || !y) return;
     const place = (id: string, kind: Anchor['kind'], anchor: string): Anchor => {
       // Words that are gone altogether leave their comment at the top.
-      const r = decodeAnchor(y.ydoc, anchor);
+      const r = readAnchor(y.ydoc, anchor);
       return { id, kind, from: r?.from ?? 0, to: r?.to ?? 0 };
     };
     const threads = props.comments.filter((c) => c.file === props.path && c.threadId === c.id && !c.resolved).map((c) => place(c.id, 'comment', c.anchor));
     const list = props.draft ? [...threads, place('draft', 'draft', props.draft)] : threads;
     view.dispatch({ effects: setAnchors.of({ kinds: ['comment', 'draft'], list }) });
-  }, [props.comments, props.path, props.draft, loading]);
+  };
+  useEffect(() => putNotes.current(), [props.comments, props.path, props.draft, loading]);
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setActive.of(props.activeNote) });
   }, [props.activeNote, loading]);

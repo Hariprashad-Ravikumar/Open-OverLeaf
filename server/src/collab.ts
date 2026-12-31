@@ -9,7 +9,7 @@ import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
 import { diskTrouble, walk, writeFileAtomic } from './fsutil.js';
 import { Follow } from './follow.js';
-import { Trial } from './reviewer.js';
+import { Owners, Trial } from './reviewer.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
@@ -88,6 +88,8 @@ export interface DocHooks {
   tell(projectId: string, userId: string, text: string, kind: 'info' | 'error'): void;
   /** Called when somebody decided on suggestions, and when ones that were gone are back. */
   onDecided?(projectId: string, relPath: string, by: string, decided: { change: Change; accepted: boolean }[], back: Set<string>): void;
+  /** Whether somebody else in the project has this name. */
+  nameTaken?(projectId: string, userId: string, name: string): boolean;
   /** True while a git operation owns the project folder; disk writes wait. */
   writesPaused(projectId: string): boolean;
   /** True for a file that is a copy from elsewhere and only changes when it is fetched again. */
@@ -127,10 +129,9 @@ class SharedDoc {
   closed = false;
   /** When the people in the file last heard that it is not saved, or 0 while all is well. */
   private troubleAt = 0;
-  private trial = new Trial(this.ydoc);
+  private owners: Owners;
+  private trial: Trial;
   private toMend = false;
-  /** Who writes with which number. A reviewer can't go on in the name of somebody else's window. */
-  private owners = new Map<number, string>();
   /** Who wants to know when the text so far is on disk, and the number to answer with. */
   private waiting = new Map<WebSocket, number>();
 
@@ -141,6 +142,8 @@ class SharedDoc {
     readonly docId: string,
   ) {
     this.text = this.ydoc.getText('content');
+    this.owners = new Owners(manager.readOwners(projectId, docId), () => manager.writeOwners(projectId, docId, this.owners.rows(this.ydoc)));
+    this.trial = new Trial(this.ydoc, this.owners);
     this.follow = new Follow(this.text);
     const struck = deletionMap(this.ydoc);
     struck.observe((e) => {
@@ -163,6 +166,7 @@ class SharedDoc {
       const conn = origin ? this.conns.get(origin as WebSocket) : undefined;
       if (conn) {
         for (const id of added) conn.awarenessIds.add(id);
+        this.claim(conn);
         for (const id of removed) conn.awarenessIds.delete(id);
       }
       const enc = encoding.createEncoder();
@@ -249,26 +253,35 @@ class SharedDoc {
     const { user, ws } = conn;
     if (user.canWrite) Y.applyUpdate(this.ydoc, update, ws);
     else {
-      const named = (after: Y.Doc) => !user.guest || namesOf(after, user.id).every((n) => isGuestName(n));
-      const next = this.isTheirs(update, conn) ? this.trial.take(update, user.id, named) : null;
+      const named = (after: Y.Doc) => this.named(after, user);
+      const next = this.trial.take(update, user.id, named);
       if (!next) return false;
       Y.applyUpdate(this.ydoc, next, ws);
     }
-    // After the server was cut off, a window can also bring back what others wrote. Its own number is the one its cursor has.
-    for (const id of conn.awarenessIds) if (!this.owners.has(id)) this.owners.set(id, user.id);
+    this.claim(conn);
     this.mend();
     return true;
   }
 
-  /** Words that come under the number of somebody else's window would stand in the way of what that one sends next. */
-  private isTheirs(update: Uint8Array, { user }: Conn): boolean {
-    const others = new Set([...this.conns.values()].flatMap((c) => (c.user.id === user.id ? [] : [...c.awarenessIds])));
-    for (const { id, length } of Y.decodeUpdate(update).structs) {
-      if (id.clock + length <= Y.getState(this.ydoc.store, id.client)) continue;
-      if (id.client === this.ydoc.clientID || others.has(id.client)) return false;
-      if ((this.owners.get(id.client) ?? user.id) !== user.id) return false;
-    }
-    return true;
+  /** Whether nobody can take these suggestions for somebody else's, going by the name on them. */
+  private named(after: Y.Doc, user: ConnUser): boolean {
+    const names = namesOf(after, user.id);
+    if (user.guest) return names.every((n) => isGuestName(n));
+    const fresh = names.filter((n) => n !== user.name);
+    if (!fresh.length) return true;
+    const before = new Set(namesOf(this.ydoc, user.id));
+    return fresh.every((n) => before.has(n) || !this.manager.hooks.nameTaken?.(this.projectId, user.id, n));
+  }
+
+  /**
+   * Remembers whose window has which number. After the server was cut off, a window can also bring back what others wrote.
+   * Its own number is the one its cursor has. Nobody who may only suggest gets one that is in the document already.
+   */
+  private claim({ user, awarenessIds }: Conn) {
+    this.owners.claim(
+      [...awarenessIds].filter((id) => user.canWrite || !this.ydoc.store.clients.has(id)),
+      user.id,
+    );
   }
 
   /** Two people can bring the same words back at once, or each leave it to the other. */
@@ -423,18 +436,33 @@ class SharedDoc {
     this.turn(null);
     if (this.text.toString() === base) {
       this.ydoc.transact(() => applyTextDiff(this.text, base, newText), 'disk');
+      this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
     } else {
       const fork = new Y.Doc();
       Y.applyUpdate(fork, this.baseUpdate);
       const before = Y.encodeStateVector(fork);
       fork.transact(() => applyTextDiff(fork.getText('content'), base, newText));
       Y.applyUpdate(this.ydoc, Y.encodeStateAsUpdate(fork, before), 'disk');
+      // This is the one whose text is in the file. What people typed meanwhile is not.
+      this.baseUpdate = Y.encodeStateAsUpdate(fork);
       fork.destroy();
     }
     this.diskText = newText;
-    this.baseUpdate = Y.encodeStateAsUpdate(this.ydoc);
     // The merged text may differ from disk if users typed meanwhile.
     if (this.text.toString() !== this.diskText) this.scheduleWrite();
+  }
+
+  /**
+   * Saves at once what came from the file. If the server is stopped before that, it takes the same lines in once more when
+   * it opens the file again, and windows that have them already bring them back a second time.
+   */
+  keepReload() {
+    try {
+      if (this.unsaved) writeFileAtomic(this.manager.statePath(this.projectId, this.docId), this.baseUpdate);
+    } catch (e) {
+      console.error(`[save] ${this.projectId}/${this.relPath}`, (e as Error).message);
+    }
+    this.tryPersist();
   }
 
   close(code: number, reason: string) {
@@ -467,6 +495,22 @@ export class DocManager {
 
   statePath(projectId: string, docId: string) {
     return path.join(this.hooks.stateDir(projectId), 'ydocs', `${docId}.bin`);
+  }
+
+  readOwners(projectId: string, docId: string): unknown {
+    try {
+      return JSON.parse(fs.readFileSync(`${this.statePath(projectId, docId)}.owners`, 'utf8'));
+    } catch {
+      return [];
+    }
+  }
+  /** At once, since a window can go away right after it got its number. */
+  writeOwners(projectId: string, docId: string, rows: [number, string][]) {
+    try {
+      writeFileAtomic(`${this.statePath(projectId, docId)}.owners`, JSON.stringify(rows));
+    } catch (e) {
+      console.error(`[save] ${projectId}`, (e as Error).message);
+    }
   }
 
   private indexPath(projectId: string) {
@@ -572,8 +616,10 @@ export class DocManager {
         doc.diskText = doc.text.toString();
         doc.baseUpdate = Y.encodeStateAsUpdate(doc.ydoc);
         if (changed) writeFileAtomic(this.statePath(projectId, docId), Y.encodeStateAsUpdate(doc.ydoc));
+        const other = doc.diskText !== file.text;
         doc.reloadFromDisk(file);
         doc.catchUp();
+        if (other) doc.keepReload();
       } catch {
         doc = null;
       }
@@ -696,8 +742,11 @@ export class DocManager {
       } catch {
         // It is gone.
       }
-      if (file) d.reloadFromDisk(file);
-      else this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'This file was deleted');
+      if (file) {
+        const other = d.diskText !== file.text;
+        d.reloadFromDisk(file);
+        if (other) d.keepReload();
+      } else this.forget(projectId, d.relPath, CLOSE_DOC_GONE, 'This file was deleted');
     }
     if (!onlyPaths) this.clean(projectId);
   }
@@ -739,7 +788,7 @@ export class DocManager {
       }
       this.byPath.delete(`${projectId}\0${p}`);
       this.hooks.onSuggestions(projectId, p, new Map(), new Set());
-      for (const end of ['', '.ahead']) fs.rmSync(this.statePath(projectId, docId) + end, { force: true });
+      for (const end of ['', '.ahead', '.owners']) fs.rmSync(this.statePath(projectId, docId) + end, { force: true });
     }
     this.writeIndex(projectId, idx);
   }

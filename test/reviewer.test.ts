@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import * as encoding from 'lib0/encoding';
 import { writeUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { Trial } from '../server/src/reviewer.js';
+import { Owners, Trial } from '../server/src/reviewer.js';
+import { anchorAt, readAnchor } from '../shared/anchor.js';
 import { Letters, mend } from '../shared/letters.js';
+import { takeOut } from '../shared/textdiff.js';
 import { applyPlain, applyTracked, deletionMap, listChanges, settle, textBefore } from '../shared/tracking.js';
 import { Undo } from '../shared/undo.js';
+import { Walk } from '../shared/walk.js';
 import { client, signedIn, startServer, waitFor, type Client } from './helpers.js';
 import { disk, join, leaveAll } from './live.js';
 import { seeded, textOf } from './together.js';
@@ -16,8 +19,9 @@ const LINE = 'The effect is not significant here and nobody disagrees.\n';
 const eve = { id: 'eve', name: 'Eve' };
 const copyOf = (d: Y.Doc, client?: number) => {
   const c = new Y.Doc();
-  if (client) c.clientID = client;
   Y.applyUpdate(c, Y.encodeStateAsUpdate(d));
+  // Yjs takes another number when it finds its own in what it reads.
+  if (client) c.clientID = client;
   return c;
 };
 const make = (s = LINE) => {
@@ -238,6 +242,189 @@ function paperWithout(d: Y.Doc) {
   return textOf(c);
 }
 
+const undoFor = (d: Y.Doc) => new Undo(d, { captureTimeout: 0, trackedOrigins: new Set(['own']) });
+
+test('a reviewer can’t strike letters that nobody has typed yet', () => {
+  const s = make();
+  for (const n of [-2, 0, 100]) {
+    const entry = { id: 'x', u: 'eve', n: 'Eve', t: 1, pos: null, runs: [{ s: 'now ', at: [[1, LINE.length + n, 4]] }] };
+    assert.ok(!send(s, (d) => set(d, 'x', entry)), `${n} letters on`);
+  }
+  s.getText('content').insert(at, 'now ');
+  assert.deepEqual(listChanges(s), []);
+});
+
+test('each thing that is on no list of what a reviewer may send is turned down', () => {
+  const s = make();
+  const text = (d: Y.Doc) => d.getText('content');
+  const own = { id: 'm', u: 'eve', n: 'Eve', t: 1 };
+  applyTracked(s, [{ from: 0, to: 0, insert: 'So ' }], { id: 'bob', name: 'Bob' });
+  const [bobs] = listChanges(s)[0].ids;
+  applyTracked(s, [{ from: 7, to: 7, insert: 'whole ' }], { id: 'bob', name: 'Bob' });
+  const [done] = listChanges(s)[1].ids;
+  settle(s, [done], true);
+  const letter = LINE.indexOf('here');
+  const entry = (more: object = {}, run: object = {}) => ({
+    id: 'e',
+    u: 'eve',
+    n: 'Eve',
+    t: 1,
+    pos: null,
+    runs: [{ s: 'here', at: [[1, letter, 4]], ...run }],
+    ...more,
+  });
+  const strike = (d: Y.Doc, value: object, key = 'e') => {
+    takeOut(text(d), textOf(d).indexOf('here'), 4);
+    set(d, key, value);
+  };
+  assert.ok(
+    send(copyOf(s, 1), (d) => strike(d, entry())),
+    'this is how it should be',
+  );
+  assert.ok(
+    send(copyOf(s, 1), (d) => text(d).insert(3, 'X ', { ins: own })),
+    'and so should this',
+  );
+  const tries: Record<string, (d: Y.Doc) => void> = {
+    'something that is no letter': (d) => text(d).insertEmbed(3, { a: 1 }, { ins: own }),
+    'letters in bold': (d) => text(d).insert(3, 'X', { ins: own, bold: {} }),
+    'something on the text as a whole': (d) => text(d).setAttribute('a', 1),
+    'another text in the document': (d) => d.getText('more').insert(0, 'x'),
+    'another list in the document': (d) => d.getArray('more').push([1]),
+    'a line end of two letters': (d) => text(d).insert(3, 'a\r\nb', { ins: own }),
+    'a mark with more in it': (d) => text(d).insert(3, 'X', { ins: { ...own, more: 1 } }),
+    'a mark without a time': (d) => text(d).insert(3, 'X', { ins: { ...own, t: 'now' } }),
+    'a mark that never ends': (d) =>
+      d.transact((tr) => {
+        const last = text(d)._start!;
+        const id = Y.createID(d.clientID, 0);
+        new Y.Item(id, last, last.lastId, last.right, last.right && last.right.id, text(d), null, new Y.ContentFormat('ins', own as never)).integrate(tr, 0);
+      }),
+    'the name of a suggestion that is decided': (d) => text(d).insert(3, 'X', { ins: { ...own, id: done } }),
+    'words of their own in the name of somebody else': (d) => text(d).insert(1, 'X', { ins: { id: bobs, u: 'bob', n: 'Bob', t: 1 } }),
+    'an entry with more in it': (d) => strike(d, entry({ more: 1 })),
+    'an entry that says a letter twice': (d) => strike(d, entry({ runs: [entry().runs[0], entry().runs[0]] })),
+    'an entry of nothing': (d) => set(d, 'e', entry({ runs: [] })),
+    'an entry of other words': (d) => strike(d, entry({}, { s: 'hero' })),
+    'an entry that says the words were suggested': (d) => strike(d, entry({}, { ins: { id: bobs, u: 'bob', n: 'Bob', t: 1 } })),
+    'an entry under a name that is not its own': (d) => strike(d, entry(), 'f'),
+    'a list in the map': (d) => set(d, 'e', new Y.Array()),
+    'a note that words are accepted': (d) => set(d, 'yes-e', { yes: [[1, 0, 4]] }),
+    'a note that words stay out': (d) => set(d, 'took-e', { took: [[1, 0, 4]] }),
+  };
+  const refused = console.error;
+  console.error = () => {};
+  for (const [name, act] of Object.entries(tries)) assert.ok(!send(copyOf(s, 1), act), name);
+  console.error = refused;
+});
+
+test('a mark in two parts, with room between them for somebody else’s word, is turned down', () => {
+  const s = make();
+  const mark = { id: 'm', u: 'eve', n: 'Eve', t: 1 };
+  const trial = new Trial(s, new Owners());
+  // The two ends come from windows with a small and a big number. Whatever is typed there at the same moment comes to stand between them.
+  const parts = [2, 4_000_000_000].map((client, k) => {
+    const d = copyOf(s, client);
+    d.transact((tr) => {
+      const item = Y.getItemCleanEnd(tr, d.store, Y.createID(1, at - 1));
+      const put = (content: Y.ContentFormat | Y.ContentString, left: Y.Item) => {
+        const x = new Y.Item(
+          Y.createID(client, Y.getState(d.store, client)),
+          left,
+          left.lastId,
+          left.right,
+          left.right && left.right.id,
+          d.getText('content'),
+          null,
+          content,
+        );
+        x.integrate(tr, 0);
+        return x;
+      };
+      if (k) put(new Y.ContentFormat('ins', null as never), item);
+      else put(new Y.ContentString('X '), put(new Y.ContentFormat('ins', mark as never), item));
+    });
+    return Y.encodeStateAsUpdate(d, Y.encodeStateVector(s));
+  });
+  assert.equal(trial.take(Y.mergeUpdates(parts), 'eve'), null);
+});
+
+test('a reviewer who types all words again changes nothing for an undo or a comment of somebody else', () => {
+  const s = make();
+  const undo = undoFor(s);
+  const word = LINE.indexOf('disagrees');
+  const anchor = anchorAt(s, word, word + 9);
+  s.transact(() => applyPlain(s, [{ from: at, to: at + 4, insert: '' }], false), 'own');
+  send(s, (d) => {
+    const t = d.getText('content');
+    const all = t.toString();
+    t.delete(0, all.length);
+    t.insert(0, all);
+  });
+  mend(s, 'server');
+  assert.equal(textOf(s), LINE.replace('not ', ''));
+  const p = readAnchor(s, anchor)!;
+  assert.equal(textOf(s).slice(p.from, p.to), 'disagrees');
+  undo.undo();
+  assert.equal(textOf(s), LINE);
+});
+
+test('a note of a reviewer about words that somebody deleted does not stand in the way of the undo', () => {
+  const s = make();
+  const undo = undoFor(s);
+  s.transact(() => applyPlain(s, [{ from: at, to: at + 4, insert: '' }], false), 'own');
+  send(s, (d) => set(d, 'left-x', { left: [{ at: [1, at, 4], s: 'xxx ', ins: { id: 'q', u: 'eve', n: 'Eve', t: 1 } }] }));
+  mend(s, 'server');
+  assert.equal(textOf(s), LINE.replace('not ', ''));
+  settle(s, null, false);
+  undo.undo();
+  assert.equal(textOf(s), LINE);
+});
+
+test('a number that is in the document, and that nobody knows, is not a reviewer’s to write with', () => {
+  const s = make();
+  const from = (d: Y.Doc) => {
+    const had = Y.encodeStateVector(d);
+    applyTracked(d, [{ from: 0, to: 0, insert: 'X ' }], eve);
+    return Y.encodeStateAsUpdate(d, had);
+  };
+  s.clientID = 9;
+  assert.equal(new Trial(s, new Owners()).take(from(copyOf(s, 1)), 'eve'), null);
+  const owners = new Owners([[1, 'ada']]);
+  owners.claim([1, 77], 'eve');
+  assert.equal(owners.of(1), 'ada');
+  assert.equal(new Trial(s, owners).take(from(copyOf(s, 1)), 'eve'), null);
+  assert.ok(new Trial(s, owners).take(from(copyOf(s, 77)), 'eve'));
+  assert.equal(new Trial(s, owners).take(from(copyOf(s, 77)), 'bob'), null);
+});
+
+test('a letter of a reviewer in a long paper needs no walk through it', () => {
+  const s = make(LINE.repeat(200));
+  const trial = new Trial(s);
+  s.on('update', (u: Uint8Array) => trial.hear(u));
+  const d = copyOf(s, 77);
+  const sent: Uint8Array[] = [];
+  d.on('update', (u: Uint8Array) => sent.push(u));
+  const { whole } = Walk;
+  let walks = 0;
+  Walk.whole = (t) => (walks++, whole(t));
+  try {
+    for (let k = 0; k < 40; k++) {
+      applyTracked(d, [{ from: 500 + k, to: 500 + k, insert: 'x' }], eve);
+      Y.applyUpdate(s, trial.take(sent.pop()!, 'eve')!);
+    }
+    for (let k = 0; k < 40; k++) {
+      applyTracked(d, [{ from: 300 - k, to: 301 - k, insert: '' }], eve);
+      Y.applyUpdate(s, trial.take(sent.pop()!, 'eve')!);
+    }
+  } finally {
+    Walk.whole = whole;
+  }
+  assert.ok(walks < 15, `${walks} walks`);
+  assert.equal(listChanges(s).length, 2);
+  assert.equal(textBefore(s), LINE.repeat(200));
+});
+
 // ---------------------------------------------------------------- through a real server
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
@@ -317,4 +504,55 @@ test('thousands of made-up notes hold nobody up', async () => {
   assert.ok(Date.now() - begun < 5000, `${Date.now() - begun} ms`);
   a.text.insert(0, 'Still here. ');
   await waitFor(() => notes(e.doc).length === 0 || e.text.toString().startsWith('Still'), 10_000);
+});
+
+test('what somebody types without a connection stays theirs when the server has closed the file meanwhile, whoever writes under their number', async () => {
+  const { id, a, e, me } = await project();
+  a.provider.awareness.setLocalStateField('user', { name: 'Ada' });
+  a.text.insert(0, 'A. ');
+  await waitFor(() => disk(srv.dataDir, id).read('a.tex') === `A. ${LINE}`);
+  a.provider.disconnect();
+  a.text.insert(3, 'Typed on the train. ');
+  e.provider.disconnect();
+  await waitFor(() => srv.core.docs.loadedDocs(id).every((d) => !d.conns.size));
+  srv.core.docs.sweep();
+  assert.equal(srv.core.docs.loadedDocs(id).length, 0);
+  // As a window does it that comes back.
+  await ada.call('GET', `/api/projects/${id}/doc?path=a.tex`);
+  const forged = copyOf(e.doc, a.doc.clientID);
+  const had = Y.encodeStateVector(forged);
+  applyTracked(forged, [{ from: 0, to: 0, insert: 'x'.repeat(30) }], me);
+  let closed = 0;
+  e.provider.on('connection-close', (x: { code: number } | null) => x?.code === 4410 && (closed = x.code));
+  e.provider.connect();
+  await waitFor(() => e.provider.synced);
+  const message = encoding.createEncoder();
+  encoding.writeVarUint(message, 0);
+  writeUpdate(message, Y.encodeStateAsUpdate(forged, had));
+  e.provider.ws!.send(encoding.toUint8Array(message));
+  await waitFor(() => closed > 0);
+  a.provider.connect();
+  const want = `A. Typed on the train. ${LINE}`;
+  await waitFor(() => disk(srv.dataDir, id).read('a.tex') === want);
+  assert.equal(a.text.toString(), want);
+});
+
+test('a reviewer with an account can’t sign a suggestion with the name of somebody else in the project', async () => {
+  const { id, a } = await project();
+  await ada.call('POST', '/api/admin/users', { username: 'emmy', name: 'Emmy', password: 'correct horse' });
+  const emmy = await signedIn(srv.base, 'emmy', false);
+  await ada.call('POST', `/api/projects/${id}/members`, { username: 'emmy', role: 'reviewer' });
+  const me = (await emmy.call('GET', '/api/me')).user;
+  const owner = (await ada.call('GET', '/api/me')).user;
+  const m = await join(emmy, id, 'a.tex');
+  applyTracked(m.doc, [{ from: at, to: at + 4, insert: '' }], { id: me.id, name: 'Emmy' });
+  await waitFor(() => listChanges(a.doc).length === 1);
+  let closed = 0;
+  m.provider.on('connection-close', (x: { code: number } | null) => x?.code === 4410 && (closed = x.code));
+  applyTracked(m.doc, [{ from: 0, to: 4, insert: '' }], { id: me.id, name: owner.name });
+  await waitFor(() => closed > 0);
+  assert.deepEqual(
+    listChanges(a.doc).map((c) => [c.name, c.deleted]),
+    [['Emmy', 'not ']],
+  );
 });

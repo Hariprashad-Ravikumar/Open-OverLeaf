@@ -109,10 +109,9 @@ function push(runs: Run[], s: string, ins?: Mark, at?: Stretch) {
 
 /** The text as runs that share the same insertion mark. */
 export function readRuns(doc: Y.Doc): Run[] {
-  const runs: Run[] = [];
-  if (hasMarks(content(doc))) for (const p of Letters.of(doc).text()) push(runs, p.s, p.ins);
-  else push(runs, content(doc).toString());
-  return runs;
+  if (hasMarks(content(doc))) return Letters.of(doc).runs();
+  const s = content(doc).toString();
+  return s ? [{ s }] : [];
 }
 
 export function hasInsertions(doc: Y.Doc): boolean {
@@ -131,6 +130,12 @@ export interface Struck {
 export function readDeletions(doc: Y.Doc): Struck[] {
   if (!deletionMap(doc).size) return [];
   const l = lettersOf(doc);
+  let list = struckIn.get(l);
+  if (!list) struckIn.set(l, (list = struckOf(l)));
+  return list;
+}
+const struckIn = new WeakMap<Letters, Struck[]>();
+function struckOf(l: Letters): Struck[] {
   if (!l.gone.length) return [];
   const entries = new Map(entriesOf(l.doc));
   interface Group {
@@ -218,11 +223,21 @@ export function applyPlain(doc: Y.Doc, edits: Edit[], marked: boolean): void {
         mark: left && right && sameMark(left.ins, right.ins) ? left.ins : undefined,
       };
     });
-    for (const p of plan.toReversed()) {
-      if (p.s) putBehind(doc, p.behind, p.s, p.mark);
-      erase(doc, p.out);
-    }
+    write(doc, plan);
   });
+}
+
+/** Puts new words in and takes old ones out. From the end, so that several at one place come in their order. */
+function write(doc: Y.Doc, plan: { out: Stretch[]; behind: Id | null; s: string; mark?: Mark }[]): void {
+  const last: Id[] = [];
+  for (const p of plan.toReversed()) {
+    if (p.s) {
+      const [client, clock] = putBehind(doc, p.behind, p.s, p.mark);
+      last.push([client, clock + p.s.length - 1]);
+    }
+    erase(doc, p.out);
+  }
+  typed.set(doc, last);
 }
 
 /** The same in a text where nobody ever suggested anything, with a single walk through it. */
@@ -244,18 +259,18 @@ function typeOver(doc: Y.Doc, edits: Edit[]): void {
     }
     return { out, behind, s: e.insert };
   });
-  for (const p of plan.toReversed()) {
-    if (p.s) putBehind(doc, p.behind, p.s, undefined);
-    erase(doc, p.out);
-  }
+  write(doc, plan);
 }
 
-/** The letter that new words go behind: the last one that is struck there, or that they take the place of, or the one before. */
-function behind(l: Letters, { to }: Edit): Id | null {
-  const struck = l.before(to);
-  if (struck) return struck;
+/** The last letters that a window typed. The next one goes on from there, also when a struck word stands right behind them. */
+const typed = new WeakMap<Y.Doc, Id[]>();
+
+/** The letter that new words go behind: the last one that they take the place of, or that is struck there, or the one before. */
+function behind(l: Letters, { from, to }: Edit): Id | null {
   const last = l.at(to - 1);
-  return last ? [last.at[0], last.at[1]] : null;
+  const id: Id | null = last ? [last.at[0], last.at[1]] : null;
+  if (id && (from < to || typed.get(l.doc)?.some(([c, k]) => c === id[0] && k === id[1]))) return id;
+  return l.before(to) ?? id;
 }
 
 /** Applies edits as suggestions by `user`. All of them say where they are in the text as it is now, in order. */
@@ -307,11 +322,7 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
       before = { to: e.to, mark };
       return { out: removed.map((p) => p.at), behind: behind(l, e), s: e.insert, mark };
     });
-    // From the end, so that several at one place come in their order.
-    for (const p of plan.toReversed()) {
-      if (p.s) putBehind(doc, p.behind, p.s, p.mark);
-      erase(doc, p.out);
-    }
+    write(doc, plan);
     for (const [key, pieces] of written) {
       const was = open.has(key) ? map.get(key) : undefined;
       map.set(key, { id: was ? idOf(key, was) : key, u: user.id, n: user.name, t: now, ...runsOf(pieces) });
@@ -485,12 +496,15 @@ export interface Shown {
   tag: string;
   at: Stretch;
 }
-export function shownWithout(l: Letters, userId: string): Shown[] {
+/** `from` and `to` are ranks, for a part of the text. */
+export function shownWithout(l: Letters, userId: string, from = 0, to = Infinity): Shown[] {
   const out: Shown[] = [];
   const add = (p: Piece, tag = '') => {
     if (p.ins?.u !== userId) out.push({ s: p.s, tag: p.ins ? JSON.stringify([p.ins.id, p.ins.u, tag]) : tag, at: p.at });
   };
-  for (const piece of [...l.text(), ...l.owed(), ...l.gone].sort((a, b) => a.rank - b.rank)) {
+  const text = l.text(l.indexOf(from), to === Infinity ? l.length : l.indexOf(to));
+  const others = [...l.owed(), ...l.gone].filter((p) => p.rank >= from && p.rank < to);
+  for (const piece of [...text, ...others].sort((a, b) => a.rank - b.rank)) {
     if (!('by' in piece)) {
       add(piece);
       continue;

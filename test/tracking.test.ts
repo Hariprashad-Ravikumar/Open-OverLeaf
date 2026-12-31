@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
+import { anchorAt, readAnchor } from '../shared/anchor.js';
+import { Undo } from '../shared/undo.js';
 import { applyPlain, applyTracked, listChanges, readRuns, settle, viewWithout, deletionMap, type Edit } from '../shared/tracking.js';
 
 const ada = { id: 'a', name: 'Ada' };
@@ -204,4 +206,54 @@ test('many suggestions at once read the same as one after the other, and are qui
   const start = Date.now();
   big.transact(() => applyTracked(big, edits, eve));
   assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+});
+
+test('a word in the place of another one stays there when the word behind it was struck, however it is typed', () => {
+  const line = 'We find no strong effect here.\n';
+  const at = line.indexOf('no ');
+  for (const tracked of [false, true])
+    for (const steps of [['some '], [...'some ']]) {
+      const d = new Y.Doc();
+      const t = d.getText('content');
+      t.insert(0, line);
+      applyTracked(d, [{ from: at + 3, to: at + 10, insert: '' }], { id: 'emmy', name: 'Emmy' });
+      steps.forEach((s, k) => {
+        const edit = [{ from: at + k, to: k ? at + k : at + 3, insert: s }];
+        if (tracked) applyTracked(d, edit, { id: 'bob', name: 'Bob' });
+        else applyPlain(d, edit, false);
+      });
+      assert.equal(t.toString(), 'We find some effect here.\n');
+      settle(
+        d,
+        listChanges(d).flatMap((c) => (c.user === 'emmy' ? c.ids : [])),
+        false,
+      );
+      assert.equal(t.toString(), 'We find some strong effect here.\n', `${tracked} ${steps.length}`);
+      settle(d, null, false);
+      assert.equal(t.toString(), tracked ? line : 'We find some strong effect here.\n');
+    }
+});
+
+test('a comment is on its words again when they come back, whichever way', () => {
+  const line = 'First words. We find no strong effect in the first group. Last words.\n';
+  const w = 'strong effect';
+  const passage = 'We find no strong effect in the first group.';
+  const cut = [{ from: line.indexOf(passage), to: line.indexOf(passage) + passage.length, insert: '' }];
+  for (const way of ['deleted, undo', 'struck, undo', 'struck, rejected', 'deleted, undo, redo, undo']) {
+    const d = new Y.Doc();
+    d.getText('content').insert(0, line);
+    const undo = new Undo(d, { captureTimeout: 0, trackedOrigins: new Set(['me']) });
+    const from = line.indexOf(w);
+    const anchor = anchorAt(d, from, from + w.length);
+    d.transact(() => (way.startsWith('deleted') ? applyPlain(d, cut, false) : applyTracked(d, cut, { id: 'r', name: 'R' })), 'me');
+    const gone = readAnchor(d, anchor)!;
+    assert.equal(gone.from, gone.to);
+    if (way.endsWith('rejected')) settle(d, null, false);
+    else undo.undo();
+    if (way.includes('redo')) (undo.redo(), undo.undo());
+    assert.deepEqual(readAnchor(d, anchor), { from, to: from + w.length }, way);
+    // From the end, since the words behind it count too.
+    d.transact(() => applyPlain(d, [{ from: 0, to: 0, insert: 'Now. ' }], false));
+    assert.deepEqual(readAnchor(d, anchor), { from: from + 5, to: from + 5 + w.length }, way);
+  }
 });
