@@ -2,7 +2,7 @@
 // sideways scrolling and controls without a name. With a folder, it also saves a picture of each.
 //   npm i --no-save playwright && npx playwright install chromium
 //   npm run build && node scripts/tour.mjs [folder]
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -861,6 +861,23 @@ Its authors say that the air slows the bob more than the thread does~\cite{huyge
     await q.go(`/project/${pid}?mode=history`);
     await q.waitForSelector('.history-more');
     await q.shot(`99-folder-history${end}`);
+    // A co-author on git changed the same line, and the folder waits until someone has chosen.
+    const bare = path.join(`${papers}${end}`, 'paper.git');
+    const run = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Emmy', '-c', 'user.email=emmy@example.com', ...args], { cwd, stdio: 'ignore' });
+    run(os.tmpdir(), 'init', '-q', '--bare', '-b', 'main', bare);
+    await q.api('POST', `/api/projects/${pid}/sync/link`, { remote: bare, branch: 'main' });
+    await q.api('POST', `/api/projects/${pid}/sync`, { message: 'First' });
+    const clone = path.join(`${papers}${end}`, 'clone');
+    run(os.tmpdir(), 'clone', '-q', bare, clone);
+    fs.writeFileSync(path.join(clone, 'notes.txt'), 'From Emmy\n');
+    run(clone, 'commit', '-qam', 'Notes');
+    run(clone, 'push', '-q');
+    await q.api('PUT', `/api/projects/${pid}/upload?path=notes.txt`, 'From here\n');
+    await q.api('POST', `/api/projects/${pid}/sync`, { message: 'Second' });
+    await q.open(pid);
+    await q.waitForSelector('.ed > .banner:has-text("until the merge is over")');
+    await q.shot(`99-folder-merge-bar${end}`);
+    await q.api('POST', `/api/projects/${pid}/sync/abort`, {});
     await q.context().close();
   }
   await startSolo({ OPEN_OVERLEAF_HOSTS: 'paper.example.org' });

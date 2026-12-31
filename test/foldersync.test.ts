@@ -425,6 +425,15 @@ test('another disk in the place of the folder deletes nothing', async () => {
   r.theirs.delete('ch/two.tex');
   await r.run();
   assert.deepEqual(Object.fromEntries(r.ours), { 'main.tex': 'main\nand more\n', 'ch/.gitkeep': '' });
+  // Another paper of the same template is not, although most of its lines are the same.
+  const same = Array.from({ length: 12 }, (_, i) => `\\usepackage{p${i}}\n`).join('');
+  const s = pair({ ...mine, 'main.tex': `${same}my own words\n` });
+  s.theirs.clear();
+  s.theirs.set('main.tex', `${same}words of another paper\n`);
+  s.theirs.set('fig.tex', 'x\n');
+  const before = Object.fromEntries(s.ours);
+  await assert.rejects(s.run(), (e) => e instanceof FolderEmptied && e.others);
+  assert.deepEqual(Object.fromEntries(s.ours), before);
   // So are they when all have other names too.
   const t = pair({ 'main.tex': 'one\ntwo\nthree\n' });
   t.theirs.clear();
@@ -457,6 +466,32 @@ test('what programs leave behind stays out, and a file of one’s own that only 
   for (const f of left) p.theirs.delete(f);
   await p.run();
   assert.deepEqual(p.said, []);
+});
+
+test('files that a program could run: nothing of them goes out, nothing new comes in, and one’s own change to an old one does', async () => {
+  const old = { 'main.tex': 'x\n', 'a.py': 'a\n', 'b.py': 'b\n', 'c.py': 'c\n', 'd.py': 'd\n', 'e.py': 'e\n', 'f.py': 'f\n' };
+  const p = pair(old);
+  const apart = { apart: (f: string) => f.endsWith('.py') };
+  p.ours.set('a.py', 'changed here\n');
+  p.ours.delete('b.py');
+  p.theirs.set('c.py', 'changed there\n');
+  p.theirs.delete('d.py');
+  p.ours.set('e.py', 'changed here\n');
+  p.theirs.set('e.py', 'and there\n');
+  p.ours.set('f.py', 'changed here\n');
+  p.theirs.delete('f.py');
+  p.ours.set('new here.py', '1\n');
+  p.theirs.set('new there.py', '2\n');
+  for (const f of [p.ours, p.theirs]) f.set('the same.py', '3\n');
+  for (let i = 0; i < 2; i++) assert.deepEqual((await p.run(apart)).apart.sort(), ['a.py', 'e.py', 'f.py', 'new here.py']);
+  assert.deepEqual(Object.fromEntries(p.ours), {
+    ...{ 'main.tex': 'x\n', 'a.py': 'changed here\n', 'c.py': 'changed there\n', 'e.py': 'changed here\n', 'f.py': 'changed here\n' },
+    ...{ 'new here.py': '1\n', 'the same.py': '3\n' },
+  });
+  assert.deepEqual(Object.fromEntries(p.theirs), {
+    ...{ 'main.tex': 'x\n', 'a.py': 'a\n', 'b.py': 'b\n', 'c.py': 'changed there\n', 'e.py': 'and there\n' },
+    ...{ 'new there.py': '2\n', 'the same.py': '3\n' },
+  });
 });
 
 test('a name that a project cannot have is said', async () => {

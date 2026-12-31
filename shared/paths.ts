@@ -12,31 +12,6 @@ export function isHiddenName(name: string): boolean {
 }
 
 /**
- * What a git host runs by itself once it is pushed there, such as the workflows of GitHub, with whatever the owner of the
- * repository lets them reach. Somebody without an account may not change these.
- */
-function runsOnHost(rel: string): boolean {
-  const first = rel.split('/', 1)[0].replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
-  return /^\.(github|gitlab|gitea|forgejo|(gitlab-ci|woodpecker)(\.ya?ml)?)[. ]*(:.*)?$/i.test(first);
-}
-
-/**
- * What programs on the disk of whoever works on the files read as settings, with commands in them: latexmk, editors and shells.
- * A project reaches a disk through a synced folder or git.
- */
-function runsOnDisk(rel: string): boolean {
-  return rel
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
-    .split('/')
-    .some((part) => /^(\.?latexmkrc|\.(vscode|idea|devcontainer|envrc|exrc|n?vimrc|nvim\.lua|dir-locals(-2)?\.el))[. ]*(:.*)?$/i.test(part));
-}
-
-/** Files that something runs by itself, outside this app. They stay with people who are known. */
-export const runsElsewhere = (rel: string) => runsOnHost(rel) || runsOnDisk(rel);
-
-export const NOT_FOR_GUESTS = 'Other programs can run what is in this file, so changing it needs an account on this server.';
-
-/**
  * Turns a user-supplied project path into a clean relative POSIX path, or throws.
  * Rejects absolute paths, '..', empty segments, NUL bytes and anything inside .git.
  */

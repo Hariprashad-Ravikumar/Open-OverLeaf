@@ -16,7 +16,7 @@ import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLine
 import { adopt } from '../../shared/adopt.js';
 import { entriesOf, idOf, mend } from '../../shared/letters.js';
 import { COPY_NOTE } from '../../shared/linked.js';
-import { NOT_FOR_GUESTS, runsElsewhere } from '../../shared/paths.js';
+import { isPaperFile, NOT_FOR_GUESTS } from '../../shared/paperfiles.js';
 import { applyTextDiff } from '../../shared/textdiff.js';
 import { keep, verdict, type Kept } from '../../shared/outcome.js';
 import { isGuestName } from '../../shared/people.js';
@@ -668,7 +668,7 @@ export class DocManager {
 
   /** Changes a file as this person, whether or not anyone has it open. Positions are in the text as `readText` gives it. */
   edit(projectId: string, relPath: string, wanted: Edit[], user: TrackedUser & { guest?: number | boolean }, suggest: boolean) {
-    if (user.guest && runsElsewhere(relPath)) throw new HttpError(403, NOT_FOR_GUESTS);
+    if (user.guest && !isPaperFile(relPath)) throw new HttpError(403, NOT_FOR_GUESTS);
     if (this.hooks.locked(projectId, relPath)) throw new HttpError(409, COPY_NOTE);
     const edits = wanted.map((e) => ({ ...e, insert: sameLines(e.insert) }));
     const doc = this.open(projectId, relPath);
@@ -827,7 +827,7 @@ export class DocManager {
 
   /** Whether what somebody types in a file counts. */
   private takes = (doc: SharedDoc, { user }: Conn) =>
-    (user.canWrite || user.canSuggest) && !this.hooks.locked(doc.projectId, doc.relPath) && !(user.guest && runsElsewhere(doc.relPath));
+    (user.canWrite || user.canSuggest) && !this.hooks.locked(doc.projectId, doc.relPath) && (!user.guest || isPaperFile(doc.relPath));
 
   private handleMessage(doc: SharedDoc, conn: Conn, buf: Uint8Array) {
     const dec = decoding.createDecoder(buf);

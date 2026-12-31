@@ -162,10 +162,13 @@ export interface FolderInfo {
   /**
    * `gone`: the disk isn't there. `refused`: something in it can't be read or written. `asks`: the browser wants to be asked
    * again, as after each start. `empty`: the project's files were gone at once, so nothing happens before someone says what
-   * that means. `off`: the server was started with settings that don't allow this folder.
+   * that means. `off`: the server was started with settings that don't allow this folder. `taken`: another copy
+   * of this shared project is in step with it. `merge`: git has an open merge here, and the folder waits for its end.
    */
-  state?: 'ok' | 'gone' | 'refused' | 'asks' | 'empty' | 'off';
+  state?: 'ok' | 'gone' | 'refused' | 'asks' | 'empty' | 'off' | 'taken' | 'merge';
   why?: string;
+  /** Files of a project that is or was shared which stay out of the folder, because a program could run them. */
+  apart?: string[];
 }
 
 export interface ProjectInfo {

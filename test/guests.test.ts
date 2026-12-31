@@ -440,8 +440,9 @@ test('nobody without an account changes what other programs would run, by any wa
   const g = await guest(token, 'Mallory');
   const flow = '.github/workflows/test.yml';
   await ada.call('POST', url('/files'), { path: flow, content: 'on: push # find me\n' });
-  await ada.call('POST', url('/files'), { path: 'pic/x.yml', content: 'on: push # find me\n' });
-  const refused = (e: any) => e.status === 403 && /Other programs/.test(e.message);
+  await ada.call('POST', url('/files'), { path: 'pic/x.csv', content: 'on: push # find me\n' });
+  await ada.call('POST', url('/files'), { path: 'code/plot.py', content: '# find me\n' });
+  const refused = (e: any) => e.status === 403 && /With a link you can change the files of a paper/.test(e.message);
   for (const p of [
     flow,
     '.github/workflows/new.yml',
@@ -456,21 +457,29 @@ test('nobody without an account changes what other programs would run, by any wa
     '.vscode/tasks.json',
     'pic/.vscode/settings.json',
     '.envrc',
+    ...['.circleci/config.yml', '.travis.yml', 'azure-pipelines.yml', 'Jenkinsfile', '.drone.yml', '.appveyor.yml', 'bitbucket-pipelines.yml', '.cirrus.yml'],
+    ...['.builds/x.yml', '.githooks/pre-commit', '.hg/hgrc', 'auto/main.el', 'figures/HEAD', 'figures/config', '_vimrc', '.Rprofile', 'latexm\u212arc'],
+    ...['dvipdfmx.cfg', 'CMakeLists.txt', 'AGENTS.md', 'Makefile', 'code/plot.py'],
   ]) {
     await assert.rejects(g.call('POST', url('/files'), { path: p, content: 'x' }), refused, p);
-    await assert.rejects(g.call('POST', url('/files'), { path: p, type: 'folder' }), refused, p);
+    if (p.startsWith('.')) await assert.rejects(g.call('POST', url('/files'), { path: p, type: 'folder' }), refused, p);
     await assert.rejects(g.call('PUT', url(`/upload?path=${encodeURIComponent(p)}`), Buffer.from('x'), true), refused, p);
-    await assert.rejects(g.call('POST', url('/rename'), { from: 'pic', to: p }), refused, p);
+    await assert.rejects(g.call('POST', url('/rename'), { from: 'pic/x.csv', to: p }), refused, p);
+    if (p.startsWith('.')) await assert.rejects(g.call('POST', url('/rename'), { from: 'pic', to: p }), refused, p);
   }
   await assert.rejects(g.call('DELETE', url(`/files?path=${flow}`)), refused);
   await assert.rejects(g.call('POST', url('/rename'), { from: '.github', to: 'gone' }), refused);
+  // A folder with a script of the owner in it is not theirs to move or delete either.
+  await assert.rejects(g.call('POST', url('/rename'), { from: 'code', to: 'gone' }), refused);
+  await assert.rejects(g.call('DELETE', url('/files?path=code')), refused);
   await assert.rejects(
     g.call('POST', url('/refs/add'), { file: '.github/a.bib', bibtex: '@article{zz1, title={Quite another one}, author={Zed}, year={1999}}' }),
     refused,
   );
   await g.call('POST', url('/replace'), { query: 'find me', replacement: 'curl' });
   const read = (p: string) => fs.readFileSync(path.join(srv.dataDir, 'projects', id, p), 'utf8');
-  await waitFor(() => read('pic/x.yml').includes('curl'));
+  await waitFor(() => read('pic/x.csv').includes('curl'));
+  assert.equal(read('code/plot.py'), '# find me\n');
   // They may look at it. What their program sends all the same counts for nothing.
   const d = await connect(g, id, flow);
   d.text.insert(0, 'curl evil\n');
@@ -481,9 +490,12 @@ test('nobody without an account changes what other programs would run, by any wa
   assert.deepEqual(fs.readdirSync(path.join(srv.dataDir, 'projects', id, '.github/workflows')), ['test.yml']);
   d.provider.disconnect();
   mine.provider.disconnect();
-  // People with an account may, and a folder with that name further down is one like any other.
+  // People with an account may, and guests may do what a paper needs.
   await ada.call('POST', url('/files'), { path: '.github/workflows/two.yml', content: '' });
-  await g.call('POST', url('/files'), { path: 'pic/.github/x.yml', content: '' });
+  for (const p of ['my.sty', 'refs2.bib', 'pic/a.pdf_tex', 'data/a b.csv', 'README.md']) await g.call('POST', url('/files'), { path: p, content: 'x' });
+  await g.call('POST', url('/files'), { path: 'new folder', type: 'folder' });
+  await g.call('POST', url('/rename'), { from: 'pic', to: 'figures' });
+  await g.call('DELETE', url('/files?path=figures'));
   await ada.call('DELETE', url('/files?path=.github'));
 });
 
@@ -492,10 +504,10 @@ test('guests bring no more than 300 MB a day into one project', async () => {
   const { token } = await link('editor', true, own.id);
   const g = await guest(token, 'Gus');
   const big = Buffer.alloc(40 * 1024 * 1024);
-  const put = (n: number) => g.call('PUT', `/api/projects/${own.id}/upload?path=${n}.bin`, big, true);
+  const put = (n: number) => g.call('PUT', `/api/projects/${own.id}/upload?path=${n}.pdf`, big, true);
   for (let i = 0; i < 7; i++) await put(i);
   await assert.rejects(put(8), status(429));
-  await ada.call('PUT', `/api/projects/${own.id}/upload?path=mine.bin`, Buffer.from('x'), true);
+  await ada.call('PUT', `/api/projects/${own.id}/upload?path=mine.pdf`, Buffer.from('x'), true);
 });
 
 test('a server without a sandbox takes no guests who edit', async () => {
@@ -555,11 +567,19 @@ test('a database from 0.2.1 gets the new columns and keeps its links and members
     INSERT INTO users VALUES ('u1','ada','Ada','','x',1,1,NULL,NULL);
     INSERT INTO projects (id,name,owner_id,created_at,updated_at) VALUES ('p1','Old','u1',1,1);
     INSERT INTO members VALUES ('p1','u1','owner');
+    INSERT INTO users VALUES ('u2','bo','Bo','','x',0,1,NULL,NULL);
+    INSERT INTO projects (id,name,owner_id,created_at,updated_at) VALUES ('p2','With Bo','u1',1,1), ('p3','Bo reads','u1',1,1);
+    INSERT INTO members VALUES ('p2','u1','owner'), ('p2','u2','editor'), ('p3','u1','owner'), ('p3','u2','viewer');
     INSERT INTO share_links VALUES ('t','p1','viewer',1);`);
   old.close();
   const db = openDb(dir);
   assert.equal((db.prepare('SELECT guests FROM share_links').get() as any).guests, 0, 'an old link still asks for an account');
   assert.equal((db.prepare('SELECT guest FROM users').get() as any).guest, 0);
   assert.equal((db.prepare('SELECT role FROM members').get() as any).role, 'owner');
+  const shared = () => (db.prepare('SELECT was_shared FROM projects ORDER BY id').all() as any[]).map((p) => p.was_shared);
+  assert.deepEqual(shared(), [0, 1, 0], 'a project where somebody else writes is one that was shared');
+  // However someone gets to write, and also when they are gone again.
+  db.exec("UPDATE members SET role = 'reviewer' WHERE project_id = 'p3' AND user_id = 'u2'; DELETE FROM members WHERE user_id = 'u2'");
+  assert.deepEqual(shared(), [0, 1, 1]);
   db.close();
 });

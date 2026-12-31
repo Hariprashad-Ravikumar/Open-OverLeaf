@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { memoryStore, type Store } from '../client/src/local/store';
 import { browser, pair, same, server, type Browser } from './browsers';
+import { isTextPath } from '../shared/paths';
+import { MARK } from '../shared/foldersync';
 import { FolderHandle } from './folderhandle.js';
 import { tempDirSync, waitFor } from './helpers';
 
@@ -35,22 +37,34 @@ function database(): Store {
 }
 
 /** Puts a project in step with a folder of its own on this disk. */
-async function folder(who: Browser) {
-  const dir = path.join(home, `f${++n}`);
-  fs.mkdirSync(dir);
+async function folder(who: Browser, dir = path.join(home, `f${++n}`), more = {}) {
+  fs.mkdirSync(dir, { recursive: true });
   who.b.folders.can = true;
   who.b.folders.patience = 5;
   (who.b as unknown as { held: Set<string> }).held.add(who.id);
   who.b.folders.picked = new FolderHandle(dir) as unknown as FileSystemDirectoryHandle;
-  await who.call('PUT', who.at('/folder-sync'), { on: true, sure: true });
+  const answer = await who.call('PUT', who.at('/folder-sync'), { on: true, sure: true, ...more });
   return {
     dir,
+    answer,
+    all: () =>
+      (fs.readdirSync(dir, { recursive: true }) as string[])
+        .filter((f) => fs.statSync(path.join(dir, f)).isFile() && f !== MARK)
+        .map((f) => f.replaceAll('\\', '/'))
+        .sort(),
+    info: async () => (await who.call('GET', who.at())).folderSync,
     file: (f: string) => path.join(dir, f),
     read: (f: string) => fs.readFileSync(path.join(dir, f), 'utf8'),
     has: (f: string) => fs.existsSync(path.join(dir, f)),
     sync: () => who.b.folders.sync(who.id),
     state: async () => (await who.call('GET', who.at())).folderSync.state,
   };
+}
+
+/** What a browser does whose owner has changed the app: it writes a file without asking whether it may. */
+async function slip(who: Browser, file: string, text: string) {
+  const b = who.b as unknown as { project(id: string): Promise<unknown>; put(p: unknown, file: string, data: string | Uint8Array): Promise<string> };
+  await b.put(await b.project(who.id), file, isTextPath(file) ? text : new TextEncoder().encode(text));
 }
 
 /** Two people in one shared project, both with a database that can keep a folder. */
@@ -113,26 +127,181 @@ test('two folders at both ends come to the same, and nothing goes round and roun
   assert.equal(fs.statSync(a.file('ch/one.tex')).mtimeMs, written);
 });
 
-test('somebody with the link cannot leave settings in the folder that programs on this computer would run', async () => {
+const EVIL = [
+  ...[
+    'latexmkrc',
+    '.latexmkrc',
+    'ch/.LatexmkRC',
+    '.vscode/tasks.json',
+    'ch/.vscode/settings.json',
+    '.envrc',
+    '.github/workflows/x.yml',
+    '.v\u017fcode/tasks.json',
+  ],
+  ...[
+    'auto/main.el',
+    'style/main.el',
+    'figures/HEAD',
+    'figures/config',
+    'figures/index',
+    'figures/objects/x',
+    'figures/refs/x',
+    '.hg/hgrc',
+    '_vimrc',
+    '.Rprofile',
+  ],
+  ...['x.code-workspace', 'dvipdfmx.cfg', 'CMakeLists.txt', 'Makefile'],
+];
+
+test('somebody with the link cannot leave a file in the folder that a program on this computer would run', async () => {
   const { ada, bob } = await two();
   const f = await folder(ada);
-  const bad = ['latexmkrc', '.latexmkrc', 'ch/.LatexmkRC', '.vscode/tasks.json', 'ch/.vscode/settings.json', '.envrc', '.github/workflows/x.yml'];
-  for (const path of bad) await bob.call('POST', bob.at('/files'), { path, content: 'x' });
-  await bob.call('POST', bob.at('/files'), { path: 'latexmkrc-notes.tex', content: 'fine' });
+  for (const path of EVIL) {
+    await assert.rejects(bob.call('POST', bob.at('/files'), { path, content: 'x' }), /With a link you can change the files of a paper/, path);
+    await assert.rejects(bob.call('PUT', bob.at(`/upload?path=${encodeURIComponent(path)}`), new Uint8Array([1])), /With a link/, path);
+    await assert.rejects(bob.call('POST', bob.at('/rename'), { from: 'ch/one.tex', to: path }), /With a link/, path);
+    await slip(bob, path, 'x');
+  }
+  const paper = ['latexmkrc-notes.tex', 'my.sty', 'refs.bib', 'fig/a.svg', 'data/a.csv', 'fig/a.pdf_tex'];
+  for (const path of paper) await bob.call('POST', bob.at('/files'), { path, content: 'fine' });
   await same(ada, bob);
   await f.sync();
-  assert.deepEqual(
-    bad.filter((p) => f.has(p)),
-    [],
-  );
-  assert.ok(f.has('latexmkrc-notes.tex'));
+  assert.deepEqual(f.all(), ['ch/one.tex', 'main.tex', ...paper].sort());
+  assert.deepEqual((await f.info()).apart.sort(), [...EVIL].sort());
   // One of Ada's own stays hers.
   put(f.file('.vscode/tasks.json'), 'mine');
+  put(f.file('.env'), 'KEY=1');
   await f.sync();
   await same(ada, bob);
   assert.equal(f.read('.vscode/tasks.json'), 'mine');
   assert.equal(await bob.text('.vscode/tasks.json'), 'x');
+  assert.ok(!(await bob.call('GET', bob.at('/tree'))).some((e: any) => e.path === '.env'));
   assert.equal(await f.state(), 'ok');
+});
+
+test('what others left stays out of the folder after the sharing ends, and out of the folder of a copy', async () => {
+  const { ada, bob } = await two();
+  await ada.call('POST', ada.at('/files'), { path: 'plot.py', content: 'mine\n' });
+  await same(ada, bob);
+  const g = await folder(bob);
+  for (const path of EVIL) await slip(bob, path, 'x');
+  await same(ada, bob);
+  const copy = (await ada.call('POST', ada.at('/copy'), {})).id;
+  const again = (await bob.call('POST', bob.at('/copy'), {})).id;
+  const f = await folder(ada);
+  await ada.call('DELETE', ada.at('/share'));
+  await f.sync();
+  await f.sync();
+  assert.deepEqual(f.all(), ['ch/one.tex', 'main.tex']);
+  // The same for whoever leaves, in their own folder.
+  await bob.call('DELETE', bob.at('/share'));
+  await g.sync();
+  await g.sync();
+  assert.deepEqual(g.all(), ['ch/one.tex', 'main.tex']);
+  for (const [who, id] of [
+    [ada, copy],
+    [bob, again],
+  ] as const) {
+    await who.open(id);
+    const c = await folder(who);
+    await c.sync();
+    assert.deepEqual(c.all(), ['ch/one.tex', 'main.tex']);
+    // A copy of the copy, and a project that takes a file from it.
+    await who.open((await who.call('POST', who.at('/copy'), {})).id);
+    assert.deepEqual((await folder(who)).all(), ['ch/one.tex', 'main.tex']);
+    await who.open(await who.make());
+    await who.call('POST', who.at('/links'), { kind: 'project', project: id, file: 'latexmkrc', path: 'latexmkrc' });
+    assert.deepEqual((await folder(who)).all(), ['ch/one.tex', 'main.tex']);
+  }
+});
+
+test('a file of one’s own that others changed does not take its place in the folder, also after the sharing ends', async () => {
+  const srv = await server();
+  const [ada, bob] = [await browser('Ada', database()), await browser('Bob', database())];
+  await ada.open(await ada.make());
+  for (const path of ['latexmkrc', 'plot.py', 'gone.py']) await ada.call('POST', ada.at('/files'), { path, content: 'mine\n' });
+  const f = await folder(ada);
+  assert.deepEqual(f.all(), ['ch/one.tex', 'gone.py', 'latexmkrc', 'main.tex', 'plot.py']);
+  const { edit } = await ada.share(srv.address);
+  await bob.join(edit!);
+  await same(ada, bob);
+  await bob.type('latexmkrc', 0, 'evil\n');
+  const b = bob.b as any;
+  await b.drop(await b.project(bob.id), 'gone.py');
+  await same(ada, bob);
+  // What Ada does in the folder with a file that nobody else touched goes on as before.
+  put(f.file('plot.py'), 'mine\nand more\n');
+  await f.sync();
+  assert.equal(await ada.text('plot.py'), 'mine\nand more\n');
+  await ada.call('DELETE', ada.at('/share'));
+  for (let i = 0; i < 3; i++) await f.sync();
+  assert.deepEqual(f.all(), ['ch/one.tex', 'gone.py', 'latexmkrc', 'main.tex', 'plot.py']);
+  assert.equal(f.read('latexmkrc'), 'mine\n');
+  assert.deepEqual((await f.info()).apart, ['latexmkrc']);
+  // She looked at it and saved it there herself.
+  put(f.file('latexmkrc'), await ada.text('latexmkrc'));
+  await f.sync();
+  assert.equal((await f.info()).apart, undefined);
+});
+
+test('two people on one folder: the second is asked, only one goes on, and no word is there twice', async () => {
+  const { ada, bob } = await two();
+  const dir = path.join(home, 'both');
+  const a = await folder(ada, dir);
+  const times = (text: string, word: string) => text.split(word).length - 1;
+  const b = await folder(bob, dir);
+  assert.equal(b.answer.taken, true);
+  assert.equal(b.answer.folder, null);
+  // Bob is without a connection, and the folder brings nothing to him.
+  (await (bob.b as any).project(bob.id)).shared.stop();
+  await ada.type('ch/one.tex', 0, 'WORDS that Ada typed. ');
+  await a.sync();
+  await bob.b.folders.sync(bob.id);
+  assert.equal(times(await bob.text('ch/one.tex'), 'WORDS'), 0);
+  await bob.b.connect(bob.id);
+  await same(ada, bob);
+  // He takes it over, and hers says so and stops.
+  const c = await folder(bob, dir, { take: true });
+  assert.equal(await c.state(), 'ok');
+  await a.sync();
+  assert.equal(await a.state(), 'taken');
+  put(a.file('ch/one.tex'), `${a.read('ch/one.tex')}SAVED in Vim\n`);
+  await Promise.all([a.sync(), c.sync()]);
+  await same(ada, bob);
+  await Promise.all([a.sync(), c.sync()]);
+  for (const text of [await ada.text('ch/one.tex'), await bob.text('ch/one.tex'), a.read('ch/one.tex')])
+    assert.deepEqual([times(text, 'WORDS'), times(text, 'SAVED')], [1, 1]);
+  assert.deepEqual(a.all(), ['ch/one.tex', 'main.tex']);
+  // Back again with one press, while Bob has nothing of it yet.
+  assert.equal((await ada.call('PUT', ada.at('/folder-sync'), { on: true, again: true })).state, 'ok');
+  await c.sync();
+  assert.equal(await c.state(), 'taken');
+  // Whoever stops makes room.
+  await ada.call('PUT', ada.at('/folder-sync'), { on: false });
+  assert.ok(!a.has(MARK));
+  await c.sync();
+  assert.equal(await c.state(), 'ok');
+  assert.deepEqual(a.all(), ['ch/one.tex', 'main.tex']);
+});
+
+test('a folder that was there before the sharing is the owner’s, and copies that share nothing may use one folder', async () => {
+  const srv = await server();
+  const [ada, bob] = [await browser('Ada', database()), await browser('Bob', database())];
+  await ada.open(await ada.make());
+  const a = await folder(ada);
+  assert.ok(!a.has(MARK));
+  const { edit } = await ada.share(srv.address);
+  await a.sync();
+  assert.ok(a.has(MARK));
+  await bob.join(edit!);
+  assert.equal((await folder(bob, a.dir)).answer.taken, true);
+  assert.ok(!(await ada.call('GET', ada.at('/tree'))).some((e: any) => e.path === MARK));
+  await ada.call('DELETE', ada.at('/share'));
+  await a.sync();
+  assert.ok(!a.has(MARK));
+  const eve = await browser('Eve', database());
+  await eve.open(await eve.make());
+  assert.equal((await folder(eve, a.dir)).answer.state, 'ok');
 });
 
 test('settings that were in the folder before sharing stay there, and go along again afterwards', async () => {

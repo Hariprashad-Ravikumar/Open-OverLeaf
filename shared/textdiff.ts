@@ -1,6 +1,6 @@
 import diff from 'fast-diff';
 import type * as Y from 'yjs';
-import { erase, hasMarks, type Stretch } from './letters.js';
+import { erase, hasMarks, Letters, remark, type Stretch } from './letters.js';
 
 /** Takes letters out. Where somebody suggested something, only the letters go: Yjs would take marks along, and then others spread. */
 export function takeOut(ytext: Y.Text, index: number, length: number): void {
@@ -17,10 +17,58 @@ export function takeOut(ytext: Y.Text, index: number, length: number): void {
   erase(ytext.doc!, gone);
 }
 
-/** Applies the change from `from` to `to` onto a Y.Text, using a character diff. */
+const LETTER = /[\p{L}\p{N}\p{M}]/u;
+
+/** Places in the new text of letters that are all that is left of a suggested insertion, when more than half of it went. */
+function crumbs(ytext: Y.Text, ops: [number, string][], text: string): [index: number, length: number][] {
+  if (!hasMarks(ytext)) return [];
+  const marked: { from: number; to: number; id: string }[] = [];
+  let at = 0;
+  // Words that somebody has accepted are nobody's suggestion any more, though their mark is still there.
+  for (const { s, ins } of Letters.of(ytext.doc!).text()) {
+    const last = marked.at(-1);
+    if (ins && last?.id === ins.id && last.to === at) last.to += s.length;
+    else if (ins) marked.push({ from: at, to: at + s.length, id: ins.id });
+    at += s.length;
+  }
+  if (!marked.length) return [];
+  const news: [from: number, to: number][] = [];
+  const added = (a: number, b: number) => news.reduce((n, [from, to]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
+  const stays: { was: number; now: number; length: number }[] = [];
+  let [was, now] = [0, 0];
+  for (const [op, { length }] of ops) {
+    if (op === diff.EQUAL) stays.push({ was, now, length });
+    if (op === diff.INSERT) news.push([now, now + length]);
+    if (op !== diff.INSERT) was += length;
+    if (op !== diff.DELETE) now += length;
+  }
+  return marked.flatMap(({ from, to }) => {
+    const left = stays.flatMap((s): [number, number][] => {
+      const [a, b] = [Math.max(from, s.was), Math.min(to, s.was + s.length)];
+      return a < b ? [[s.now + a - s.was, b - a]] : [];
+    });
+    const size = (list: [number, number][]) => list.reduce((n, [, length]) => n + length, 0);
+    if (size(left) * 2 < to - from) return left;
+    // Or what is left stands here and there in other words: "Begin" became "Begonias".
+    if (left.length < 2) return [];
+    const theirs = left.filter(([at]) => {
+      let [a, b] = [at, at];
+      while (a > 0 && LETTER.test(text[a - 1])) a--;
+      while (b < text.length && LETTER.test(text[b])) b++;
+      return added(a, b) * 2 < size(left.filter(([x]) => x >= a && x < b));
+    });
+    return size(theirs) * 2 < to - from ? left : left.filter((l) => !theirs.includes(l));
+  });
+}
+
+/**
+ * Applies the change from `from` to `to` onto a Y.Text, using a character diff. When the new text wrote over somebody's
+ * suggestion, a letter that both happen to have is no longer theirs, or rejecting it would take it out of another word.
+ */
 export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
   if (from === to) return;
   const ops = diff(from, to);
+  const plain = crumbs(ytext, ops, to);
   let index = 0;
   for (const [op, text] of ops) {
     if (op === diff.EQUAL) index += text.length;
@@ -31,6 +79,14 @@ export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
       index += text.length;
     }
   }
+  if (!plain.length) return;
+  // Only with marks that are added. Yjs would take the ends of others out, and what somebody types there meanwhile would get theirs.
+  const now = Letters.of(ytext.doc!);
+  remark(
+    ytext.doc!,
+    plain.flatMap(([at, length]) => now.text(at, at + length).map((p) => p.at)),
+    undefined,
+  );
 }
 
 /** Turns lines into characters, a different one for each different line, so that the character diff works on lines. */

@@ -39,8 +39,11 @@ export function leftBehind(path: string, there: { has(path: string): boolean }):
   return JUNK.test(path) || (!!made && there.has(`${made[1]}.tex`));
 }
 
-/** Folders that are no part of a paper. They stay where they are, on either side. */
-export const LEFT_OUT = /(^|\/)(\.git|node_modules)(\/|$)/;
+/** Says which copy of a shared project is in step with the folder, see `claim` in client/src/local/folder.ts. */
+export const MARK = '.open-overleaf-folder.json';
+
+/** What is no part of a paper. It stays where it is, on either side. */
+export const LEFT_OUT = /(^|\/)(\.git|node_modules)(\/|$)|^\.open-overleaf-folder\.json$/;
 
 /** What has to happen to each file, from what each side has and what they last agreed on. Files that need nothing are not in it. */
 export function plan(ours: Hashes, theirs: Hashes, base: Base): Step[] {
@@ -150,6 +153,8 @@ export interface Round {
   /** Files in which the folder took away what was written here, and files that it took away as a whole. A version has them. */
   lost: string[];
   gone: string[];
+  /** Files of the project that stay out of the folder, although both sides are not the same. */
+  apart: string[];
   /** Files that could not be read or written, and why. The others went through. */
   trouble: { path: string; why: string }[];
 }
@@ -187,6 +192,12 @@ export interface RoundOptions {
   memory: Memory;
   hash(data: Uint8Array): string | Promise<string>;
   isText(path: string): boolean;
+  /**
+   * Files that somebody else may have put into the project and that a program could run. They never go to the folder, and new
+   * ones in the folder stay there. What people change in the folder in one that both sides had agreed on still comes in,
+   * because it is theirs.
+   */
+  apart?(path: string): boolean;
   /** Merges lines, or null when it can't. */
   merge?(path: string, ours: Uint8Array, base: Uint8Array, theirs: Uint8Array): Promise<Uint8Array | null>;
   now?: () => Date;
@@ -234,7 +245,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function syncRound(o: RoundOptions): Promise<Round> {
   const { project, folder, memory } = o;
   const { base } = memory;
-  const done: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], trouble: [] };
+  const done: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], apart: [], trouble: [] };
   if (!(await project.ready())) return done;
   const here = await project.look();
   const ours = here.files;
@@ -277,6 +288,8 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
     const missing = agreed.filter((p) => !files.has(p)).length;
     if (missing < 2 && missing < agreed.length) return null;
     // Somebody may have changed every file, and given some another name. Then most lines of one of them are still in the folder.
+    // Another paper may begin with the same lines, though. So where several files would go, one has to be there with all its lines.
+    const share = missing < 2 ? 0.5 : 0.999;
     const now: Set<string>[] = [];
     for (const f of [...files.keys()].filter((f) => o.isText(f) && !leftBehind(f, files)).slice(0, MOST_LOOKED_AT)) {
       const data = await folder.read(at(f)).catch(() => null);
@@ -285,7 +298,7 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
     for (const p of agreed.filter(o.isText).slice(0, MOST_LOOKED_AT)) {
       const old = await memory.text(p);
       const had = old ? [...written(old)] : [];
-      if (now.some((has) => had.filter((l) => has.has(l)).length * 2 > had.length)) return null;
+      if (now.some((has) => had.filter((l) => has.has(l)).length > had.length * share)) return null;
     }
     return new FolderEmptied('The folder has other files in it', true);
   };
@@ -312,13 +325,21 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
     if (!good(path) && !leftBehind(path, theirs))
       done.trouble.push({ path, why: 'A project cannot have a file with this name. Give it another one in the folder.' });
   let coming = false;
-  const steps = plan(ours, theirs, base).filter(({ path }) => {
+  const wanted = plan(ours, theirs, base).filter(({ path }) => {
     if (!good(path) || here.unsure?.(path) || there.unsure(path)) return false;
     const h = theirs.get(path);
     if (!there.fresh.has(path) || h === base[path] || h === ours.get(path) || whole.has(h!)) return true;
     coming ||= !Object.hasOwn(base, path);
     return false;
   });
+  const mayGo = ({ do: what, path }: Step) => {
+    if (!o.apart?.(path) || what === 'agree') return true;
+    if (Object.hasOwn(base, path) && ['in', 'remove in', 'edit wins there'].includes(what)) return true;
+    if (ours.has(path)) done.apart.push(path);
+    return false;
+  };
+  const steps = wanted.filter(mayGo);
+  done.apart.sort();
   if (!steps.length) return done;
 
   const agree = async (path: string, data: Uint8Array | null, typed: string[] = []) => {

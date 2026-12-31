@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mixedText } from '../../shared/encoding.js';
+import { mergeFiles } from '../../shared/merge3.js';
 import { KeyedMutex } from './mutex.js';
 import { endTree, GROUPS } from './sandbox.js';
 
@@ -388,8 +389,42 @@ export async function commitAll(dir: string, message: string, author: Author): P
   return headSha(dir);
 }
 
+export const merging = (dir: string): boolean => fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD'));
 export async function mergeInProgress(dir: string): Promise<boolean> {
-  return fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD'));
+  return merging(dir);
+}
+
+/** The files that a merge has changed or can't decide, up to now. */
+export async function touchedByMerge(dir: string): Promise<string[]> {
+  return (await git(dir, ['diff', '--cached', '--name-only', '--no-renames', '-z', 'HEAD'], { check: false })).stdout.split('\0').filter(Boolean);
+}
+
+/**
+ * Takes a merge back. Git refuses to when somebody has changed a file since that the merge had changed too. So these files go
+ * back first, and what was written in them is put on the text from before the merge: the answer has their new contents, where
+ * both fit together.
+ */
+export async function abortMerge(dir: string): Promise<Map<string, Uint8Array>> {
+  const names = async (...args: string[]) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...args])).stdout.split('\0').filter(Boolean);
+  const conflicts = new Set(await conflictedFiles(dir));
+  const merged = new Set(await touchedByMerge(dir));
+  const written = (await names()).filter((f) => merged.has(f) && !conflicts.has(f));
+  const was = new Map<string, [merged: Buffer, now: Buffer | null]>();
+  for (const f of written) {
+    const abs = path.join(dir, f);
+    was.set(f, [(await git(dir, ['cat-file', 'blob', `:0:${f}`])).buf!, fs.existsSync(abs) ? fs.readFileSync(abs) : null]);
+    await git(dir, ['checkout-index', '-f', '-u', '--', f]);
+  }
+  // Somebody made a file again that the merge had deleted. The version that was saved before this has it.
+  for (const f of await names('--cached', '--diff-filter=D', 'HEAD')) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
+  await git(dir, ['merge', '--abort']);
+  const out = new Map<string, Uint8Array>();
+  for (const [f, [base, now]] of was) {
+    const abs = path.join(dir, f);
+    const text = now && fs.existsSync(abs) ? mergeFiles(fs.readFileSync(abs), base, now) : null;
+    if (text) out.set(f, text);
+  }
+  return out;
 }
 
 export async function conflictedFiles(dir: string): Promise<string[]> {

@@ -197,6 +197,56 @@ await step('the project is there after a reload, and still shared', async () => 
   await bob.has('% after');
   await same();
 });
+await step('only the files of a paper go to a folder, and only one of the two syncs with it', async () => {
+  await ada.ask('POST', '/files', { path: 'latexmkrc', content: 'one\n' });
+  await bob.waitForFunction(() => [...document.querySelectorAll('.tree-name')].some((n) => n.textContent === 'latexmkrc'));
+  assert.match((await bob.ask('POST', '/files', { path: '.vscode/tasks.json', content: '{}' })).error, /With a link you can change the files of a paper/);
+  await bob.locator('.tree-name', { hasText: 'latexmkrc' }).click();
+  await bob.getByText('With a link you can change the files of a paper').waitFor();
+  await picture(bob, 'not-for-links');
+  if (which !== 'chromium') return;
+  // The system's own window can't be pressed from here. Each browser has a folder of its own inside, so the mark is carried over.
+  const folder = (p) =>
+    p.evaluate(async () => {
+      window.__oolFolder = await (await navigator.storage.getDirectory()).getDirectoryHandle('Dropbox', { create: true });
+    });
+  const mark = (p, text) =>
+    p.evaluate(async (t) => {
+      const h = await window.__oolFolder.getFileHandle('.open-overleaf-folder.json', { create: true });
+      if (t === undefined) return (await h.getFile()).text();
+      const w = await h.createWritable();
+      await w.write(t);
+      return w.close();
+    }, text);
+  const dialog = async (p) => {
+    await p.bringToFront();
+    await p.locator('.project-title').click();
+    await p.getByText('Work in your own tools').click();
+  };
+  for (const p of [ada, bob]) await folder(p);
+  await dialog(ada);
+  await ada.getByRole('button', { name: 'Choose a folder' }).click();
+  await ada.locator('.folder-name', { hasText: 'Dropbox' }).waitFor();
+  await ada.getByText('Not in the folder as they are here').waitFor();
+  await picture(ada, 'folder');
+  const names = await ada.evaluate(async () => (await Array.fromAsync(window.__oolFolder.keys())).sort());
+  assert.ok(names.includes('main.tex') && !names.includes('latexmkrc'), names.join());
+  await ada.keyboard.press('Escape');
+  const hers = await mark(ada);
+  await mark(bob, hers);
+  await dialog(bob);
+  await bob.getByRole('button', { name: 'Choose a folder' }).click();
+  await bob.getByText('Another copy of this shared project is in step with this folder').waitFor();
+  await picture(bob, 'folder-taken');
+  await bob.getByRole('button', { name: 'Use it here' }).click();
+  await bob.locator('.folder-name', { hasText: 'In step with' }).waitFor();
+  await bob.keyboard.press('Escape');
+  // Now hers finds his mark there.
+  await mark(ada, await mark(bob));
+  await ada.bringToFront();
+  await ada.getByText('Another copy of this shared project is in step with the folder now').waitFor({ timeout: 20_000 });
+  await picture(ada, 'folder-stopped');
+});
 await step('the relay has stored nothing that can be read', async () => {
   await stopRelay();
   const files = fs.readdirSync(data).filter((f) => f.startsWith('relay'));
