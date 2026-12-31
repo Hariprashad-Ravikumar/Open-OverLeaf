@@ -1,14 +1,16 @@
 /** Which addresses git may use, and what it says there. */
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { startServer, signedIn, tempDirSync, type Client } from './helpers.js';
 
+const run = promisify(execFile);
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;
 let eve: Client;
@@ -239,30 +241,30 @@ test('a picture uploaded to a repository with Git LFS stays a picture', { skip: 
     for (const what of ['moved by a co-author', 'kept against theirs', 'a merge that was given up']) {
       const [bare, desk] = [path.join(root, `${what}.git`), path.join(root, what)];
       const git = (cwd: string, ...args: string[]) =>
-        execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, stdio: 'pipe', env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } });
-      const push = (change: () => void) => {
-        change();
-        git(desk, 'add', '-A');
-        git(desk, 'commit', '-q', '-m', 'More');
-        git(desk, 'push', '-q', 'origin', 'HEAD:main');
+        run('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } });
+      const push = async (change: () => unknown) => {
+        await change();
+        await git(desk, 'add', '-A');
+        await git(desk, 'commit', '-q', '-m', 'More');
+        await git(desk, 'push', '-q', 'origin', 'HEAD:main');
       };
       const write = (f: string, text: string) => fs.writeFileSync(path.join(desk, f), text);
-      git(root, 'init', '-q', '--bare', '-b', 'main', bare);
-      git(root, 'clone', '-q', bare, desk);
-      push(() => (write('main.tex', 'one\n'), write('.gitattributes', '*.png filter=lfs diff=lfs merge=lfs -text\n')));
+      await git(root, 'init', '-q', '--bare', '-b', 'main', bare);
+      await git(root, 'clone', '-q', bare, desk);
+      await push(() => (write('main.tex', 'one\n'), write('.gitattributes', '*.png filter=lfs diff=lfs merge=lfs -text\n')));
       const { id } = await me.call('POST', '/api/projects/import-git', { url: bare });
       const upload = (f: string, text: string) => me.call('PUT', P(id, `/upload?path=${f}`), text, true);
       const file = (f: string) => fs.readFileSync(path.join(srv.dataDir, 'projects', id, f), 'utf8');
       const sync = () => me.call('POST', P(id, '/sync'), { message: 'x' });
       await upload('fig.png', 'my picture');
       assert.equal((await sync()).pushed, true, what);
-      git(desk, 'pull', '-q', 'origin', 'main');
+      await git(desk, 'pull', '-q', 'origin', 'main');
       if (what === 'moved by a co-author') {
-        push(() => (fs.mkdirSync(path.join(desk, 'figs')), fs.renameSync(path.join(desk, 'fig.png'), path.join(desk, 'figs/fig.png'))));
+        await push(() => (fs.mkdirSync(path.join(desk, 'figs')), fs.renameSync(path.join(desk, 'fig.png'), path.join(desk, 'figs/fig.png'))));
         await sync();
         assert.equal(file('figs/fig.png'), 'my picture', what);
       } else if (what === 'kept against theirs') {
-        push(() => write('fig.png', 'their picture'));
+        await push(() => write('fig.png', 'their picture'));
         await upload('fig.png', 'my second picture');
         assert.equal((await sync()).state, 'conflict', what);
         await me.call('POST', P(id, '/sync/resolve'), { path: 'fig.png', choice: 'ours' });
@@ -270,7 +272,7 @@ test('a picture uploaded to a repository with Git LFS stays a picture', { skip: 
         assert.equal((await me.call('POST', P(id, '/sync/finish'))).pushed, true, what);
         assert.equal(file('fig.png'), 'my second picture', what);
       } else {
-        push(() => (write('main.tex', 'two\n'), git(desk, 'rm', '-q', '--cached', 'fig.png'), fs.rmSync(path.join(desk, 'fig.png'))));
+        await push(() => (write('main.tex', 'two\n'), git(desk, 'rm', '-q', 'fig.png')));
         await upload('main.tex', 'three\n');
         assert.equal((await sync()).state, 'conflict', what);
         await me.call('POST', P(id, '/sync/abort'));
@@ -298,30 +300,30 @@ test('a sync that git cannot finish leaves the project as it was', async () => {
   try {
     const me = await signedIn(srv.base, 'ada');
     const [bare, desk] = [path.join(root, 'a.git'), path.join(root, 'a')];
-    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString();
-    git(root, 'init', '-q', '--bare', '-b', 'main', bare);
-    git(root, 'clone', '-q', bare, desk);
-    const push = (files: Record<string, string>) => {
+    const git = (cwd: string, ...args: string[]) => run('git', args, { cwd });
+    await git(root, 'init', '-q', '--bare', '-b', 'main', bare);
+    await git(root, 'clone', '-q', bare, desk);
+    const push = async (files: Record<string, string>) => {
       for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(desk, f), text);
-      git(desk, 'add', '-A');
-      git(desk, 'commit', '-q', '-m', 'More');
-      git(desk, 'push', '-q', 'origin', 'HEAD:main');
+      await git(desk, 'add', '-A');
+      await git(desk, 'commit', '-q', '-m', 'More');
+      await git(desk, 'push', '-q', 'origin', 'HEAD:main');
     };
-    push({ 'main.tex': 'one\n', '.gitattributes': '*.png filter=pics -text\n' });
+    await push({ 'main.tex': 'one\n', '.gitattributes': '*.png filter=pics -text\n' });
     const { id } = await me.call('POST', '/api/projects/import-git', { url: bare });
     const file = (f: string) => fs.readFileSync(path.join(srv.dataDir, 'projects', id, f), 'utf8');
     const sync = () => me.call('POST', P(id, '/sync'), { message: 'x' });
     await me.call('PUT', P(id, '/upload?path=fig.png'), 'my picture\n', true);
     await sync();
-    git(desk, 'pull', '-q', 'origin', 'main');
-    push({ 'fig.png': 'gone\n', 'a.tex': 'a\n' });
+    await git(desk, 'pull', '-q', 'origin', 'main');
+    await push({ 'fig.png': 'gone\n', 'a.tex': 'a\n' });
     for (const text of ['two\n', 'three\n']) {
       await me.call('PUT', P(id, '/upload?path=main.tex'), text, true);
       await assert.rejects(sync(), /Merge failed/);
       assert.deepEqual([file('main.tex'), file('fig.png')], [text, 'my picture\n']);
     }
     // Once the file can be had, everything goes on.
-    push({ 'fig.png': 'their picture\n' });
+    await push({ 'fig.png': 'their picture\n' });
     assert.equal((await sync()).pushed, true);
     assert.deepEqual([file('main.tex'), file('fig.png'), file('a.tex')], ['three\n', 'their picture\n', 'a\n']);
   } finally {
