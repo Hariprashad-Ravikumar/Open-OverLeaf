@@ -1,6 +1,6 @@
 import diff from 'fast-diff';
 import type * as Y from 'yjs';
-import { erase, hasMarks, lastAt, Letters, remark, type Stretch } from './letters.js';
+import { erase, hasMarks, lastAt, Letters, noteAgain, putBehind, remark, type Id, type Row, type Stretch } from './letters.js';
 
 /** Takes letters out. Where somebody suggested something, only the letters go: Yjs would take marks along, and then others spread. */
 export function takeOut(ytext: Y.Text, index: number, length: number): void {
@@ -151,9 +151,15 @@ function crumbs(ytext: Y.Text, ops: Op[], text: string): [index: number, length:
   const added = (a: number, b: number) => news.reduce((n, [from, to]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
   const stays: { was: number; now: number; length: number }[] = [];
   let [was, now] = [0, 0];
-  for (const [op, { length }] of ops) {
+  /** Where something was written, with what it was written over. */
+  const over: [from: number, to: number][] = [];
+  for (const [i, [op, { length }]] of ops.entries()) {
     if (op === diff.EQUAL) stays.push({ was, now, length });
-    if (op === diff.INSERT) news.push([now, now + length]);
+    if (op === diff.INSERT) {
+      news.push([now, now + length]);
+      const [before, after] = [ops[i - 1], ops[i + 1]].map((o) => (o?.[0] === diff.DELETE ? o[1].length : 0));
+      over.push([was - before, was + after]);
+    }
     if (op !== diff.INSERT) was += length;
     if (op !== diff.DELETE) now += length;
   }
@@ -163,18 +169,22 @@ function crumbs(ytext: Y.Text, ops: Op[], text: string): [index: number, length:
       return a < b ? [[s.now + a - s.was, b - a]] : [];
     });
     const size = (list: [number, number][]) => list.reduce((n, [, length]) => n + length, 0);
+    // Where words only went, what is left of a suggestion is still one, as long as it is whole words.
+    const parts = ([at, length]: [number, number]) => [at, at + length].some((x) => LETTER.test(text[x - 1] ?? '') && LETTER.test(text[x] ?? ''));
+    if (!over.some(([a, b]) => a <= to && b >= from) && !left.some(parts)) return [];
     if (size(left) * 2 < to - from) return left;
-    // Or what is left stands here and there in other words: "Begin" became "Begonias".
-    if (left.length < 2) return [];
-    const theirs = left.filter(([at, length]) => {
-      let [a, b] = [at, at];
+    // Or some of it stands in other words: "Begin" became "Begonias".
+    const pieces = left.flatMap(([at, length]) =>
+      [...text.slice(at, at + length).matchAll(/[\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+/gu)].map((m): [number, number] => [at + m.index, m[0].length]),
+    );
+    const theirs = pieces.filter(([at, length]) => {
+      if (!LETTER.test(text[at])) return true;
+      let [a, b] = [at, at + length];
       while (a > 0 && LETTER.test(text[a - 1])) a--;
       while (b < text.length && LETTER.test(text[b])) b++;
-      // More than a piece of one word, such as a line that stayed whole.
-      if (at + length > b) return true;
-      return added(a, b) * 2 < size(left.filter(([x]) => x >= a && x < b));
+      return added(a, b) * 2 < size(pieces.filter(([x]) => x >= a && x < b));
     });
-    return size(theirs) * 2 < to - from ? left : left.filter((l) => !theirs.includes(l));
+    return size(theirs) * 2 < to - from ? left : pieces.filter((l) => !theirs.includes(l));
   });
 }
 
@@ -186,24 +196,87 @@ export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
   if (from === to) return;
   const ops = changesOf(from, to, insideSuggestions(ytext));
   const plain = crumbs(ytext, ops, to);
-  let index = 0;
-  for (const [op, text] of ops) {
-    if (op === diff.EQUAL) index += text.length;
-    else if (op === diff.DELETE) takeOut(ytext, index, text.length);
-    else {
-      // Empty attributes, or text next to someone's suggestion would become part of it.
-      ytext.insert(index, text, {});
-      index += text.length;
+  const doc = ytext.doc!;
+  if (!hasMarks(ytext) && !doc.getMap('deletions').size) {
+    let index = 0;
+    for (const [op, text] of ops) {
+      if (op === diff.DELETE) ytext.delete(index, text.length);
+      if (op === diff.INSERT) ytext.insert(index, text);
+      if (op !== diff.DELETE) index += text.length;
     }
+    return;
   }
-  if (!plain.length) return;
-  // Only with marks that are added. Yjs would take the ends of others out, and what somebody types there meanwhile would get theirs.
-  const now = Letters.of(ytext.doc!);
-  remark(
-    ytext.doc!,
-    plain.flatMap(([at, length]) => now.text(at, at + length).map((p) => p.at)),
-    undefined,
-  );
+  const was = Letters.of(doc);
+  let index = from.length;
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const [op, text] = ops[i];
+    if (op !== diff.INSERT) index -= text.length;
+    if (op === diff.EQUAL) continue;
+    // Words that take the place of others stand where those were, also when a struck one stands right behind them.
+    const [prev, next] = [ops[i - 1], ops[i + 1]];
+    if (op === diff.DELETE) takeOut(ytext, index, text.length);
+    else if (prev?.[0] === diff.DELETE || next?.[0] === diff.DELETE) {
+      const { at } = was.at(index - 1 + (prev?.[0] === diff.DELETE ? 0 : next[1].length))!;
+      putBehind(doc, [at[0], at[1]], text, undefined);
+    }
+    // Empty attributes, or text next to someone's suggestion would become part of it.
+    else ytext.insert(index, text, {});
+  }
+  if (plain.length) {
+    // Only with marks that are added. Yjs would take the ends of others out, and what somebody types there meanwhile would get theirs.
+    const now = Letters.of(doc);
+    remark(
+      doc,
+      plain.flatMap(([at, length]) => now.text(at, at + length).map((p) => p.at)),
+      undefined,
+    );
+  }
+  apart(doc, was);
+}
+
+/**
+ * Struck words stand between the letters that were beside them, and in a line that was written anew those can be in the
+ * middle of another word by now. Then the part of that word on one side of them goes to the other side.
+ */
+function apart(doc: Y.Doc, was: Letters): void {
+  if (!was.gone.length) return;
+  let l = Letters.of(doc);
+  // By the places that they have in the text, from the end.
+  for (let i = l.gone.length - 1; i >= 0; i--) {
+    if (l.gone[i].live.length) continue;
+    const last = i;
+    const index = l.indexOf(l.gone[i].rank);
+    while (i > 0 && !l.gone[i - 1].live.length && l.indexOf(l.gone[i - 1].rank) === index) i--;
+    const [first, end] = [l.gone[i], l.gone[last]];
+    const old = was.indexOf(was.rankOf([first.at[0], first.at[1]]));
+    const same = (x: number, y: number) => String(l.at(x)?.at) === String(was.at(y)?.at);
+    const [left, right] = [l.at(index - 1)?.s ?? '', l.at(index)?.s ?? ''];
+    const sticks = (a: string, b: string) => LETTER.test(a) && LETTER.test(b);
+    // As it was before, somebody struck a part of a word.
+    const cut = (sticks(left, first.s[0]) && !same(index - 1, old - 1)) || (sticks(end.s.at(-1)!, right) && !same(index, old));
+    if (!cut) continue;
+    let [a, b] = [index, index];
+    while (LETTER.test(l.at(a - 1)?.s ?? '')) a--;
+    while (LETTER.test(l.at(b)?.s ?? '')) b++;
+    const before = !LETTER.test(end.s.at(-1)!) || LETTER.test(first.s[0]);
+    const move = before ? l.text(a, index) : l.text(index, b);
+    if (!move.length) continue;
+    const prev = l.at(index - 1)?.at;
+    let to: Id | null = before ? [end.at[0], end.at[1] + end.at[2] - 1] : prev ? [prev[0], prev[1]] : null;
+    const rows: Row[] = [];
+    for (const { s, ins, at } of move) {
+      const [client, clock] = putBehind(doc, to, s, ins);
+      rows.push([client, clock, s.length, at[0], at[1]]);
+      to = [client, clock + s.length - 1];
+    }
+    erase(
+      doc,
+      move.map((p) => p.at),
+    );
+    noteAgain(doc, rows);
+    l = new Letters(doc);
+    i = Math.min(i, l.gone.length);
+  }
 }
 
 /** Turns lines into characters, a different one for each different line, so that the character diff works on lines. */

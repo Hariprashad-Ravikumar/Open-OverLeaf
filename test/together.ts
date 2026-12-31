@@ -147,6 +147,8 @@ export class Model {
   private stacks: { undo: Diff[]; redo: Diff[] }[];
   /** Whose words a mark says it are. */
   private author = new Map<string, string>();
+  /** What each wrote last, as long as they took nothing out since. The next words go on from there. */
+  private last: ({ word: Word; back: number } | undefined)[] = [];
 
   constructor(people: number, line = LINE) {
     this.words = line.match(/\S+ /g)!.map((s) => ({ s, is: 'there', by: [], back: 0 }));
@@ -209,12 +211,17 @@ export class Model {
     let mark: string | undefined;
     if (s.do === 'strike') mark = mine(spot.left) ? spot.left!.mark : mine(spot.right) ? spot.right!.mark : `m${this.marks++}`;
     else if (spot.left?.mark === spot.right?.mark) mark = spot.left?.mark;
-    // Behind what is struck there, or in the place of what it takes away.
+    // In the place of what it takes away, right behind what the same person typed just before, or behind what is struck there.
     let i = words.indexOf((hit.at(-1) ?? spot.left)!);
-    for (let k = i + 1; words[k] && words[k].is !== 'there'; k++) if (words[k].is === 'struck') i = k;
+    const last = this.last[s.who];
+    const goesOn = !hit.length && last && last.word === spot.left && last.back === last.word.back;
+    if (!hit.length && !goesOn) for (let k = i + 1; words[k] && words[k].is !== 'there'; k++) if (words[k].is === 'struck') i = k;
+    this.last[s.who] = undefined;
     if (s.insert) {
       if (mark && !this.author.has(mark)) this.author.set(mark, me);
-      words.splice(i + 1, 0, { s: s.insert, is: 'there', by: [], mark, back: 0 });
+      const word: Word = { s: s.insert, is: 'there', by: [], mark, back: 0 };
+      words.splice(i + 1, 0, word);
+      this.last[s.who] = { word, back: 0 };
     }
     const by = `${me}#${this.strikes++}`;
     for (const w of hit)
