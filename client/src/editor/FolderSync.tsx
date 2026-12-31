@@ -4,7 +4,7 @@ import { Icon, Spinner, toastError, unlessBusy } from '../components/ui';
 import { folders } from '../live';
 
 const SOLO = __BROWSER_EDITION__;
-type Answer = FolderInfo & { files?: number };
+type Answer = FolderInfo & { files?: number; taken?: boolean };
 
 const put = (project: ProjectInfo, body: object) => api<Answer>('PUT', `/api/projects/${project.id}/folder-sync`, body);
 
@@ -26,6 +26,8 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
   const [path, setPath] = useState('');
   /** Files that are in the folder already. It waits for a yes then. */
   const [files, setFiles] = useState(0);
+  /** Another copy of this shared project has the folder. That waits for a yes too. */
+  const [taken, setTaken] = useState(false);
   const field = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const owner = chooses(project);
@@ -36,19 +38,21 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
     try {
       const r = await work();
       setFiles(r?.files ?? 0);
-      if (r && !r.files) {
+      setTaken(!!r?.taken);
+      if (r && !r.files && !r.taken) {
         onSaved();
         // The buttons that were pressed are gone.
         heading.current?.focus();
       }
     } catch (e) {
       setFiles(0);
+      setTaken(false);
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  const use = (sure: boolean, at = path) => run(() => put(project, { on: true, sure, ...(SOLO ? {} : { path: at }) }));
+  const use = (sure: boolean, at = path) => run(() => put(project, { on: true, sure, ...(SOLO ? { take: sure && taken } : { path: at }) }));
   const choose = () =>
     run(async () => {
       if (SOLO) return (await folders.choose!()) ? put(project, { on: true }) : null;
@@ -85,7 +89,22 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
         ? 'Keeps this project in step with a folder on this computer, both ways. Work on the same files in VS Code, Vim or any other editor, or choose a folder that Dropbox syncs.'
         : "Keeps this project in step with a folder on the server's disk, both ways. If Dropbox, Nextcloud, Syncthing or iCloud syncs that folder, the project is on all your computers."}{' '}
       When both sides change the same lines, both versions of the file stay.{SOLO && ' It syncs while this page is in front.'}
-      {project.sharing && ' While the project is shared, files that other programs take commands from, like latexmkrc and .vscode, stay out of the folder.'}
+      {project.sharing && ' Each of you needs a folder of your own for that.'}
+    </p>
+  );
+  /** Always said while others are in the project, and afterwards as long as a file is held back. */
+  const held = info.apart ?? [];
+  const some = held.length > 5 ? `${held.slice(0, 5).join(', ')} and ${held.length - 5} more` : held.join(', ');
+  const kinds = (project.sharing || project.members.length > 1 || held.length > 0) && (
+    <p className="muted small">
+      Others can write in a shared project, and programs run some files by themselves. So only the files of a paper go to the folder: text, styles, references,
+      figures, fonts, and data as .txt, .csv, .tsv or .dat. Scripts, settings and hidden files stay where they are, on both sides, also after the sharing ends.
+      {held.length > 0 && (
+        <>
+          {' '}
+          Not in the folder as they are here: <code>{some}</code>. If you want one there, read it and save it in the folder yourself.
+        </>
+      )}
     </p>
   );
   const wrong = (
@@ -135,6 +154,7 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
       <>
         {title}
         {why}
+        {kinds}
         {info.shared && !local && !info.anywhere ? (
           <>
             {whole}
@@ -162,13 +182,30 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
       </>
     );
   /** Where no window shows the folders, someone types the path, and what is wrong with it stands beside it. */
-  const typed = info.anywhere && owner && !files && !SOLO && !desktop();
+  const typed = info.anywhere && owner && !files && !taken && !SOLO && !desktop();
   return (
     <>
       {title}
       {why}
+      {kinds}
       {whole}
-      {info.anywhere && owner && files > 0 ? (
+      {info.anywhere && owner && taken ? (
+        <div className="note" role="group" aria-label="Another copy of this project uses the folder">
+          <p>
+            Another copy of this shared project is in step with this folder, in another browser or on another computer. If both wrote to it, words would come
+            twice. Choose another folder, or use it here, and the other copy stops. Where a file differs, you get both versions.
+          </p>
+          <div className="row">
+            <button className="small" autoFocus onClick={() => (setTaken(false), setFiles(0))}>
+              Choose another
+            </button>
+            <button className="small" {...unlessBusy(busy, () => void use(true))}>
+              Use it here
+            </button>
+            {busy && <Spinner />}
+          </div>
+        </div>
+      ) : info.anywhere && owner && files > 0 ? (
         <div className="note" role="group" aria-label="The folder has files in it">
           <p>
             {COUNT(files)} in this folder already. {files === 1 ? 'It becomes' : 'They become'} part of the project. Where a file is on both sides and differs,
@@ -242,19 +279,31 @@ function Trouble({ project, inBar, onLook }: { project: ProjectInfo; inBar?: boo
   const [text, label, go] =
     state === 'asks'
       ? ['The folder is not connected.', 'Reconnect', () => act(() => folders.allow!(project.id))]
-      : state === 'empty'
+      : state === 'taken'
         ? [
-            "The project's files are gone from the synced folder, so nothing was changed here. If it is the right folder, they can be written there again, beside what is there now.",
-            'Write the files again',
-            () => act(() => put(project, { on: true, again: true })),
+            'Another copy of this shared project is in step with the folder now, so this one stopped. If both wrote to it, words would come twice.',
+            inBar ? 'Show the folder' : 'Use it here instead',
+            inBar ? onLook : () => act(() => put(project, { on: true, again: true })),
           ]
-        : state === 'off'
-          ? [inBar ? 'This project is not in step with its folder any more.' : why, inBar && 'Show the folder', onLook]
-          : [
-              state === 'gone' ? 'The synced folder is not there. When it is back, the sync goes on.' : `Folder sync: ${why}`,
+        : state === 'merge'
+          ? [
+              'A git merge is open in this project. Until you finish or cancel it, nothing goes to the folder or comes from it.',
               inBar && 'Show the folder',
               onLook,
-            ];
+            ]
+          : state === 'empty'
+            ? [
+                "The project's files are gone from the synced folder, so nothing was changed here. If it is the right folder, they can be written there again, beside what is there now.",
+                'Write the files again',
+                () => act(() => put(project, { on: true, again: true })),
+              ]
+            : state === 'off'
+              ? [inBar ? 'This project is not in step with its folder any more.' : why, inBar && 'Show the folder', onLook]
+              : [
+                  state === 'gone' ? 'The synced folder is not there. When it is back, the sync goes on.' : `Folder sync: ${why}`,
+                  inBar && 'Show the folder',
+                  onLook,
+                ];
   return (
     <div className={`banner ${state === 'asks' ? 'info' : 'warn'} ${inBar ? '' : 'inline'}`} role="status">
       <Icon name={state === 'asks' ? 'folder' : 'alert'} /> <span>{text}</span>

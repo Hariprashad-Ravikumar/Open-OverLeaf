@@ -3,6 +3,7 @@ import {
   FROM_FOLDER,
   leftBehind,
   LEFT_OUT,
+  MARK,
   newsOf,
   syncRound,
   type Base,
@@ -32,8 +33,10 @@ export interface LocalProject {
   files(): Map<string, string | Uint8Array>;
   /** False when the project is closed, or held by another tab. */
   held(): boolean;
-  /** Files that stay out of the folder, and out of the project when the folder has them. */
+  /** Files that somebody else may have written and a program could run, see `RoundOptions`. */
   apart(path: string): boolean;
+  /** The room of a shared project, which its copies have in common. */
+  room(): string | null;
   put(path: string, data: Uint8Array): Promise<void>;
   drop(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
@@ -164,6 +167,27 @@ export class BrowserFolder implements FolderSide {
     }
   }
 
+  /** Which copy of each shared project is in step with this folder, by the hash of its room. */
+  async claims(): Promise<Record<string, string>> {
+    const data = await this.read(MARK);
+    try {
+      const all = Object.entries(JSON.parse(new TextDecoder().decode(data ?? undefined)).copies as object);
+      return Object.fromEntries(all.filter((e): e is [string, string] => typeof e[1] === 'string'));
+    } catch {
+      return {};
+    }
+  }
+  /** Says that this copy is in step with the folder, or with null for the room that it no longer is. */
+  async claim(copy: string, room: string | null) {
+    const was = await this.read(MARK);
+    const copies = Object.fromEntries(Object.entries(await this.claims()).filter(([, c]) => c !== copy));
+    if (room) copies[room] = copy;
+    const before = was ? await sha1(was) : undefined;
+    if (!Object.keys(copies).length) return void (before && (await this.remove(MARK, before)));
+    const about = 'Open-OverLeaf keeps this folder in step with a shared project. Only one copy of the project can do that.';
+    await this.write(MARK, new TextEncoder().encode(`${JSON.stringify({ about, copies }, null, 2)}\n`), before);
+  }
+
   async read(path: string): Promise<Uint8Array | null> {
     try {
       const h = await this.file(path);
@@ -234,6 +258,7 @@ interface Active {
   folder: BrowserFolder;
   state: FolderInfo['state'];
   why?: string;
+  apart?: string[];
   /** What both sides last agreed on, once it was read. */
   base?: Base;
 }
@@ -269,7 +294,7 @@ export class LocalFolders {
   async info(id: string): Promise<FolderInfo> {
     const now = await this.known(id);
     const info = { available: this.can, anywhere: true, folder: now?.folder.handle.name ?? null };
-    return now ? { ...info, state: now.state, ...(now.why ? { why: now.why } : {}) } : info;
+    return now ? { ...info, state: now.state, ...(now.why ? { why: now.why } : {}), ...(now.apart?.length ? { apart: now.apart } : {}) } : info;
   }
 
   /** What to take away from the database with a project. */
@@ -282,8 +307,17 @@ export class LocalFolders {
     this.active.delete(id);
   }
 
-  /** Starts with the folder that was picked. When files are in it, nothing happens before someone said yes to that. */
-  async use(id: string, sure: boolean): Promise<{ files?: number }> {
+  private roomOf = async (p: LocalProject) => {
+    const room = p.room();
+    return room && (await sha1(new TextEncoder().encode(room)));
+  };
+
+  /**
+   * Starts with the folder that was picked. When files are in it, nothing happens before someone said yes to that. When another
+   * copy of this shared project is in step with it, they have to say that this one takes its place: what both of them write
+   * reaches each other through the relay and through the folder, and would be there twice.
+   */
+  async use(id: string, sure: boolean, take = false): Promise<{ files?: number; taken?: boolean }> {
     const handle = this.picked;
     if (!handle) throw new HttpError(400, 'Choose a folder first');
     for (const [key, h] of await this.store.list<FileSystemDirectoryHandle>('folder/')) {
@@ -296,9 +330,16 @@ export class LocalFolders {
       throw new HttpError(400, `That folder cannot be used. ${said(e).message}`);
     });
     if (files > MOST_FILES) throw new HttpError(400, `There are more than ${MOST_FILES} files in that folder. Choose one that is for this project alone.`);
+    const room = await this.roomOf(await this.project(id));
+    const other = room && (await folder.claims())[room];
+    if (other && other !== id && !take) return { files, taken: true };
     if (files && !sure) return { files };
     this.picked = null;
     await this.end(id);
+    if (room)
+      await folder.claim(id, room).catch((e) => {
+        throw new HttpError(400, `That folder cannot be used. ${said(e).message}`);
+      });
     await this.store.save({ [`folder/${id}`]: handle });
     this.active.set(id, { folder, state: 'ok' });
     return {};
@@ -308,7 +349,16 @@ export class LocalFolders {
   async end(id: string) {
     this.active.delete(id);
     await this.running.get(id)?.catch(() => {});
+    await this.leave(id);
     await this.store.save(Object.fromEntries((await this.keys(id)).map((k) => [k, undefined])));
+  }
+
+  /** Makes room for another copy. Without the permission the mark stays, and the other one asks. */
+  async leave(id: string) {
+    const handle = await this.store.get<FileSystemDirectoryHandle>(`folder/${id}`);
+    if (!handle || ((await handle.queryPermission?.(PERMISSION)) ?? 'granted') !== 'granted') return;
+    const folder = new BrowserFolder(handle);
+    if (Object.values(await folder.claims().catch(() => ({}))).includes(id)) await folder.claim(id, null).catch(() => {});
   }
 
   /**
@@ -318,6 +368,10 @@ export class LocalFolders {
   async again(id: string) {
     await this.running.get(id)?.catch(() => {});
     const now = await this.known(id);
+    if (now?.state === 'taken') {
+      this.picked = now.folder.handle;
+      return void (await this.use(id, true, true));
+    }
     if (!now || now.state !== 'empty') return;
     now.base = undefined;
     const first = !(await this.store.get(`folderleft/${id}`));
@@ -376,10 +430,10 @@ export class LocalFolders {
     this.timers.delete(id);
   }
 
-  private say(id: string, p: LocalProject, state: FolderInfo['state'], why?: string) {
+  private say(id: string, p: LocalProject, state: FolderInfo['state'], why?: string, apart = this.active.get(id)?.apart) {
     const now = this.active.get(id);
-    if (!now || (now.state === state && now.why === why)) return;
-    Object.assign(now, { state, why });
+    if (!now || (now.state === state && now.why === why && String(now.apart ?? '') === String(apart ?? ''))) return;
+    Object.assign(now, { state, why, apart });
     p.tell({ type: 'settings' });
   }
 
@@ -402,13 +456,24 @@ export class LocalFolders {
     const allowed = (await now.folder.handle.queryPermission?.(PERMISSION)) ?? 'granted';
     if (allowed !== 'granted') return this.say(id, p, 'asks');
     try {
+      const room = await this.roomOf(p);
+      const claims = await now.folder.claims();
+      if (room && claims[room] && claims[room] !== id) return this.say(id, p, 'taken');
       await this.backAgain(id, now);
       if (!wanted()) return;
       const done = await this.look(id, p, now, wanted);
+      // It was shared after the folder was chosen, or is no longer shared.
+      if (wanted() && (room ? claims[room] !== id : Object.values(claims).includes(id))) await now.folder.claim(id, room);
       const { trouble } = done;
       const more = trouble.length > 1 ? ` The same goes for ${trouble.length - 1} more.` : '';
       for (const text of newsOf(done)) p.tell({ type: 'notice', text });
-      this.say(id, p, trouble.length ? 'refused' : 'ok', trouble.length ? `${trouble[0].path} is not in step. ${trouble[0].why}${more}` : undefined);
+      this.say(
+        id,
+        p,
+        trouble.length ? 'refused' : 'ok',
+        trouble.length ? `${trouble[0].path} is not in step. ${trouble[0].why}${more}` : undefined,
+        done.apart,
+      );
     } catch (e) {
       if (e instanceof FolderEmptied) this.say(id, p, 'empty');
       else if (e instanceof FolderGone) this.say(id, p, 'gone', 'The folder is not there. When it is back, the sync goes on.');
@@ -440,7 +505,7 @@ export class LocalFolders {
       ready: async () => wanted(),
       look: async () => {
         const files = new Map<string, string>();
-        for (const [path, data] of [...p.files()]) if (!p.apart(path)) files.set(path, await hashOf(path, data));
+        for (const [path, data] of [...p.files()]) files.set(path, await hashOf(path, data));
         for (const path of [...hashes.keys()]) if (!files.has(path)) hashes.delete(path);
         return { files };
       },
@@ -466,11 +531,7 @@ export class LocalFolders {
       keep: () => p.keep(FROM_FOLDER),
     };
     const folder: FolderSide = {
-      look: async () => {
-        const there = await now.folder.look();
-        for (const path of [...there.files.keys()]) if (p.apart(path)) there.files.delete(path);
-        return there;
-      },
+      look: () => now.folder.look(),
       names: () => now.folder.names(),
       read: (path) => now.folder.read(path),
       write: (path, data, was) => now.folder.write(path, data, was),
@@ -498,7 +559,7 @@ export class LocalFolders {
       },
     };
     try {
-      return await syncRound({ project, folder, memory, hash: sha1, isText: isTextPath, turn: async () => wanted(), patience: this.patience });
+      return await syncRound({ project, folder, memory, hash: sha1, isText: isTextPath, apart: p.apart, turn: async () => wanted(), patience: this.patience });
     } finally {
       if (came) p.tell({ type: 'tree' });
       if (Object.keys(changes).length) {

@@ -40,6 +40,8 @@ export interface ProjectRow {
   /** How many words the paper should have, or may have at most. */
   word_goal: number | null;
   word_goal_kind: string | null;
+  /** Somebody beside the owner could write or suggest in it at some time, or it is a copy of a project like that. */
+  was_shared: number;
 }
 
 const SCHEMA = `
@@ -366,13 +368,24 @@ const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['comments', 'resolved_at', 'INTEGER'],
   ['comments', 'resolved_by', 'TEXT'],
   ['comments', 'edited_at', 'INTEGER'],
+  ['projects', 'was_shared', 'INTEGER NOT NULL DEFAULT 0'],
 ];
+
+/** People come into a project in several ways, and leave again. This way none of them is forgotten. */
+const WAS_SHARED = ['INSERT', 'UPDATE OF role']
+  .map(
+    (when, i) => `CREATE TRIGGER IF NOT EXISTS members_shared_${i} AFTER ${when} ON members WHEN NEW.role IN ('editor', 'reviewer')
+      BEGIN UPDATE projects SET was_shared = 1 WHERE id = NEW.project_id AND was_shared = 0; END;`,
+  )
+  .join('\n');
 
 function migrate(db: DB) {
   for (const [table, column, type] of ADDED_COLUMNS) {
     const have = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[];
     if (!have.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+  db.exec(WAS_SHARED);
+  db.exec("UPDATE projects SET was_shared = 1 WHERE was_shared = 0 AND id IN (SELECT project_id FROM members WHERE role IN ('editor', 'reviewer'))");
 }
 
 export function getSetting(db: DB, key: string): string | undefined {

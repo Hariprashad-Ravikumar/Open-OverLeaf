@@ -18,7 +18,8 @@ import {
 import { HttpError } from '../../../shared/errors';
 import { epsLeftOut, lacksReferences, markLoads, NO_EPS, noReferences, parseBibLog, parseTexLog, type LogEntry } from '../../../shared/logparser';
 import { settlePlaces } from '../../../shared/logplaces';
-import { cleanRelPath, isTextPath, runsElsewhere } from '../../../shared/paths';
+import { isPaperFile, isPaperFolder, NOT_FOR_LINKS } from '../../../shared/paperfiles';
+import { cleanRelPath, isTextPath } from '../../../shared/paths';
 import { checkReferences, fixReferences, readsRefs, type CheckInput, type TextEdit } from '../../../shared/refcheck';
 import { bibFiles, planAdd } from '../../../shared/references';
 import { anchorAt, readAnchor } from '../../../shared/anchor';
@@ -135,6 +136,8 @@ interface Meta {
   me?: string;
   /** What this person may do, while it is shared. */
   shared?: 'owner' | 'editor' | 'viewer';
+  /** It was shared at some time, or is a copy of one that was. So others may have written what is in it. */
+  wasShared?: boolean;
 }
 interface Entry {
   data: string | Uint8Array;
@@ -517,8 +520,8 @@ export class Backend {
     return {
       files,
       held: () => this.held.has(id) && this.metas.has(id) && this.open.get(id) === now && this.mayType(id),
-      // Whoever has the link can write these, and programs on this computer would run them.
-      apart: (rel) => !!p.shared && runsElsewhere(rel),
+      apart: (rel) => (!!p.shared || !!p.meta.wasShared) && !isPaperFile(rel),
+      room: () => p.shared?.record.room ?? null,
       put: async (rel, data) => void (await this.put(p, rel, isTextPath(rel) ? asText(data) : data)),
       drop: (rel) => this.drop(p, rel),
       rename: (from, to) => this.rename(p, from, to),
@@ -616,6 +619,7 @@ export class Backend {
     message: string,
     compiler = 'pdflatex',
     docs: Record<string, Uint8Array> = {},
+    more: Partial<Meta> = {},
   ): Promise<Meta> {
     const now = Date.now();
     const meta: Meta = {
@@ -629,6 +633,7 @@ export class Backend {
       trashed: false,
       tags: [],
       thumb: null,
+      ...more,
     };
     const changes: Record<string, unknown> = { [`project/${meta.id}`]: meta };
     for (const [p, data] of files) changes[`file/${meta.id}/${p}`] = { data, mtime: now } satisfies Entry;
@@ -675,6 +680,7 @@ export class Backend {
 
   private async remove(id: string) {
     this.meta(id);
+    await this.folders.leave(id).catch(() => {});
     const open = await this.open.get(id)?.catch(() => null);
     open?.shared?.stop();
     if (open) open.shared = null;
@@ -821,6 +827,11 @@ export class Backend {
     return [...out.values()].sort((a, b) => a.path.localeCompare(b.path));
   }
 
+  private inside = (p: Open, rel: string) => [...p.files.keys()].filter((f) => f === rel || f.startsWith(`${rel}/`));
+  /** Tells whoever came with a link which files are not theirs to change. What keeps others safe is that these never go to a folder. */
+  private forLinks(p: Open, fine: boolean) {
+    if (p.meta.shared === 'editor' && !fine) throw new HttpError(403, NOT_FOR_LINKS);
+  }
   private exists = (p: Open, rel: string) => p.files.has(rel) || [...p.files.keys()].some((f) => f.startsWith(`${rel}/`));
 
   /**
@@ -959,6 +970,7 @@ export class Backend {
     const from = await this.project(l.project);
     const f = from.files.get(l.file);
     if (!f) throw new HttpError(404, `${l.file} is no longer in ${from.meta.name}`);
+    if (from.meta.wasShared && !p.meta.wasShared) await this.setMeta(p.meta.id, { wasShared: true });
     l.lastAt = Date.now();
     l.error = null;
     l.path = await this.put(p, l.path, f.data, over);
@@ -972,6 +984,7 @@ export class Backend {
       if (json.kind !== 'project') throw new HttpError(400, 'Files from a web address need an Open-OverLeaf server');
       const next: Copied = { id: newId(), path: cleanRelPath(json.path), project: String(json.project), file: cleanRelPath(json.file), lastAt: 0, error: null };
       if (next.project === id) throw new HttpError(400, 'That file is already in this project');
+      this.forLinks(p, isPaperFile(next.path));
       if (this.exists(p, next.path)) throw new HttpError(409, `There is already something called ${next.path} in this project. Choose another name.`);
       await this.fetchCopy(p, next);
       p.links.push(next);
@@ -1169,6 +1182,7 @@ export class Backend {
     const fit = rel && !isOldName(this.encoding(p.meta.main, p.files));
     const kept = new Set([...(await this.store.keys(`doc/${id}/`)), ...[...p.docs.keys()].map((f) => `doc/${id}/${f}`)]);
     for (const f of rel ? [rel] : Object.keys(v.files)) {
+      if (p.meta.shared === 'editor' && !isPaperFile(f)) continue;
       const then = await this.blob(id, v.files[f]);
       if (then === null) continue;
       const data =
@@ -1188,7 +1202,9 @@ export class Backend {
     }
     // What came in from somebody else meanwhile stays.
     if (!rel)
-      for (const f of were) if (!v.files[f] && p.files.has(f) && (!shared || ids.get(f)!.has(shared.idHere(f) ?? ''))) await this.drop(p, f, ids.get(f));
+      for (const f of were)
+        if (!v.files[f] && p.files.has(f) && (p.meta.shared !== 'editor' || isPaperFile(f)) && (!shared || ids.get(f)!.has(shared.idHere(f) ?? '')))
+          await this.drop(p, f, ids.get(f));
     await this.snapshot(p, rel ? `Restored ${rel} from an older version` : 'Restored an older version');
     this.emit(id, { type: 'tree' });
   }
@@ -1690,6 +1706,7 @@ export class Backend {
       const file = cleanRelPath(json.file);
       if (!/\.tex$/i.test(file)) throw new HttpError(400, 'The file name has to end in .tex');
       if (file === p.meta.main) throw new HttpError(400, `${file} is the paper itself. Choose another name.`);
+      this.forLinks(p, isPaperFile(file));
       const { points, stale, input } = this.letter(p);
       if (this.exists(p, file)) {
         if (!json.replace) throw new HttpError(409, `${file} is already there`);
@@ -1745,6 +1762,7 @@ export class Backend {
       this.store.list<Uint8Array>(`stray/${id}/`),
     ]);
     p.shared = shared;
+    p.meta.wasShared = true;
     const states = new Map(cut(`doc/${id}/`, docs));
     for (const [rel, f] of p.files) if (typeof f.data === 'string' && !p.docs.has(rel)) this.openDoc(p, rel, states.get(rel), sameLines(f.data));
     await shared.load({ manifest, out: cut(`out/${id}/`, out), stray: cut(`stray/${id}/`, stray) });
@@ -1980,6 +1998,7 @@ export class Backend {
       tags: [],
       thumb: null,
       me: this.person.id,
+      wasShared: true,
       shared: secret.startsWith('w.') ? 'editor' : 'viewer',
     };
     await this.saveOrRefuse({ [`project/${meta.id}`]: meta, [`room/${meta.id}`]: newRecord(room, secret, address, true) });
@@ -2301,13 +2320,13 @@ export class Backend {
         return info;
       }
       case 'PUT /folder-sync': {
-        let files: number | undefined;
+        let [files, taken]: [number | undefined, boolean | undefined] = [undefined, undefined];
         if (json.on && json.again) await this.folders.again(id);
-        else if (json.on) ({ files } = await this.folders.use(id, !!json.sure));
+        else if (json.on) ({ files, taken } = await this.folders.use(id, !!json.sure, !!json.take));
         else await this.folders.end(id);
-        if (json.on && !files) await this.folders.sync(id);
+        if (json.on && !files && !taken) await this.folders.sync(id);
         this.emit(id, { type: 'settings' });
-        return { ...(await this.folders.info(id)), ...(files ? { files } : {}) };
+        return { ...(await this.folders.info(id)), ...(files ? { files } : {}), ...(taken ? { taken } : {}) };
       }
       case 'PATCH ': {
         const patch: Partial<Meta> = {};
@@ -2339,8 +2358,8 @@ export class Backend {
           p.meta.compiler,
           // Without these the copy would read as if all suggestions were accepted.
           await this.states(p),
+          { ...(p.meta.me && { me: p.meta.me }), ...(p.meta.wasShared && { wasShared: true }) },
         );
-        copy.me = p.meta.me;
         const picture = this.thumbs.get(id);
         if (picture) await this.inProject('PUT', copy.id, '/thumb', q, {}, picture, str);
         return { id: copy.id };
@@ -2351,6 +2370,7 @@ export class Backend {
         return this.members(p);
       case 'POST /files': {
         const rel = cleanRelPath(json.path);
+        this.forLinks(p, json.type === 'folder' ? isPaperFolder(rel) : isPaperFile(rel));
         if (this.exists(p, rel)) throw new HttpError(409, 'A file or folder with that name already exists');
         await this.put(p, json.type === 'folder' ? `${rel}/.gitkeep` : rel, typeof json.content === 'string' ? json.content : '');
         this.emit(id, { type: 'tree' });
@@ -2358,6 +2378,7 @@ export class Backend {
       }
       case 'PUT /upload': {
         const rel = cleanRelPath(q.get('path'));
+        this.forLinks(p, isPaperFile(rel));
         if (!p.files.has(rel) && this.exists(p, rel)) throw new HttpError(409, 'A folder with that name exists');
         if (p.links.some((l) => l.path === rel)) throw new HttpError(409, COPY_NOTE);
         const data = body instanceof Uint8Array ? body : new Uint8Array();
@@ -2367,11 +2388,16 @@ export class Backend {
         this.emit(id, { type: 'tree' });
         return { path: at };
       }
-      case 'POST /rename':
-        await this.rename(p, cleanRelPath(json.from), cleanRelPath(json.to));
+      case 'POST /rename': {
+        const [from, to] = [cleanRelPath(json.from), cleanRelPath(json.to)];
+        const moved = this.inside(p, from);
+        this.forLinks(p, [...moved, ...moved.map((f) => to + f.slice(from.length))].every(isPaperFile));
+        await this.rename(p, from, to);
         return { ok: true };
+      }
       case 'DELETE /files': {
         const rel = cleanRelPath(q.get('path'));
+        this.forLinks(p, this.inside(p, rel).every(isPaperFile));
         const these = p.shared?.under(rel);
         // Without room for a copy, taking files away is still the way to make some.
         await this.snapshot(p, `Before deleting ${rel}`).catch(() => {});
@@ -2436,6 +2462,7 @@ export class Backend {
         if (re)
           for (const f of list) {
             if (!isTextPath(f.path) || f.size > 5_000_000 || p.links.some((l) => l.path === f.path)) continue;
+            if (p.meta.shared === 'editor' && !isPaperFile(f.path)) continue;
             const edits = matches(re, read(f.path) ?? '', String(json.replacement ?? '').slice(0, 10_000), !!json.regex).map((h) => ({
               from: h.from,
               to: h.to,
@@ -2473,6 +2500,7 @@ export class Backend {
         );
         const file = json.file ? cleanRelPath(json.file) : known.pick;
         if (!/\.bib$/i.test(file)) throw new HttpError(400, 'Pick a .bib file');
+        this.forLinks(p, isPaperFile(file));
         const bibtex = json.library ? await this.library.bibtex(String(json.library)) : str(json.bibtex, 'bibtex');
         const plan = planAdd(
           bibtex,

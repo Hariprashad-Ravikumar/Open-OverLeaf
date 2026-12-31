@@ -24,6 +24,7 @@ import type { DB, ProjectRow } from './db.js';
 import { diskTrouble, rmrf, writeFileAtomic } from './fsutil.js';
 import { git } from './git.js';
 import { KeyedMutex } from './mutex.js';
+import { isPaperFile } from '../../shared/paperfiles.js';
 import { isTextPath, resolveInside } from './paths.js';
 import type { Workspace } from './service.js';
 import { pause } from './turns.js';
@@ -40,8 +41,11 @@ const hash = (b: Uint8Array | string) => crypto.createHash('sha1').update(b).dig
 /** Nobody's paper has this many files. It is what someone's home folder has. */
 const MOST_FILES = 20_000;
 
-/** `empty`: other files are where the project's were. `off`: this server was started with settings that don't allow the folder. */
-export type FolderState = 'ok' | 'gone' | 'refused' | 'empty' | 'off';
+/**
+ * `empty`: other files are where the project's were. `off`: this server was started with settings that don't allow the folder.
+ * `merge`: the project's files hold both versions of a git merge, and nothing goes either way before that is over.
+ */
+export type FolderState = 'ok' | 'gone' | 'refused' | 'empty' | 'off' | 'merge';
 
 /** What is remembered about the folder of a project. */
 const KNOWN = ['base.json', 'files', 'past.json'];
@@ -125,7 +129,7 @@ export class FolderSync {
   private seen = new Map<string, { stamp: string; hash: string }>();
   /** The files of each folder at the last look, to tell which of them somebody is still writing. */
   private last = new Map<string, Map<string, string>>();
-  private states = new Map<string, { state: FolderState; why?: string }>();
+  private states = new Map<string, { state: FolderState; why?: string; apart?: string[] }>();
   private locks = new KeyedMutex();
   /** Whether the owner may choose any folder of this computer. For that this server has to be theirs alone, see also `fromThisComputer`. */
   readonly anywhere: boolean;
@@ -153,7 +157,10 @@ export class FolderSync {
   }
 
   /** What people see about it. `here` is whether they sit at this computer. */
-  info(p: ProjectRow, here: boolean): { available: boolean; anywhere: boolean; shared: boolean; folder: string | null; state?: FolderState; why?: string } {
+  info(
+    p: ProjectRow,
+    here: boolean,
+  ): { available: boolean; anywhere: boolean; shared: boolean; folder: string | null; state?: FolderState; why?: string; apart?: string[] } {
     const anywhere = this.anywhere && here;
     const info = { available: !!this.root || anywhere, anywhere, shared: !!this.root, folder: p.sync_folder };
     if (!p.sync_folder) return info;
@@ -255,25 +262,29 @@ export class FolderSync {
     return path.join(this.core.stateDir(projectId), 'folder-sync');
   }
 
-  private say(projectId: string, state: FolderState, why?: string) {
-    const was = this.states.get(projectId) ?? { state: 'ok' };
-    if (was.state === state && was.why === why) return;
-    this.states.set(projectId, { state, why });
-    if (state !== 'ok' && was.state !== state) console.error(`[folder sync] ${this.core.project(projectId).name}: ${why}`);
+  private say(projectId: string, state: FolderState, why?: string, apart = this.states.get(projectId)?.apart) {
+    const was = this.states.get(projectId) ?? { state: 'ok', why: undefined, apart: undefined };
+    if (was.state === state && was.why === why && String(was.apart ?? '') === String(apart ?? '')) return;
+    this.states.set(projectId, { state, why, ...(apart?.length ? { apart } : {}) });
+    if (state !== 'ok' && state !== 'merge' && was.state !== state) console.error(`[folder sync] ${this.core.project(projectId).name}: ${why}`);
     this.core.events.emit(projectId, { type: 'settings' });
   }
 
   sync(projectId: string): Promise<Round> {
     // Turning it on starts a round of its own, beside the one of the timer.
     return this.locks.get(projectId).run(async () => {
-      const none: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], trouble: [] };
+      const none: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], apart: [], trouble: [] };
       const folder = this.folder(this.core.project(projectId));
       if (!folder) return none;
+      if (this.core.merging(projectId)) {
+        this.say(projectId, 'merge');
+        return none;
+      }
       try {
         const done = await this.round(projectId, folder);
         const [bad] = done.trouble;
         const more = done.trouble.length > 1 ? ` The same goes for ${done.trouble.length - 1} more.` : '';
-        this.say(projectId, bad ? 'refused' : 'ok', bad && `${bad.path} is not in step. ${bad.why}${more}`);
+        this.say(projectId, bad ? 'refused' : 'ok', bad && `${bad.path} is not in step. ${bad.why}${more}`, done.apart);
         return done;
       } catch (e) {
         if (e instanceof FolderGone) this.say(projectId, 'gone', 'The folder is not there. When it is back, the sync goes on.');
@@ -392,16 +403,17 @@ export class FolderSync {
     const dir = core.dir(projectId);
     const user = core.user(core.project(projectId).owner_id)!;
     const store = this.memory(projectId);
-    /** Whether it still goes on. Someone may have turned it off, or deleted the project. */
-    const wanted = () => {
+    /** Whether it still goes on. Someone may have turned it off, deleted the project, or begun a merge. */
+    const on = () => {
       const row = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as unknown as ProjectRow | undefined;
       return !!row && this.folder(row) === folder;
     };
+    const wanted = () => on() && !core.merging(projectId);
     const ready = async () => wanted() && (await core.saved(projectId, 500)) && wanted();
 
     /** Whether we may change this file of the project now. Nothing is waited for from here to the change. */
     const ours = (rel: string, was: string | undefined) => {
-      if (core.gitAtWork(projectId)) return false;
+      if (core.gitAtWork(projectId) || core.merging(projectId)) return false;
       core.docs.flushProject(projectId);
       const abs = resolveInside(dir, rel);
       return was === undefined ? !there(abs) : hashOf(abs) === was;
@@ -482,6 +494,8 @@ export class FolderSync {
       },
     };
 
+    // Others may have written them, and programs on the disk where the folder is would run them.
+    const apart = (rel: string) => !!core.project(projectId).was_shared && !isPaperFile(rel);
     let since = performance.now();
     const turn = async () => {
       if (performance.now() - since < 20) return true;
@@ -490,11 +504,11 @@ export class FolderSync {
       return ready();
     };
     try {
-      const done = await syncRound({ project, folder: other, memory: store, hash, isText: isTextPath, turn, merge: this.merge(projectId), another });
+      const done = await syncRound({ project, folder: other, memory: store, hash, isText: isTextPath, apart, turn, merge: this.merge(projectId), another });
       this.tell(projectId, newsOf(done));
       return done;
     } finally {
-      if (wanted()) store.save();
+      if (on()) store.save();
     }
   }
 

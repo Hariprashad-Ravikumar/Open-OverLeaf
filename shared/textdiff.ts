@@ -9,10 +9,60 @@ export function takeOut(ytext: Y.Text, index: number, length: number): void {
   if (length > 0) ytext.applyDelta([...(index ? [{ retain: index }] : []), { delete: length }]);
 }
 
-/** Applies the change from `from` to `to` onto a Y.Text, using a character diff. */
+const LETTER = /[\p{L}\p{N}\p{M}]/u;
+
+/** Places in the new text of letters that are all that is left of a suggested insertion, when more than half of it went. */
+function crumbs(ytext: Y.Text, ops: [number, string][], text: string): [index: number, length: number][] {
+  const marked: { from: number; to: number; id: string }[] = [];
+  let at = 0;
+  for (const { insert, attributes } of ytext.toDelta() as { insert: unknown; attributes?: { ins?: { id?: string } | null } }[]) {
+    const length = typeof insert === 'string' ? insert.length : 1;
+    const id = attributes?.ins?.id;
+    if (id !== undefined) {
+      const last = marked.at(-1);
+      if (last?.id === id && last.to === at) last.to += length;
+      else marked.push({ from: at, to: at + length, id });
+    }
+    at += length;
+  }
+  if (!marked.length) return [];
+  const news: [from: number, to: number][] = [];
+  const added = (a: number, b: number) => news.reduce((n, [from, to]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
+  const stays: { was: number; now: number; length: number }[] = [];
+  let [was, now] = [0, 0];
+  for (const [op, { length }] of ops) {
+    if (op === diff.EQUAL) stays.push({ was, now, length });
+    if (op === diff.INSERT) news.push([now, now + length]);
+    if (op !== diff.INSERT) was += length;
+    if (op !== diff.DELETE) now += length;
+  }
+  return marked.flatMap(({ from, to }) => {
+    const left = stays.flatMap((s): [number, number][] => {
+      const [a, b] = [Math.max(from, s.was), Math.min(to, s.was + s.length)];
+      return a < b ? [[s.now + a - s.was, b - a]] : [];
+    });
+    const size = (list: [number, number][]) => list.reduce((n, [, length]) => n + length, 0);
+    if (size(left) * 2 < to - from) return left;
+    // Or what is left stands here and there in other words: "Begin" became "Begonias".
+    if (left.length < 2) return [];
+    const theirs = left.filter(([at]) => {
+      let [a, b] = [at, at];
+      while (a > 0 && LETTER.test(text[a - 1])) a--;
+      while (b < text.length && LETTER.test(text[b])) b++;
+      return added(a, b) * 2 < size(left.filter(([x]) => x >= a && x < b));
+    });
+    return size(theirs) * 2 < to - from ? left : left.filter((l) => !theirs.includes(l));
+  });
+}
+
+/**
+ * Applies the change from `from` to `to` onto a Y.Text, using a character diff. When the new text wrote over somebody's
+ * suggestion, a letter that both happen to have is no longer theirs, or rejecting it would take it out of another word.
+ */
 export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
   if (from === to) return;
   const ops = diff(from, to);
+  const plain = crumbs(ytext, ops, to);
   let index = 0;
   for (const [op, text] of ops) {
     if (op === diff.EQUAL) index += text.length;
@@ -23,6 +73,7 @@ export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
       index += text.length;
     }
   }
+  for (const [at, length] of plain) ytext.format(at, length, { ins: null });
 }
 
 /** Turns lines into characters, a different one for each different line, so that the character diff works on lines. */

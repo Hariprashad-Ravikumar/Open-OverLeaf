@@ -12,7 +12,7 @@ import { fillTemplate, partsOf, pickMainFile, symbolsOf, wordCountOf } from '../
 import { detectSettings } from '../../shared/moving.js';
 import { BEFORE_UTF8, inUtf8, texReads, textOf, utf8Notice } from '../../shared/encoding.js';
 import { COPY_NOTE } from '../../shared/linked.js';
-import { NOT_FOR_GUESTS, runsElsewhere } from '../../shared/paths.js';
+import { isPaperFile, isPaperFolder, NOT_FOR_GUESTS } from '../../shared/paperfiles.js';
 import { tooLarge } from '../../shared/uploads.js';
 import { printOf } from '../../shared/zip.js';
 import { readSpelling } from '../../shared/spelling.js';
@@ -560,7 +560,7 @@ export class Workspace {
     await G.initRepo(dir);
     for (const e of walk(this.dir(projectId)))
       if (e.type === 'file') writeFileAtomic(path.join(dir, e.path), fs.readFileSync(path.join(this.dir(projectId), e.path)));
-    this.db.prepare('UPDATE projects SET compiler = ?, spelling = ? WHERE id = ?').run(src.compiler, src.spelling, copy.id);
+    this.db.prepare('UPDATE projects SET compiler = ?, spelling = ?, was_shared = ? WHERE id = ?').run(src.compiler, src.spelling, src.was_shared, copy.id);
     // Keeps suggestions as suggestions. Without this the copy would read as if all were accepted.
     for (const d of this.docs.loadedDocs(projectId)) d.persist();
     const live = path.join(this.stateDir(projectId), 'ydocs');
@@ -641,9 +641,26 @@ export class Workspace {
     return { abs, size: fs.statSync(abs).size };
   }
 
-  /** Turns a guest away at files that a git host or a program on somebody's disk would run. */
-  private notForGuests(user: { guest?: number | boolean }, ...paths: string[]) {
-    if (user.guest && paths.some((p) => runsElsewhere(cleanRelPath(p)))) throw new HttpError(403, NOT_FOR_GUESTS);
+  /** Guests may change what a paper is made of. Anything else could be run by a git host or a program on somebody's disk. */
+  private notForGuests(user: { guest?: number | boolean }, rel: string, folder = false) {
+    const clean = cleanRelPath(rel);
+    if (user.guest && !(folder ? isPaperFolder(clean) : isPaperFile(clean))) throw new HttpError(403, NOT_FOR_GUESTS);
+  }
+
+  /** The same for a file or a folder that is there, with all that is in it. `to` is the name it would get. */
+  private notForGuestsInside(projectId: string, user: { guest?: number | boolean }, rel: string, to?: string) {
+    if (!user.guest) return;
+    const [from, abs] = [cleanRelPath(rel), resolveInside(this.dir(projectId), rel)];
+    const isDir = !!fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory();
+    const files = isDir
+      ? walk(this.dir(projectId))
+          .filter((e) => e.type === 'file' && e.path.startsWith(`${from}/`))
+          .map((e) => e.path.slice(from.length))
+      : [''];
+    for (const at of [from, ...(to === undefined ? [] : [cleanRelPath(to)])]) {
+      this.notForGuests(user, at, isDir);
+      for (const f of files) this.notForGuests(user, at + f);
+    }
   }
 
   createFile(projectId: string, user: UserRow, rel: string, content = '') {
@@ -656,7 +673,7 @@ export class Workspace {
   }
 
   createFolder(projectId: string, user: UserRow, rel: string) {
-    this.notForGuests(user, rel);
+    this.notForGuests(user, rel, true);
     const abs = resolveInside(this.dir(projectId), rel);
     if (fs.existsSync(abs)) throw new HttpError(409, 'A file or folder with that name already exists');
     fs.mkdirSync(abs, { recursive: true });
@@ -699,7 +716,7 @@ export class Workspace {
   }
 
   rename(projectId: string, user: UserRow, from: string, to: string) {
-    this.notForGuests(user, from, to);
+    this.notForGuestsInside(projectId, user, from, to);
     const dir = this.dir(projectId);
     const absFrom = resolveInside(dir, from);
     const absTo = resolveInside(dir, to);
@@ -731,7 +748,7 @@ export class Workspace {
   }
 
   remove(projectId: string, user: UserRow, rel: string) {
-    this.notForGuests(user, rel);
+    this.notForGuestsInside(projectId, user, rel);
     const abs = resolveInside(this.dir(projectId), rel);
     if (!fs.existsSync(abs)) throw new HttpError(404, 'File not found');
     const clean = cleanRelPath(rel);
@@ -794,7 +811,7 @@ export class Workspace {
       // Everything is found before anything changes, so a search that takes too long changes nothing.
       const work: { file: string; text: string; edits: Edit[] }[] = [];
       for (const { path: file } of this.textFiles(projectId)) {
-        if (this.copies(projectId).has(file) || (user.guest && runsElsewhere(file))) continue;
+        if (this.copies(projectId).has(file) || (user.guest && !isPaperFile(file))) continue;
         const text = read(file);
         const found = await edits(text);
         if (found.length) work.push({ file, text, edits: found });
@@ -1398,6 +1415,11 @@ export class Workspace {
     return this.gitBusy.has(projectId) || this.converting.has(projectId);
   }
 
+  /** Whether a merge waits for people to choose. Until then the files hold both versions. */
+  merging(projectId: string): boolean {
+    return G.merging(this.dir(projectId));
+  }
+
   /** The same for whoever wants to change files, and must not do it while git or a restore is at work. */
   async free(projectId: string): Promise<void> {
     if (!(await this.saved(projectId))) throw new HttpError(409, 'The files are being synced right now. Try again in a minute.');
@@ -1612,6 +1634,14 @@ export class Workspace {
     return summary;
   }
 
+  /** Before the end of a merge takes text away: what was written since it began is in no commit. The folder has to belong to git. */
+  private async keepMerge(projectId: string, message: string) {
+    const users = [...(this.activity.get(projectId)?.users.keys() ?? [])];
+    const by = this.user(users[0] ?? '') ?? this.user(this.project(projectId).owner_id)!;
+    if (await G.snapshot(this.dir(projectId), message, this.authorFor(by), await G.touchedByMerge(this.dir(projectId))))
+      this.events.emit(projectId, { type: 'history' });
+  }
+
   /** Resolves one conflicted file: keep ours, keep theirs, or accept the file as edited by hand. */
   async resolveConflict(projectId: string, user: UserRow, rel: string, choice: 'ours' | 'theirs' | 'edited') {
     const clean = cleanRelPath(rel);
@@ -1623,6 +1653,7 @@ export class Workspace {
           throw new HttpError(400, 'The file still has conflict markers (<<<<<<<, =======, >>>>>>>). Remove them first.');
         await G.git(dir, ['add', '-A', '--', clean]);
       } else {
+        await this.keepMerge(projectId, `Before choosing a version of ${clean}`);
         const stage = choice === 'ours' ? ':2:' : ':3:';
         const exists = await G.git(dir, ['cat-file', '-e', `${stage}${clean}`], { check: false });
         if (exists.code === 0) {
@@ -1645,6 +1676,7 @@ export class Workspace {
       if (!(await G.mergeInProgress(dir))) throw new HttpError(400, 'No merge in progress');
       const left = await G.conflictedFiles(dir);
       if (left.length) throw new HttpError(400, `Choose a version for: ${left.join(', ')}`);
+      await this.keepMerge(projectId, 'Before finishing the merge');
       await G.addAll(dir);
       await G.git(dir, ['commit', '-q', '--no-edit'], { author });
     });
@@ -1654,7 +1686,10 @@ export class Workspace {
   async abortMerge(projectId: string) {
     await this.withGit(projectId, async () => {
       const dir = this.dir(projectId);
-      if (await G.mergeInProgress(dir)) await G.git(dir, ['merge', '--abort']);
+      if (!(await G.mergeInProgress(dir))) return;
+      await this.keepMerge(projectId, 'Before cancelling the merge');
+      const written = await G.abortMerge(dir);
+      for (const [rel, text] of written) writeFileAtomic(path.join(dir, rel), text);
     });
   }
 
