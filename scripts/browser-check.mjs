@@ -179,6 +179,32 @@ await step('the project and a folder keep in step, also after a reload', async (
   await page.waitForFunction(() => window.__oolView?.state.doc.toString().includes('Typed here.'));
   await type('Typed here.', 'And after a reload. ');
   await until('it stopped after a reload', async () => (await there('main.tex')).includes('And after a reload.'));
+  // Another disk is there instead: its files don't make those of the project go away.
+  const names = () =>
+    page.evaluate(async () => (await Array.fromAsync((await (await navigator.storage.getDirectory()).getDirectoryHandle('Pendulum')).keys())).sort());
+  const before = await there('main.tex');
+  await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Pendulum');
+    for (const n of await Array.fromAsync(dir.keys())) await dir.removeEntry(n, { recursive: true });
+    await dir.getFileHandle('holiday.txt', { create: true });
+  });
+  await page.getByText("The project's files are gone from the synced folder").waitFor({ timeout: 10_000 });
+  await picture('folder-empty');
+  await page.waitForTimeout(2500);
+  if ((await names()).join() !== 'holiday.txt') throw new Error('something was written without a yes');
+  await page.getByRole('button', { name: 'Write the files again' }).click();
+  await until('the files were not written again', async () => (await there('main.tex')) === before);
+  // An older file comes back. What it takes away is in History, and a message says so.
+  await type('And after a reload.', 'Newer than the disk. ');
+  await until('the new words did not reach the folder', async () => (await there('main.tex')).includes('Newer than the disk.'));
+  await page.evaluate(async (text) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Pendulum');
+    const w = await (await dir.getFileHandle('main.tex')).createWritable();
+    await w.write(text);
+    await w.close();
+  }, before);
+  await page.getByText('The folder replaced text in main.tex. What was here before is in History.').waitFor({ timeout: 10_000 });
+  await picture('folder-older');
   // After a start the browser usually wants to be asked again, which this folder of its own never does.
   await page.evaluate(() => {
     let answer = 'prompt';
