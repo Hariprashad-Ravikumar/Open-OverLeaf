@@ -51,13 +51,31 @@ export class Owners {
     for (const c of clients) if (!this.list.has(c)) more = !!this.list.set(c, userId);
     if (more) this.keep();
   }
-  /** Leaves out the oldest that never wrote anything, when there are far too many. */
+  /** All that wrote something, and some of the others: the newest of each person, and as many for everybody when there are far too many. */
   rows(doc: Y.Doc): [number, string][] {
-    const rows = [...this.list];
-    let spare = rows.length - MANY;
-    return spare > 0 ? rows.filter(([c]) => doc.store.clients.has(c) || spare-- <= 0) : rows;
+    const idle = new Map<string, number>();
+    for (const [c, who] of this.list) if (!doc.store.clients.has(c)) idle.set(who, (idle.get(who) ?? 0) + 1);
+    let left = MANY;
+    let each = Infinity;
+    // Those with few keep all of theirs, and the ones with many share the rest.
+    const counts = [...idle.values()].sort((a, b) => a - b);
+    for (const [i, n] of counts.entries()) {
+      const share = Math.floor(left / (counts.length - i));
+      if (n > share) {
+        each = share;
+        break;
+      }
+      left -= n;
+    }
+    return [...this.list].filter(([c, who]) => {
+      if (doc.store.clients.has(c)) return true;
+      const more = idle.get(who)!;
+      idle.set(who, more - 1);
+      return more <= each;
+    });
   }
 }
+/** How many numbers to remember that never wrote anything. */
 const MANY = 5000;
 
 /**

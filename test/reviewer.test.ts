@@ -556,3 +556,60 @@ test('a reviewer with an account can’t sign a suggestion with the name of some
     [['Emmy', 'not ']],
   );
 });
+
+test('a reviewer who says that they have thousands of windows takes nobody else’s from the list', async () => {
+  const srv = await startServer();
+  try {
+    const ada = await signedIn(srv.base, 'ada');
+    const { id } = await ada.call('POST', '/api/projects', { name: 'Paper' });
+    await ada.call('PUT', `/api/projects/${id}/upload?path=a.tex`, LINE, true);
+    const { token } = await ada.call('POST', `/api/projects/${id}/share-links`, { role: 'reviewer', guests: true });
+    const guest = client(srv.base);
+    await guest.call('POST', `/api/join/${token}/guest`, { name: 'Eve' });
+    const me = (await guest.call('GET', '/api/me')).user;
+    const a = await join(ada, id, 'a.tex');
+    a.provider.awareness.setLocalStateField('user', { name: 'Ada' });
+    const { docId } = await ada.call('GET', `/api/projects/${id}/doc?path=a.tex`);
+    const owner = (client: number) => new Owners((srv.core as any).docs.readOwners(id, docId)).of(client);
+    const adas = (await ada.call('GET', '/api/me')).user.id;
+    await waitFor(() => owner(a.doc.clientID) === adas);
+    let e = await join(guest, id, 'a.tex');
+    const say = (type: number, write: (to: encoding.Encoder) => void) => {
+      const m = encoding.createEncoder();
+      encoding.writeVarUint(m, type);
+      write(m);
+      e.provider.ws!.send(encoding.toUint8Array(m));
+    };
+    for (const from of [1_000_000, 2_000_000]) {
+      const many = encoding.createEncoder();
+      encoding.writeVarUint(many, 6000);
+      for (let i = 0; i < 6000; i++) {
+        encoding.writeVarUint(many, from + i);
+        encoding.writeVarUint(many, 1);
+        encoding.writeVarString(many, '{}');
+      }
+      say(1, (m) => encoding.writeVarUint8Array(m, encoding.toUint8Array(many)));
+      await waitFor(() => owner(from + 5999) === me.id);
+    }
+    assert.equal(owner(a.doc.clientID), adas);
+    // Ada types without a connection, and the server closes the file meanwhile.
+    e.provider.disconnect();
+    a.provider.disconnect();
+    a.text.insert(0, 'Typed on the train. ');
+    const { docs } = srv.core as any;
+    await waitFor(() => (docs.sweep(), !docs.docs.has(`${id}/${docId}`) || docs.docs.size === 0));
+    e = await join(guest, id, 'a.tex');
+    let closed = 0;
+    e.provider.on('connection-close', (x: any) => (closed ||= x?.code ?? 0));
+    const d = copyOf(e.doc, a.doc.clientID);
+    const before = Y.encodeStateVector(d);
+    applyTracked(d, [{ from: 0, to: 0, insert: 'x'.repeat(30) }], { id: me.id, name: me.name });
+    say(0, (m) => writeUpdate(m, Y.encodeStateAsUpdate(d, before)));
+    await waitFor(() => closed === 4410);
+    a.provider.connect();
+    await waitFor(() => disk(srv.dataDir, id).read('a.tex') === `Typed on the train. ${LINE}`);
+  } finally {
+    leaveAll();
+    await srv.stop();
+  }
+});

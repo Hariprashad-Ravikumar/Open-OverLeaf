@@ -656,12 +656,16 @@ export class Shared {
     this.keep();
     if (!blob) return this.say();
     const data = this.contents(blob);
-    if (!data) {
+    const ws = this.ws;
+    this.uploading = true;
+    // The relay takes a file by the name it is sent with, and can't see whether that is the right one.
+    const right = !!data && (await fileName(this.keys, data)) === blob;
+    if (this.ws !== ws || !ws) return;
+    if (!right) {
+      this.uploading = false;
       this.record.up = this.record.up.filter((b) => b !== blob);
       return this.sendFiles();
     }
-    const ws = this.ws;
-    this.uploading = true;
     const parts = cut(data, PART);
     const frames: Uint8Array[] = [];
     for (const [part, d] of parts.entries())

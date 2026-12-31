@@ -922,7 +922,7 @@ export class Backend {
     if (p.shared && (typeof data === 'string' || isTextPath(rel))) data = this.decoded(p, data);
     const entry: Entry = { data, mtime: Date.now() };
     p.utf8 = false;
-    if (typeof data !== 'string') return this.putBlob(p, rel, entry);
+    if (typeof data !== 'string') return this.inTurn(`${p.meta.id}/${rel}`, () => this.putBlob(p, rel, entry));
     p.files.set(rel, entry);
     const doc = p.docs.get(rel) ?? (p.shared ? this.openDoc(p, rel, undefined, data) : null);
     const changes: Record<string, unknown> = { [`file/${p.meta.id}/${rel}`]: entry };
@@ -939,6 +939,17 @@ export class Backend {
     return Y.encodeStateAsUpdate(doc);
   }
 
+  private turns = new Map<string, Promise<unknown>>();
+  /** One picture after the other for each name, so that what comes back when the disk refuses one is what was kept last. */
+  private inTurn<T>(name: string, run: () => Promise<T>): Promise<T> {
+    const before = this.turns.get(name);
+    // Without anybody before it, it is there at once.
+    const mine = before ? before.then(run, run) : run();
+    this.turns.set(name, mine);
+    const over = () => void (this.turns.get(name) === mine && this.turns.delete(name));
+    mine.then(over, over);
+    return mine;
+  }
   /** A picture is kept or refused before anybody else hears of it. Until then it can get another name like any other file. */
   private async putBlob(p: Open, rel: string, entry: Entry): Promise<string> {
     const id = p.meta.id;
@@ -976,7 +987,11 @@ export class Backend {
         if (due || at !== rel) void this.save({ [`file/${id}/${at}`]: p.files.get(at) }, true);
       }
       held?.refused();
-      if (at !== undefined && before && doc && held) await this.put(p, at, before.data);
+      if (at !== undefined && before && doc && held) {
+        // Not in its turn, because this one's isn't over yet.
+        if (typeof before.data === 'string' || isTextPath(at)) await this.put(p, at, before.data);
+        else await this.putBlob(p, at, { ...before });
+      }
       this.emit(id, { type: 'tree' });
       throw e;
     }
