@@ -15,8 +15,8 @@ export interface Finding {
   handled?: boolean;
   /** Only about arXiv, where a paper under blind review does not go yet. */
   arxivOnly?: boolean;
-  /** Where someone settles it: the check of the references, or the list of notes. */
-  goTo?: 'references' | 'notes';
+  /** Where someone settles it: the check of the references, the list of notes, or the comparison of numbers. */
+  goTo?: 'references' | 'notes' | 'claims';
 }
 
 export interface SubmissionInput {

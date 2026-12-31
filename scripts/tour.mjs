@@ -226,6 +226,23 @@ try {
         'The PIV gives the colour of the bob, and the behavior of its color. It is well known that long swings decay.\n\\end{document}',
       ),
   });
+  // Numbers that differ, for the part "Claims" of Submit.
+  const claims = await make('Paper with claims', 'blank', {
+    'main.tex': String.raw`\documentclass{article}
+\begin{document}
+\begin{abstract}We measure the free fall of a brass bob and find $g = 9.812(14)$~m/s$^2$ and a period of $2.007(3)$~s, which is 12.7\% better than before.\end{abstract}
+\section{Results}
+The fit to all swings gives $g = 9.812(41)$~m/s$^2$. The mean period is $2.0068(31)$~s.
+An earlier experiment found $9.79(5)$~m/s$^2$~\cite{huygens1673} and a later one $9.8067(2)$~m/s$^2$~\cite{later}.
+Its authors say that the air slows the bob more than the thread does~\cite{huygens1673}.
+\bibliography{references}
+\end{document}`,
+    'references.bib': `@article{huygens1673, title={The pendulum clock}, author={Huygens, Christiaan}, year=1673}
+@article{later, title={Gravity with a long wire}, author={Later, Ann and Other, Bo}, year=2019, eprint={1901.00001}, archiveprefix={arXiv}}`,
+  });
+  await p.api('PUT', `/api/projects/${claims}/claims/paper?key=huygens1673`, {
+    pages: ['The clock and its bob. '.repeat(15), 'From forty swings we get 9.79(3) m/s2 for the fall, where the thread slows the bob more than the air does.'],
+  });
   const id = await make('Pendulum paper', 'article', demo);
   for (const x of [thesis, slides, typo, broken, id]) await p.api('POST', `/api/projects/${x}/compile`, {});
   await p.api('POST', `/api/projects/${id}/members`, { username: 'emmy', role: 'reviewer' });
@@ -342,6 +359,19 @@ try {
   await p.waitForSelector('.paste-letter textarea');
   await p.shot('26-submit-reply');
   await p.esc();
+  for (const [name, look] of [
+    ['26-claims', { height: 1400 }],
+    ['26-claims-dark', { theme: 'dark', height: 1400 }],
+    ['26-claims-phone', { width: 390, height: 1900, phone: true }],
+    ['26-claims-narrow', { width: 300, height: 1900, phone: true }],
+  ]) {
+    const q = await person('ada', look);
+    await q.go(`/project/${claims}?mode=submit`);
+    await q.click('.submit-parts button:has-text("Claims")');
+    await q.waitForSelector('.claim');
+    await q.shot(name);
+    await q.context().close();
+  }
   await p.click('[data-mode=write]');
   await p.waitForSelector('.cm-content');
   await p.click('.compile-more');

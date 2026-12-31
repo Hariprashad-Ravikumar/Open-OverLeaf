@@ -25,6 +25,7 @@ import { refuseForeign } from './hosts.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { entryIn, Library } from './library.js';
+import { Cited } from './cited.js';
 import { References } from './refs.js';
 import { LinkedFiles } from './linked.js';
 import { Notes } from './notes.js';
@@ -106,6 +107,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   });
   app.use(auth.middleware);
   const refs = new References(config, db, core);
+  const cited = new Cited(core, refs.papers);
   const library = new Library(db);
   const linked = new LinkedFiles(config, db, core);
   const replies = new Replies(config, db, core);
@@ -748,7 +750,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req) => {
       read(req);
       const { report: checked } = await core.submission(pid(req));
-      const report = { ...checked, work: openWork(refs.check(pid(req)), core.openComments(pid(req))) };
+      const report = { ...checked, claims: await cited.work(pid(req)), work: openWork(refs.check(pid(req)), core.openComments(pid(req))) };
       if (req.query.blind !== '1') return report;
       return { ...report, anonymous: (await anonymous.make(pid(req))).report };
     }),
@@ -882,6 +884,55 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   P.delete(
     '/refs/:refId',
     h((req) => (write(req), refs.unlink(pid(req), String(req.params.refId)), refs.list(pid(req)))),
+  );
+
+  // ---------------- numbers, and the papers that are cited
+  P.get(
+    '/claims',
+    h(async (req) => {
+      read(req);
+      const { url, model, enabled } = assistant.publicSettings();
+      const mine = enabled && !req.user!.guest && URL.canParse(url);
+      return { ...(await cited.check(pid(req))), model: mine ? { host: new URL(url).host, name: model } : null };
+    }),
+  );
+  P.get(
+    '/claims/papers',
+    h((req) => (read(req), cited.progress(pid(req)))),
+  );
+  P.post(
+    '/claims/papers',
+    json,
+    h((req) => (write(req), cited.fetch(pid(req), req.body?.keys))),
+  );
+  P.delete(
+    '/claims/papers',
+    h((req) => (write(req), cited.stopFetch(pid(req)))),
+  );
+  P.put(
+    '/claims/paper',
+    json,
+    h((req) => (write(req), cited.pdf(pid(req), String(req.query.key ?? ''), req.body?.pages))),
+  );
+  P.delete(
+    '/claims/paper',
+    h((req) => (write(req), cited.forget(pid(req), String(req.query.key ?? '')))),
+  );
+  P.get(
+    '/claims/model',
+    h((req) => (read(req), cited.judge.state(pid(req)))),
+  );
+  P.post(
+    '/claims/model',
+    h(async (req) => {
+      contribute(req);
+      const list = await cited.questions(pid(req));
+      return cited.judge.start(pid(req), list, async (text, context) => (await assistant.ask(req.user!.id, 'judge', { text, context })).text);
+    }),
+  );
+  P.delete(
+    '/claims/model',
+    h((req) => (contribute(req), cited.judge.stop(pid(req)))),
   );
 
   // ---------------- files from elsewhere

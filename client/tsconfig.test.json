@@ -8,6 +8,7 @@
     "../test/local-compile.test.ts",
     "../test/local-folder.test.ts",
     "../test/local.test.ts",
+    "../test/claims-local.test.ts",
     "../test/notes-local.test.ts",
     "../test/page-logic.test.ts",
     "../test/shell.test.ts",

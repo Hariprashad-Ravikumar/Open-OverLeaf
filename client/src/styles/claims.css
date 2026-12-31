@@ -1,0 +1,136 @@
+/* Claims, the part of Submit that compares numbers. It stands on the sheet of the check and uses its findings. */
+.claim > div > .link {
+  margin-top: 8px;
+}
+.claim-quote {
+  margin: 8px 0 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+}
+.claim-quote p {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.claims sup {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.claim-quote mark {
+  background: var(--search-match);
+  color: inherit;
+  border-radius: 2px;
+}
+.claim-quote footer {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.cited,
+.claims-model {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.cited > h2,
+.claims-model > h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.cited > p,
+.claims-model > p {
+  margin: 0 0 12px;
+}
+.cited-get {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.cited-get p {
+  flex: 1 1 280px;
+  margin: 0;
+}
+.cited ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cited-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 0;
+}
+.cited-row + .cited-row {
+  border-top: 1px solid var(--line);
+}
+.cited-row.drop {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-s);
+}
+.cited-row > div {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.cited-row b,
+.cited-row > div > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.cited-row b {
+  font-weight: 600;
+}
+.cited-row > div > span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.cited-row > div > .cited-why {
+  color: var(--amber);
+}
+.cited-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+.cited-state > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cited-do {
+  flex: 0 0 auto;
+}
+.cited-others > ul {
+  margin-top: 8px;
+}
+.claims-foot {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.claims-foot p {
+  margin: 0 0 4px;
+}
+@media (max-width: 420px) {
+  .submit-parts {
+    padding-inline: 8px;
+  }
+  .submit-parts .seg button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 370px) {
+  /* The first word says enough. A screen reader still hears them all. */
+  .submit-parts .rest {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

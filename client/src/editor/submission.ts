@@ -42,6 +42,7 @@ export function sortReport(report: FullReport, journal: Journal): Sorted {
       ['Limits', limits],
       ['Names', journal.blind ? [...copyFindings(copy), ...report.blind.findings] : []],
       ['Notes and references', report.work ?? []],
+      ['Claims', report.claims ?? []],
       ['Source', journal.blind ? report.arxiv.filter((f) => !f.arxivOnly) : report.arxiv],
       ['Pages', report.layout],
       ['Screen readers', report.access],

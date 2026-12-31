@@ -5,6 +5,7 @@ import { here } from '../live';
 import type { Session } from '../main';
 import { AppHeader } from './AppHeader';
 import { Part } from './Part';
+import { WritingHelp } from './WritingHelp';
 
 const size = (n: number) =>
   n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`;
@@ -73,6 +74,8 @@ export function ThisBrowserPage({ session }: { session: Session }) {
             <button>Save name</button>
           </form>
         </Part>
+
+        <WritingHelp here />
 
         <Part title="What needs a server" lead="Writing with other people, git sync, XeLaTeX, LuaLaTeX and Biber.">
           <p>An Open-OverLeaf server is free. You run it on your own computer or on a server of your own.</p>
