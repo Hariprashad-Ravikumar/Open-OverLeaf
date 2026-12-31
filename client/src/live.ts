@@ -4,6 +4,7 @@ import * as encoding from 'lib0/encoding';
 import type { Awareness } from 'y-protocols/awareness';
 import { WebsocketProvider } from 'y-websocket';
 import type * as Y from 'yjs';
+import { AppSocket, inApp } from './appsocket.js';
 
 /** The connection that keeps an open file in step with everyone else's copy. */
 export interface DocLink {
@@ -47,8 +48,9 @@ const ws = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.
  * itself in its place in the edition that has no server.
  */
 export const live = {
-  events: (projectId: string): EventLink => new WebSocket(`${ws()}/events/${projectId}`),
-  doc: (projectId: string, docId: string, ydoc: Y.Doc): DocLink => docLink(`${ws()}/doc`, projectId, docId, ydoc),
+  events: (projectId: string): EventLink => (inApp() ? new AppSocket(`/ws/events/${projectId}`) : new WebSocket(`${ws()}/events/${projectId}`)),
+  doc: (projectId: string, docId: string, ydoc: Y.Doc): DocLink =>
+    inApp() ? docLink('/ws/doc', projectId, docId, ydoc, { WebSocketPolyfill: AppSocket }) : docLink(`${ws()}/doc`, projectId, docId, ydoc),
   /** An address for a picture or a PDF of the project that an element can show. */
   file: (url: string): string | Promise<string> => url,
 };

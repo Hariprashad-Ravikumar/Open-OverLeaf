@@ -66,6 +66,18 @@ test('without LaTeX there is one sentence with one link for the system', async (
   }
 });
 
+test('git and assistants get the address of the server, and not the one of the page', async () => {
+  open(`/project/${id}`, 'linux', { address: 'http://127.0.0.1:4567' });
+  await page.press('header button', 'Pendulum');
+  await page.press('button', 'Work in your own tools');
+  const values = await page.until(() => {
+    const all = page.$$('.modal input').map((i) => i.value);
+    return all.length > 1 && all;
+  }, 'the fields');
+  assert.ok(values.includes(`git clone http://127.0.0.1:4567/git/${id}`), values.join());
+  assert.ok(values.includes('http://127.0.0.1:4567/mcp'), values.join());
+});
+
 test('a newer version is one line with a link, and there is none otherwise', async () => {
   open('/');
   await page.until(() => page.byText('button, a, h1, h2, h3', /Pendulum/), 'the projects');

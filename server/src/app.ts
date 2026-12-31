@@ -158,7 +158,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
       tex: { ...(await tex()), latexdiff: hasLatexdiff(), pandoc: hasPandoc(), ...(!req.user && { missing: undefined }) },
       sandboxed: core.sandboxed,
       limits,
-      ...(config.key !== null && { desktop: true, newer: config.newer?.() ?? undefined }),
+      ...(config.key !== null && { desktop: true, address: `http://${req.get('host')}`, newer: config.newer?.() ?? undefined }),
     })),
   );
 

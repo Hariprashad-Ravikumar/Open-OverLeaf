@@ -1,18 +1,21 @@
-import { app, BrowserWindow, dialog, powerMonitor, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { APP_COOKIE } from '../../shared/appkey.js';
+import { json } from 'node:stream/consumers';
 import { serverEnv } from './env.js';
 import { Keeper } from './keeper.js';
+import { ask } from './line.js';
 import { setMenu } from './menu.js';
 import { look, lookDaily, PROJECT } from './news.js';
+import { nameScheme, PAGE, servePage } from './page.js';
 import { SettingsFile } from './settings.js';
 import { smoke } from './smoke.js';
 import { guard, openWindow } from './window.js';
 
 const testing = process.argv.find((a) => a.startsWith('--smoke='))?.slice(8);
 app.setName('Open-OverLeaf');
+nameScheme();
 // A test works in folders of its own and never sees what somebody has.
 if (testing) app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'open-overleaf-smoke-')));
 app.setAppLogsPath(path.join(app.getPath('userData'), 'logs'));
@@ -29,6 +32,8 @@ let crashes: number[] = [];
 let zips: string[] = [];
 let ready = false;
 let quitting = false;
+/** The smoke test lets the server stay away for a while. */
+let away: Promise<void> | null = null;
 
 const keeper = new Keeper(path.join(resources, 'server', 'dist', 'server', 'app.js'), () => void crashed());
 
@@ -42,8 +47,6 @@ async function say(options: Electron.MessageBoxOptions): Promise<number> {
 async function startServer() {
   await keeper.start(dataDir(), settings.now.port ?? 0, env);
   settings.save({ port: keeper.port });
-  // Only the windows of this app have the cookie, and it is gone when the app ends.
-  await session.defaultSession.cookies.set({ url: keeper.address, name: APP_COOKIE, value: keeper.key, httpOnly: true, sameSite: 'strict' });
 }
 
 /** Starts the server, and asks what to do for as long as it doesn't start. False when somebody gave up. */
@@ -68,11 +71,9 @@ async function startOrAsk(): Promise<boolean> {
   }
 }
 
-/** The server ended by itself. Nobody else may get the cookie at its old address in the meantime. */
+/** The server ended by itself. What the windows ask in the meantime waits for the next one, so they go on where they were. */
 async function crashed() {
   if (quitting) return;
-  const before = keeper.address;
-  await session.defaultSession.cookies.remove(before, APP_COOKIE);
   crashes = [...crashes.filter((at) => at > Date.now() - 60_000), Date.now()];
   if (!testing) {
     const again = crashes.length > 1;
@@ -89,13 +90,8 @@ async function crashed() {
     if (again && answer === 1) shell.showItemInFolder(keeper.log);
     else if (answer !== 0) return app.quit();
   }
-  if (!(await startOrAsk())) return app.quit();
-  // At the same address the pages go on by themselves.
-  if (keeper.address !== before)
-    for (const w of BrowserWindow.getAllWindows()) {
-      const at = w.webContents.getURL();
-      if (at.startsWith(before)) void w.loadURL(keeper.address + at.slice(before.length));
-    }
+  await away;
+  if (!(await startOrAsk())) app.quit();
 }
 
 /** Projects from the npm package or from an earlier server on this computer. They are used where they are, or left alone. */
@@ -120,19 +116,22 @@ const isZip = (file: string) => /\.zip$/i.test(file) && !file.startsWith('--');
 export async function bringZip(file: string): Promise<string | null> {
   try {
     const name = path.basename(file).replace(/\.zip$/i, '');
-    const r = await fetch(`${keeper.address}/api/projects/import-zip?name=${encodeURIComponent(name)}`, {
+    const { size } = await fs.promises.stat(file);
+    await keeper.whenUp();
+    const r = await ask(keeper, {
       method: 'POST',
-      headers: { 'x-open-overleaf': '1', cookie: `${APP_COOKIE}=${keeper.key}`, 'content-type': 'application/zip' },
-      body: await fs.openAsBlob(file),
+      path: `/api/projects/import-zip?name=${encodeURIComponent(name)}`,
+      headers: { 'x-open-overleaf': '1', 'content-type': 'application/zip', 'content-length': String(size) },
+      body: fs.createReadStream(file),
     });
-    const { id, error } = (await r.json()) as { id?: string; error?: string };
-    if (!r.ok || !id) throw new Error(error ?? `The server answered with ${r.status}.`);
+    const { id, error } = (await json(r)) as { id?: string; error?: string };
+    if (r.statusCode !== 200 || !id) throw new Error(error ?? `The server answered with ${r.statusCode}.`);
     const window = front();
     if (window) {
       if (window.isMinimized()) window.restore();
       window.focus();
-      void window.loadURL(`${keeper.address}/project/${id}`);
-    } else openWindow(`${keeper.address}/project/${id}`, settings);
+      void window.loadURL(`${PAGE}/project/${id}`);
+    } else openWindow(`/project/${id}`, settings);
     return id;
   } catch (e) {
     if (!testing) void say({ type: 'error', message: `${path.basename(file)} could not be opened.`, detail: (e as Error).message });
@@ -175,13 +174,14 @@ async function main() {
     dialog.showErrorBox('Open-OverLeaf needs the .deb package on this system', detail);
     return app.exit(1);
   }
-  guard(() => (keeper.port && keeper.key ? keeper.address : ''));
+  guard();
+  servePage(keeper);
   await chooseData();
   env = await serverEnv(path.join(resources, 'git'));
   if (!(await startOrAsk())) return app.quit();
   if (quitting) return;
 
-  const newWindow = () => void openWindow(keeper.address, settings);
+  const newWindow = () => void openWindow('/', settings);
   const daily = lookDailyUnlessTesting();
   setMenu({
     newWindow,
@@ -200,7 +200,7 @@ async function main() {
     },
   });
   if (testing) {
-    const ok = await smoke({ out: testing, keeper, settings, resources, env, bringZip });
+    const ok = await smoke({ out: testing, keeper, settings, resources, env, bringZip, stayAway: (until) => (away = until) });
     process.exitCode = ok ? 0 : 1;
     return app.quit();
   }
@@ -229,7 +229,7 @@ else {
     if (window) {
       if (window.isMinimized()) window.restore();
       window.focus();
-    } else if (ready) openWindow(keeper.address, settings);
+    } else if (ready) openWindow('/', settings);
     void openZips(files);
   });
   app.on('open-file', (e, file) => {
