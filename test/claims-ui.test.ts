@@ -121,6 +121,17 @@ test('the model is asked after a press, and its answer comes with the passage', 
   assert.match(page.text(row), /the gap grows with the temperature.*main\.tex, line 7.*no effect of the temperature on the gap.*One \(2020\)/);
 });
 
+test('it says that suggestions count although nobody has decided them', async () => {
+  assert.ok(!/suggestion/.test(page.text(page.$('.submit-head'))));
+  await ada.call('POST', `/api/projects/${id}/replace`, { query: '1.246(11)', replacement: '1.246(12)', suggest: true });
+  await page.press('.submit-again button', 'Compare again');
+  await page.until(() => page.byText('.claim', /The abstract gives 1\.246\(12\)\./), 'the suggested number');
+  assert.match(page.text(page.$('.submit-head')), /1 suggestion is not decided yet\. The numbers here are read as if it were accepted\./);
+  await ada.call('POST', `/api/projects/${id}/replace`, { query: '1.246(12)', replacement: '1.246(11)', suggest: true });
+  await page.press('.submit-again button', 'Compare again');
+  await page.until(() => page.byText('.claim', /The abstract gives 1\.246\(11\)\./), 'the number from before');
+});
+
 test('the check of the whole paper points here', async () => {
   const report = await ada.call('GET', `/api/projects/${id}/submission`);
   assert.deepEqual(report.claims, [

@@ -8,7 +8,7 @@ import type { Finding } from '../../../shared/submit';
 import type { Store } from './store';
 
 /** What a project brings: its main document and its text files. */
-type Paper = Pick<ClaimsInput, 'main' | 'files' | 'label'>;
+type Paper = Pick<ClaimsInput, 'main' | 'files' | 'label' | 'suggestions'>;
 
 /** Does something long in turns, so that the page can still be used. */
 async function inTurns<T>(steps: Generator<void, T>): Promise<T> {
@@ -103,10 +103,14 @@ export class LocalClaims {
     }
   }
 
-  async answer(what: string, id: string, paper: () => Paper, key: string, json: Record<string, unknown>): Promise<unknown> {
+  async answer(what: string, id: string, paper: () => Paper | Promise<Paper>, key: string, json: Record<string, unknown>): Promise<unknown> {
     switch (what) {
       case 'GET /claims':
-        return { ...(await inTurns(checkingClaims({ ...(await this.input(id, paper())), cache: this.numbers }))), fetching: null, model: this.model.about };
+        return {
+          ...(await inTurns(checkingClaims({ ...(await this.input(id, await paper())), cache: this.numbers }))),
+          fetching: null,
+          model: this.model.about,
+        };
       case 'PUT /claims/paper': {
         if (!key || !Array.isArray(json.pages)) throw new HttpError(400, 'The PDF could not be read');
         const passages = passagesOfPdf(json.pages.map(String));
@@ -123,7 +127,7 @@ export class LocalClaims {
       case 'GET /claims/model':
         return this.judge.state(id);
       case 'POST /claims/model': {
-        const list = await inTurns(findingQuestions(await this.input(id, paper())));
+        const list = await inTurns(findingQuestions(await this.input(id, await paper())));
         return this.judge.start(id, list, async (text, context) => (await this.model.ask('judge', { text, context })).text);
       }
       case 'DELETE /claims/model':

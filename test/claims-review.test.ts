@@ -133,13 +133,15 @@ test('a short unit of siunitx is read, and one that is not known agrees with no 
     ['kcal', 'cal'],
     ['newton', 'joule'],
     ['gauss', 'tesla'],
-    ['widget', 'gadget'],
-    ['kcal', 'gadget'],
   ]) {
     const says = loud(own(r`${about} \qty{42.5(3)}{${'\\' + a}}.`, r`${about} \SI{42.5(3)}{${'\\' + b}}.`));
     assert.match(says.join(), /in another unit\.$/, `${a} ${b}`);
     same(r`${about} \qty{42.5(3)}{${'\\' + a}}.`, r`${about} \SI{42.5(3)}{${'\\' + a}}.`);
   }
+  // Nobody here knows what a gadget is.
+  for (const a of ['widget', 'kcal'])
+    assert.match(loud(own(r`${about} \qty{42.5(3)}{${`\\${a}`}}.`, r`${about} \SI{42.5(3)}{\gadget}.`)).join(), /^look: .* can't be told here\.$/);
+  same(r`${about} \qty{42.5(3)}{\gadget}.`, r`${about} \SI{42.5(3)}{\gadget}.`);
   for (const [a, b] of [
     [r`\qty{42.5}{\um}`, r`42.5 $\mu$m`],
     [r`\qty{42.5}{\um}`, r`42.5 $\mu m$`],
@@ -164,8 +166,8 @@ test('a short unit of siunitx is read, and one that is not known agrees with no 
     ])
       same(`It is ${x}.`, `It is ${y}.`, r`\DeclareSIUnit\hubble{\km\per\s\per\mega\parsec}\newcommand{\mine}{\nano\metre}`);
   other('The film is \\SI{42.5}{\\um} thick.', 'The film is \\SI{42.5}{\\nm} thick.', /42\.5 µm.*42\.5 nm, in another unit\.$/);
-  other('The dose is 42.5 U/mL.', 'The dose is 42.5 mU/mL.', /^look: .* in another unit\.$/);
-  other('The energy is 13.6 TeV.', 'The energy is 13.6 TeV/nucleon.', /^look: .* in another unit\.$/);
+  other('The dose is 42.5 U/mL.', 'The dose is 42.5 mU/mL.', /^look: .* can't be told here\.$/);
+  other('The energy is 13.6 TeV.', 'The energy is 13.6 TeV/nucleon.', /^look: .* can't be told here\.$/);
   // One letter may be a unit or something else.
   other('The force is 42.5(3) N.', 'The force is 42.5(3) kN.', /^look: .* can't be told here\.$/);
   other('It reads 98.6(2) kb.', 'It reads 98.6(2) Mb.', /^look: .* can't be told here\.$/);

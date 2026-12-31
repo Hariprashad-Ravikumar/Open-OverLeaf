@@ -81,6 +81,8 @@ interface Job extends FetchState {
   stop: boolean;
 }
 
+const SOURCE = /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|bib|sty|cls|def)$/i;
+
 /** Reads the papers that a project cites, and compares its sentences with them. Their text is kept beside the project and never in it. */
 export class Cited {
   private jobs = new Map<string, Job>();
@@ -122,9 +124,13 @@ export class Cited {
   private input(projectId: string): ClaimsInput {
     const files = this.core
       .tree(projectId)
-      .filter((e) => e.text && e.size <= LARGEST && /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|bib|sty|cls|def)$/i.test(e.path))
+      .filter((e) => e.text && e.size <= LARGEST && SOURCE.test(e.path))
       .map((e) => ({ path: e.path, text: this.core.docs.readText(projectId, e.path) ?? '' }));
-    return { main: this.core.project(projectId).main_file, files, canFetch: true, paper: (key, arxiv) => this.paper(projectId, key, arxiv) };
+    const suggestions = this.core.docs
+      .pendingChanges(projectId)
+      .filter((c) => SOURCE.test(c.path))
+      .reduce((n, c) => n + c.count, 0);
+    return { main: this.core.project(projectId).main_file, files, suggestions, canFetch: true, paper: (key, arxiv) => this.paper(projectId, key, arxiv) };
   }
 
   /** Two people who ask at once get the same answer. */

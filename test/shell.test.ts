@@ -29,6 +29,9 @@ test('a project opens where it should', () => {
   assert.equal(startMode(null, 'write', viewer, false), 'read', 'one look at the source is not where a reader wants to be next week');
   assert.equal(startMode(null, 'write', { role: 'reviewer', guest: true }, false), 'read');
   assert.equal(startMode(null, null, { role: 'reviewer', guest: false }, false), 'read');
+  assert.equal(startMode('submit', null, viewer, false), 'read', 'a guest has no Submit, not from an address either');
+  assert.equal(startMode('submit', null, { role: 'editor', guest: true }, false), 'write');
+  assert.equal(startMode('submit', null, { role: 'viewer', guest: false }, false), 'submit');
   assert.deepEqual(modesFor(viewer).header, ['read']);
   assert.deepEqual(modesFor({ role: 'viewer', guest: false }).header, ['read', 'history']);
   assert.deepEqual(modesFor({ role: 'reviewer', guest: true }).menu[0], 'write');

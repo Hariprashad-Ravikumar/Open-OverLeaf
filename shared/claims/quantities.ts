@@ -10,7 +10,7 @@
  * - a claim may merge separate errors in quadrature
  * - a claim may not pick a different value because it falls inside the error bar
  */
-import { settleDashes } from './dashes.js';
+import { endsWithNumber, settleDashes } from './dashes.js';
 import { Dec, larger, smaller } from './decimal.js';
 import { rx } from './pattern.js';
 
@@ -150,6 +150,28 @@ function normLabel(s: string | undefined): string {
 }
 const labelIn = (g: Record<string, string | undefined>, n: number) => normLabel(g[`l${n}`] || g[`k${n}`] || g[`m${n}`] || g[`n${n}`]);
 
+// The auditor reads none of these.
+/** 6.37 million parameters. */
+const LARGE_WORDS: Record<string, number> = { thousand: 3, million: 6, billion: 9, trillion: 12 };
+const LARGE = rx(String.raw`[ \u00a0-]?(thousand|million|billion|trillion)(?!\p{L})`, 'iy');
+/** 1.6e-19 */
+const E_POWER = rx(String.raw`[eE]([-−+]?\d{1,3})(?![\d\p{L}]|\.\d)`, 'y');
+const MINUS_BEFORE = /((?:^|[\s(=≈≃~<>≤≥:;|])\s*)[-−–]\s?$/u;
+/** `0,532` and `5,27(3)` are decimals. A comma in another number may part thousands or a list, and stays. */
+const COMMA = /(?<![\d.,])(?:0,(?=\d{2,}(?!\d*,\d))|0,(?=\d(?!\d*[,\d]))|[1-9]\d*,(?=(?:\d{1,2}|\d{4,})\s?(?:\(\d+\)|±)))/g;
+const GROUPS = /(?<![\d.,])[1-9]\d{0,2}(?:(?:,\d{3}){2,}|(?:[ \u2009]\d{3}){2,})(?![\d,.])/g;
+function settleCommas(text: string, unitAt: typeof readUnit): string {
+  // The zeros in front take the place of the signs between the groups: 6,370,000.
+  const whole = text.replace(GROUPS, (all) => all.replace(/\D/g, '').padStart(all.length, '0'));
+  if (!whole.includes(',')) return whole;
+  return whole.replace(COMMA, (all: string, at: number) => {
+    const next = at + all.length;
+    // One digit may be the next one of a list: n = 0,1.
+    if (all === '0,' && !/\d/.test(text[next + 1] ?? '') && !/^\d\s?(?:\(\d|±)/.test(text.slice(next, next + 5)) && !unitAt(text, next + 1)[0]) return all;
+    return `${all.slice(0, -1)}.`;
+  });
+}
+
 /** All matches of the patterns, in order, none over another. */
 function* both(text: string, ...res: RegExp[]): Generator<RegExpExecArray> {
   const next = res.map((re) => matchAt(re, text, 0));
@@ -177,7 +199,7 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
   const shown = written.replace(/\d{40,}/g, (run) => ' '.repeat(run.length));
   // The auditor takes every dash for a sign. Its recorded answers stay as they are, and papers in the app are read with more care.
   const plain = unitAt === readUnit;
-  const text = plain ? shown : settleDashes(shown);
+  const text = plain ? shown : settleDashes(settleCommas(shown, unitAt), unitAt);
   const blocked = [...shown.matchAll(NOT_A_QUANTITY)].map((m): [number, number] => [m.index, m.index + m[0].length]);
   const found: Quantity[] = [];
   const taken: [number, number][] = [];
@@ -187,25 +209,38 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
 
   const add = (m: RegExpExecArray, errors: Err[], total: Dec | null = null) => {
     const g = m.groups!;
-    const exp = powerOf(g.x);
+    let past = m.index + m[0].length;
+    let exp = powerOf(g.x);
+    const word = plain ? null : (matchAt(LARGE, text, past) ?? (g.x ? null : matchAt(E_POWER, text, past)));
+    if (word) {
+      exp += LARGE_WORDS[word[1].toLowerCase()] ?? powerOf(word[1]);
+      past += word[0].length;
+    }
     // No quantity has a power this large, and lining such numbers up would take forever.
     if (Math.abs(exp) > 400) return;
-    const [unit, end] = unitAt(text, m.index + m[0].length);
+    const [unit, end] = unitAt(text, past);
     let before = text.slice(Math.max(0, m.index - 70), m.index);
+    // The minus may stand before the bracket: x = -(4.75 ± 0.03).
+    const dash = !plain && g.open?.startsWith('(') ? MINUS_BEFORE.exec(before) : null;
+    // Behind another number it is taken from that one, or makes a range.
+    const minus = dash && !endsWithNumber(before.slice(0, dash.index).trimEnd(), unitAt) ? dash : null;
+    if (minus) before = before.slice(0, minus.index + minus[1].length);
+    const value = dec(g.v).scale(exp);
     while (/[([ ]$/.test(before)) before = before.slice(0, -1);
     const sym = SYMBOL_BEFORE.exec(before);
     const near = before.slice(-24);
     const bnd = BOUND_BEFORE.exec(near);
     const start = valueAt(m);
+    const from = minus ? m.index - minus[0].length + minus[1].length : m.index;
     found.push({
-      value: dec(g.v).scale(exp),
+      value: minus ? value.neg() : value,
       quantum: quantumOf(g.v).scale(exp),
       errors: errors.map((e) => ({ plus: e.plus.scale(exp), minus: e.minus.scale(exp), label: e.label })),
       total: total && total.scale(exp),
       unit,
       symbol: sym ? stripped(sym.groups!.s, '⟨|([{') : '',
-      text: shown.slice(m.index, end).trim(),
-      start: m.index,
+      text: shown.slice(from, end).trim(),
+      start: from,
       end,
       bound: !bnd ? '' : ABOVE.includes(bnd[1]) ? '>' : '<',
       approx: APPROX_BEFORE.test(near),
@@ -259,16 +294,17 @@ export function parse(written: string, unitAt = readUnit): Quantity[] {
   }
   found.sort((a, b) => a.start - b.start);
   if (!plain) sharePowers(shown, found);
-  return shareUnits(shown, found);
+  return shareUnits(shown, found, plain);
 }
 
 /** `10 – 20 × 10^3` goes from 10,000 to 20,000. */
 function sharePowers(text: string, qs: Quantity[]) {
   for (let i = qs.length - 2; i >= 0; i--) {
     const [a, b] = [qs[i], qs[i + 1]];
-    const power = /[×·x*]\s*10\^?\{?([-−+]?\d+|⁻?[¹²³⁴⁵⁶⁷⁸⁹⁰]+)/;
+    const power = /[×·x*]\s*10\^?\{?([-−+]?\d+|⁻?[¹²³⁴⁵⁶⁷⁸⁹⁰]+)|\d\)?[ -]?(thousand|million|billion|trillion)/i;
     if (a.unit || power.test(a.text) || !/^\s?[-−–]+\s?$/.test(text.slice(a.end, b.start))) continue;
-    const by = powerOf(power.exec(b.text)?.[1]);
+    const said = power.exec(b.text);
+    const by = said?.[2] ? LARGE_WORDS[said[2].toLowerCase()] : powerOf(said?.[1]);
     if (!by || a.value.abs().cmp(b.value.scale(-by).abs()) >= 0) continue;
     const up = (d: Dec) => d.scale(by);
     qs[i] = {
@@ -281,10 +317,13 @@ function sharePowers(text: string, qs: Quantity[]) {
   }
 }
 
+/** "10, 20 and 30 GeV" is a list. "Three 20 GeV beams" is none. */
+export const inOneList = (gap: string) => /\S/.test(gap) && LIST_GAP.test(gap);
 /** In `0.04, 0.06 and 0.09 fm` or `0.04–0.12 fm` the unit belongs to every number. */
-function shareUnits(text: string, qs: Quantity[]): Quantity[] {
+function shareUnits(text: string, qs: Quantity[], plain: boolean): Quantity[] {
   for (let i = qs.length - 2; i >= 0; i--)
-    if (!qs[i].unit && qs[i + 1].unit && LIST_GAP.test(text.slice(qs[i].end, qs[i + 1].start))) qs[i] = { ...qs[i], unit: qs[i + 1].unit };
+    if (!qs[i].unit && qs[i + 1].unit && (plain ? LIST_GAP.test(text.slice(qs[i].end, qs[i + 1].start)) : inOneList(text.slice(qs[i].end, qs[i + 1].start))))
+      qs[i] = { ...qs[i], unit: qs[i + 1].unit };
   return qs;
 }
 

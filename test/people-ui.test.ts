@@ -86,6 +86,13 @@ test('someone who has never been here is in the project after typing a name', as
   await owner.until(() => owner.$('.presence [title*="Emmy (guest)"]'), 'the guest beside the owner');
 });
 
+test('an address with Submit in it opens the paper for a guest, who has no Submit', async () => {
+  const other = open(`/project/${id}?mode=submit`, guest.cookie);
+  await other.until(() => other.$('.read-pane'), 'the paper to read');
+  assert.ok(!other.$('.submit-view'));
+  await other.until(() => /mode=read/.test(other.w.location.search), 'the address of what is shown');
+});
+
 test('a guest goes on as the same person on another device', async () => {
   guest.click(guest.$('.project-title'));
   await guest.press('.menu button', 'Use another device as the same person');

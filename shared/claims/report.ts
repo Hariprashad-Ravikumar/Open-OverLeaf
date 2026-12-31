@@ -51,6 +51,8 @@ export interface ClaimsReport {
   papers: CitedState[];
   /** Sentences without a measured number that cite a paper whose text is there. A model could look at these. */
   questions: number;
+  /** Suggestions that nobody has decided yet. Their numbers are read as if they were accepted. */
+  suggestions: number;
   /** Whether the paper has an abstract at all. */
   abstract: boolean;
 }
@@ -64,6 +66,8 @@ export interface ClaimsInput {
   paper: (key: string, arxiv: string | null) => PaperText | null;
   /** Whether papers can be asked for at arXiv from here. */
   canFetch: boolean;
+  /** How many suggestions wait for a decision. The files have them all in them, as if they were accepted. */
+  suggestions?: number;
   /** The number that a label got in the last compile. */
   label?: (label: string) => string | undefined;
   /** Numbers of cited papers that were read before. */
@@ -214,6 +218,7 @@ export function* checkingClaims(input: ClaimsInput): Generator<void, ClaimsRepor
     own: part(own, (f) => f.claim.where === 'abstract' || f.claim.where === 'conclusion'),
     cited: part(cited, () => true),
     left,
+    suggestions: input.suggestions ?? 0,
     papers: [...papers.values()].sort((a, b) => b.numbers - a.numbers),
     abstract: claims.some((c) => c.where === 'abstract'),
   };

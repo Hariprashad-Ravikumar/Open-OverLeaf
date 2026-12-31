@@ -4,6 +4,7 @@ import http from 'node:http';
 import { test } from 'node:test';
 import { Backend, type Compiler } from '../client/src/local/backend';
 import { memoryStore } from '../client/src/local/store';
+import { applyTracked, settle } from '../shared/tracking.js';
 
 const r = String.raw;
 const MAIN = r`\documentclass{article}\begin{document}\begin{abstract}We find $g_A = 1.246(11)$.\end{abstract}
@@ -38,6 +39,22 @@ test('numbers are compared, and a PDF brings the text of a paper that stays afte
   assert.equal(s.cited.rows[0].level, 'look');
   assert.equal(s.cited.rows[0].source.page, 2);
   assert.ok(!JSON.stringify(await b.handle('GET', `${p}/tree`)).includes('cited'));
+  // Suggestions are read as if they were accepted, and it says how many there are.
+  assert.equal(s.suggestions, 0);
+  await b.handle('POST', `${p}/replace`, { query: '1.246(11)', replacement: '1.246(12)', suggest: true });
+  s = await check();
+  assert.equal(s.suggestions, 1);
+  assert.match(s.own.rows[0].message, /^The abstract gives 1\.246\(12\)\./);
+  // Accepted ones wait for nobody, and those that the text no longer has neither.
+  const doc = await b.doc(id, 'main.tex');
+  settle(doc, null, true);
+  s = await check();
+  assert.equal(s.suggestions, 0);
+  assert.match(s.own.rows[0].message, /^The abstract gives 1\.246\(12\)\./);
+  applyTracked(doc, [{ from: MAIN.indexOf('Others'), to: MAIN.indexOf('Others') + 6, insert: 'Some' }], { id: 'g', name: 'Emmy' });
+  assert.equal((await check()).suggestions, 1);
+  settle(doc, null, false);
+  assert.equal((await check()).suggestions, 0);
 
   assert.equal(((await b.handle('GET', p)) as any).ai, false);
   await assert.rejects(b.handle('POST', `${p}/assist`, { task: 'rewrite', text: 'x' }), /under This browser/);
