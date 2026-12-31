@@ -418,6 +418,19 @@ test('another disk in the place of the folder deletes nothing', async () => {
   for (const [f, t] of Object.entries(mine)) p.theirs.set(`src/${f}`, t);
   await p.run();
   assert.deepEqual([...p.ours.keys()].sort(), [...p.theirs.keys()].sort());
+  // Every file has changed at once and two are gone, but they are still these files.
+  const r = pair(mine);
+  r.theirs.set('main.tex', 'main\nand more\n');
+  r.theirs.delete('ch/one.tex');
+  r.theirs.delete('ch/two.tex');
+  await r.run();
+  assert.deepEqual(Object.fromEntries(r.ours), { 'main.tex': 'main\nand more\n', 'ch/.gitkeep': '' });
+  // So are they when all have other names too.
+  const t = pair({ 'main.tex': 'one\ntwo\nthree\n' });
+  t.theirs.clear();
+  t.theirs.set('paper.tex', 'one\ntwo\nthree\nfour\n');
+  await t.run();
+  assert.deepEqual(Object.fromEntries(t.ours), { 'paper.tex': 'one\ntwo\nthree\nfour\n' });
   // Where it is known to be another folder, what it lacks is written there.
   const q = pair(mine);
   q.theirs.delete('ch/one.tex');

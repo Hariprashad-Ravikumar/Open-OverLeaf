@@ -225,6 +225,9 @@ const MOST_TYPED = 5000;
 /** Somebody who goes back one step in an editor knows that. An older file that comes later may come from a sync app. */
 const JUST_NOW = 120_000;
 
+/** A look into the files, when their names don't tell whose folder it is, ends after so many. */
+const MOST_LOOKED_AT = 50;
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Looks at both sides once and brings them in step. */
@@ -264,7 +267,7 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
    * An unplugged disk leaves an empty folder behind, or another disk has taken its place. So the folder is only believed
    * when it says that files were deleted if something of what both sides agreed on is still in it.
    */
-  const emptied = ({ files, unsure }: Awaited<ReturnType<typeof lookThere>>): FolderEmptied | null => {
+  const emptied = async ({ files, unsure }: Awaited<ReturnType<typeof lookThere>>): Promise<FolderEmptied | null> => {
     const all = Object.keys(base).filter((p) => ours.has(p));
     if (!all.length) return null;
     if (![...files.keys()].some((p) => !leftBehind(p, files) || Object.hasOwn(base, p))) return new FolderEmptied('The folder is empty');
@@ -272,14 +275,26 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
     const held = new Set(files.values());
     if (!agreed.length || agreed.some((p) => held.has(base[p]))) return null;
     const missing = agreed.filter((p) => !files.has(p)).length;
-    return missing === agreed.length || missing > 1 ? new FolderEmptied('The folder has other files in it', true) : null;
+    if (missing < 2 && missing < agreed.length) return null;
+    // Somebody may have changed every file, and given some another name. Then most lines of one of them are still in the folder.
+    const now: Set<string>[] = [];
+    for (const f of [...files.keys()].filter((f) => o.isText(f) && !leftBehind(f, files)).slice(0, MOST_LOOKED_AT)) {
+      const data = await folder.read(at(f)).catch(() => null);
+      if (data) now.push(written(data));
+    }
+    for (const p of agreed.filter(o.isText).slice(0, MOST_LOOKED_AT)) {
+      const old = await memory.text(p);
+      const had = old ? [...written(old)] : [];
+      if (now.some((has) => had.filter((l) => has.has(l)).length * 2 > had.length)) return null;
+    }
+    return new FolderEmptied('The folder has other files in it', true);
   };
 
   let there = await lookThere();
-  if (emptied(there)) {
+  if (await emptied(there)) {
     await wait(o.patience ?? 300);
     there = await lookThere();
-    const gone = emptied(there);
+    const gone = await emptied(there);
     if (gone) throw gone;
   }
   if (o.another) for (const p of Object.keys(base)) if (!there.files.has(p) && !there.unsure(p)) await memory.agree(p, null, null);
@@ -448,7 +463,7 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
       await wait(o.patience ?? 300);
       // Whatever is back by now was only away for a moment. If the folder itself is gone, this look says so and ends it.
       const again = await lookThere();
-      const gone = emptied(again);
+      const gone = await emptied(again);
       if (gone) throw gone;
       if (!(await project.ready())) return done;
       const small = new Set([...again.files.keys()].map((f) => f.toLowerCase()));
