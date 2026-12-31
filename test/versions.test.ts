@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unifiedDiff, wordDiff } from '../shared/textdiff.js';
-import { about, byDay, changeRows, chosen, folded, pairOf, type Row } from '../client/src/editor/versions.js';
+import { about, byDay, changeRows, chosen, folded, gathered, pairOf, type Row } from '../client/src/editor/versions.js';
 import type { HistoryEntry } from '../client/src/api.js';
 
 const say = (pieces: [number, string][]) => pieces.map(([op, t]) => (op ? (op < 0 ? `[-${t}-]` : `[+${t}+]`) : t)).join('');
@@ -133,6 +133,23 @@ test('versions are looked for by name, person and file, and by day', () => {
       ['Yesterday', 2],
     ],
   );
+});
+
+test('many versions in a row from a synced folder take two lines, and the others show when asked for', () => {
+  const folder = (sha: string, seconds: number, more = {}) =>
+    entry({ sha, time: 1e12 - seconds * 1000, message: 'Before changes from the synced folder', ...more });
+  const show = (list: ReturnType<typeof entry>[], keep = '') =>
+    gathered(list, (e) => e.sha === keep)
+      .map(({ entry: e, more }) => e.sha + (more.length ? `+${more.map((m) => m.sha).join('')}` : ''))
+      .join(' ');
+  const run = ['a', 'b', 'c', 'd', 'e'].map((sha, i) => folder(sha, i * 5));
+  assert.equal(show([entry({ sha: '1', time: 1e12 + 1 }), ...run, entry({ sha: '2', time: 1 })]), '1 a+bcd e 2');
+  assert.equal(show(run, 'a'), 'a+bcd e');
+  assert.equal(show(run, 'c'), 'a b c d e');
+  assert.equal(show(run.slice(1)), 'b c d e');
+  // A name, or a longer pause, ends a run.
+  assert.equal(show(run.map((e) => (e.sha === 'c' ? { ...e, name: 'Sent' } : e))), 'a b c d e');
+  assert.equal(show([...run, folder('f', 5000)]), 'a+bcd e f');
 });
 
 test('two versions are always compared from the older to the newer', () => {

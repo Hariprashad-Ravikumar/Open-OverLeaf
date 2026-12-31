@@ -13,6 +13,8 @@ const desktop = () => (window as { desktop?: { chooseFolder?: () => Promise<stri
 
 /** On a server the folder is the owner's to choose. In the browser edition everybody has a folder of their own, if they can edit. */
 const chooses = (project: ProjectInfo) => (SOLO ? project.role !== 'viewer' : project.role === 'owner');
+/** Otherwise it is one of those in the server's sync folder. */
+const ownChoice = (folder: string) => SOLO || /^([/\\]|[a-z]:)/i.test(folder);
 
 const COUNT = (n: number) => (n === 1 ? 'There is 1 file' : `There are ${n} files`);
 
@@ -56,12 +58,13 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
       return put(project, { on: true, path: at });
     });
 
+  const local = info.folder ? ownChoice(info.folder) : SOLO || info.anywhere;
   const title = (
     <h3 ref={heading} tabIndex={-1}>
-      {SOLO || info.anywhere ? 'A folder on this computer' : 'A folder on the server'}
+      {local ? 'A folder on this computer' : 'A folder on the server'}
     </h3>
   );
-  if (!info.available)
+  if (!info.available && !info.folder)
     return (
       <>
         {title}
@@ -78,7 +81,7 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
     );
   const why = (
     <p className="muted small">
-      {SOLO || info.anywhere
+      {local
         ? 'Keeps this project in step with a folder on this computer, both ways. Work on the same files in VS Code, Vim or any other editor, or choose a folder that Dropbox syncs.'
         : "Keeps this project in step with a folder on the server's disk, both ways. If Dropbox, Nextcloud, Syncthing or iCloud syncs that folder, the project is on all your computers."}{' '}
       When both sides change the same lines, both versions of the file stay.{SOLO && ' It syncs while this page is in front.'}
@@ -97,12 +100,42 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
     </label>
   );
 
+  if (info.folder && info.state === 'off')
+    return (
+      <>
+        {title}
+        <div className="member-row">
+          <span className="member-name folder-name">
+            Not in step with <code>{info.folder}</code>
+          </span>
+          {owner && (
+            <button className="small" {...unlessBusy(busy, () => void run(() => put(project, { on: false })))}>
+              {info.anywhere ? 'Choose another folder' : 'Stop syncing'}
+            </button>
+          )}
+        </div>
+        <Trouble project={project} />
+        <p className="muted small">
+          Both sides keep their files.{' '}
+          {local ? (
+            <>
+              To go on, start the server for this computer alone, in single-user mode on 127.0.0.1 and without <code>OPEN_OVERLEAF_HOSTS</code>.
+            </>
+          ) : (
+            <>
+              To go on, start the server with <code>OPEN_OVERLEAF_SYNC_DIR</code> as before.
+            </>
+          )}
+        </p>
+        {wrong}
+      </>
+    );
   if (info.folder)
     return (
       <>
         {title}
         {why}
-        {info.shared && !info.anywhere ? (
+        {info.shared && !local && !info.anywhere ? (
           <>
             {whole}
             <p className="muted small">
@@ -114,7 +147,7 @@ export function FolderSync({ project, onSaved }: { project: ProjectInfo; onSaved
           <>
             <div className="member-row">
               <span className="member-name folder-name">
-                In step with <code>{info.folder}</code>
+                {info.state === 'ok' ? 'In step with' : 'Syncs with'} <code>{info.folder}</code>
               </span>
               {owner && (
                 <button className="small" {...unlessBusy(busy, () => void run(() => put(project, { on: false })))}>
@@ -211,11 +244,17 @@ function Trouble({ project, inBar, onLook }: { project: ProjectInfo; inBar?: boo
       ? ['The folder is not connected.', 'Reconnect', () => act(() => folders.allow!(project.id))]
       : state === 'empty'
         ? [
-            'All files are gone from the synced folder, so nothing was changed here. If it is the right folder, they can be written there again.',
+            "The project's files are gone from the synced folder, so nothing was changed here. If it is the right folder, they can be written there again, beside what is there now.",
             'Write the files again',
             () => act(() => put(project, { on: true, again: true })),
           ]
-        : [state === 'gone' ? 'The synced folder is not there. When it is back, the sync goes on.' : `Folder sync: ${why}`, inBar && 'Show the folder', onLook];
+        : state === 'off'
+          ? [inBar ? 'This project is not in step with its folder any more.' : why, inBar && 'Show the folder', onLook]
+          : [
+              state === 'gone' ? 'The synced folder is not there. When it is back, the sync goes on.' : `Folder sync: ${why}`,
+              inBar && 'Show the folder',
+              onLook,
+            ];
   return (
     <div className={`banner ${state === 'asks' ? 'info' : 'warn'} ${inBar ? '' : 'inline'}`} role="status">
       <Icon name={state === 'asks' ? 'folder' : 'alert'} /> <span>{text}</span>

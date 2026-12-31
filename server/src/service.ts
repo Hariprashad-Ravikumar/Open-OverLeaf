@@ -1143,8 +1143,8 @@ export class Workspace {
     }
   }
 
-  /** Saves a history point if anything changed since the last one. */
-  async takeSnapshot(projectId: string, message?: string): Promise<string | null> {
+  /** Saves a history point if anything changed since the last one. The files in `also` are in it even when .gitignore names them. */
+  async takeSnapshot(projectId: string, message?: string, also?: string[]): Promise<string | null> {
     const a = this.activity.get(projectId);
     this.activity.delete(projectId);
     if (!fs.existsSync(this.dir(projectId))) return null;
@@ -1155,7 +1155,7 @@ export class Workspace {
       const firstUser = a ? this.user([...a.users.keys()][0]) : undefined;
       const author = firstUser ? this.authorFor(firstUser) : { name: 'Open-OverLeaf', email: 'open-overleaf@localhost' };
       const msg = message ?? (names.length ? `Edits by ${names.join(', ')}` : 'Edits');
-      const sha = await G.snapshot(this.dir(projectId), msg, author);
+      const sha = await G.snapshot(this.dir(projectId), msg, author, also);
       this.facts.settle(projectId);
       this.lastSnapshot.set(projectId, Date.now());
       if (sha) this.events.emit(projectId, { type: 'history' });

@@ -4,11 +4,15 @@ import crypto from 'node:crypto';
 import {
   conflictName,
   FolderEmptied,
+  leftBehind,
+  newsOf,
   plan,
+  stillHas,
   syncRound,
   type Base,
   type FolderSide,
   type Look,
+  type Past,
   type ProjectSide,
   type RoundOptions,
 } from '../shared/foldersync.js';
@@ -21,6 +25,9 @@ function pair(agreed: Record<string, string>) {
   const texts = new Map(Object.entries(agreed));
   const base: Base = Object.fromEntries(Object.entries(agreed).map(([p, t]) => [p, hash(t)]));
   const said: string[] = [];
+  /** The versions that were saved. */
+  const versions: Record<string, string>[] = [];
+  const pasts = new Map<string, Past>();
   const look: { theirs: Partial<Look>; before: () => void } = { theirs: {}, before: () => {} };
   const side = (files: Map<string, string>) => ({
     look: async () => ({ files: new Map([...files].map(([p, t]) => [p, hash(t)])) }),
@@ -36,7 +43,7 @@ function pair(agreed: Record<string, string>) {
   const project: ProjectSide = {
     ...side(ours),
     ready: async () => true,
-    keep: async () => void said.push('version'),
+    keep: async (paths) => (said.push('version'), assert.ok(paths.length), void versions.push(Object.fromEntries(ours))),
     rename: async (from, to) => {
       said.push(`${from} > ${to}`);
       ours.set(to, ours.get(from)!);
@@ -59,7 +66,10 @@ function pair(agreed: Record<string, string>) {
     memory: {
       base,
       text: async (p) => (texts.has(p) ? Buffer.from(texts.get(p)!) : null),
-      agree: async (p, data, h) => {
+      past: async (p) => pasts.get(p) ?? null,
+      agree: async (p, data, h, past) => {
+        if (past) pasts.set(p, past);
+        else pasts.delete(p);
         if (!data) {
           delete base[p];
           texts.delete(p);
@@ -71,7 +81,7 @@ function pair(agreed: Record<string, string>) {
     },
   };
   const run = (more: Partial<RoundOptions> = {}) => syncRound({ ...options, ...more });
-  return { ours, theirs, base, said, look, folder, project, run };
+  return { ours, theirs, base, said, versions, look, folder, project, run };
 }
 const COPY = 'a (from folder 2026-12-30 19.05).tex';
 
@@ -107,7 +117,8 @@ test('each line of the table: who changed what, and what comes of it', async () 
     await p.run();
     const all = { ...want, 'b.tex': 'another file\n' };
     for (const side of [p.ours, p.theirs]) assert.deepEqual(Object.fromEntries(side), all, what);
-    assert.deepEqual(p.said, what === 'remove in' ? ['version'] : []);
+    // Whatever the folder takes away is in a version first.
+    assert.deepEqual(p.said, ['in', 'remove in'].includes(what) || want['a.tex']?.includes('THREE') ? ['version'] : [], what);
     // And then there is nothing left to do.
     assert.deepEqual(plan(files(p.ours), files(p.theirs), p.base), []);
   }
@@ -291,4 +302,171 @@ test('a conflict name fits on a disk, however long the name was', () => {
   assert.equal(conflictName('.latexmkrc', at), '.latexmkrc (from folder 2026-01-02 03.04)');
   const long = conflictName(`x/${'é'.repeat(125)}.tex`, at, 3).split('/')[1];
   assert.ok(Buffer.byteLength(long) <= 255 && long.endsWith('(from folder 2026-01-02 03.04, 3).tex'), long);
+});
+
+test('what the folder takes away is in a version first, and people hear of it when they wrote it here', async () => {
+  const old = 'one\ntwo\n';
+  const p = pair({ 'a.tex': old, 'b.tex': 'b\n' });
+  p.ours.set('a.tex', `typed here\n${old}`);
+  assert.deepEqual((await p.run()).out, ['a.tex']);
+  // The old file comes back, an editor saves the old text with a line more, or the file is empty.
+  for (const text of [old, `${old}from nano\n`, '']) {
+    const q = pair({ 'a.tex': old, 'b.tex': 'b\n' });
+    q.ours.set('a.tex', `typed here\n${old}`);
+    await q.run();
+    q.theirs.set('a.tex', text);
+    const r = await q.run();
+    assert.equal(q.ours.get('a.tex'), text);
+    assert.equal(q.versions.at(-1)?.['a.tex'], `typed here\n${old}`, JSON.stringify(text));
+    assert.deepEqual(r.lost, ['a.tex']);
+    assert.match(newsOf(r).join(), /The folder replaced text in a\.tex\. What was here before is in History\./);
+  }
+  // The same when both sides changed and the lines merge.
+  p.ours.set('a.tex', `typed here\n${old}more here\n`);
+  p.theirs.set('a.tex', old);
+  const r = await p.run();
+  assert.equal(p.ours.get('a.tex'), `${old}more here\n`);
+  assert.match(p.versions.at(-1)!['a.tex'], /typed here/);
+  assert.deepEqual(r.lost, ['a.tex']);
+});
+
+test('an editor that adds text leaves no version, and one that knows the text may change it without a message', async () => {
+  const p = pair({ 'a.tex': 'one\ntwo\n' });
+  p.ours.set('a.tex', 'one\ntyped\ntwo\n');
+  await p.run();
+  for (const text of ['one\ntyped\ntwo\nthree', 'zero\none\ntyped\ntwo\nthree\nfour']) {
+    p.theirs.set('a.tex', text);
+    assert.deepEqual((await p.run()).lost, []);
+  }
+  assert.deepEqual(p.said, []);
+  p.theirs.set('a.tex', 'zero\none\ntwo\nthree\nfour');
+  assert.deepEqual((await p.run()).lost, []);
+  assert.equal(p.versions[0]['a.tex'], 'zero\none\ntyped\ntwo\nthree\nfour');
+});
+
+test('a file that goes back to a text from long ago is said, and an undo in an editor is not', async () => {
+  const p = pair({ 'a.tex': 'first\n' });
+  let time = 1e12;
+  const run = () => p.run({ now: () => new Date(time) });
+  p.theirs.set('a.tex', 'second\n');
+  await run();
+  time += 5000;
+  p.theirs.set('a.tex', 'first\n');
+  assert.deepEqual((await run()).lost, []);
+  p.theirs.set('a.tex', 'third\n');
+  await run();
+  time += 3e6;
+  p.theirs.set('a.tex', 'first\n');
+  assert.deepEqual((await run()).lost, ['a.tex']);
+  assert.deepEqual(
+    p.versions.map((v) => v['a.tex']),
+    ['first\n', 'second\n', 'first\n', 'third\n'],
+  );
+});
+
+test('when no version can be saved, the folder takes nothing away', async () => {
+  const p = pair({ 'a.tex': 'one\n', 'b.tex': 'b\n', 'c.tex': 'c\n' });
+  p.project.keep = async () => {
+    throw new Error('The disk is full');
+  };
+  p.theirs.set('a.tex', 'two\n');
+  assert.deepEqual((await p.run()).trouble, [{ path: 'a.tex', why: 'The disk is full' }]);
+  p.theirs.delete('b.tex');
+  await assert.rejects(p.run(), /The disk is full/);
+  assert.deepEqual(Object.fromEntries(p.ours), { 'a.tex': 'one\n', 'b.tex': 'b\n', 'c.tex': 'c\n' });
+});
+
+test('whether a text still has all of another', () => {
+  const has = (now: string, before: string) => stillHas(Buffer.from(now), Buffer.from(before));
+  for (const [now, before] of [
+    ['abc', 'ac'],
+    ['a\nx\nb\ny\nc', 'a\nb\nc'],
+    ['a', ''],
+    ['aa', 'a'],
+    ['x\na', 'a'],
+  ])
+    assert.ok(has(now, before), JSON.stringify([now, before]));
+  for (const [now, before] of [
+    ['', 'a'],
+    ['b\na\n', 'a\nb\n'],
+    ['p r e c i o u s', 'precious'],
+    ['ab\ncd', 'ac\nbd'],
+    ['a\nb', 'a\na'],
+  ])
+    assert.ok(!has(now, before), JSON.stringify([now, before]));
+});
+
+test('another disk in the place of the folder deletes nothing', async () => {
+  const mine = { 'main.tex': 'main\n', 'ch/one.tex': 'one\n', 'ch/two.tex': 'two\n', 'ch/.gitkeep': '' };
+  for (const [what, there, others] of [
+    ['a strange file', { 'holiday.txt': 'x' }, true],
+    ['a strange file and an empty one', { 'holiday.txt': 'x', 'ch/.gitkeep': '' }, true],
+    ['another paper', { 'main.tex': 'of someone else\n', 'refs.bib': 'x' }, true],
+    ['what a disk keeps for itself', { '.fseventsd/1': 'x', '.Trashes/501/x': 'x', 'System Volume Information/WPSettings.dat': 'x' }, false],
+    ['settings of a sync app', { '.stignore': 'x', '.directory': 'x', 'lost+found/#1': 'x' }, false],
+  ] as const) {
+    const p = pair(mine);
+    p.theirs.clear();
+    for (const [f, t] of Object.entries(there)) p.theirs.set(f, t);
+    await assert.rejects(p.run(), (e) => e instanceof FolderEmptied && e.others === others, what);
+    assert.deepEqual(Object.fromEntries(p.ours), mine, what);
+    assert.deepEqual(Object.fromEntries(p.theirs), there, what);
+  }
+  // All files moved into a folder of their own are still these files.
+  const p = pair(mine);
+  p.theirs.clear();
+  for (const [f, t] of Object.entries(mine)) p.theirs.set(`src/${f}`, t);
+  await p.run();
+  assert.deepEqual([...p.ours.keys()].sort(), [...p.theirs.keys()].sort());
+  // Every file has changed at once and two are gone, but they are still these files.
+  const r = pair(mine);
+  r.theirs.set('main.tex', 'main\nand more\n');
+  r.theirs.delete('ch/one.tex');
+  r.theirs.delete('ch/two.tex');
+  await r.run();
+  assert.deepEqual(Object.fromEntries(r.ours), { 'main.tex': 'main\nand more\n', 'ch/.gitkeep': '' });
+  // So are they when all have other names too.
+  const t = pair({ 'main.tex': 'one\ntwo\nthree\n' });
+  t.theirs.clear();
+  t.theirs.set('paper.tex', 'one\ntwo\nthree\nfour\n');
+  await t.run();
+  assert.deepEqual(Object.fromEntries(t.ours), { 'paper.tex': 'one\ntwo\nthree\nfour\n' });
+  // Where it is known to be another folder, what it lacks is written there.
+  const q = pair(mine);
+  q.theirs.delete('ch/one.tex');
+  await q.run({ another: true });
+  assert.deepEqual(Object.fromEntries(q.theirs), mine);
+});
+
+test('what programs leave behind stays out, and a file of one’s own that only looks like it comes in', async () => {
+  const left = [
+    ...['main.dvi', 'main.ps', 'main.idx', 'main.ind', 'main.ilg', 'main.glg', 'main.fmt', 'main.synctex.gz(busy)', '_minted-main/a.pygtex', '_minted/b.data'],
+    ...['main.lol', 'main-blx.bib', 'fig/a-eps-converted-to.pdf', '#main.tex#', 'ch/.main.tex.kate-swp', '.main.tex.swo', '.~lock.x.odt#', '.#main.tex'],
+    ...['.goutputstream-X1', '4913', '.stignore', '.owncloudsync.log.1', '._main.tex', 'Icon\r'],
+  ];
+  const own = ['fig/plot.ps', 'style.ist', 'proof.thm', 'hash#1.tex', 'x4913', 'index.tex', '.latexmkrc', 'trash/a.tex'];
+  const there = new Set(['main.tex', ...left, ...own]);
+  assert.deepEqual(
+    [...there].filter((f) => leftBehind(f, there)),
+    left,
+  );
+  const p = pair({ 'main.tex': 'x\n' });
+  for (const f of [...left, ...own]) p.theirs.set(f, 'x');
+  await p.run();
+  assert.deepEqual([...p.ours.keys()].sort(), ['main.tex', ...own].sort());
+  for (const f of left) p.theirs.delete(f);
+  await p.run();
+  assert.deepEqual(p.said, []);
+});
+
+test('a name that a project cannot have is said', async () => {
+  const p = pair({ 'main.tex': 'x\n' });
+  p.theirs.set('back\\slash.tex', 'text\n');
+  p.theirs.set('fine.tex', 'text\n');
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(
+      (await p.run()).trouble.map((t) => t.path),
+      ['back\\slash.tex'],
+    );
+  assert.deepEqual([...p.ours.keys()], ['main.tex', 'fine.tex']);
 });

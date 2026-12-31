@@ -1,4 +1,5 @@
 import type { HistoryEntry } from '../api';
+import { FROM_FOLDER } from '../../../shared/foldersync';
 import { wordDiff, type Piece } from '../../../shared/textdiff';
 
 // ---------------------------------------------------------------- the list of versions
@@ -46,6 +47,25 @@ export function chosen(entries: HistoryEntry[], named: boolean, query: string): 
     const hay = [e.name, who, e.author, what, ...e.files.map((f) => f.path)].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+const A_WHILE = 10 * 60_000;
+/**
+ * An editor that saves by itself in a synced folder can leave a version every few seconds. In a long run of those only the
+ * first and the last one show, and `more` are the ones between them, unless `keep` names one of these.
+ */
+export function gathered(entries: HistoryEntry[], keep: (e: HistoryEntry) => boolean): { entry: HistoryEntry; more: HistoryEntry[] }[] {
+  const plain = (e: HistoryEntry) => e.message === FROM_FOLDER && !e.name;
+  const rows: { entry: HistoryEntry; more: HistoryEntry[] }[] = [];
+  for (let i = 0; i < entries.length;) {
+    let end = i + 1;
+    while (plain(entries[i]) && end < entries.length && plain(entries[end]) && entries[end - 1].time - entries[end].time < A_WHILE) end++;
+    const run = entries.slice(i, end);
+    if (run.length > 4 && !run.slice(1, -1).some(keep)) rows.push({ entry: run[0], more: run.slice(1, -1) }, { entry: run.at(-1)!, more: [] });
+    else rows.push(...run.map((entry) => ({ entry, more: [] })));
+    i = end;
+  }
+  return rows;
 }
 
 /** The two versions to compare, the older one first. `other` is "before", "now" or the id of a version. */

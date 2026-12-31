@@ -73,3 +73,29 @@ test('syncing stops with one press, and the folder stays', async () => {
   assert.equal((await me().call('GET', `/api/projects/${id}`)).folderSync.folder, null);
   assert.ok(fs.existsSync(path.join(home, 'paper', 'main.tex')));
 });
+
+test('with other files in the folder nothing is deleted, and one press writes the project there', async () => {
+  const folder = path.join(home, 'stick');
+  await me().call('PUT', `/api/projects/${id}/folder-sync`, { on: true, sure: true, path: folder });
+  fs.renameSync(folder, `${folder}-away`);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'holiday.txt'), 'x');
+  await page.until(() => page.byText('.modal .banner', /files are gone from the synced folder, so nothing was changed here/), 'what is wrong', 8000);
+  assert.equal(page.text(page.$('.modal .folder-name')), `Syncs with ${folder}`);
+  await page.press('.modal .banner button', 'Write the files again');
+  await page.until(() => !page.$('.modal .banner'), 'the line to go', 8000);
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['holiday.txt', 'main.tex', 'notes.txt']);
+});
+
+test('after a start with other settings the dialog says that nothing syncs, and ends it with one press', async () => {
+  page.close();
+  await srv.stop();
+  srv = await startProcess({ OPEN_OVERLEAF_SINGLE_USER: '1', OPEN_OVERLEAF_DATA_DIR: srv.dataDir, OPEN_OVERLEAF_HOSTS: 'paper.example.org' });
+  page = openPage(srv.base, await bundleClient(), `/project/${id}`, '');
+  await page.until(() => page.byText('.ed > .banner', /not in step with its folder any more/), 'the line over the editor');
+  await page.press('.ed > .banner button', 'Show the folder');
+  assert.match(page.text(await page.until(() => page.$('.modal .folder-name'), 'the folder')), /^Not in step with /);
+  await page.press('.modal button', 'Stop syncing');
+  await page.until(() => page.byText('.modal p', /Off on this server/), 'that it is off');
+  assert.ok(!page.$('.ed > .banner'));
+});

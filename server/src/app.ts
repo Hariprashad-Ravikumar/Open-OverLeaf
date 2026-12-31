@@ -17,11 +17,12 @@ import { diskTrouble } from './fsutil.js';
 import { detectTex } from './compile.js';
 import { EXPORTS, hasPandoc } from './convert.js';
 import { hasLatexdiff } from './marked.js';
-import { newId, trusted, verifyPassword, hashPassword } from './security.js';
+import { fromThisComputer, newId, trusted, verifyPassword, hashPassword } from './security.js';
 import { guestGate, onlyMainFile, People, requireAccount } from './people.js';
 import * as GH from './github.js';
 import { GITHUB } from '../../shared/githosts.js';
 import { refuseForeign } from './hosts.js';
+import { isFolder } from './remotes.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { entryIn, Library } from './library.js';
@@ -137,6 +138,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
 
   let texInfo: Awaited<ReturnType<typeof detectTex>> | null = null;
   const tex = async () => (texInfo ??= await detectTex());
+
+  /** Without a sign-in, a git folder of this computer is for whoever sits at it, unless the settings say otherwise. */
+  const gitFolder = (req: Request, url: unknown) => {
+    if (config.singleUser && !config.localGitForAll && isFolder(String(url ?? '').trim()) && !fromThisComputer(req))
+      throw new HttpError(403, 'Only someone at the computer where Open-OverLeaf runs can use a git folder of it. Open it there, on localhost.');
+  };
 
   // ------------------------------------------------------------ accounts
   app.get(
@@ -499,6 +506,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h(async (req) => {
       const branch = req.body?.branch ? String(req.body.branch).trim() : undefined;
+      gitFolder(req, req.body?.url);
       const p = await core.importGit(req.user!, String(req.body?.name ?? ''), str(req.body?.url, 'url'), branch);
       return { id: p.id };
     }),
@@ -579,7 +587,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
         language: documentLanguage(core.docs.readText(project.id, project.main_file) ?? ''),
         remote: guest ? null : project.remote_url,
         ai: !guest && assistant.publicSettings().enabled,
-        folderSync: guest ? { available: false, anywhere: false, folder: null } : core.folders.info(project),
+        folderSync: guest ? { available: false, anywhere: false, folder: null } : core.folders.info(project, fromThisComputer(req)),
         guestLinks: auth.guestsAllowed(),
         asked: people.request(project.id, req.user!.id),
         wordGoal: project.word_goal ? { words: project.word_goal, kind: project.word_goal_kind === 'limit' ? 'limit' : 'goal' } : null,
@@ -1116,17 +1124,21 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     h(async (req) => {
       own(req);
       const { folders } = core;
-      const { on, path: folder, sure } = req.body ?? {};
-      if (!config.syncDir && !folders.anywhere) throw new HttpError(400, 'Folder sync is off on this server');
+      const { on, path: folder, sure, again } = req.body ?? {};
+      const here = fromThisComputer(req);
+      if (on && !config.syncDir && !folders.anywhere) throw new HttpError(400, 'Folder sync is off on this server');
+      if (on && folder !== undefined && folders.anywhere && !here)
+        throw new HttpError(403, 'Only someone at the computer where Open-OverLeaf runs can choose a folder. Open it there, on localhost.');
       let files: number | undefined;
-      if (on && folder !== undefined) ({ files } = await folders.use(pid(req), folder, !!sure));
+      if (on && again) await folders.writeAgain(pid(req));
+      else if (on && folder !== undefined) ({ files } = await folders.use(pid(req), folder, !!sure));
       else if (on && config.syncDir) folders.enable(pid(req));
       else if (on) throw new HttpError(400, 'Choose a folder first');
       else await folders.disable(pid(req));
       // What goes wrong in the first round is in the answer, and the next round is two seconds away.
       if (on && !files) await folders.sync(pid(req)).catch(() => {});
       core.events.emit(pid(req), { type: 'settings' });
-      return { ...folders.info(core.project(pid(req))), ...(files ? { files } : {}) };
+      return { ...folders.info(core.project(pid(req)), here), ...(files ? { files } : {}) };
     }),
   );
   P.post(
@@ -1440,6 +1452,7 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
     json,
     h(async (req) => {
       write(req);
+      gitFolder(req, req.body?.remote);
       await core.linkRemote(pid(req), req.user!, str(req.body?.remote, 'remote'), req.body?.branch ? String(req.body.branch) : undefined);
       return core.syncStatus(pid(req), req.user!, true);
     }),

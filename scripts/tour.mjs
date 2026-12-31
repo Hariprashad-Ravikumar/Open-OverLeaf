@@ -29,16 +29,31 @@ const server = spawn('node', ['--disable-warning=ExperimentalWarning', 'dist/ser
   },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
-for (
-  let i = 0;
-  i < 100 &&
-  !(await fetch(`${base}/api/status`).then(
-    (r) => r.ok,
-    () => false,
-  ));
-  i++
-)
-  await new Promise((r) => setTimeout(r, 100));
+const started = async (at) => {
+  for (let i = 0; i < 100; i++) {
+    if (
+      await fetch(`${at}/api/status`).then(
+        (r) => r.ok,
+        () => false,
+      )
+    )
+      return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
+await started(base);
+// The same as someone runs it on their own computer, where a project can use any folder.
+const soloBase = `http://127.0.0.1:${port + 1}`;
+const soloData = fs.mkdtempSync(path.join(os.tmpdir(), 'ool-tour-solo-'));
+let solo = null;
+const startSolo = async (more = {}) => {
+  if (solo) await new Promise((r) => (solo.once('exit', r), solo.kill('SIGTERM')));
+  solo = spawn('node', ['--disable-warning=ExperimentalWarning', 'dist/server/index.js'], {
+    env: { ...process.env, OPEN_OVERLEAF_PORT: String(port + 1), OPEN_OVERLEAF_DATA_DIR: soloData, OPEN_OVERLEAF_SINGLE_USER: '1', ...more },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  await started(soloBase);
+};
 
 const browser = await chromium.launch(process.env.LAUNCH ? JSON.parse(process.env.LAUNCH) : {});
 const problems = [];
@@ -111,7 +126,7 @@ function audit() {
   return [...out, ...low];
 }
 
-async function person(who, { theme = 'light', width = 1440, height = 860, phone = false } = {}) {
+async function person(who, { theme = 'light', width = 1440, height = 860, phone = false } = {}, base = `http://127.0.0.1:${port}`) {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce', storageState: cookies[who] });
   await ctx.addInitScript((t) => {
     window.__oolTest = true;
@@ -764,6 +779,103 @@ Its authors say that the air slows the bob more than the thread does~\cite{huyge
     await q.context().close();
   }
 
+  // A folder on one's own computer, and everything that can be wrong with it.
+  await startSolo();
+  const papers = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ool-tour-folders-')), 'Dropbox/Papers with a long name/The period of a pendulum');
+  const looks = [
+    ['', {}],
+    ['-dark', { theme: 'dark' }],
+    ['-phone', { width: 390, height: 800, phone: true }],
+    ['-dark-phone', { theme: 'dark', width: 390, height: 800, phone: true }],
+  ];
+  const tools = async (q, look) => {
+    if (look.phone) {
+      await q.click('.phone-bar [data-rail=more]');
+      await q.click('.palette-item:has-text("Work in your own tools")');
+    } else {
+      await q.click('.project-title');
+      await q.click('.menu button:has-text("Work in your own tools")');
+    }
+    await q.waitForSelector('.modal h3:has-text("folder")');
+    await q.locator('.modal h3:has-text("folder")').first().scrollIntoViewIfNeeded();
+  };
+  const kept = {};
+  for (const [end, look] of looks) {
+    const q = await person('solo', look, soloBase);
+    const { id: pid } = await q.api('POST', '/api/projects', { name: 'Pendulum', template: 'article' });
+    for (const [f, text] of Object.entries(demo)) await q.api('PUT', `/api/projects/${pid}/upload?path=${encodeURIComponent(f)}`, text);
+    const folder = path.join(`${papers}${end}`, 'manuscript');
+    kept[end] = pid;
+    fs.mkdirSync(folder, { recursive: true });
+    for (const f of ['main.tex', 'notes.txt', 'main.aux']) fs.writeFileSync(path.join(folder, f), 'From before.\n');
+    await q.open(pid);
+    await tools(q, look);
+    await q.fill('.folder-form input', 'papers/pendulum');
+    await q.click('.folder-form button');
+    await q.waitForSelector('.modal .field-error');
+    await q.shot(`99-folder-path${end}`);
+    await q.fill('.folder-form input', folder);
+    await q.click('.folder-form button');
+    await q.waitForSelector('.modal .note');
+    await q.locator('.modal .note .row').scrollIntoViewIfNeeded();
+    await q.shot(`99-folder-asks${end}`);
+    await q.click('.modal .note button.primary');
+    await q.waitForSelector('.modal .folder-name');
+    await q.locator('.modal .folder-name').scrollIntoViewIfNeeded();
+    await q.shot(`99-folder-in-step${end}`);
+    const trouble = async (name) => {
+      await q.waitForSelector('.modal .banner');
+      await q.locator('.modal .banner').scrollIntoViewIfNeeded();
+      await q.shot(`99-folder-${name}${end}`);
+    };
+    const fine = () => q.waitForFunction(() => !document.querySelector('.modal .banner'));
+    fs.writeFileSync(path.join(folder, 'back\\slash.tex'), 'x');
+    await trouble('refused');
+    fs.rmSync(path.join(folder, 'back\\slash.tex'));
+    await fine();
+    fs.renameSync(`${papers}${end}`, `${papers}${end}-away`);
+    await trouble('gone');
+    await q.esc();
+    await q.shot(`99-folder-gone-bar${end}`);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'holiday.txt'), 'x');
+    await q.waitForSelector('.ed > .banner:has-text("files are gone")');
+    await q.shot(`99-folder-empty-bar${end}`);
+    await tools(q, look);
+    await trouble('empty');
+    await q.esc();
+    // The right one is back, and then a file in it is older than what was written here.
+    fs.rmSync(`${papers}${end}`, { recursive: true });
+    fs.renameSync(`${papers}${end}-away`, `${papers}${end}`);
+    await q.waitForFunction(() => !document.querySelector('.ed > .banner'));
+    const before = fs.readFileSync(path.join(folder, 'main.tex'), 'utf8');
+    await q.api('PUT', `/api/projects/${pid}/upload?path=main.tex`, before.replace('\\begin{document}', '\\begin{document}\nWritten here.'));
+    for (let i = 0; i < 50 && fs.readFileSync(path.join(folder, 'main.tex'), 'utf8') === before; i++) await q.waitForTimeout(200);
+    fs.writeFileSync(path.join(folder, 'main.tex'), before);
+    await q.waitForSelector('text=What was here before is in History');
+    await q.shot(`99-folder-older${end}`);
+    for (let i = 0; i < 7; i++) {
+      fs.writeFileSync(path.join(folder, 'notes.txt'), `Note ${i}\n`);
+      await q.waitForTimeout(3200);
+    }
+    await q.go(`/project/${pid}?mode=history`);
+    await q.waitForSelector('.history-more');
+    await q.shot(`99-folder-history${end}`);
+    await q.context().close();
+  }
+  await startSolo({ OPEN_OVERLEAF_HOSTS: 'paper.example.org' });
+  for (const [end, look] of looks) {
+    const q = await person('solo', look, soloBase);
+    await q.open(kept[end]);
+    await q.waitForSelector('.ed > .banner');
+    await q.shot(`99-folder-off-bar${end}`);
+    await tools(q, look);
+    await q.waitForSelector('.modal .banner');
+    await q.locator('.modal .banner').scrollIntoViewIfNeeded();
+    await q.shot(`99-folder-off${end}`);
+    await q.context().close();
+  }
+
   const out = await person('nobody');
   await out.go('/login');
   await out.shot('90-sign-in');
@@ -793,6 +905,7 @@ Its authors say that the air slows the bob more than the thread does~\cite{huyge
   await browser.close();
   for (const h of gitHosts) h.close();
   server.kill('SIGTERM');
+  solo?.kill('SIGTERM');
 }
 const list = [...new Set(problems)];
 if (outDir) fs.writeFileSync(path.join(outDir, 'problems.txt'), list.join('\n') + '\n');

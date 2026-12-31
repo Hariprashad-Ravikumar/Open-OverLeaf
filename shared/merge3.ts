@@ -96,7 +96,8 @@ function hunksOf(base: string, side: string, lines: string[]): Hunk[] {
 const TOO_DIFFERENT = 20_000;
 
 /**
- * Merges two texts that both come from `base`, line by line as git does. Null when both changed the same lines, or lines
+ * Merges two texts that both come from `base`, line by line and nearly as git does: in about 2 of 1000 random cases one of
+ * them sees a conflict where the other doesn't. Where both merge, the text is the same. Null when both changed the same lines, or lines
  * right next to each other, in different ways. Then somebody has to look, and nothing here may guess.
  */
 export function merge3(ours: string, base: string, theirs: string): string | null {

@@ -4,18 +4,22 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   FolderEmptied,
-  JUNK,
+  FROM_FOLDER,
+  leftBehind,
   LEFT_OUT,
+  newsOf,
   syncRound,
   type Base,
   type FolderSide,
   type Look,
   type Memory,
+  type Past,
   type ProjectSide,
   type Round,
 } from '../../shared/foldersync.js';
 import { HttpError } from '../../shared/errors.js';
 import { mergeFiles } from '../../shared/merge3.js';
+import { onlyHere } from './config.js';
 import type { DB, ProjectRow } from './db.js';
 import { diskTrouble, rmrf, writeFileAtomic } from './fsutil.js';
 import { git } from './git.js';
@@ -36,7 +40,11 @@ const hash = (b: Uint8Array | string) => crypto.createHash('sha1').update(b).dig
 /** Nobody's paper has this many files. It is what someone's home folder has. */
 const MOST_FILES = 20_000;
 
-export type FolderState = 'ok' | 'gone' | 'refused';
+/** `empty`: other files are where the project's were. `off`: this server was started with settings that don't allow the folder. */
+export type FolderState = 'ok' | 'gone' | 'refused' | 'empty' | 'off';
+
+/** What is remembered about the folder of a project. */
+const KNOWN = ['base.json', 'files', 'past.json'];
 
 /** The disk that holds the folder is not there. */
 class FolderGone extends Error {}
@@ -119,7 +127,7 @@ export class FolderSync {
   private last = new Map<string, Map<string, string>>();
   private states = new Map<string, { state: FolderState; why?: string }>();
   private locks = new KeyedMutex();
-  /** Whether the owner may choose any folder of this computer: only where the computer is theirs alone. */
+  /** Whether the owner may choose any folder of this computer. For that this server has to be theirs alone, see also `fromThisComputer`. */
   readonly anywhere: boolean;
 
   constructor(
@@ -127,7 +135,7 @@ export class FolderSync {
     private db: DB,
     private core: Workspace,
   ) {
-    this.anywhere = core.config.singleUser && core.config.localGit;
+    this.anywhere = core.config.anyFolder && onlyHere(core.config);
     if (root) fs.mkdirSync(root, { recursive: true });
     if (!root && !this.anywhere) return;
     this.timer = setInterval(() => void this.tick(), 2000);
@@ -144,16 +152,22 @@ export class FolderSync {
     return this.root ? path.join(this.root, p.sync_folder) : null;
   }
 
-  /** What people see about it. */
-  info(p: ProjectRow): { available: boolean; anywhere: boolean; shared: boolean; folder: string | null; state?: FolderState; why?: string } {
-    const info = { available: !!this.root || this.anywhere, anywhere: this.anywhere, shared: !!this.root, folder: p.sync_folder };
-    return p.sync_folder ? { ...info, ...(this.states.get(p.id) ?? { state: 'ok' as const }) } : info;
+  /** What people see about it. `here` is whether they sit at this computer. */
+  info(p: ProjectRow, here: boolean): { available: boolean; anywhere: boolean; shared: boolean; folder: string | null; state?: FolderState; why?: string } {
+    const anywhere = this.anywhere && here;
+    const info = { available: !!this.root || anywhere, anywhere, shared: !!this.root, folder: p.sync_folder };
+    if (!p.sync_folder) return info;
+    if (this.folder(p)) return { ...info, ...(this.states.get(p.id) ?? { state: 'ok' as const }) };
+    const why = path.isAbsolute(p.sync_folder)
+      ? 'Nothing goes to this folder or comes from it now. The server was started with settings under which projects cannot use a folder of their own choice.'
+      : 'Nothing goes to this folder or comes from it now. It is in a sync folder, and the server was started without one.';
+    return { ...info, state: 'off', why };
   }
 
   enable(projectId: string) {
     if (!this.root) return;
     const p = this.core.project(projectId);
-    if (p.sync_folder) return;
+    if (this.folder(p)) return;
     const safe = (s: string) => s.replace(/[^\p{L}\p{N} ._()-]+/gu, '_').replace(/^[. ]+|[. ]+$/g, '') || 'project';
     const owner = this.core.user(p.owner_id)?.username ?? 'someone';
     const parent = this.core.config.singleUser ? '' : `${safe(owner)}/`;
@@ -188,7 +202,8 @@ export class FolderSync {
     let files = 0;
     try {
       if (st) {
-        files = list(clean, MOST_FILES).files.filter((f) => !JUNK.test(f.path)).length;
+        const all = new Set(list(clean, MOST_FILES).files.map((f) => f.path));
+        files = [...all].filter((f) => !leftBehind(f, all)).length;
         fs.accessSync(clean, fs.constants.W_OK);
       }
     } catch (e) {
@@ -251,7 +266,7 @@ export class FolderSync {
   sync(projectId: string): Promise<Round> {
     // Turning it on starts a round of its own, beside the one of the timer.
     return this.locks.get(projectId).run(async () => {
-      const none: Round = { in: [], out: [], conflicts: [], trouble: [] };
+      const none: Round = { in: [], out: [], conflicts: [], lost: [], gone: [], trouble: [] };
       const folder = this.folder(this.core.project(projectId));
       if (!folder) return none;
       try {
@@ -262,6 +277,7 @@ export class FolderSync {
         return done;
       } catch (e) {
         if (e instanceof FolderGone) this.say(projectId, 'gone', 'The folder is not there. When it is back, the sync goes on.');
+        else if (e instanceof FolderEmptied) this.say(projectId, 'empty', 'Other files are in the folder, and the files of the project are not.');
         else this.say(projectId, 'refused', words(e).message);
         return none;
       }
@@ -271,17 +287,29 @@ export class FolderSync {
   private async round(projectId: string, folder: string): Promise<Round> {
     // Another disk may have taken the place of the one that was unplugged.
     if (!there(folder)) this.again(projectId, folder);
-    this.recognize(projectId, folder);
+    const another = this.recognize(projectId, folder);
     try {
-      return await this.look(projectId, folder);
+      const done = await this.look(projectId, folder, another);
+      if (another) this.remember(projectId, folder);
+      return done;
     } catch (e) {
-      if (!(e instanceof FolderEmptied)) throw e;
+      // With somebody's files in it, it may be another disk. Then people have to say what they want.
+      if (!(e instanceof FolderEmptied) || e.others) throw e;
       this.again(projectId, folder);
       return await this.look(projectId, folder);
     }
   }
 
+  /** Writes all files into a folder that has lost them, once someone has said that it is the right one. */
+  async writeAgain(projectId: string) {
+    await this.locks.get(projectId).run(async () => {
+      const folder = this.folder(this.core.project(projectId));
+      if (folder && this.states.get(projectId)?.state === 'empty') this.again(projectId, folder);
+    });
+  }
+
   private idOf = (folder: string) => String(fs.statSync(folder, { bigint: true }).ino);
+  private remember = (projectId: string, folder: string) => writeFileAtomic(path.join(this.baseDir(projectId), 'folder.txt'), this.idOf(folder));
 
   /**
    * A folder that disappeared (an unplugged disk, a sync app signed out) is written again, not taken as "everything was
@@ -301,26 +329,31 @@ export class FolderSync {
     const base = path.join(dir, 'base.json');
     if (fs.existsSync(base) && !fs.existsSync(before)) {
       fs.mkdirSync(before);
-      for (const f of ['base.json', 'files']) if (fs.existsSync(path.join(dir, f))) fs.renameSync(path.join(dir, f), path.join(before, f));
-    } else for (const f of ['base.json', 'files']) rmrf(path.join(dir, f));
-    writeFileAtomic(path.join(dir, 'folder.txt'), this.idOf(folder));
+      for (const f of [...KNOWN, 'folder.txt']) if (fs.existsSync(path.join(dir, f))) fs.renameSync(path.join(dir, f), path.join(before, f));
+    } else for (const f of KNOWN) rmrf(path.join(dir, f));
+    this.remember(projectId, folder);
   }
 
-  private recognize(projectId: string, folder: string) {
+  /** Whether another folder is there now than at the last round. */
+  private recognize(projectId: string, folder: string): boolean {
     const dir = this.baseDir(projectId);
     const known = path.join(dir, 'folder.txt');
     const before = path.join(dir, 'before');
     const id = this.idOf(folder);
     const was = fs.existsSync(known) ? fs.readFileSync(known, 'utf8') : null;
-    if (was === id) return;
-    if (was !== null && fs.existsSync(before)) {
-      for (const f of ['base.json', 'files']) {
-        rmrf(path.join(dir, f));
-        if (fs.existsSync(path.join(before, f))) fs.renameSync(path.join(before, f), path.join(dir, f));
-      }
-      rmrf(before);
+    if (was === id) return false;
+    if (was === null) this.remember(projectId, folder);
+    if (was === null || !fs.existsSync(before)) return was !== null;
+    rmrf(known);
+    for (const f of [...KNOWN, 'folder.txt']) {
+      rmrf(path.join(dir, f));
+      if (fs.existsSync(path.join(before, f))) fs.renameSync(path.join(before, f), path.join(dir, f));
     }
-    writeFileAtomic(known, id);
+    rmrf(before);
+    // It is the one from before, or a third one.
+    const old = fs.existsSync(known) ? fs.readFileSync(known, 'utf8') : id;
+    if (old === id) this.remember(projectId, folder);
+    return old !== id;
   }
 
   /** The hashes of all files. Reading them takes a while, so others get a turn in between. */
@@ -354,7 +387,7 @@ export class FolderSync {
     return { files, entries, unsure: (p) => lost.has(p) || unsure(p) };
   }
 
-  private async look(projectId: string, folder: string): Promise<Round> {
+  private async look(projectId: string, folder: string, another = false): Promise<Round> {
     const { core } = this;
     const dir = core.dir(projectId);
     const user = core.user(core.project(projectId).owner_id)!;
@@ -404,7 +437,7 @@ export class FolderSync {
         tidy(dir, from);
         return true;
       },
-      keep: async () => void (await core.takeSnapshot(projectId, 'Before changes from the synced folder')),
+      keep: async (paths) => void (await core.takeSnapshot(projectId, FROM_FOLDER, paths)),
     };
 
     const other: FolderSide = {
@@ -457,31 +490,48 @@ export class FolderSync {
       return ready();
     };
     try {
-      const done = await syncRound({ project, folder: other, memory: store, hash, isText: isTextPath, turn, merge: this.merge(projectId) });
-      if (done.conflicts.length)
-        core.events.emit(projectId, { type: 'notice', text: `Folder sync saved the folder's version as ${done.conflicts.join(', ')}` });
+      const done = await syncRound({ project, folder: other, memory: store, hash, isText: isTextPath, turn, merge: this.merge(projectId), another });
+      this.tell(projectId, newsOf(done));
       return done;
     } finally {
       if (wanted()) store.save();
     }
   }
 
+  /** Someone who works in another program may open the project days later, so the news waits for them. */
+  private tell(projectId: string, news: string[]) {
+    const file = path.join(this.baseDir(projectId), 'news.json');
+    const waiting: string[] = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+    const all = [...new Set([...waiting, ...news])].slice(-5);
+    if (!all.length) return;
+    if (this.core.events.online(projectId).length) {
+      for (const text of all) this.core.events.emit(projectId, { type: 'notice', text });
+      fs.rmSync(file, { force: true });
+    } else if (news.length) writeFileAtomic(file, JSON.stringify(all));
+  }
+
   private memory(projectId: string): Memory & { save(): void } {
     const dir = this.baseDir(projectId);
-    const file = path.join(dir, 'base.json');
     const text = (rel: string) => path.join(dir, 'files', rel);
-    let base: Base = {};
-    try {
-      base = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-      /* first run */
-    }
+    const read = <T extends object>(name: string): T => {
+      try {
+        // Without a prototype, a file named "constructor" is a file like any other.
+        return Object.assign(Object.create(null), JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')));
+      } catch {
+        return Object.create(null); // first run
+      }
+    };
+    const base = read<Base>('base.json');
+    const past = read<Record<string, Past>>('past.json');
     let changed = false;
     return {
       base,
       text: async (rel) => readOrNull(text(rel)),
-      async agree(rel, data, h) {
+      past: async (rel) => past[rel] ?? null,
+      async agree(rel, data, h, before) {
         changed = true;
+        if (before?.typed.length || before?.older.length) past[rel] = before;
+        else delete past[rel];
         if (!data) {
           delete base[rel];
           fs.rmSync(text(rel), { force: true });
@@ -499,7 +549,9 @@ export class FolderSync {
         base[rel] = h!;
       },
       save() {
-        if (changed) writeFileAtomic(file, JSON.stringify(base));
+        if (!changed) return;
+        writeFileAtomic(path.join(dir, 'past.json'), JSON.stringify(past));
+        writeFileAtomic(path.join(dir, 'base.json'), JSON.stringify(base));
       },
     };
   }

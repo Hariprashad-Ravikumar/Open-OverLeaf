@@ -1,4 +1,16 @@
-import { FolderEmptied, JUNK, LEFT_OUT, syncRound, type Base, type FolderSide, type Memory, type ProjectSide } from '../../../shared/foldersync';
+import {
+  FolderEmptied,
+  FROM_FOLDER,
+  leftBehind,
+  LEFT_OUT,
+  newsOf,
+  syncRound,
+  type Base,
+  type FolderSide,
+  type Memory,
+  type Past,
+  type ProjectSide,
+} from '../../../shared/foldersync';
 import { HttpError } from '../../../shared/errors';
 import { isTextPath } from '../../../shared/paths';
 import type { FolderInfo } from '../api';
@@ -36,6 +48,7 @@ interface Agreed {
   hash: string;
   /** For text files, so that both sides can be merged. */
   text?: Uint8Array;
+  past?: Past;
 }
 
 /** Thrown when the disk or the folder is not there. */
@@ -57,6 +70,8 @@ function said(e: unknown): Error {
 export class BrowserFolder implements FolderSide {
   private seen = new Map<string, { stamp: string; hash: string; at: number }>();
   private last = new Map<string, string>();
+  /** When each file was written, by the last look. */
+  times = new Map<string, number>();
 
   constructor(readonly handle: FileSystemDirectoryHandle) {}
 
@@ -86,7 +101,8 @@ export class BrowserFolder implements FolderSide {
   }
 
   async count(): Promise<number> {
-    return [...(await this.walk(MOST_FILES)).files.keys()].filter((f) => !JUNK.test(f)).length;
+    const { files } = await this.walk(MOST_FILES);
+    return [...files.keys()].filter((f) => !leftBehind(f, files)).length;
   }
 
   async names() {
@@ -98,11 +114,13 @@ export class BrowserFolder implements FolderSide {
     const files = new Map<string, string>();
     const [fresh, large, lost] = [new Set<string>(), new Set<string>(), new Set(unsure)];
     const stamps = new Map<string, string>();
+    const times = new Map<string, number>();
     for (const [path, h] of handles) {
       try {
         const f = await h.getFile();
         const stamp = `${f.lastModified}:${f.size}`;
         stamps.set(path, stamp);
+        times.set(path, f.lastModified);
         const now = Date.now();
         // An editor that empties a file and then fills it is done a second later. A clock that is wrong only costs a round.
         if (now - f.lastModified < 1000 && this.last.get(path) !== stamp) fresh.add(path);
@@ -126,6 +144,7 @@ export class BrowserFolder implements FolderSide {
       }
     }
     this.last = stamps;
+    this.times = times;
     const inside = (p: string) => lost.has(p) || unsure.some((u) => p.startsWith(`${u}/`));
     return { files, fresh, large, unsure: inside };
   }
@@ -255,7 +274,7 @@ export class LocalFolders {
 
   /** What to take away from the database with a project. */
   async keys(id: string): Promise<string[]> {
-    return [`folder/${id}`, ...(await this.store.keys(`folderbase/${id}/`))];
+    return [`folder/${id}`, `folderleft/${id}`, ...(await this.store.keys(`folderbase/${id}/`)), ...(await this.store.keys(`folderbefore/${id}/`))];
   }
 
   forget(id: string) {
@@ -292,12 +311,43 @@ export class LocalFolders {
     await this.store.save(Object.fromEntries((await this.keys(id)).map((k) => [k, undefined])));
   }
 
-  /** Writes all files into a folder that was emptied, once someone has said that it is the right one. */
+  /**
+   * Writes all files into a folder that was emptied, once someone has said that it is the right one. What both sides had
+   * agreed on is put aside: if the old disk comes back after all, its files are older than ours and not newer.
+   */
   async again(id: string) {
     await this.running.get(id)?.catch(() => {});
     const now = await this.known(id);
-    if (now) now.base = undefined;
-    await this.store.save(Object.fromEntries((await this.store.keys(`folderbase/${id}/`)).map((k) => [k, undefined])));
+    if (!now || now.state !== 'empty') return;
+    now.base = undefined;
+    const first = !(await this.store.get(`folderleft/${id}`));
+    const changes: Record<string, unknown> = first ? { [`folderleft/${id}`]: Date.now() } : {};
+    for (const [key, agreed] of await this.store.list<Agreed>(`folderbase/${id}/`)) {
+      changes[key] = undefined;
+      if (first) changes[key.replace('folderbase', 'folderbefore')] = agreed;
+    }
+    await this.store.save(changes);
+  }
+
+  /**
+   * After `again`, tells whether the old disk is back. The browser doesn't say which disk it is, but all files that are
+   * agreed on now were written since, and those of the old disk before. Then what was agreed on with that one counts.
+   */
+  private async backAgain(id: string, now: Active) {
+    const left = await this.store.get<number>(`folderleft/${id}`);
+    if (!left) return;
+    await now.folder.look();
+    const cut = `folderbase/${id}/`.length;
+    const keys = await this.store.keys(`folderbase/${id}/`);
+    const times = keys.map((k) => now.folder.times.get(k.slice(cut))).filter((t) => t !== undefined);
+    if (times.filter((t) => t < left).length * 2 <= times.length) return;
+    now.base = undefined;
+    const changes: Record<string, unknown> = { [`folderleft/${id}`]: undefined, ...Object.fromEntries(keys.map((k) => [k, undefined])) };
+    for (const [key, agreed] of await this.store.list<Agreed>(`folderbefore/${id}/`)) {
+      changes[key] = undefined;
+      changes[key.replace('folderbefore', 'folderbase')] = agreed;
+    }
+    await this.store.save(changes);
   }
 
   /** Has to be called from a press, or the browser doesn't ask. */
@@ -352,9 +402,12 @@ export class LocalFolders {
     const allowed = (await now.folder.handle.queryPermission?.(PERMISSION)) ?? 'granted';
     if (allowed !== 'granted') return this.say(id, p, 'asks');
     try {
-      const { conflicts, trouble } = await this.look(id, p, now, wanted);
+      await this.backAgain(id, now);
+      if (!wanted()) return;
+      const done = await this.look(id, p, now, wanted);
+      const { trouble } = done;
       const more = trouble.length > 1 ? ` The same goes for ${trouble.length - 1} more.` : '';
-      if (conflicts.length) p.tell({ type: 'notice', text: `Folder sync saved the folder's version as ${conflicts.join(', ')}` });
+      for (const text of newsOf(done)) p.tell({ type: 'notice', text });
       this.say(id, p, trouble.length ? 'refused' : 'ok', trouble.length ? `${trouble[0].path} is not in step. ${trouble[0].why}${more}` : undefined);
     } catch (e) {
       if (e instanceof FolderEmptied) this.say(id, p, 'empty');
@@ -410,7 +463,7 @@ export class LocalFolders {
         await p.rename(from, to);
         return (came = true);
       },
-      keep: () => p.keep('Before changes from the synced folder'),
+      keep: () => p.keep(FROM_FOLDER),
     };
     const folder: FolderSide = {
       look: async () => {
@@ -432,10 +485,16 @@ export class LocalFolders {
         const key = `folderbase/${id}/${path}`;
         return (key in changes ? changes[key] : await this.store.get<Agreed>(key))?.text ?? null;
       },
-      agree: async (path, data, hash) => {
+      past: async (path) => {
+        const key = `folderbase/${id}/${path}`;
+        return (key in changes ? changes[key] : await this.store.get<Agreed>(key))?.past ?? null;
+      },
+      agree: async (path, data, hash, past) => {
         if (data) base[path] = hash!;
         else delete base[path];
-        changes[`folderbase/${id}/${path}`] = data ? { hash: hash!, ...(isTextPath(path) && data.length < 4_000_000 ? { text: data } : {}) } : undefined;
+        changes[`folderbase/${id}/${path}`] = data
+          ? { hash: hash!, ...(isTextPath(path) && data.length < 4_000_000 ? { text: data } : {}), ...(past ? { past } : {}) }
+          : undefined;
       },
     };
     try {

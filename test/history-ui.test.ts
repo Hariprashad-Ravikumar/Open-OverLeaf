@@ -120,3 +120,21 @@ test('someone who comes back to read sees what changed since they were done', as
   assert.deepEqual(app.errors, []);
   app.close();
 });
+
+test('many versions in a row from a synced folder take two lines, and one press shows the others', async () => {
+  const id = p.split('/').pop()!;
+  for (let i = 0; i < 6; i++) {
+    await ada.call('PUT', `${p}/upload?path=auto.tex`, `${i}\n`, true);
+    await srv.core.takeSnapshot(id, 'Before changes from the synced folder');
+  }
+  page.close();
+  page = await openApp(srv.base, ada.cookie, p.replace('/api/projects', '/project'));
+  await page.press('.topbar button', /History/);
+  const more = await page.until(() => page.byText('.history-more', '4 more from the folder'), 'the line for the others');
+  const [before, second] = [page.$$('.history-item').length, page.$$('.history-item')[2]];
+  assert.match(page.text(second), /Before changes from the synced folder/);
+  page.click(more);
+  await page.until(() => !page.$('.history-more'), 'the others');
+  assert.equal(page.$$('.history-item').length, before + 3);
+  assert.equal(page.w.document.activeElement, page.$$('.history-item')[1]);
+});

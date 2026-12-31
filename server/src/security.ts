@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { BlockList, isIP, isIPv6 } from 'node:net';
 import path from 'node:path';
+import type { IncomingMessage } from 'node:http';
+import { isLoopback } from './config.js';
 
 export function newId(bytes = 12): string {
   return crypto.randomBytes(bytes).toString('base64url');
@@ -49,6 +51,24 @@ export function trusted(proxies: string[]): (address: string) => boolean {
     const a = address.replace(/^::ffff:(?=\d+\.)/i, '');
     return isIP(a) > 0 && list.check(a, isIPv6(a) ? 'ipv6' : 'ipv4');
   };
+}
+
+/** What programs add that pass a request on for somebody else. */
+const PASSED_ON = /^(forwarded|via|x-(forwarded|original|envoy)-?.*|x-real-ip|x-(cluster-)?client-ip|true-client-ip|(cf|fastly|fly)-.*)$/;
+
+/**
+ * Whether a request comes from a browser on this computer, with nothing in between. In single-user mode there is no sign-in,
+ * so what reaches beyond the projects is for that person alone. A program in front that hides itself can't be told apart.
+ */
+export function fromThisComputer(req: IncomingMessage): boolean {
+  const { host, origin } = req.headers;
+  const here = (url: string) => URL.canParse(url) && isLoopback(new URL(url).hostname);
+  return (
+    isLoopback(req.socket.remoteAddress ?? '') &&
+    here(`http://${host}`) &&
+    (origin === undefined || here(origin)) &&
+    !Object.keys(req.headers).some((h) => PASSED_ON.test(h))
+  );
 }
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };

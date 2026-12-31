@@ -41,8 +41,12 @@ export interface Config {
   syncDir: string | null;
   /** Let bibliography addresses point at this machine or the local network. */
   privateUrls: boolean;
-  /** Let a folder on this machine be a repository to import from and sync with. In single-user mode, also let folder sync use any folder. */
+  /** Let a folder on this machine be a repository to import from and sync with. */
   localGit: boolean;
+  /** Whether somebody asked for that. If not, it is for the person at this computer alone. */
+  localGitForAll: boolean;
+  /** Let that person sync a project with any folder of this computer. `onlyHere` and `fromThisComputer` are the other conditions. */
+  anyFolder: boolean;
   /** Git servers on the local network that projects may sync with, each as a name or an address, with a port or without. */
   gitHosts: string[];
   /** Address, model and key of an OpenAI-style chat server for writing help. An admin can also set these in the app. */
@@ -60,6 +64,15 @@ export interface Config {
   trustProxy: string[];
 }
 
+/** Whether this server is meant for one person at this very computer: no sign-in, no other computer, no name for others to use. */
+export const onlyHere = (c: Pick<Config, 'singleUser' | 'host' | 'hosts'>) => c.singleUser && isLoopback(c.host) && !c.hosts.length;
+
+/** Whether a name or an address stands for this computer itself. */
+export function isLoopback(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^(::ffff:)?127(\.\d{1,3}){3}$/.test(h);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const maxUpload = int(env.OPEN_OVERLEAF_MAX_UPLOAD_MB, 50) * 1024 * 1024;
   const host = env.OPEN_OVERLEAF_HOST ?? '127.0.0.1';
@@ -69,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       .toLowerCase()
       .split(/[\s,]+/)
       .filter(Boolean);
+  const hosts = list(env.OPEN_OVERLEAF_HOSTS);
   return {
     host,
     port: int(env.OPEN_OVERLEAF_PORT ?? env.PORT, 3210),
@@ -83,12 +97,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     shellEscape: bool(env.OPEN_OVERLEAF_SHELL_ESCAPE, false),
     secureCookies: bool(env.OPEN_OVERLEAF_SECURE_COOKIES, false),
     singleUser,
-    hosts: list(env.OPEN_OVERLEAF_HOSTS),
+    hosts,
     sandbox: env.OPEN_OVERLEAF_SANDBOX === 'off' ? 'off' : 'auto',
     syncDir: env.OPEN_OVERLEAF_SYNC_DIR ? path.resolve(env.OPEN_OVERLEAF_SYNC_DIR) : null,
     privateUrls: bool(env.OPEN_OVERLEAF_PRIVATE_URLS, singleUser),
-    // One person at their own computer can read these folders anyway.
-    localGit: bool(env.OPEN_OVERLEAF_LOCAL_GIT, singleUser && ['127.0.0.1', 'localhost', '::1'].includes(host)),
+    // One person at their own computer can read these folders anyway. A host name means that others come in from outside.
+    localGit: bool(env.OPEN_OVERLEAF_LOCAL_GIT, onlyHere({ singleUser, host, hosts })),
+    localGitForAll: bool(env.OPEN_OVERLEAF_LOCAL_GIT, false),
+    anyFolder: bool(env.OPEN_OVERLEAF_ANY_FOLDER, true),
     gitHosts: list(env.OPEN_OVERLEAF_GIT_HOSTS),
     aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),
     aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',

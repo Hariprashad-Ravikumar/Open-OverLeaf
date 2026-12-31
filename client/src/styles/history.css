@@ -104,6 +104,9 @@
   color: var(--ink-3);
   font-size: 12px;
 }
+.history-more {
+  color: var(--ink-2);
+}
 .history-older {
   margin: 8px 0 0;
 }

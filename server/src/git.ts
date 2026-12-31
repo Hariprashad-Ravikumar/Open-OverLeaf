@@ -191,9 +191,10 @@ const HALF_SAVED = `.${'[0-9a-f]'.repeat(16)}.tmp`;
 
 /**
  * Stages every file. People go on saving while git reads the folder, so a file that it has just seen can be gone or
- * have other text a moment later, and git stops there. It looks again then.
+ * have other text a moment later, and git stops there. It looks again then. `also` are files that have to be in it even
+ * when the project's .gitignore leaves them out.
  */
-export async function addAll(dir: string, env?: Record<string, string>): Promise<void> {
+export async function addAll(dir: string, env?: Record<string, string>, also: string[] = []): Promise<void> {
   const ignored = path.join(dir, '.git', 'info', 'exclude');
   const now = fs.existsSync(ignored) ? fs.readFileSync(ignored, 'utf8') : '';
   if (!now.split('\n').includes(HALF_SAVED)) {
@@ -203,6 +204,9 @@ export async function addAll(dir: string, env?: Record<string, string>): Promise
   for (let left = 10; ; left--) {
     try {
       await git(dir, ['add', '-A', '.'], { env });
+      const there = also.filter((f) => fs.existsSync(path.join(dir, f)));
+      const left = there.length ? (await git(dir, ['check-ignore', '-z', '--stdin'], { env, input: there.join('\0'), check: false })).stdout : '';
+      if (left) await git(dir, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { env, input: left });
       return;
     } catch (e) {
       const moved = e instanceof GitError && /No such file|unable to (stat|index)|short read|failed to insert/i.test(e.message);
@@ -215,17 +219,17 @@ export async function addAll(dir: string, env?: Record<string, string>): Promise
 /** The list of files that versions are made from belongs to one look at a time. */
 const looks = new KeyedMutex();
 
-export function writeWorktreeTree(dir: string): Promise<string> {
+export function writeWorktreeTree(dir: string, also?: string[]): Promise<string> {
   return looks.get(dir).run(async () => {
     const env = { GIT_INDEX_FILE: snapshotIndex(dir) };
-    await addAll(dir, env);
+    await addAll(dir, env, also);
     return (await git(dir, ['write-tree'], { env })).stdout.trim();
   });
 }
 
 /** Records the current files as a snapshot. Returns the snapshot sha, or null when nothing changed. */
-export async function snapshot(dir: string, message: string, author: Author): Promise<string | null> {
-  const tree = await writeWorktreeTree(dir);
+export async function snapshot(dir: string, message: string, author: Author, also?: string[]): Promise<string | null> {
+  const tree = await writeWorktreeTree(dir, also);
   const prev = await revParse(dir, SNAPSHOT_REF);
   if (prev) {
     const prevTree = (await git(dir, ['rev-parse', `${prev}^{tree}`])).stdout.trim();
