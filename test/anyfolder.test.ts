@@ -578,6 +578,7 @@ test('old files, old buffers and other disks at random: every word is in the pro
       const [f, text] = there[below(there.length)] ?? ['one.tex', ''];
       if (what < 4) {
         const all = texts(p.dir);
+        if (!all.length) continue;
         const doc = await p.doc(encodeURIComponent(all[below(all.length)][0]));
         const starts = [0, ...[...doc.text.toString().matchAll(/\n/g)].map((m) => m.index + 1)];
         doc.text.insert(starts[below(starts.length)], `${word}\n`);
