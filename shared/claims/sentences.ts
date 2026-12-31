@@ -28,6 +28,8 @@ export interface Claim {
   label?: string;
   /** As it stands in the source. */
   tex?: string;
+  /** The titles that it stands under, but for the part of the paper. */
+  under?: string;
   /** It has a command that isn't known here, so its text may say something else than the paper. */
   odd?: boolean;
   /** The numbers of a table row that are written in a plain way, by their places in `text`. */
@@ -49,6 +51,9 @@ const SKIP =
 const CONCLUSION = /conclu|summary|summari|discussion|outlook|closing remarks|zusammenfassung|fazit|résumé|riassunto|resumen/i;
 /** A section that holds the results themselves is not one that repeats them. */
 const RESULTS = /result|analys|method|data/i;
+/** Titles that only name a part of a paper. Others may say which sample or which year the numbers are about. */
+const PART_NAME =
+  /^[\d.\s]*(?:the |main |our )?(?:abstract|introduction|results?|findings|discussions?|conclusions?|concluding remarks|summary|outlook|analysis|measurements?|experiments?|data|observations?)(?:(?:,| and|,? and the) (?:results?|discussions?|conclusions?|summary|outlook|analysis))*\.?$/i;
 const LEVELS = ['part', 'chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph'];
 
 const STRUCTURE =
@@ -206,6 +211,16 @@ const withUnit = (cell: string, head: string, row: string, beside = '') => {
 };
 const clip = (s: string, most: number) => (s.length > most ? `${s.slice(0, most).replace(/\s\S*$/, '')} ...` : s);
 
+/** `>{$-$}l` writes something into each cell of a column, and `r@{.}l` makes one number of two. */
+const HARMLESS_COLUMN =
+  /\\(?:centering|raggedright|raggedleft|arraybackslash|bfseries|itshape|small|footnotesize|scriptsize|quad|extracolsep|hspace|hskip|columncolor|fill)\*?(?![A-Za-z])(?:\s*\{[^{}]*\})?/g;
+const addsToCells = (columns: string) =>
+  [...columns.matchAll(/[<>@!]\s*(?=\{)/g)].some((m) => {
+    const at = m.index + m[0].length;
+    const end = closeOf(columns, at);
+    return end < 0 || /[^\s$~{}]/.test(columns.slice(at + 1, end - 1).replace(HARMLESS_COLUMN, ''));
+  });
+
 /** What a float says beside its caption and its table: notes, which may speak about all the numbers. */
 const notesIn = (body: string) =>
   (
@@ -332,6 +347,8 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
   let where: 'abstract' | 'conclusion' | 'text' = 'text';
   let level = 0;
   let open = false;
+  const titles: string[] = [];
+  let under = '';
   let float: { caption: string; label?: string; odd?: boolean; notes?: string } | null = null;
 
   const visit = function* (path: string): Generator<void, void> {
@@ -357,7 +374,8 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
         part,
         ...(place === 'conclusion' && open && { open }),
         ...(float?.label && place !== 'text' && { label: float.label }),
-        ...(!noCites && { tex: src.slice(from, to) }),
+        tex: src.slice(from, to),
+        ...(under && { under }),
         ...(more.odd && { odd: true }),
         ...(more.cells?.length && { cells: more.cells }),
       });
@@ -377,7 +395,7 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
       if (past < 0) failed++;
       return past < 0 ? [at + 1, at + 1, at + 1] : [at + 1, past - 1, past];
     };
-    const table = (from: number, to: number) => {
+    const table = (from: number, to: number, simple: boolean) => {
       const around = float;
       const own = /\\caption\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/.exec(src.slice(from, to));
       if (own) {
@@ -387,7 +405,7 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
         paragraph(a, b, 'caption');
       }
       part++;
-      const { rows, notes } = tableRows(src, from, to, ends, read, float?.odd ? null : [float?.caption, around?.notes].filter(Boolean).join(' '));
+      const { rows, notes } = tableRows(src, from, to, ends, read, float?.odd || !simple ? null : [float?.caption, around?.notes].filter(Boolean).join(' '));
       const lead = [float?.caption, notes].flatMap((said) => (said ? `${clip(said, 420)} ` : [])).join('');
       for (const row of rows) {
         let [a, b] = [row.from, row.to];
@@ -434,11 +452,14 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
           let a = past;
           const groups = /^(tabular[xy]|tabulary|xltabular)$/.test(bare) || env === 'tabular*' ? 2 : 1;
           const option = /^\s*(?:\[[^\]]{0,500}\]\s*)?/;
+          let columns = '';
           for (let k = 0; k < groups; k++) {
             a += option.exec(src.slice(a, a + 600))![0].length;
+            const from = a;
             if (src[a] === '{') a = braces(a)[2];
+            columns = src.slice(from, a);
           }
-          table(a, body);
+          table(a, body, !addsToCells(columns));
         } else {
           flush(m.index, past + /^(?:[ \t]*\[[^\]\n]{0,300}\])?/.exec(src.slice(past, past + 310))![0].length);
           if (ABSTRACT.test(env)) {
@@ -468,6 +489,9 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
         const [a, b, over] = braces(past);
         flush(m.index, over);
         const now = LEVELS.indexOf(heading);
+        titles.splice(now);
+        titles[now] = read(src.slice(a, b));
+        under = titles.filter((t) => t && !PART_NAME.test(t)).join('. ');
         if (where === 'text' || now <= level) {
           const title = src.slice(a, b);
           where = /^\s*abstract\s*$/i.test(title) ? 'abstract' : CONCLUSION.test(title) && !RESULTS.test(title) ? 'conclusion' : 'text';
@@ -542,6 +566,8 @@ export interface Passage {
   /** Stretches of the text with commands that aren't known here. */
   odd?: [number, number][];
   cells?: PlainCell[];
+  /** The row of a table as it stands in the source. */
+  row?: string;
 }
 /** More than a long thesis has. */
 const MOST_PASSAGES = 6000;
@@ -561,6 +587,7 @@ export function* readingPassages(files: SourceFile[]): Generator<void, Passage[]
         part: c.part,
         ...(kind === 'table' && c.lead && { lead: c.lead }),
         ...(c.cells && { cells: c.cells }),
+        ...(kind === 'table' && { row: c.tex!.replace(/\s+/g, ' ').trim().slice(0, 600) }),
       });
     if (c.odd && (joined || out.length < MOST_PASSAGES)) {
       const now = out.at(-1)!;

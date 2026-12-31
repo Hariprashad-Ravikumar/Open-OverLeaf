@@ -573,44 +573,45 @@ const HOW: Partial<Record<Said, Differs>> = {
   'other direction': 'other direction',
   'other digits': 'other digits',
 };
-function paragraphsOf(claims: Claim[]): Map<number, Claim[]> {
-  const parts = new Map<number, Claim[]>();
+type Sections = Map<string, Claim[]>;
+const sectionOf = (c: Claim) => `${c.file}\n${c.where}\n${c.under ?? ''}`;
+/** Only of text. A caption and a table stand by themselves. */
+function sectionsOf(claims: Claim[]): Sections {
+  const out: Sections = new Map();
   for (const claim of claims) {
-    const list = parts.get(claim.part);
+    const key = sectionOf(claim);
+    const list = out.get(key);
     if (list) list.push(claim);
-    else parts.set(claim.part, [claim]);
+    else out.set(key, [claim]);
   }
-  return parts;
+  return out;
 }
-/** What the paper says just before the sentence of a number: the sentences of its paragraph. */
-const paragraph = (n: Num, claims: Map<number, Claim[]>) => {
-  const { claim, text } = n.at;
-  if (!claim) return text.slice(0, sentenceAround(text, n.q.start, n.q.end)[0]);
-  return (claims.get(claim.part) ?? [])
-    .filter((c) => c.file === claim.file && c.from < claim.from)
-    .map((c) => c.text)
-    .join(' ');
-};
+/** What the paper says before the sentence of a number, in its paragraph and in all of its section. */
+function before(n: Num, sections: Sections): { paragraph: string; section: string } {
+  const claim = n.at.claim!;
+  const all = (sections.get(sectionOf(claim)) ?? []).filter((c) => c.from < claim.from);
+  const said = (list: Claim[]) => list.map((c) => c.text).join(' ');
+  return { paragraph: said(all.filter((c) => c.part === claim.part)), section: said(all) };
+}
 /** Whether two numbers can be called different. Both have to be written in a plain way, about the same thing. */
-function differs(said: Said, c: Num, s: Num, among: Num[], parts: Map<number, Claim[]>): boolean {
+function differs(said: Said, c: Num, s: Num, among: Num[], sections: Sections): boolean {
   const how = HOW[said];
   const [a, b] = [plainOf(c), plainOf(s)];
   if (!how || !surelyDiffer(a, b, how)) return false;
   // 1.246 and 1.264 are a slip of the hand. 42(6) and 41(6) may be two fits.
   if (how === 'other digits' && !(c.q.errors.length && c.digits.length >= 3 && [...c.digits].filter((d, i) => d !== s.digits[i]).length === 2)) return false;
-  // What another paper found is no result of this one.
-  if ([c, s].some((n) => n.at.claim?.cites.length) && !s.at.passage) return false;
   // The sentences before may have gone on to something else, unless a symbol says what the number is.
   const same = !!c.q.symbol && c.q.symbol === s.q.symbol;
-  if (
-    [c, s].some((n) => {
-      const before = paragraph(n, parts);
-      const summary = n.at.claim?.where === 'abstract' || n.at.claim?.where === 'conclusion';
-      // A summary goes from one thing to the next, and there the symbol has to do.
-      return same ? !summary && turnsElsewhere(before) : /\S/.test(before);
-    })
-  )
-    return false;
+  for (const n of [c, s]) {
+    const claim = n.at.claim!;
+    // A result of another paper, a figure of one sample, a section about another year.
+    if (claim.cites.length || claim.where === 'caption' || claim.where === 'table' || claim.under) return false;
+    const { paragraph, section } = before(n, sections);
+    // A summary goes from one thing to the next, and there only a symbol can say what the number is.
+    const text = claim.where === 'text';
+    if (!same && /\S/.test(text ? paragraph : section)) return false;
+    if ((text || !same) && turnsElsewhere(section)) return false;
+  }
   // The paper has several values with this name, so the name doesn't say which one is meant.
   return !among.some((n) => {
     const p = n === s || n === c ? null : plainOf(n);
@@ -623,14 +624,16 @@ const places = (text: string, digits: string) => [...text.matchAll(new RegExp(`(
 const REACH = 45;
 /** The words around a number as they stand in the source, so that nothing depends on how they were read here. */
 export function quoteOf(n: Pick<Num, 'q' | 'at'>): { text: string; number: string } {
-  const { claim, text } = n.at;
+  const { claim, passage, text } = n.at;
+  const row = claim?.where === 'table' || passage?.kind === 'table';
   const digits = digitsIn(n.q);
-  const lead = claim?.where === 'table' ? claim.lead : 0;
+  const lead = row ? (claim?.lead ?? passage?.lead ?? 0) : 0;
+  const tex = claim?.tex ?? (row ? passage?.row : undefined);
   const nth = digits ? places(text.slice(lead, n.q.start), digits).length : 0;
-  const source = (claim?.tex ?? text.slice(lead)).replace(/\s+/g, ' ').trim();
+  const source = (tex ?? text.slice(lead)).replace(/\s+/g, ' ').trim();
   const found = digits ? places(source, digits) : [];
   // A macro may hold the number. Then the beginning of the sentence has to do.
-  const at = claim?.tex !== undefined || !claim ? (found[Math.min(nth, found.length - 1)] ?? -1) : n.q.start - lead;
+  const at = tex !== undefined || !claim ? (found[Math.min(nth, found.length - 1)] ?? -1) : n.q.start - lead;
   const [from, to] = at < 0 ? [0, 2 * REACH] : [at - REACH, at + digits.length + REACH];
   const start = from <= 0 ? 0 : source.indexOf(' ', from) + 1;
   const cut = to >= source.length ? source.length : source.lastIndexOf(' ', to);
@@ -756,9 +759,9 @@ export function* checkingOwn({ of, bare, claims }: Numbers, names: Names = {}, l
   const short = new Pool(bare);
   const summaries = new Pool(of.filter(summary));
   const told = new Set<Num>();
-  const parts = paragraphsOf(claims);
+  const sections = sectionsOf(claims);
   const tell = (c: Num, { said, other, sure }: Answer) => {
-    const level = sure ? 'fine' : other && (summary(c) || summary(other)) && differs(said, c, other, of, parts) ? 'differs' : 'look';
+    const level = sure ? 'fine' : other && (summary(c) || summary(other)) && differs(said, c, other, of, sections) ? 'differs' : 'look';
     const found: Found = { id: idOf(c), claim: at(c), number: c.q.text, verdict: said, level, message: '' };
     const place = placeName(at(c), names);
     if (other) {
@@ -821,7 +824,7 @@ export function* checkingOwn({ of, bare, claims }: Numbers, names: Names = {}, l
     if (at(c).where !== 'text' || at(c).cites.length || !c.q.errors.length || c.digits.length < 3 || told.has(c)) continue;
     yield;
     const answer = lookUp(c, [everywhere], 1.5, (n) => at(n) !== at(c));
-    if (answer.other && !told.has(answer.other) && !agrees(answer.said) && differs(answer.said, c, answer.other, [], parts)) tell(c, answer);
+    if (answer.other && !told.has(answer.other) && !agrees(answer.said) && differs(answer.said, c, answer.other, [], sections)) tell(c, answer);
   }
   return out;
 }
@@ -852,9 +855,8 @@ export function* readLibrary(papers: CitedPaper[]): Generator<void, Library> {
 }
 
 /** Looks up each number of a sentence that cites a paper in the text of that paper. */
-export function* checkingCited({ of, claims }: Numbers, library: Library, names: Names = {}, left = new LeftOut()): Generator<void, Found[]> {
+export function* checkingCited({ of }: Numbers, library: Library, names: Names = {}, left = new LeftOut()): Generator<void, Found[]> {
   const out: Found[] = [];
-  const parts = paragraphsOf(claims);
   const own = new Pool(of.filter((n) => !n.at.claim!.cites.length));
   /** The sentence gives the number of the other paper too, so it compares the two itself. */
   const beside = (c: Num, there: Num) => of.some((n) => n !== c && n.at.claim === c.at.claim && agrees(judge(n, there)));
@@ -866,19 +868,8 @@ export function* checkingCited({ of, claims }: Numbers, library: Library, names:
     const pools = keys.map((k) => library.get(k)!);
     // The sentence says that the number is from there, so less likeness is enough to name what stands there instead.
     const answer = lookUp(c, pools, 0.5);
-    // Another paper may count its signs the other way.
-    const sure =
-      !!answer.other &&
-      answer.score >= 1 &&
-      answer.said !== 'opposite sign' &&
-      differs(
-        answer.said,
-        c,
-        answer.other,
-        pools.flatMap((p) => p.all),
-        parts,
-      );
-    let level: Level = answer.sure ? 'fine' : sure ? 'differs' : 'look';
+    // It never says that they differ. Another paper has samples, signs and conditions of its own.
+    const level: Level = answer.sure ? 'fine' : 'look';
     let mine = false;
     const found: Found = { id: idOf(c), claim, number: c.q.text, verdict: answer.said, level, keys, message: '' };
     const called = (k: string) => names.paper?.(k) ?? k;
@@ -904,14 +895,12 @@ export function* checkingCited({ of, claims }: Numbers, library: Library, names:
     }
     if (answer.other) {
       const from = answer.other.at.passage!;
+      const said = from.kind === 'table' ? from.row : undefined;
       const [a, b] = [Math.max(0, answer.other.q.start - 220), Math.min(from.text.length, answer.other.q.end + 220)];
       const text = `${a ? '… ' : ''}${from.text.slice(a ? from.text.indexOf(' ', a) + 1 : 0, b)}${b < from.text.length ? ' …' : ''}`;
-      found.source = { key: from.key, passage: from.id, text, number: answer.other.q.text, pdf: from.pdf };
-      // Text from a PDF loses what is raised and lowered, so nothing there is certain. Neither is it with a number that may be from here.
-      if ((from.pdf || mine) && level === 'differs') found.level = level = 'look';
-      if (level === 'differs')
-        found.message = `You write ${shown(c, answer.said)}. ${called(from.key)} gives ${shown(answer.other, answer.said)}${tail(answer.said, c, answer.other)}`;
-      else if (level === 'look') {
+      // The row of a table as it stands, and not with the heads and units that were read for it.
+      found.source = { key: from.key, passage: from.id, text: said ?? text, number: said ? quoteOf(answer.other).number : answer.other.q.text, pdf: from.pdf };
+      if (level === 'look') {
         found.message = `You write ${quoteOf(c).text}. The text of ${called(from.key)}, as it was read here, has ${quoteOf(answer.other).text}. ${hint(answer.said, c, answer.other)}${mine ? ` The same number may stand in a sentence without a citation, so it may be your own.` : ''}`;
         found.quoted = quoteOf(c).number;
         if (agrees(answer.said)) found.alike = true;

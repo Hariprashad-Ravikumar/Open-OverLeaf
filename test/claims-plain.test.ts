@@ -314,6 +314,50 @@ test('changes that the package marks, and factors before a number, are seen', ()
   assert.ok(!own('The conductivity is 0.31(2) W m-1 K-1.', 'Nothing.').some((f) => f.number.startsWith('1')));
 });
 
+// ---------------------------------------------------------------- what I found when I tried to break it
+test('a number that is said about something else is not taken for the value', () => {
+  look([
+    ['The gap is 4.52(8) eV.', 'The gap differs from 4.52(8) eV.'],
+    ['The gap is 4.52(8) eV.', 'The gap is far from 4.52(8) eV.'],
+    ['The gap is 4.52(8) eV.', 'The gap changes by 4.52(8) eV.'],
+  ]);
+});
+
+test('a column that writes into its cells, and a row or a caption with a unit, make a table less than simple', () => {
+  const G = 'The gap is 4.52(8) eV.';
+  const columns = (spec: string) => r`\begin{table}\caption{Gaps.}\begin{tabular}{${spec}} S & Gap (eV) \\ A & 4.52(8) \\ \end{tabular}\end{table}`;
+  look([
+    [G, columns(r`l>{$10\times$}l`)],
+    [G, columns(r`l@{$-$}l`)],
+    [G, T(r`S & Gap (eV) \\ A & 4.52(8)`, 'Gaps in meV.')],
+    [G, r`\begin{table}\begin{tabular}{ll} S & Gap (eV) \\ A & 4.52(8) \\ \end{tabular}\caption{Gaps in meV.}\end{table}`],
+    [G, T(r`S & Gap (eV) & Width (eV) \\ B & 1.1 & 3.1 \\ in meV: & 1 & 2 \\ A & 4.52(8) & 2`)],
+    [G, T(r`S & Gap (eV) \\ meV & 4.52(8)`)],
+  ]);
+  want('agrees', [
+    [G, columns(r`@{}l>{\centering\arraybackslash}l@{}`)],
+    [G, columns(r`l>{$}l<{$}`)],
+  ]);
+});
+
+test('a title, a figure or a paragraph before can say that the number is about something else', () => {
+  const body = 'The gap is 1.264(28) eV.';
+  for (const before of [r`\subsection{Sample B}`, r`\subsection{At 300 K}`, r`\paragraph{Sample B.} `, r`\section{Earlier work}`, 'Sample B.\n\n'])
+    assert.equal(worst(own('The gap is 1.246(28) eV.', before + body)), 'look', before);
+  assert.equal(worst(own('The gap is 1.246(28) eV.', r`\begin{figure}\caption{${body}}\end{figure}`)), 'look');
+  assert.equal(worst(own('We find $T_c=38.6(4)$ K.', r`\subsection{Sample B}We find $T_c=38.6(9)$ K.`)), 'look');
+  assert.equal(worst(own('The gap is 1.246(28) eV.', r`\subsection{Results and discussion}${body}`)), 'differs');
+});
+
+test('the row of a cited table is shown as it stands, without a unit that was only guessed', () => {
+  const S = T(
+    r`Sample & cold & hot \\ \multicolumn{3}{l}{Modulus (GPa)} \\ A & 4.52(8) & 5.13(9) \\ \multicolumn{3}{l}{Strength (MPa)} \\ A & 312(4) & 345(6)`,
+  );
+  const [f] = cited('The strength is 312(4) MPa.', S);
+  assert.deepEqual([f.level, f.source!.text, f.source!.number], ['look', 'A & 312(4) & 345(6)', '312(4)']);
+  assert.match(f.message, /The text of x, as it was read here, has “A & 312\(4\) & 345\(6\)”/);
+});
+
 // ---------------------------------------------------------------- what is quoted
 test('a look quotes the source, also where a macro holds the number', () => {
   const [f] = checkOwn(

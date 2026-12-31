@@ -107,24 +107,24 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 **Checking your numbers**
 
 - Open **Submit**, then **Claims**, and every result with an error or a unit in the abstract and the conclusion is compared with the rest of the paper. You see both sentences, and one press opens either in the source.
-- Mostly it asks you to look. It says that two numbers agree or differ only when both are written in one of a few plain ways that it reads for sure. Everything else is listed as worth a look, with the words of your source and a hint like "Compare the units", and most of that turns out to be fine.
+- Mostly it asks you to look. It says that two numbers agree or differ only when both are written in one of a few plain ways that it reads for sure. Everything else is listed as worth a look, with the words of your source and a hint like "Compare the units", and most of that turns out to be fine. The ones that seem to say the same come last, under "Maybe the same".
 - The plain ways are:
   - A number with its unit right behind it in a sentence: `the gap is 1.24(3) eV`, `$E_g = 1.24 \pm 0.03$ eV`, `$1.52(3)\times10^{-4}$ m/s`. The units are the common ones of the SI and a few more.
   - A limit without "not" or "excluded" in its sentence: `is below 4.5\%`, `$m > 4.5$ TeV`.
   - A cell of a simple table: one row of heads, nothing across several columns, only numbers below, and a caption that says nothing about their size or sign. A head is a name, or a name with a unit and maybe a power of ten in brackets, like `n ($10^{19}$ cm$^{-3}$)`. The unit can stand in the name of the row or in a column "Unit" instead.
 - Rounded values, other units and errors added in squares agree there: `0.938 GeV` and `938.3(4) MeV`, `W/(m K)` and `W m$^{-1}$ K$^{-1}$`. So do two places that give the same name, number and unit letter for letter.
-- It says "differs" only when, on top of that, the words around both numbers are the same, so that nothing sets them apart. `$g_A = 1.246(28)$` in the text and `$g_A = 1.246(82)$` in the abstract is a difference. Sample A and sample B, or 5 K and 300 K, are a look at most. So it rarely says that two numbers differ.
+- It says "differs" only when, on top of that, the words around both numbers are the same and nothing sets them apart, like the title of a section or the sentence before. `$g_A = 1.246(28)$` in the text and `$g_A = 1.246(82)$` in the abstract is a difference. Sample A and sample B, or 5 K and 300 K, are a look at most. So it rarely says that two numbers differ.
 - A number with neither an error nor a unit, like an AUC of 0.87 or 1204 pictures, is mostly passed over. The page says how many were not compared.
-- A number in a sentence with a citation is looked up in the paper that it cites. On a server, one press gets those papers from arXiv. In both editions you can also choose a PDF, which your browser reads and doesn't upload. The server keeps only its text, beside the project and not in it.
-- A PDF only says where its letters stand, so what is raised or lowered in it is worked out from their places and can come out wrong. What differs from a PDF is listed as worth a look and never as a difference.
+- A number in a sentence with a citation is looked up in the paper that it cites. There it never says that two numbers differ, only that they are worth a look, because the other paper has samples and signs of its own. On a server, one press gets those papers from arXiv. In both editions you can also choose a PDF, which your browser reads and doesn't upload. The server keeps only its text, beside the project and not in it.
+- A PDF only says where its letters stand, so what is raised or lowered in it is worked out from their places and can come out wrong. So look at the page itself.
 - If you have set up [your own model](#ai-help-with-your-own-model), it can look for the passage behind sentences without a number. It has to quote words that stand in the cited paper, or its answer is left out.
 - This compares numbers. It can't tell whether a claim is right, and it can't say which of two numbers to trust.
 - How much it asks of you depends on how a paper is written. I measured it in three ways, on correct numbers and on mistakes that were planted one at a time, like two digits that changed places, a lost minus sign or MeV for GeV:
 
 |                                                  | Correct numbers listed as worth a look | Planted mistakes shown |
 | ------------------------------------------------ | -------------------------------------- | ---------------------- |
-| 4 short papers written in the plain ways         | 7 of 31                                | 29 of 29               |
-| 12 short papers written to find its faults       | 70 of 128                              | 85 of 86               |
+| 4 short papers written in the plain ways         | 8 of 31                                | 29 of 29               |
+| 12 short papers written to find its faults       | 71 of 128                              | 85 of 86               |
 | The abstracts of 20 published lattice QCD papers | 68 of 98                               | 314 of 316             |
 
 - None of the correct numbers was called a difference, and none of the planted mistakes either. The ones that were shown came up as worth a look. A mistake in a number that was on the list anyway counts as shown. In the published abstracts that was the case for 222 of the 316. The other 94 were all shown.

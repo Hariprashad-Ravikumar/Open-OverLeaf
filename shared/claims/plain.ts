@@ -44,6 +44,8 @@ export interface Plain {
   onlySame: boolean;
   /** Something else there may say a sign. */
   signs: boolean;
+  /** It says by how much something changes, and not what it is. */
+  by: boolean;
 }
 
 const list = (s: string) => new Set(s.split(' '));
@@ -130,6 +132,9 @@ const SCALES_NEAR = /(?<!\p{L})(?:times|factors? of|multiples?|fold|percentile|m
 /** `a third of 4.5`, `30% of 4.5`. */
 const PART_OF =
   /(?:%|\d|(?<!\p{L})(?:third|quarter|fifth|sixth|seventh|eighth|ninth|tenth|percent|cent|part|fraction|share|most|some|square|cube|excess|difference|end|side)) of$/iu;
+/** "far from 4.5", "compared to 4.5": the number is said about something else. */
+const ELSEWHERE =
+  /(?<!\p{L})(?:differ\p{L}*|far|away|apart|deviat\p{L}*|distan\p{L}*|off|compar\p{L}*|relative|contra\p{L}*|oppos\p{L}*|close|next|due|prior) (?:from|to|with)$/iu;
 const DENIES =
   /(?<!\p{L})(?:not|never|no|none|nor|neither|cannot|can't|without|unlike|instead|rather|except|unless|exclu\p{L}*|rul(?:e|es|ed|ing) out|reject\p{L}*|discard\p{L}*|forbid\p{L}*|remov\p{L}*|fail\p{L}*|miss\p{L}*|lack\p{L}*|wrong\p{L}*|outside|limits?|bounds?|cut\p{L}*|only if|allow\p{L}*)(?!\p{L})|n['’]t(?!\p{L})/iu;
 /** Something in the sentence that may say a sign, or turn a difference round. */
@@ -232,7 +237,17 @@ export function plainText(text: string, q: Quantity, looseEnd: number | null): P
   const name = nameOf(lead);
   const all = `${lead} # ${text.slice(end, to)}`;
   if (!name || SCALES.test(all) || DENIES.test(all) || !goesOn(text.slice(end, to))) return null;
-  return { q, limit: '', written: '', unit: '', named: letters(name + text.slice(q.start, end).trim()), about: [], onlySame: true, signs: true };
+  return {
+    q,
+    limit: '',
+    written: '',
+    unit: '',
+    named: letters(name + text.slice(q.start, end).trim()),
+    about: [],
+    onlySame: true,
+    signs: true,
+    by: /(?:^|\s)by$/.test(lead),
+  };
 }
 function readPlain(text: string, q: Quantity, looseEnd: number | null): Plain | null {
   const [from, to] = sentenceAround(text, q.start, q.end);
@@ -289,7 +304,7 @@ function readPlain(text: string, q: Quantity, looseEnd: number | null): Plain | 
       const rough = /^(.*\p{L}) ?[~≈≃]$/u.exec(lead);
       if (!rough || !LEADS.has(/(\p{L}+)$/u.exec(rough[1])![1])) return null;
     }
-    if (PART_OF.test(lead)) return null;
+    if (PART_OF.test(lead) || ELSEWHERE.test(lead)) return null;
     // "The value of 2Δ is", "the gap in 100 eV is"
     if ([...part.matchAll(/(?<![\p{L}\p{N}_^.{])\d[\d.]*(\p{L}[^\s,;:]*)/gu)].some((m) => !plainUnit(m[1])) || /(?:^|\s)in 10+ ?\S+ \p{L}+$/u.test(part))
       return null;
@@ -320,6 +335,7 @@ function readPlain(text: string, q: Quantity, looseEnd: number | null): Plain | 
     // "below" and "above" say the direction of a limit, and that is compared for itself.
     about: said(rest).filter((w) => !limit || !/^(?:below|above|less|more|than|least|most)$/.test(w)),
     onlySame: !read,
+    by: /(?:^|\s)by$/.test(lead),
     // Powers of units are no signs, and hyphens stand between letters.
     signs: /[-−–|∣∝]/.test(rest.replace(/\^\{?[-−]\d(?:\/2)?\}?/g, '').replace(/(?<=\p{L})-(?=\p{L}{2})/gu, '')) || SAYS_SIGN.test(rest),
   };
@@ -368,9 +384,15 @@ const ROW = /^(?:|\p{L}[\p{L}\p{N}_{}'′. -]*|\d+(?:\.\d+)?)$/u;
 /** The row of a p-value or of a count has numbers without the unit of the column. */
 const NO_ROW = /(?<!\p{L})(?:[pnNRF]|df|numbers?|counts?|observations|samples|differences?|total|sum)(?![\p{L}_])/u;
 const plainRow = (name: string) => ROW.test(name) && !SCALES.test(name) && !NO_HEAD.test(name) && !NO_ROW.test(name);
+/** `meV`, but not the first letter of a name. */
+const namesUnit = (word: string) => {
+  const said = word.replace(/^[(["“]+|[)\].,;:"”]+$/g, '');
+  return said.length > 1 && !!plainUnit(said);
+};
 /** Whether a caption says nothing about the size or the sign of the numbers. */
 const quietCaption = (text: string) =>
   !SCALES.test(text) &&
+  !text.split(/[\s,;:]+/).some(namesUnit) &&
   !/10\^|[([][^)\]]*[)\]]|(?<!\p{L})(?:except|percent|exponents?|errors?|brackets|parenthes[ei]s|negative|absolute|magnitudes?|signs?|given in|are in|is in|all in|times|factors?)(?!\p{L})|[%×]|\bin 1\d*0\b/iu.test(
     text,
   );
@@ -390,6 +412,8 @@ export function plainCells(grid: { text: string; odd?: boolean; wide?: boolean }
   const names = head.map((c) => c.text.toLowerCase()).filter(Boolean);
   if (new Set(names).size !== names.length || head.slice(1).some((c) => !c.text)) return null;
   // A head that says more may speak about the column beside it, as "Factor" and "×10^3" do.
+  // "in meV:" may speak about the rows below it.
+  if (rows.some((row) => /^\W*in\s/i.test(row[0].text) || namesUnit(row[0].text) || row[0].text.split(/,\s/).slice(1).some(namesUnit))) return null;
   const more = (t: string) => /[×^√]|\d/.test(t) || NO_HEAD.test(t) || SCALES.test(t);
   if (labels.some((l, i) => i > 0 && i !== unitAt && !l && more(head[i].text)) || /[×^]|\d/.test(head[0].text)) return null;
   // Every row below has numbers, and nothing but numbers. A second row of heads or a line across the table has none.
@@ -443,6 +467,7 @@ export function plainCell(text: string, q: Quantity, cell: PlainCell): Plain | n
     about: said(cell.names),
     onlySame: false,
     signs: false,
+    by: false,
   };
 }
 
@@ -450,7 +475,7 @@ export function plainCell(text: string, q: Quantity, cell: PlainCell): Plain | n
 const bare = (p: Plain): Quantity => ({ ...p.q, symbol: '' });
 /** Both are the same result, whatever else the paper says. */
 export function surelyAgree(a: Plain | null, b: Plain | null): boolean {
-  if (!a || !b) return false;
+  if (!a || !b || a.by !== b.by) return false;
   if (a.named && a.named === b.named) return true;
   if (a.limit !== b.limit) return false;
   if (a.written && a.written === b.written) return true;
