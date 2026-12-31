@@ -55,7 +55,7 @@ test('TeX ends when its project is deleted, and the folder stays gone', async ()
 });
 
 test('a remote that never answers does not hold up a server that stops', async () => {
-  const silent = net.createServer(() => {});
+  const silent = net.createServer((s) => s.on('error', () => {}));
   await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
   const { port } = silent.address() as net.AddressInfo;
   const srv = await startServer({ gitHosts: ['127.0.0.1'] });

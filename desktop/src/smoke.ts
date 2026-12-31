@@ -209,7 +209,7 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     await inPage(`document.querySelector('.cm-content').focus()`);
     window.focus();
     page.focus();
-    await page.insertText('% typed by hand ');
+    await page.insertText('% typed by hand\n');
     await until('the typed words', async () => (await source()).includes('typed by hand'));
     const press = (label: string) => {
       const item = Menu.getApplicationMenu()!

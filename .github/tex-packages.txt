@@ -5,3 +5,4 @@ pgf pgfplots pict2e tcolorbox microtype pdflscape fancyhdr extsizes a0poster env
 babel-french hyphen-french babel-german hyphen-german babel-english carlisle colortbl makecell setspace caption float
 fontspec unicode-math lualatex-math luaotfload fixcmex polyglossia
 libertine inconsolata newtx fontaxes comment totpages ncctools preprint hyperxmp ifmtarg draftwatermark tex-gyre collection-fontsrecommended
+mylatexformat aliascnt cmap

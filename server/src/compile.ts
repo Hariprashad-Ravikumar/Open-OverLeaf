@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { textOf } from '../../shared/encoding.js';
@@ -98,12 +98,14 @@ export async function detectTex(): Promise<{
     has('xelatex'),
     has('lualatex'),
   ]);
+  // TeX Live for Windows brings a program of the same name from Xpdf, which can't say where the words are.
+  const otherPdftotext = installed('pdftotext') && !/poppler/i.test(spawnSync('pdftotext', ['-v'], { encoding: 'utf8', windowsHide: true }).stderr ?? '');
   return {
     latexmk: !!latexmk,
     synctex: synctex !== null,
     engines: { pdflatex: !!pdflatex, xelatex: !!xelatex, lualatex: !!lualatex },
     version: pdflatex?.split('\n')[0] ?? null,
-    missing: Object.entries(HELPERS).flatMap(([name, what]) => (installed(name) ? [] : [{ name, for: what }])),
+    missing: Object.entries(HELPERS).flatMap(([name, what]) => (installed(name) && !(name === 'pdftotext' && otherPdftotext) ? [] : [{ name, for: what }])),
   };
 }
 

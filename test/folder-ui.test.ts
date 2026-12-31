@@ -49,7 +49,7 @@ test('a folder with files asks first, and can be turned down', async () => {
   await page.press('button', 'Use this folder');
   await page.until(() => page.byText('.modal .note', /There is 1 file/), 'the question again');
   await page.press('.modal .note button', 'Use this folder');
-  await page.until(() => page.byText('.modal .folder-name', new RegExp(folder)), 'the folder');
+  await page.until(() => page.byText('.modal .folder-name', new RegExp(folder.replace(/[\\.]/g, '\\$&'))), 'the folder');
   assert.ok(fs.existsSync(path.join(folder, 'main.tex')));
   await page.until(() => page.byText('.tree-name', 'notes.txt'), 'the file from the folder');
 });
