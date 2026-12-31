@@ -192,7 +192,7 @@ function headerRows(grid: Cell[][]): number {
 
 const withUnit = (cell: string, head: string, row: string, beside = '') => {
   const unit = numeric(cell) && !/[A-Za-z%°µμΩÅ]\S*$/.test(cell.replace(/_\{?\w+\}?|\((?:stat|sys|syst)\.?\)/g, '')) ? unitFor(head, row, beside).text : '';
-  return unit ? `${/[±]/.test(cell) && !/^\(.*\)$/.test(cell) ? `(${cell})` : cell} ${unit}` : cell;
+  return unit ? `${/[±]/.test(cell) && !/^\(.*\)$|10[\^⁻¹²³⁴-⁹]/.test(cell) ? `(${cell})` : cell} ${unit}` : cell;
 };
 const clip = (s: string, most: number) => (s.length > most ? `${s.slice(0, most).replace(/\s\S*$/, '')} ...` : s);
 
@@ -203,7 +203,7 @@ interface Row {
 }
 const WIDE = 100;
 /** One line for each row of a table. Every cell repeats the head of its column, because `0.1184(10)` alone says nothing. */
-function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex: string) => string): Row[] {
+function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex: string) => string): { rows: Row[]; notes: string } {
   const grid: Cell[][] = [];
   const spill = new Map<number, { left: number; cell: Cell }>();
   for (const cells of rowsOf(src, from, to, ends)) {
@@ -227,10 +227,19 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
   }
   const top = headerRows(grid);
   const heads: string[] = [];
-  for (const row of grid.slice(0, top))
+  // A second line that only holds units may have them without brackets.
+  const bracketed = (c: Cell) => (c.text && !/^[([]/.test(c.text) && saysUnit(c.text) ? { ...c, text: `(${c.text})` } : c);
+  for (const row of grid.slice(0, top).map((cells, i) => (i && !cells[0].text ? cells.map(bracketed) : cells)))
     row.forEach((c, i) => c.text && !heads[i]?.includes(c.text) && (heads[i] = heads[i] ? `${heads[i]} ${c.text}` : c.text));
   const units = heads.findIndex((h) => /^units?\.?$/i.test(h ?? ''));
-  return grid.slice(top).flatMap((row) => {
+  // "Densities in units of 10^19 cm^-3" across the last line speaks about the whole table, like its caption.
+  const isNote = (row: Cell[]) =>
+    new Set(row.map((c) => c.text).filter(Boolean)).size === 1 && /\p{L}{2,}[^]*\p{L}{2,}/u.test(row[0].text) && /10\^|\bin\b|\bunits?\b/i.test(row[0].text);
+  const notes = grid
+    .slice(top)
+    .filter(isNote)
+    .map((row) => `${row[0].text.replace(/^\^(?:\{[^{}]*\}|\S) ?/, '').replace(/\.$/, '')}.`);
+  const rows = grid.slice(top).flatMap((row) => {
     const cells = row
       .map((c, i) => [heads[i], i ? withUnit(c.text, heads[i] ?? '', row[0].text, units >= 0 && i !== units ? (row[units]?.text ?? '') : '') : c.text])
       .map(([head, text], i) => ({ ...row[i], text: text && (head ? `${head}: ${text}` : text) }));
@@ -243,6 +252,7 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
     }
     return parts;
   });
+  return { rows, notes: notes.join(' ') };
 }
 
 // ---------------------------------------------------------------- the paper
@@ -318,8 +328,9 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
         paragraph(a, b, 'caption');
       }
       part++;
-      const lead = float?.caption ? `${clip(float.caption, 420)} ` : '';
-      for (const row of tableRows(src, from, to, ends, read)) {
+      const { rows, notes } = tableRows(src, from, to, ends, read);
+      const lead = [float?.caption, notes].flatMap((said) => (said ? `${clip(said, 420)} ` : [])).join('');
+      for (const row of rows) {
         let [a, b] = [row.from, row.to];
         while (a < b && /\s/.test(src[a])) a++;
         while (b > a && /\s/.test(src[b - 1])) b--;
@@ -462,6 +473,8 @@ export interface Passage {
   kind: 'text' | 'table' | 'caption';
   /** In a PDF. */
   page?: number;
+  /** Where the row of a table begins, behind its caption. */
+  lead?: number;
 }
 /** More than a long thesis has. */
 const MOST_PASSAGES = 6000;
@@ -472,7 +485,8 @@ export function* readingPassages(files: SourceFile[]): Generator<void, Passage[]
     const kind = c.where === 'table' || c.where === 'caption' ? c.where : 'text';
     const last = out.at(-1);
     if (kind !== 'table' && last?.part === c.part && last.text.length < 2500) last.text += ` ${c.text}`;
-    else if (out.length < MOST_PASSAGES) out.push({ id: `p${out.length + 1}`, text: c.text.slice(0, 4000), kind, part: c.part });
+    else if (out.length < MOST_PASSAGES)
+      out.push({ id: `p${out.length + 1}`, text: c.text.slice(0, 4000), kind, part: c.part, ...(kind === 'table' && c.lead && { lead: c.lead }) });
   }
   return out.map(({ part: _, ...p }) => p);
 }

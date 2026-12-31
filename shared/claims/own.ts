@@ -132,7 +132,8 @@ function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
     if (money && !loose[i]?.unit.name.match(/^[kMG]$/)) q = { ...q, unit: readAnyUnit(` ${money[1]}`, 0)[0] };
     const start = q.start + lead;
     const head = q.symbol || HEAD.exec(at.text.slice(Math.max(lead, start - 60), start))?.[1] || '';
-    const said = table ? around(at.text, lead, start) : null;
+    const row = lead || (at.passage?.lead ?? 0);
+    const said = table && start >= row ? around(at.text, row, start) : null;
     return {
       q: lead ? { ...q, start, end: q.end + lead } : q,
       about: reading.about[i],
@@ -219,7 +220,9 @@ function units(a: Num, b: Num): 'missing' | 'known' | 'same' | 'unclear' {
     if (!unit || !without.around) return 'missing';
     const { unit: head, caption } = without.around;
     if (head.state === 'unclear') return 'unclear';
-    return head.state === 'none' && caption.length && !without.powers.length && !caption.some((u) => equalUnits(u, unit)) ? 'unclear' : 'missing';
+    // What the power of ten in "in units of 10^19 cm^-3" goes with is read there.
+    if ((head.state !== 'none' && head.state !== 'noted') || without.powers.some((p) => !p.caption || p.form === 'times')) return 'missing';
+    return (caption.length ? !caption.some((u) => equalUnits(u, unit)) : head.state === 'noted') ? 'unclear' : 'missing';
   }
   if (x.also || y.also) {
     if (sameUnit(x, y)) return 'known';
@@ -313,7 +316,14 @@ function judge(a: Num, b: Num): Said {
 }
 
 /** What a number is, for a look at its name and its sign. */
-const saidOf = (n: Num) => ({ text: n.at.text, lead: n.at.claim?.lead ?? 0, start: n.q.start, end: n.q.end, around: n.around, negative: n.value < 0 });
+const saidOf = (n: Num) => ({
+  text: n.at.text,
+  lead: (n.around && (n.at.claim?.lead ?? n.at.passage?.lead)) || 0,
+  start: n.q.start,
+  end: n.q.end,
+  around: n.around,
+  negative: n.value < 0,
+});
 const named = (a: Num, b: Num) => (!!a.about && !!b.about && !clashes(a.about, b.about)) || sameName(a, b);
 /** A minus is missing only where nothing else can say it: no word, no head, no dash that may be one. */
 const signs = (a: Num, b: Num): Said => (signsClear(saidOf(a), saidOf(b), named(a, b)) ? 'opposite sign' : 'sign not clear');
@@ -357,7 +367,9 @@ function judgePower(full: Num, cell: Num, order: (cell: Quantity) => [Quantity, 
         best = !s.errors.length && c.errors.length ? (errorBeside(c, cell) ? 'exact' : 'error not repeated') : said;
       else if (sure && said === 'opposite sign') best ??= signs(full, cell);
     }
-  return best ?? (maybe || heads.length ? 'power in the head' : null);
+  if (best || maybe || heads.length) return best ?? 'power in the head';
+  // "Moduli in units of 10^-6 GPa" under a table with the digits of 3.18 MPa.
+  return cell.powers.some((p) => p.form === 'times') && isOk(compare(bare(full.q), bare(cell.q))) ? 'power in the head' : null;
 }
 const isSymbol = (s: string) => /[_^\u0370-\u03ff]/.test(s) || (s.length > 0 && s.length < 3);
 
@@ -499,11 +511,22 @@ function alike(c: Num, pools: Pool[]): Answer | null {
     const equal = how !== 'known' || (compatible(a.unit!, b.unit!) && a.unit!.scale.eq(b.unit!.scale));
     const [x, y] = [a, b].map((q) => ({ ...q, unit: null }));
     const bareSaid = compare(x, y);
+    // It is the same value, and only its error isn't there.
+    const value = how === 'known' && !!c.q.errors.length !== !!s.q.errors.length && isOk(compare(a, b));
     if (how === 'unclear' && !isOk(bareSaid)) continue;
-    const said: Said =
-      how === 'unclear' ? 'unit not read' : !equal ? 'different unit' : isOk(bareSaid) ? 'unit missing' : bareSaid === 'opposite sign' ? signs(c, s) : bareSaid;
+    const said: Said = value
+      ? 'error not repeated'
+      : how === 'unclear'
+        ? 'unit not read'
+        : !equal
+          ? 'different unit'
+          : isOk(bareSaid)
+            ? 'unit missing'
+            : bareSaid === 'opposite sign'
+              ? signs(c, s)
+              : bareSaid;
     if (
-      !['different unit', 'unit not read', 'unit missing', 'opposite sign', 'sign not clear', 'different power of ten'].includes(said) ||
+      !['error not repeated', 'different unit', 'unit not read', 'unit missing', 'opposite sign', 'sign not clear', 'different power of ten'].includes(said) ||
       (said === 'unit missing' && !a.unit === !b.unit)
     )
       continue;
@@ -565,6 +588,7 @@ const tail = (said: Said, c: Num, s: Num): string => {
     case 'different uncertainty':
       return ', with another error.';
     case 'error not repeated':
+      if (!c.q.errors.length) return ', with an error.';
       // 12.3 s (SD 0.4) and 12.3 (95% CI 11.9 to 12.7) have one that isn't read.
       return /^\s?[([,]?\s?(?:±|\d|[+-]\d|SD|SE|SEM|CI|IQR|error|std)/i.test(s.at.text.slice(s.q.end, s.q.end + 16))
         ? ', without an error that could be read here.'

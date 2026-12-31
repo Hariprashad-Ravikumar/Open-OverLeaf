@@ -10,8 +10,9 @@ export interface UnitSaid {
   /**
    * `sure`: a unit, and nothing else it could be. `likely`: letters that name something else now and then, like A in
    * "Sample (A)". `loose`: letters that aren't known here. `unclear`: there is a unit, and not all of it was understood.
+   * `noted`: a mark leads to a note, which may hold the unit.
    */
-  state: 'none' | 'sure' | 'likely' | 'loose' | 'unclear';
+  state: 'none' | 'sure' | 'likely' | 'loose' | 'unclear' | 'noted';
   /** How it is written behind a number. */
   text: string;
 }
@@ -103,6 +104,12 @@ const halfRead = (text: string) => {
 /** `E / GPa` is a modulus in gigapascals, `Images/s` a rate, and `Cost/kg` may be either. */
 function behindSlash(head: string, row: boolean): UnitSaid {
   const cut = /\s?\/\s?(?!$)/g;
+  // κ W/(m K)
+  for (const m of head.matchAll(/ (?=\S)/g)) {
+    const [left, tail] = [head.slice(0, m.index), head.slice(m.index + 1)];
+    if (!row && !/[/([]/.test(left) && !HAS_TEN.test(left) && !/^[/·⋅*×(=]/.test(tail) && /[/^√]/.test(tail) && wholeUnit(tail))
+      return { state: 'sure', text: tail };
+  }
   // Images/s, km/s, mg/L
   const whole = wholeUnit(head);
   for (let m; (m = cut.exec(head));) {
@@ -146,7 +153,7 @@ export function unitIn(head: string, row = false): UnitSaid {
   const all = brackets(head).filter(
     (b) =>
       b.text &&
-      !/[/·⋅*]\s?$/u.test(head.slice(0, b.from)) &&
+      !/[/·⋅*√]\s?$/u.test(head.slice(0, b.from)) &&
       !(/^e?s$/.test(b.text) && /\p{L}$/u.test(head.slice(0, b.from))) &&
       !/^\^\{?[-−]/.test(head.slice(b.to)),
   );
@@ -176,18 +183,20 @@ export function unitIn(head: string, row = false): UnitSaid {
   }
   return behindSlash(
     head
-      .replace(/(?<![/·⋅*]\s?)[([][^()[\]]*[)\]]\s*$/, '')
+      .replace(/(?<![/·⋅*√]\s?)[([][^()[\]]*[)\]]\s*$/, '')
       .replace(/\/\s?\(([^()]*)\)$/, (all, unit) => (/\s|·/.test(unit) ? all : `/${unit}`))
       .trim(),
     row,
   );
 }
 
+const NOTED = /(?<=[\p{L}\p{N})\]}])\s?(?:\^\{?(?:[a-h]|\*{1,3}|[†‡§¶])\}?|[*†‡§¶])$/u;
 /** Together: the head of the column, the name of the row, and the cell under "Unit". */
 export function unitFor(column: string, row: string, beside: string): UnitSaid {
   const all = [unitIn(column), unitIn(row, true), alone(beside)].filter((s) => s.state !== 'none');
   const [first, ...more] = all;
-  if (!first) return NONE;
+  // The unit may stand in the note that a mark leads to.
+  if (!first) return NOTED.test(column) || NOTED.test(row) ? { state: 'noted', text: '' } : NONE;
   // A row "Strength (MPa)" under a column "Value (GPa)".
   for (const s of more) {
     if (s.state === 'unclear' || first.state === 'unclear') return UNCLEAR;
@@ -211,7 +220,9 @@ export function powersIn(head: string, caption = false, row = false): Power[] {
     const by = m[4] ? LARGE[m[4].toLowerCase()] : m[5] ? LARGE[m[5]] : m[1] ? signed(m[1]) : m[2] ? Number(lowered(m[2])) : signed(m[3]);
     const end = m.index + m[0].length;
     const bracket = inside.find((b) => b.from < m.index && end <= b.to);
-    const [before, after] = [head.slice(bracket ? bracket.from + 1 : 0, m.index), head.slice(end, bracket ? bracket.to - 1 : undefined)];
+    const before = head.slice(bracket ? bracket.from + 1 : 0, m.index);
+    // 10^3 1/s
+    const after = head.slice(end, bracket ? bracket.to - 1 : undefined).replace(/^(\s?)1(?=\/)/, '$1');
     const start = before.trim().replace(/^(?:in\b|units?\b(?: of\b)?)\s*/i, '');
     const [unit, past] = after.trim() ? readAnyUnit(after.startsWith(' ') ? after : ` ${after}`, 0) : [null, 0];
     const loose = unit ? null : after.trim() ? looseUnit(after.startsWith(' ') ? after : ` ${after}`, 0) : null;
@@ -223,11 +234,12 @@ export function powersIn(head: string, caption = false, row = false): Power[] {
         ? 'times'
         : 'either';
     else if (bracket) form = /^[×·*x$€£]?$/.test(start) || /^[×·*x]?\s*[$€£]$/.test(start) ? 'times' : /[×·*x]\s*$/.test(start) ? 'held' : 'either';
-    else if (/\/\s?$|\bin $|, $/.test(before)) form = 'times';
+    else if (/(?:\/\s?|\bin |, )(?:[×·]\s?)?$/.test(before)) form = 'times';
     else if (m[4]) form = 'times';
     // 10^{3} χ (emu/mol), and n × 10^{-19} (cm^-3)
     else if (!start && /^\s?[×·]?\s?[^\s([]/.test(after) && !unit && !/^\s?\/|^\s?\p{L}+\^/u.test(after)) form = 'held';
-    else if (/[^)\]\s]\s?[×·*x]\s?$/.test(before)) form = 'held';
+    // n × 10^{-19} cm^-3 without a bracket may be meant either way.
+    else if (/[^)\]\s]\s?[×·*x]\s?$/.test(before) && !unit) form = 'held';
     // A row that is called "10^18 cm^-3" is one of several samples.
     if (row && form === 'either' && !bracket && !/[)\]]\s?[×·*x]?\s?$/.test(before)) return [];
     // What stands in a bracket of its own behind it was read as the unit of the head.
@@ -258,7 +270,7 @@ export interface Around {
   names: string;
 }
 const TURNED = /\||(?:^|[\s(=;:,])[-−–]\s?[\p{L}Δ⟨∣]|\b(?:abs|absolute|magnitude|modulus|negative|minus)\b/iu;
-const CAPTION_UNIT = /(?:\b(?:in|unit is|units? of) )([^\s,;]{1,24}(?: [^\s,;]{1,6}\^\S{1,6}){0,3}?)(?=[.,;)]?(?:\s|$))/g;
+const CAPTION_UNIT = /(?:\b(?:in units? of|units? of|unit is|in) )([^\s,;]{1,24}(?: [^\s,;]{1,6}\^\S{1,6}){0,3}?)(?=[.,;)]?(?:\s|$))/g;
 
 /** What stands around the number at `start` in a row like "Caption. Sample A; E (GPa): 4.52(8); Other: 1.7." */
 export function around(text: string, lead: number, start: number): Around {

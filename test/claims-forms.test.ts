@@ -25,7 +25,13 @@ const messages = (list: Found[]) =>
     .join(' ');
 
 let seed = 20261231;
-const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+/** The same numbers in each run. */
+const rnd = () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
 const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)];
 /** How many of each answer there were, so that a test can say that it isn't looking at nothing. */
 const counter = () => {
@@ -324,4 +330,221 @@ test('units with many parts, written in many ways, are never called different wh
   // Most of what is the same is seen to be, and most of what isn't too.
   assert.ok(seen['same agrees'] > 0.8 * (seen['same agrees'] + seen['same look']), JSON.stringify(seen));
   assert.ok(seen['other differs'] > 0.8 * (seen['other differs'] + seen['other look']), JSON.stringify(seen));
+});
+
+// ---------------------------------------------------------------- tables
+/** A quantity in a unit, with the units that it is often given in and how large they are. */
+const QUANTITIES: { name: string; symbol: string; units: [tex: string, power: number][] }[] = [
+  {
+    name: 'density',
+    symbol: '$n$',
+    units: [
+      [r`cm$^{-3}$`, 6],
+      [r`m$^{-3}$`, 0],
+    ],
+  },
+  {
+    name: 'gap',
+    symbol: r`$\Delta$`,
+    units: [
+      ['eV', 0],
+      ['meV', -3],
+      ['keV', 3],
+    ],
+  },
+  {
+    name: 'conductivity',
+    symbol: r`$\kappa$`,
+    units: [
+      [r`W/(m\,K)`, 0],
+      [r`mW/(m\,K)`, -3],
+      [r`W/(cm\,K)`, 2],
+      [r`W/m$\cdot$K`, 0],
+      [r`W\,m$^{-1}$\,K$^{-1}$`, 0],
+      [r`W/mK`, 0],
+    ],
+  },
+  {
+    name: 'mobility',
+    symbol: r`$\mu$`,
+    units: [
+      [r`cm$^2$/(V\,s)`, -4],
+      [r`m$^2$/(V\,s)`, 0],
+      [r`cm$^2$/V$\cdot$s`, -4],
+      [r`cm$^2$\,V$^{-1}$\,s$^{-1}$`, -4],
+    ],
+  },
+  {
+    name: 'modulus',
+    symbol: '$E$',
+    units: [
+      ['GPa', 9],
+      ['MPa', 6],
+      ['Pa', 0],
+    ],
+  },
+  {
+    name: 'rate',
+    symbol: r`$\Gamma$`,
+    units: [
+      ['1/s', 0],
+      ['s$^{-1}$', 0],
+      ['kHz', 3],
+      ['MHz', 6],
+      ['Hz', 0],
+    ],
+  },
+  {
+    name: 'toughness',
+    symbol: '$K_c$',
+    units: [
+      [r`MPa$\sqrt{\mathrm{m}}$`, 6],
+      [r`MPa\,m$^{1/2}$`, 6],
+      [r`kPa$\sqrt{\mathrm{m}}$`, 3],
+    ],
+  },
+  {
+    name: 'heat capacity',
+    symbol: '$c_p$',
+    units: [
+      [r`J/(g\,K)`, 3],
+      [r`J/(kg\,K)`, 0],
+      [r`kJ/(kg$\cdot$K)`, 3],
+      [r`J/g$\cdot$K`, 3],
+    ],
+  },
+];
+type Place = (what: { head: string; ten: string; unit: string; cell: string }) => { body: string; caption?: string };
+const tabular = (rows: string[]) => r`\begin{tabular}{llll} ${rows.join(r` \\ `)} \\ \end{tabular}`;
+const column = (head: string, cell: string) => tabular([`Sample & ${head} & Other`, `A & ${cell} & 1.7`, 'B & 9.99(9) & 2.2']);
+/** Where a table says its unit and its power of ten. */
+const PLACES: Record<string, Place> = {
+  'round brackets': ({ head, ten, unit, cell }) => ({ body: column(`${head} (${ten}${unit})`, cell) }),
+  'square brackets': ({ head, ten, unit, cell }) => ({ body: column(`${head} [${ten}${unit}]`, cell) }),
+  comma: ({ head, ten, unit, cell }) => ({ body: column(`${head}, ${ten}${unit}`, cell) }),
+  slash: ({ head, ten, unit, cell }) => ({ body: column(`${head} / ${ten}${unit}`, cell) }),
+  in: ({ head, ten, unit, cell }) => ({ body: column(`${head} in ${ten}${unit}`, cell) }),
+  'second line': ({ head, ten, unit, cell }) => ({
+    body: tabular([`Sample & ${head} & $T$`, `& (${ten}${unit}) & (K)`, `A & ${cell} & 1.7`, 'B & 9.99(9) & 2.2']),
+  }),
+  'second line without brackets': ({ head, ten, unit, cell }) => ({
+    body: tabular([`Sample & ${head} & $T$`, ` & ${ten}${unit} & K`, `A & ${cell} & 1.7`, 'B & 9.99(9) & 2.2']),
+  }),
+  'column for units': ({ head, ten, unit, cell }) => ({
+    body: tabular(['Property & Unit & Value', `${head} & ${ten}${unit} & ${cell}`, 'Mass & kg & 9.99(9)']),
+  }),
+  'column for units at the end': ({ head, ten, unit, cell }) => ({
+    body: tabular(['Property & Value & Units', `${head} & ${cell} & ${ten}${unit}`, 'Mass & 9.99(9) & kg']),
+  }),
+  'name of the row': ({ head, ten, unit, cell }) => ({ body: tabular([' & A & B', `${head} (${ten}${unit}) & ${cell} & 9.99(9)`, '$T$ (K) & 5.1 & 6.2']) }),
+  'two columns': ({ head, ten, unit, cell }) => ({
+    body: tabular([r`Sample & \multicolumn{2}{c}{${head} (${ten}${unit})}`, '& cold & warm', `A & ${cell} & 5.1(2)`]),
+  }),
+  makecell: ({ head, ten, unit, cell }) => ({ body: column(r`\makecell{${head}\\(${ten}${unit})}`, cell) }),
+  caption: ({ head, ten, unit, cell }) => ({ body: column(head, cell), caption: `The ${head} in units of ${ten}${unit}.` }),
+  'the cell': ({ head, ten, unit, cell }) => ({ body: column(head, `${cell}${ten.replace(/^\$(?!\\times)/, r`$\times`)} ${unit}`) }),
+  'the cell and a head for the unit': ({ head, ten, unit, cell }) => ({
+    body: column(`${head} (${unit})`, `${cell}${ten.replace(/^\$(?!\\times)/, r`$\times`)}`),
+  }),
+  'a power behind the bracket': ({ head, ten, unit, cell }) => ({ body: column(`${head} (${unit}) ${ten}`, cell) }),
+  'a note': ({ head, ten, unit, cell }) => ({
+    body: tabular([`Sample & ${head}$^a$ & Other`, `A & ${cell} & 1.7`, r`\multicolumn{3}{l}{$^a$ In units of ${ten}${unit}.}`]),
+  }),
+};
+const CAPTIONS = [
+  'Results.',
+  r`Samples doped at $10^{19}$ cm$^{-3}$.`,
+  r`Converged to $10^{-3}$ eV.`,
+  'Moduli in MPa and gaps in eV.',
+  'Trained on one million images.',
+  '',
+  r`Errors are below $10^{-2}$.`,
+];
+
+test('whatever part of a table says the unit and the power of ten, a right cell is never called different and a wrong one never agrees', () => {
+  const { seen, add } = counter();
+  for (let i = 0; i < 9000; i++) {
+    const q = pick(QUANTITIES);
+    const [[mine, a], [theirs, b]] = [pick(q.units), pick(q.units)];
+    const power = pick([0, 0, 3, -3, 5, -6, 19]);
+    const digits = pick(['3.18(7)', '31.8(7)', r`3.18 $\pm$ 0.07`, '0.318(7)', '3.18']);
+    const shift = digits.startsWith('31.8') ? 1 : digits.startsWith('0.318') ? -1 : 0;
+    // The power that the table has to have, and now and then another.
+    const right = power + a - b - shift;
+    const said = rnd() < 0.5 ? right : right + pick([-3, -1, 1, 2, 3, 6, -2 * right]);
+    const ten = said ? pick([`$10^{${said}}$ `, r`$\times10^{${said}}$ `, `$10^{${said}}\\,$`]) : '';
+    const [where, place] = pick(Object.entries(PLACES));
+    const { body, caption = pick(CAPTIONS) } = place({ head: pick([q.symbol, q.name]), ten, unit: theirs, cell: digits });
+    // Nobody writes 5 1/s.
+    if (mine === '1/s' || (theirs === '1/s' && where.startsWith('the cell'))) continue;
+    const table = r`\begin{table}${caption && r`\caption{${caption}}`}${body}\end{table}`;
+    const claim = `The ${q.name} is ${power ? r`$3.18(7)\times10^{${power}}$` : '3.18(7)'} ${mine}.`;
+    const list = (i % 3 ? own : cited)(claim, table);
+    const answer = worst(list);
+    const equal = said === right;
+    add(`${equal ? 'right' : 'wrong'} ${answer}`);
+    if (equal) add(`${where} ${answer}`);
+    const line = `${where}: ${claim} | ${table}: ${answer}. ${messages(list)}`;
+    if (equal) {
+      assert.notEqual(answer, 'differs', line);
+      assert.doesNotMatch(messages(list), /in another unit|another power|another error|opposite/, line);
+    } else assert.ok(answer === 'look' || answer === 'differs', line);
+  }
+  assert.ok(seen['right agrees'] > 0.6 * (seen['right agrees'] + seen['right look']), JSON.stringify(seen));
+});
+
+// ---------------------------------------------------------------- signs
+/** Words that say a sign, or may. The code has a list of some of them, and must not need it. */
+const TURNING = (
+  'adsorption binding exothermic cathodic compressive downward diminishing cooling shrinking depth released lost lowered retreating approaching subsiding sinking drawdown debit shortfall ' +
+  'penalty contraction quenching blueshift redshift stabilization attraction repulsion attenuation damping undershoot deceleration amplitude modulus absolute inverted reversed southern ' +
+  'western reduced drained dissipated leaking falling dropping decreasing weakened narrower colder slower smaller deficit dip trough sink retardation'
+).split(' ');
+const THINGS = ['energy', 'shift', 'balance', 'trend', 'strain', 'charge', 'slope', 'velocity', 'potential', 'curvature'];
+test('a sign is called wrong only where no word, head or caption can have said it', () => {
+  const { seen, add } = counter();
+  for (let i = 0; i < 4000; i++) {
+    const thing = pick(THINGS);
+    const word = pick(TURNING);
+    const unit = pick(['~eV', '~mV', r`~\%`, '', '~km/s']);
+    const value = pick(['1.24(3)', '124(3)', r`1.24\pm0.03`]);
+    const plus = pick([
+      `The ${word} ${thing} is $${value}$${unit}.`,
+      `The ${thing} is $${value}$${unit}, ${word}.`,
+      `The ${thing} (${word}) is $${value}$${unit}.`,
+      `The ${word} was seen in the ${thing} at 5.1~K and is $${value}$${unit}.`,
+      `Of the two, the ${thing} changes at 2.17 to $${value}$${unit}, ${word} throughout.`,
+      `We find a ${word} with a ${thing} of $${value}$${unit}.`,
+      column(`${word} ${thing}`, `$${value}$${unit}`),
+      column(`$-X$, ${thing}`, `$${value}$${unit}`),
+      column(`$|X|$ ${thing}`, `$${value}$${unit}`),
+      r`\begin{table}\caption{The ${word} results.}${column(thing, `$${value}$${unit}`)}\end{table}`,
+      tabular([` & A`, `${thing}, ${word} & $${value}$${unit}`]),
+      `We have $-X = ${value}$${unit} for the ${thing}.`,
+      `We have $|X| = ${value}$${unit} for the ${thing}.`,
+    ]);
+    const minus = pick([
+      `The ${thing} is $-${value}$${unit}.`,
+      `We find a ${thing} of $-${value}$${unit}.`,
+      `We have $X = -${value}$${unit} for the ${thing}.`,
+    ]);
+    for (const [x, y] of [
+      [minus, plus],
+      [plus, minus],
+    ]) {
+      const list = own(x, y);
+      add(worst(list));
+      assert.notEqual(worst(list), 'differs', `${x} | ${y}: ${messages(list)}`);
+      assert.doesNotMatch(messages(list), /opposite sign/, `${x} | ${y}`);
+    }
+    // The same sentence without its sign is a mistake, and so is the same name with another sign.
+    const [lost, there] = pick([
+      [`The ${thing} is $${value}$${unit}.`, `The ${thing} is $-${value}$${unit}.`],
+      [`We find $X_c = ${value}$${unit} here.`, `The fit gives $X_c = -${value}$${unit} for all.`],
+      [`The ${thing} at 5.1~K is $${value}$${unit}.`, `We measured the ${thing} and found $-${value}$${unit}.`],
+      [`The ${thing} is $-${value}$${unit}.`, column(thing, `$${value}$${unit}`)],
+    ]);
+    assert.match(messages(own(lost, there)), /with the opposite sign\./, `${lost} | ${there}`);
+  }
+  assert.ok(seen.look > 6000, JSON.stringify(seen));
 });
