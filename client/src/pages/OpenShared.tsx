@@ -50,8 +50,7 @@ export function OpenSharedPage({ path, session }: { path: string; session: Sessi
     try {
       const { id } = await post<{ id: string }>('/api/share/open', { ...at.link, name });
       await session.refresh();
-      // Many people who get a link came to read. Whoever writes goes on to Write from there.
-      navigate(`/project/${id}?mode=read`, true);
+      navigate(`/project/${id}`, true);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

@@ -223,7 +223,7 @@ function Links({ project, s, onChanged }: { project: ProjectInfo; s: SharingStat
       {s.edit && (
         <div className="invite-link">
           <b>Can edit</b>
-          <p className="muted small">Whoever opens it reads first. They can comment, and they can change and delete everything in this project.</p>
+          <p className="muted small">Whoever opens it can change and delete everything in this project.</p>
           <CopyField label="Link to edit" value={url(s.edit)} />
         </div>
       )}
