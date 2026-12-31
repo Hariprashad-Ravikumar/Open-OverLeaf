@@ -198,7 +198,7 @@ test('a new name of a file that comes before what was changed earlier takes no t
 test('a change goes out only after the relay has the one before it', async () => {
   const srv = await server();
   let drop = 0;
-  const adas = await line(srv.address, (way, d, binary) => !(drop && way === 'up' && binary && d[0] === LOG && drop--));
+  const adas = await line(srv.address, (way, d, binary) => !(drop && way === 'up' && binary && d[0] === LOG && drop-- > 0));
   const ada = await browser('Ada');
   await ada.open(await ada.make());
   const { edit } = await ada.share(adas.address);
@@ -257,7 +257,7 @@ test('a change whose beginning somebody keeps back takes no file away, and is st
   stops.push(() => ws.terminate());
   const said: any[] = [];
   ws.on('message', (d: Buffer, binary) => !binary && said.push(JSON.parse(String(d))));
-  await waitFor(() => said.length);
+  await waitFor(() => said.length > 0);
   ws.send(JSON.stringify({ edit: await prove(keys, said[0].hello.nonce), readers: keys.readers }));
   await waitFor(() => said.some((m) => 'ready' in m));
   const send = async (k: number) =>
