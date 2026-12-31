@@ -26,6 +26,8 @@ type Entries = Map<string, Y.Item>;
 const entriesIn = (doc: Y.Doc) => (deletionMap(doc) as unknown as { _map: Entries })._map;
 const inText = (doc: Y.Doc, item: Y.Item) => item.parent === doc.getText('content') && item.parentSub === null;
 const inMap = (doc: Y.Doc, item: Y.Item) => item.parent === (deletionMap(doc) as unknown) && item.parentSub !== null;
+/** Yjs learns only here what kinds of things these are. */
+const kinds = (doc: Y.Doc) => [doc.getText('content'), deletionMap(doc)];
 const say = (m: unknown) => JSON.stringify(m ?? null);
 
 /**
@@ -87,7 +89,9 @@ export class Trial {
   constructor(
     private doc: Y.Doc,
     private owners = new Owners(),
-  ) {}
+  ) {
+    kinds(doc);
+  }
 
   /** The copy goes along with the document. */
   hear(update: Uint8Array) {
@@ -104,9 +108,7 @@ export class Trial {
       if (!this.copy) {
         this.copy = new Y.Doc();
         Y.applyUpdate(this.copy, Y.encodeStateAsUpdate(this.doc));
-        // Yjs learns only now what kinds of things these are.
-        this.copy.getText('content');
-        deletionMap(this.copy);
+        kinds(this.copy);
       }
       const made: Uint8Array[] = [];
       const keep = (u: Uint8Array) => void made.push(u);
