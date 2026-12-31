@@ -77,6 +77,8 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLa
     const old = had.get(key);
     return isNote(key) && !(old && Y.compareIDs(old.id, item.id) && old.deleted === item.deleted) ? [key] : [];
   });
+  // Only somebody who decides writes these.
+  if (rows.some((key) => /^(yes|took)-/.test(key))) return false;
   const forget = () => {
     const map = deletionMap(trial) as Y.Map<unknown>;
     for (const key of rows.splice(0)) {
