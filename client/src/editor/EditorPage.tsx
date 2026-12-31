@@ -620,6 +620,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
     editor,
     inText,
     onPanel: () => openPanel('writing'),
+    desktop: !!session.status.desktop,
     onRewrite:
       project?.ai && !readOnly
         ? (from, to) => {
@@ -1348,6 +1349,7 @@ function Project({ projectId, session }: { projectId: string; session: Session }
           autoCompile={c.auto}
           onAutoCompile={c.setAuto}
           readOnly={fixedSettings}
+          desktop={alone}
           start={settings}
           onClose={() => setSettings(null)}
           onSaved={() => void paper.loadProject()}

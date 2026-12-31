@@ -75,3 +75,24 @@ test('a newer version is one line with a link, and there is none otherwise', asy
   const line = await page.until(() => page.$('.banner.info'), 'the line');
   assert.match(page.text(line), /Open-OverLeaf 0\.4\.0 is out/);
 });
+
+test('the writing checker comes with the app, and nothing says that it is downloaded', async () => {
+  open(`/project/${id}`);
+  // A checker that never answers, to see what stands there while it starts.
+  page.w.__oolProse = async () => ({ worker: { postMessage() {}, terminate() {} }, url: 'harper' });
+  await page.until(() => page.$('[data-rail=settings]'), 'the editor');
+  page.click(page.$('[data-rail=settings]'));
+  await page.press('.settings-tabs button', 'Editor');
+  const note = page.text(page.byText('.setting .muted', /^For papers in English/));
+  assert.match(note, /on this computer and sends it nowhere/);
+  assert.doesNotMatch(note, /download|MB|browser/);
+  page.w.document.dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await page.until(() => page.$('[data-rail=writing]'), 'the row of tools');
+  page.click(page.$('[data-rail=writing]'));
+  const start = await page.until(() => page.$('.writing-start'), 'what it is');
+  assert.match(page.text(start), /It comes with the app, so it needs no connection\./);
+  assert.doesNotMatch(page.text(start), /download|MB|browser/);
+  await page.press('.writing-start button', 'Turn on the writing checker');
+  const status = await page.until(() => page.$('.writing-start [role=status]'), 'what it does now');
+  assert.equal(page.text(status), 'Starting the writing checker.');
+});

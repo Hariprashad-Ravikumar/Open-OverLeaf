@@ -100,7 +100,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 - Turn on the writing checker, and it marks grammar, spelling, wordy phrases, long sentences, abbreviations that nobody explained, and US and UK spelling side by side while you write. Point at a mark to see the fix.
 - It reads the words of a paper and leaves out formulas, commands, citations, tables and code. Names and addresses on the title page are left out too.
-- It runs in your browser, in both editions, and sends your text nowhere. It downloads once, about 8 MB, and then needs no connection. Only the button “Rewrite this sentence”, which is there when you set up a model, gives that sentence to the model.
+- It runs in your browser, in both editions, and sends your text nowhere. It downloads once, about 8 MB, and then needs no connection. The desktop app has it already. Only the button “Rewrite this sentence”, which is there when you set up a model, gives that sentence to the model.
 - It reads US, UK, Australian and Canadian English. It knows many words of the sciences, and it takes an unknown word that a paper writes three times for a term. One press puts a mark away or adds the word to your own list.
 - Grammar and spelling come from [Harper](https://writewithharper.com), copyright 2024 Automattic Inc., under the [Apache license 2.0](client/public/licenses/harper.txt). The rules for papers are part of Open-OverLeaf.
 
@@ -541,6 +541,7 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 - A main document in a subfolder can use files beside it and files named from the top folder, but not `../` paths. Version 0.2.0 and older only find files named from the top folder.
 - Offline typing is kept only while the tab stays open.
 - A GitLab server that lives under a path, like `https://example.org/gitlab`, can't be connected with a token. A token here belongs to a whole server, never to a part of one. SSH addresses work.
+- Files kept in Git LFS come in only when Git LFS is set up on a server that may use your own network (`OPEN_OVERLEAF_PRIVATE_URLS`, on in single-user mode). On other servers the project gets the short text that stands in for such a file, and a sync leaves it as it is.
 - With more than 250 repositories on Gitea, or on Forgejo before version 11, the list to pick from can miss the newest ones. Type the address instead.
 - Lookups by DOI and arXiv number, getting papers from arXiv, and the Zotero link were tested against stand-in servers, not yet against the live services.
 - The writing checker reads English only. It marks words and sentences, and doesn't rewrite paragraphs or judge the tone. With a model set up, it can suggest another wording for a sentence.
