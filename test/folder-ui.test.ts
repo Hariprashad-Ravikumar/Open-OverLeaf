@@ -1,6 +1,7 @@
 /** Choosing a folder to sync with, on somebody's own computer. */
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { client, startProcess, tempDirSync } from './helpers.js';
@@ -85,6 +86,25 @@ test('with other files in the folder nothing is deleted, and one press writes th
   await page.press('.modal .banner button', 'Write the files again');
   await page.until(() => !page.$('.modal .banner'), 'the line to go', 8000);
   assert.deepEqual(fs.readdirSync(folder).sort(), ['holiday.txt', 'main.tex', 'notes.txt']);
+});
+
+test('an open git merge stops the sync, and the editor says so until it is over', async () => {
+  const at = `/api/projects/${id}`;
+  const [bare, clone] = [path.join(home, 'paper.git'), path.join(home, 'clone')];
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Cy', '-c', 'user.email=cy@example.com', ...args], { cwd: home, stdio: 'ignore' });
+  git('init', '-q', '--bare', '-b', 'main', bare);
+  await me().call('POST', `${at}/sync/link`, { remote: bare, branch: 'main' });
+  await me().call('POST', `${at}/sync`, { message: 'first' });
+  git('clone', '-q', bare, clone);
+  fs.writeFileSync(path.join(clone, 'notes.txt'), 'theirs\n');
+  git('-C', clone, 'commit', '-qam', 'theirs');
+  git('-C', clone, 'push', '-q');
+  await me().call('PUT', `${at}/upload?path=notes.txt`, 'ours\n', true);
+  assert.equal((await me().call('POST', `${at}/sync`, { message: 'second' })).state, 'conflict');
+  await page.until(() => page.byText('.modal .banner', /git merge is open in this project/), 'the reason in the dialog', 8000);
+  await me().call('POST', `${at}/sync/abort`);
+  await page.until(() => !page.$('.modal .banner'), 'the line to go', 8000);
+  assert.equal(fs.readFileSync(path.join(home, 'stick', 'notes.txt'), 'utf8'), 'ours\n');
 });
 
 test('after a start with other settings the dialog says that nothing syncs, and ends it with one press', async () => {
