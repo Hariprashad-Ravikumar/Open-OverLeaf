@@ -111,6 +111,8 @@ export interface Status {
   singleUser: boolean;
   /** The desktop app, whose server only its own window can reach. */
   desktop?: boolean;
+  /** In the desktop app, where git and assistants on this computer reach its server. The page itself has another way. */
+  address?: string;
   /** In the desktop app, the version of a newer release. */
   newer?: string;
   allowSignup: boolean;

@@ -18,6 +18,9 @@ function shellPath(env: NodeJS.ProcessEnv): Promise<string[]> {
   });
 }
 
+/** Where Linux systems keep the certificates that they trust: Debian and its kin, Fedora, openSUSE. On other systems git asks the system itself. */
+const AUTHORITIES = ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/ca-bundle.pem'];
+
 /** What the server and the programs it starts get to know: where LaTeX is, and the git that comes with the app. */
 export async function serverEnv(gitDir: string): Promise<Record<string, string>> {
   const system = cleaned(process.env);
@@ -30,8 +33,9 @@ export async function serverEnv(gitDir: string): Promise<Record<string, string>>
   // On a Mac without developer tools, the system's own git is a stub that only offers to install them. So the app's git comes first.
   const gitBin = path.join(gitDir, process.platform === 'win32' ? 'cmd' : 'bin');
   base.PATH = [...new Set([gitBin, ...shell, ...own, ...texFolders(process.platform, system)])].filter(Boolean).join(path.delimiter);
+  // The app trusts the servers that the system trusts, so a certificate that somebody added there is good here too.
+  base.NODE_USE_SYSTEM_CA ??= '1';
   const { env } = setupEnvironment({ LOCAL_GIT_DIRECTORY: gitDir }, base);
-  const authorities = path.join(gitDir, 'ssl', 'cacert.pem');
-  if (!env.GIT_SSL_CAINFO && fs.existsSync(authorities)) env.GIT_SSL_CAINFO = authorities;
+  if (process.platform === 'linux') env.GIT_SSL_CAINFO ??= [...AUTHORITIES, path.join(gitDir, 'ssl', 'cacert.pem')].find((f) => fs.existsSync(f));
   return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined));
 }

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell, type WebContents, type WebPreferences } from 'electron';
 import path from 'node:path';
+import { fromPage, isOwn, PAGE } from './page.js';
 import type { SettingsFile } from './settings.js';
 
 /** What the page may do without asking. It is the app's own page, and copying, pasting and presenting are all that it wants. */
@@ -20,12 +21,11 @@ const preferences = (): WebPreferences => ({
 /** Opens a link in the normal browser or the mail program. Anything else stays shut, since an address can also start a program. */
 function openOutside(url: string) {
   if (!URL.canParse(url)) return;
-  if (['https:', 'mailto:'].includes(new URL(url).protocol)) void shell.openExternal(url);
+  if (['https:', 'http:', 'mailto:'].includes(new URL(url).protocol)) void shell.openExternal(url);
 }
 
-/** Keeps every page of the app on the app's own address. */
-export function guard(own: () => string) {
-  const isOwn = (url: string) => !!own() && URL.canParse(url) && new URL(url).origin === own();
+/** Keeps every page of the app on the app's own address. `stayed` hears when somebody keeps a window open for what is not saved yet. */
+export function guard(stayed: () => void) {
   const refuse = (e: Electron.Event, url: string) => {
     if (isOwn(url)) return;
     e.preventDefault();
@@ -36,12 +36,17 @@ export function guard(own: () => string) {
     contents.on('will-redirect', (e) => refuse(e, e.url));
     // The viewer for PDFs is an extension inside the browser, and stands in a frame of its own.
     contents.on('will-frame-navigate', (e) => {
-      if (!e.isMainFrame && !isOwn(e.url) && !/^(blob:http:\/\/127\.0\.0\.1:|about:blank$|chrome-extension:\/\/mhjfbmdgcfjbbpaeojofohoefgiehjai\/)/.test(e.url))
+      if (
+        !e.isMainFrame &&
+        !isOwn(e.url) &&
+        !e.url.startsWith(`blob:${PAGE}/`) &&
+        !/^(about:blank$|chrome-extension:\/\/mhjfbmdgcfjbbpaeojofohoefgiehjai\/)/.test(e.url)
+      )
         e.preventDefault();
     });
     contents.on('will-attach-webview', (e) => e.preventDefault());
     contents.setWindowOpenHandler(({ url }) => {
-      if (isOwn(url) || url.startsWith(`blob:${own()}/`))
+      if (isOwn(url) || url.startsWith(`blob:${PAGE}/`))
         return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: preferences(), title: 'Open-OverLeaf' } };
       openOutside(url);
       return { action: 'deny' };
@@ -54,6 +59,7 @@ export function guard(own: () => string) {
       const answer = window ? dialog.showMessageBoxSync(window, { ...ask, ...words }) : 1;
       // Here this means: leave all the same.
       if (answer === 1) e.preventDefault();
+      else stayed();
     });
   });
   const ses = session.defaultSession;
@@ -61,7 +67,7 @@ export function guard(own: () => string) {
   ses.setPermissionCheckHandler((_contents, what, origin) => ALLOWED.has(what) && isOwn(origin));
   ses.setDevicePermissionHandler(() => false);
   ipcMain.handle('choose-folder', async (e) => {
-    if (!e.senderFrame || e.senderFrame !== e.sender.mainFrame || !isOwn(e.senderFrame.url)) return null;
+    if (!fromPage(e.senderFrame)) return null;
     const window = BrowserWindow.fromWebContents(e.sender);
     const options = { properties: ['openDirectory' as const, 'createDirectory' as const], buttonLabel: 'Use this folder' };
     const r = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
@@ -82,7 +88,7 @@ function contextMenu(contents: WebContents, at: Electron.ContextMenuParams) {
   if (items.length) Menu.buildFromTemplate(items).popup();
 }
 
-export function openWindow(address: string, settings: SettingsFile, show = true): BrowserWindow {
+export function openWindow(path: string, settings: SettingsFile, show = true): BrowserWindow {
   const { bounds, maximized } = settings.now;
   // A screen that is gone would leave the window where nobody sees it.
   const seen =
@@ -111,6 +117,6 @@ export function openWindow(address: string, settings: SettingsFile, show = true)
   };
   for (const what of ['resize', 'move', 'maximize', 'unmaximize'] as const) window.on(what as 'resize', remember);
   window.on('close', () => clearTimeout(timer));
-  void window.loadURL(address).catch((e: Error) => console.error('[window]', e.message));
+  void window.loadURL(PAGE + path).catch((e: Error) => console.error('[window]', e.message));
   return window;
 }

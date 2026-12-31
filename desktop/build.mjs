@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { leftOut } from './git-files.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -39,13 +40,17 @@ const server = await build({
 fs.writeFileSync(path.join(out, 'server/package.json'), '{ "type": "module" }\n');
 fs.cpSync(path.join(root, 'dist/client'), path.join(out, 'server/dist/client'), { recursive: true });
 fs.cpSync(path.join(root, 'templates'), path.join(out, 'server/templates'), { recursive: true });
-// Without the helpers for signing in with a window and for large files. The app signs in with tokens, and never calls them.
-const extra = /^(git-credential-manager.*|git-lfs.*|(lib)?(SkiaSharp|HarfBuzzSharp|AvaloniaNative)\..*|av_libglesv2\.dll|msalruntime.*\.dll|NOTICE)$/i;
 fs.cpSync(path.join(here, 'node_modules/dugite/git'), path.join(out, 'git'), {
   recursive: true,
   verbatimSymlinks: true,
-  filter: (from) => !extra.test(path.basename(from)),
+  filter: (from) => !leftOut(from, process.platform === 'win32'),
 });
+// A folder that is empty now had only translations of the helper, or its papers.
+const emptied = (dir) => {
+  for (const f of fs.readdirSync(dir, { withFileTypes: true })) if (f.isDirectory()) emptied(path.join(dir, f.name));
+  if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
+};
+emptied(path.join(out, 'git'));
 
 // ------------------------------------------------------------ licences
 const licences = path.join(out, 'licences');

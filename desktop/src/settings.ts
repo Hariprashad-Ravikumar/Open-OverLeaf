@@ -5,7 +5,7 @@ import path from 'node:path';
 export interface Settings {
   /** The folder with the projects, when it isn't the app's own. */
   dataDir?: string;
-  /** The window's page keeps things under its address, so the server takes the same port again when it can. */
+  /** A copy of a project that git made remembers the server's address, so the server takes the same port again when it can. */
   port?: number;
   bounds?: { x: number; y: number; width: number; height: number };
   maximized?: boolean;

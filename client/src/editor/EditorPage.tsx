@@ -1375,7 +1375,14 @@ function Project({ projectId, session }: { projectId: string; session: Session }
       {dialog === 'share' && !HERE && !alone && (
         <ShareDialog project={project} members={members} present={presence} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />
       )}
-      {dialog === 'access' && <AccessDialog project={project} onClose={() => setDialog(null)} onSaved={() => void paper.loadProject()} />}
+      {dialog === 'access' && (
+        <AccessDialog
+          project={project}
+          address={session.status.address ?? location.origin}
+          onClose={() => setDialog(null)}
+          onSaved={() => void paper.loadProject()}
+        />
+      )}
       {dialog === 'device' && <DeviceDialog onClose={() => setDialog(null)} />}
       {links.dialog}
       {dialog === 'words' && (

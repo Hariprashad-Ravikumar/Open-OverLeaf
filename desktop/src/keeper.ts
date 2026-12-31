@@ -1,24 +1,48 @@
-import { app, utilityProcess, type UtilityProcess } from 'electron';
+import { app, MessageChannelMain, utilityProcess, type UtilityProcess } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Line, type Server } from './line.js';
 import type { FromServer, ToServer } from './server.js';
 
 const LOG_LIMIT = 5_000_000;
 
-/** Starts the server, knows its address and its key, and says when it ends by itself. */
-export class Keeper {
+/** Starts the server, has the lines to it, and says when it ends by itself. */
+export class Keeper implements Server {
   private child: UtilityProcess | null = null;
   readonly log = path.join(app.getPath('logs'), 'server.log');
   port = 0;
   key = '';
   newer: string | null = null;
+  private up = false;
+  private waiting: (() => void)[] = [];
+  private lines = new Set<Line>();
 
   constructor(
     private script: string,
     private onCrash: () => void,
   ) {}
 
+  get running() {
+    return this.up;
+  }
+
+  /** Settles once the server runs. */
+  async whenUp(): Promise<void> {
+    while (!this.up) await new Promise<void>((r) => this.waiting.push(r));
+  }
+
+  /** A connection to the server that is running now, and to nobody else. */
+  line(): Line {
+    if (!this.up || !this.child) throw new Error('The server is not running');
+    const { port1, port2 } = new MessageChannelMain();
+    this.child.postMessage({ line: true } satisfies ToServer, [port2]);
+    const line = new Line(port1);
+    this.lines.add(line);
+    return line.once('close', () => this.lines.delete(line));
+  }
+
+  /** Where git and assistants on this computer find the server. The windows don't use it. */
   get address() {
     return `http://127.0.0.1:${this.port}`;
   }
@@ -45,12 +69,16 @@ export class Keeper {
       });
       ready = true;
       this.tell({ newer: this.newer });
+      this.up = true;
+      for (const go of this.waiting.splice(0)) go();
     } finally {
       child.once('exit', (code) => {
         log.end(`${new Date().toISOString()} The server ended with the code ${code}\n`);
         if (this.child !== child) return;
         this.child = null;
         this.key = '';
+        this.up = false;
+        for (const line of this.lines) line.destroy(new Error('The server has ended'));
         if (ready) this.onCrash();
       });
       if (!ready) {

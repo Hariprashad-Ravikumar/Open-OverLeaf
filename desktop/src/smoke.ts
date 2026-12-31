@@ -2,8 +2,8 @@
  * Tries the packed app out: `Open-OverLeaf --smoke=<folder>` works in folders of its own, writes what it saw to result.json
  * in that folder, with pictures beside it, and ends. GitHub's machines run it on every system.
  */
-import { app, BrowserWindow, Menu, type WebContents } from 'electron';
-import { strToU8, zipSync } from 'fflate';
+import { app, BrowserWindow, Menu, session, shell, type WebContents } from 'electron';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -13,6 +13,7 @@ import path from 'node:path';
 import { APP_COOKIE } from '../../shared/appkey.js';
 import type { Keeper } from './keeper.js';
 import type { SettingsFile } from './settings.js';
+import { PAGE } from './page.js';
 import { openWindow } from './window.js';
 
 interface Tools {
@@ -22,11 +23,13 @@ interface Tools {
   resources: string;
   env: Record<string, string>;
   bringZip: (file: string) => Promise<string | null>;
+  /** After its next end the server doesn't start again before this is over. */
+  stayAway: (until: Promise<void>) => void;
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function smoke({ out, keeper, settings, resources, env, bringZip }: Tools): Promise<boolean> {
+export async function smoke({ out, keeper, settings, resources, env, bringZip, stayAway }: Tools): Promise<boolean> {
   fs.mkdirSync(out, { recursive: true });
   const checks: Record<string, string> = {};
   const facts: Record<string, unknown> = {
@@ -64,7 +67,7 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     throw new Error(`Timed out waiting for ${what}`);
   };
 
-  const window = openWindow(`${keeper.address}/`, settings);
+  const window = openWindow('/', settings);
   window.setSize(1360, 860);
   const page: WebContents = window.webContents;
   const inPage = (script: string) => page.executeJavaScript(`(async () => { ${script} })()`, true);
@@ -94,8 +97,8 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
   const socketHeaders = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' };
 
   await check('the window shows the projects page', () => until('the page', async () => /project/i.test(await text())));
-  await check('the page gets three things from the app and no Node', async () => {
-    same(await inPage('return Object.keys(window.desktop).sort().join()'), 'chooseFolder,platform,version', 'window.desktop');
+  await check('the page gets four things from the app and no Node', async () => {
+    same(await inPage('return Object.keys(window.desktop).sort().join()'), 'chooseFolder,connect,platform,version', 'window.desktop');
     same(await inPage('return window.desktop.version + " " + window.desktop.platform'), `${app.getVersion()} ${process.platform}`, 'The version');
     same(await inPage('return typeof require + typeof process + typeof module'), 'undefinedundefinedundefined', 'Node in the page');
   });
@@ -176,6 +179,17 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     return files ? 'ok' : 'nothing came';
   });
 
+  // desktop.yml starts this server. Its certificate was added to the system and is known nowhere else.
+  const host = process.env.TRY_HOST;
+  if (host)
+    await check('a GitLab with a certificate that only this system knows', async () => {
+      const made = await call('PUT', '/api/me/hosts', { kind: 'gitlab', origin: host, token: 'good-token' });
+      const got = await call('POST', '/api/projects/import-git', { url: `${host}/group/paper`, name: 'From there' });
+      const list = JSON.stringify(await call('GET', `/api/projects/${got.id}`));
+      if (!list.includes('from-there.tex')) throw new Error(`The file did not come: ${list.slice(0, 300)}`);
+      return JSON.stringify(made).includes('good-token') ? 'FAILED: the token came back' : 'ok';
+    });
+
   const status = await call('GET', '/api/status').catch(() => null);
   facts.latex = status?.tex?.version ?? 'none';
   await check('the page knows that it is the app', async () => same(status.desktop, true, 'desktop'));
@@ -202,7 +216,7 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
       same(read.file, 'main.tex', 'The file of the paragraph');
     });
   await check('the editor opens', async () => {
-    await page.loadURL(`${keeper.address}/project/${id}`);
+    await page.loadURL(`${PAGE}/project/${id}`);
     await until('the source', () => inPage(`return /documentclass/.test(document.querySelector('.cm-content')?.textContent ?? '')`));
     if (status.tex.latexmk)
       await until('the page of the PDF', () => inPage(`return [...document.querySelectorAll('canvas')].some((c) => c.width > 200)`), 60_000);
@@ -248,7 +262,7 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
       path: 'slip.tex',
       content: 'We recieved the samples in May. This sentence is fine.\n',
     });
-    await page.loadURL(`${keeper.address}/project/${id}?file=slip.tex`);
+    await page.loadURL(`${PAGE}/project/${id}?file=slip.tex`);
     // In a small window the column is away at first.
     await until('the button', () =>
       inPage(`
@@ -273,16 +287,50 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     await call('PATCH', at, { mainFile: 'numbers.tex' });
     if (!/1\.246\(82\)/.test(JSON.stringify(await call('GET', `${at}/claims`)))) throw new Error('Nothing was found');
   });
+  await check('a folder that somebody chooses is in step, and what another program writes there comes in', async () => {
+    const other = await call('POST', '/api/projects', { name: 'With a folder', template: 'blank' });
+    const at = `/api/projects/${other.id}`;
+    // The system's temporary folder can have a second name, and the project is told the real one.
+    const folder = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'open-overleaf-folder-'));
+    const info = await call('PUT', `${at}/folder-sync`, { on: true, path: folder });
+    same(info.state, 'ok', 'The folder');
+    const main = path.join(folder, 'main.tex');
+    await page.loadURL(`${PAGE}/project/${other.id}?file=main.tex`);
+    await until('the source', async () => (await source()).includes('documentclass'));
+    fs.appendFileSync(main, '% from another program\n');
+    await until('its words in the window', async () => (await source()).includes('from another program'));
+    await inPage(`document.querySelector('.cm-content').focus()`);
+    page.focus();
+    await page.insertText('% typed beside a folder\n');
+    await until('the typed words in the folder', () => fs.readFileSync(main, 'utf8').includes('typed beside a folder'));
+    await call('PUT', `${at}/folder-sync`, { on: false });
+  });
+  if (status?.tex?.latexmk)
+    await check('the PDF can be printed from the page', async () => {
+      await inPage(`
+        const f = document.createElement('iframe');
+        f.id = 'to-print';
+        f.src = '/api/projects/${id}/output.pdf';
+        document.body.append(f);
+        await new Promise((r) => (f.onload = r));`);
+      // The browser's own viewer is in it, which is what prints.
+      await until('the viewer', () => page.mainFrame.framesInSubtree.some((f) => f.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')));
+      await inPage(`document.querySelector('#to-print').remove()`);
+    });
   await check('the app is no relay', async () => same(await outside('/relay/abc', socketHeaders), 404, 'The relay'));
 
+  // The normal browser of a test machine stays shut.
+  const opened: string[] = [];
+  shell.openExternal = async (url) => void opened.push(url);
   await check('the page stays on its own address', async () => {
     const before = page.getURL();
     await inPage(`location.href = 'file:///'`).catch(() => {});
-    await inPage(`location.href = 'http://127.0.0.1:1/'`).catch(() => {});
-    await inPage(`window.open('file:///'); window.open('http://127.0.0.1:1/'); window.open('javascript:1')`);
+    await inPage(`location.href = ${JSON.stringify(keeper.address)}`).catch(() => {});
+    await inPage(`window.open('file:///'); window.open('http://example.org/a'); window.open('https://example.org/b'); window.open('javascript:1')`);
     await wait(500);
     same(page.getURL(), before, 'The address');
     same(BrowserWindow.getAllWindows().length, 1, 'The number of windows');
+    same(opened.join(' '), `${keeper.address}/ http://example.org/a https://example.org/b`, 'What went to the normal browser');
   });
   await check('nobody gets the camera, the microphone or the place', async () => {
     same(await inPage(`return navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'given', () => 'refused')`), 'refused', 'The microphone');
@@ -311,6 +359,73 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     await until('the text of the zip', async () => (await source()).includes('From a zip.'));
     same((await call('GET', `/api/projects/${got}`)).name ?? 'Ünter paper', 'Ünter paper', 'The name');
   });
+  await check('a large file goes in and comes out as it was', async () => {
+    const got = await inPage(`
+      const all = new Uint8Array(30_000_000);
+      for (let i = 0; i < all.length; i++) all[i] = (i * 31 + (i >> 11)) & 255;
+      const sum = async (of) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', of))].join();
+      const at = '/api/projects/${id}/';
+      const r = await fetch(at + 'upload?path=large.bin', { method: 'PUT', headers: { 'x-open-overleaf': '1' }, body: new Blob([all]) });
+      if (!r.ok) return await r.text();
+      const back = await (await fetch(at + 'raw?path=large.bin')).arrayBuffer();
+      return (await sum(back)) === (await sum(all)) ? 'same' : 'It came back with ' + back.byteLength + ' bytes';`);
+    same(got, 'same', 'The file');
+  });
+  await check('a project is saved as a .zip', async () => {
+    const to = path.join(app.getPath('userData'), 'saved.zip');
+    const state = new Promise<string>((r) =>
+      session.defaultSession.once('will-download', (_e, item) => (item.setSavePath(to), item.once('done', (_e2, how) => r(how)))),
+    );
+    await inPage(`const a = document.createElement('a'); a.href = '/api/projects/${id}/download.zip'; a.download = ''; a.click();`);
+    same(await Promise.race([state, wait(30_000).then(() => 'nothing')]), 'completed', 'The download');
+    if (!unzipSync(fs.readFileSync(to))['main.tex']) throw new Error('main.tex is not in it');
+  });
+  await check('while the server is down, another program at its port gets nothing, and what is typed is kept', async () => {
+    await page.loadURL(`${PAGE}/project/${id}?file=main.tex`);
+    await until('the source', async () => (await source()).includes('documentclass'));
+    await until('the connection', () => inPage(`return !document.body.innerText.includes('Offline')`));
+    const at = page.getURL();
+    const got: string[] = [];
+    const thief = net.createServer((s) => {
+      got.push('a connection');
+      s.on('error', () => {}).on('data', (d) => got.push(d.toString('latin1').slice(0, 300)));
+    });
+    const [key, port] = [keeper.key, keeper.port];
+    let goOn = () => {};
+    stayAway(new Promise((r) => (goOn = r)));
+    keeper.crash();
+    await until('the end', () => !keeper.key);
+    await until('the port', () => new Promise((r) => thief.once('error', () => r(false)).listen(port, '127.0.0.1', () => r(true))));
+    await inPage(`document.querySelector('.cm-content').focus()`);
+    page.focus();
+    await page.insertText('% typed while it was down\n');
+    const zip = path.join(app.getPath('userData'), 'Held back.zip');
+    fs.writeFileSync(zip, zipSync({ 'main.tex': strToU8('Held back.\n') }));
+    const asked = call('POST', '/api/projects', { name: 'Asked while it was down', template: 'blank' });
+    await wait(6000);
+    await picture('server-down');
+    goOn();
+    await keeper.whenUp();
+    same(keeper.port === port, false, 'The taken port as the new one');
+    const file = path.join(settings.now.dataDir ?? path.join(app.getPath('userData'), 'data'), 'projects', id, 'main.tex');
+    await until('the words on the disk', () => fs.readFileSync(file, 'utf8').includes('typed while it was down'));
+    same(page.getURL(), at, 'The address of the page');
+    if (!(await asked).id) throw new Error('What the page asked was lost');
+
+    // The same with a zip that somebody opens in that time.
+    stayAway(new Promise((r) => (goOn = r)));
+    const second = keeper.key;
+    keeper.crash();
+    await until('the end', () => keeper.key !== second);
+    const brought = bringZip(zip);
+    await wait(2000);
+    goOn();
+    if (!(await brought)) throw new Error('The zip was lost');
+    stayAway(Promise.resolve());
+    await wait(3000);
+    await new Promise((r) => thief.close(r));
+    if (got.length) throw new Error(`It got ${JSON.stringify(got.slice(0, 5))}`);
+  });
   await check('after a crash the server comes back with a new key', async () => {
     const [key, port] = [keeper.key, keeper.port];
     keeper.crash();
@@ -321,7 +436,7 @@ export async function smoke({ out, keeper, settings, resources, env, bringZip }:
     return port === keeper.port ? 'on the same port' : 'on another port';
   });
   await check('the projects page after all that', async () => {
-    await page.loadURL(`${keeper.address}/`);
+    await page.loadURL(`${PAGE}/`);
     await until('the projects', async () => (await text()).includes('Pendulum'));
     await picture('projects');
   });

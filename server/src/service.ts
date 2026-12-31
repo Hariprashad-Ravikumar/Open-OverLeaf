@@ -43,7 +43,7 @@ import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { anonymousDir } from './submit.js';
-import { GitHosts, TOKEN_NEEDS } from './hosts.js';
+import { distrusted, GitHosts, TOKEN_NEEDS } from './hosts.js';
 import { KNOWN_HOSTS, nameOf, originOf, repoWebUrl, type HostName } from '../../shared/githosts.js';
 import { lfsEnv, movedTo, normalizeRemote, remoteEnv } from './remotes.js';
 
@@ -231,6 +231,10 @@ export class Workspace {
   private signInFor(user: UserRow, url: string): G.SignIn | null {
     const github = this.tokenFor(user, url);
     return github ? { login: 'x-access-token', token: github } : this.hosts.signInFor(user, url);
+  }
+
+  private gitError(said: string, url: string, host: HostName | null, hasToken: boolean) {
+    return friendlyGitError(said, url, host, hasToken, this.config.key !== null);
   }
 
   /** The git host at an address, if it is one that everybody knows or that this person has connected. */
@@ -523,7 +527,7 @@ export class Workspace {
         return G.git(path.dirname(dir), [...args, at, dir], { env, check: false, timeoutMs: 5 * 60_000, signal: this.life(project.id) });
       });
       if (r.code !== 0 && this.life(project.id).aborted) throw new HttpError(409, STOPPED.replace('sync', 'import'));
-      if (r.code !== 0) throw new HttpError(400, friendlyGitError(r.stderr, url, this.hostAt(owner, url), !!signIn));
+      if (r.code !== 0) throw new HttpError(400, this.gitError(r.stderr, url, this.hostAt(owner, url), !!signIn));
     } catch (e) {
       this.db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
       rmrf(dir);
@@ -1509,7 +1513,7 @@ export class Workspace {
     if (fetchFirst && p.remote_url) {
       try {
         const r = await this.withRemote(projectId, user, fetchOf(p.remote_branch ?? 'main'), 120_000);
-        if (r.code !== 0) fetchError = friendlyGitError(r.stderr, p.remote_url, host, hasToken);
+        if (r.code !== 0) fetchError = this.gitError(r.stderr, p.remote_url, host, hasToken);
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         fetchError = e.message;
@@ -1574,7 +1578,7 @@ export class Workspace {
         const f = await this.withRemote(projectId, user, fetchOf(branch), 120_000);
         const remoteRef = `refs/remotes/origin/${branch}`;
         const missingBranch = f.code !== 0 && /couldn't find remote ref/i.test(f.stderr);
-        if (f.code !== 0 && !missingBranch) throw new HttpError(502, friendlyGitError(f.stderr, p.remote_url!, host, hasToken));
+        if (f.code !== 0 && !missingBranch) throw new HttpError(502, this.gitError(f.stderr, p.remote_url!, host, hasToken));
         const remoteSha = missingBranch ? null : await G.revParse(dir, remoteRef);
         if (remoteSha) {
           const head = await G.headSha(dir);
@@ -1619,7 +1623,7 @@ export class Workspace {
         }
         // Someone pushed between our fetch and push: fetch, merge and try again.
         if (/fetch first|non-fast-forward|rejected/i.test(pr.stderr) && attempt < 2) continue;
-        throw new HttpError(502, friendlyGitError(pr.stderr, p.remote_url!, host, hasToken));
+        throw new HttpError(502, this.gitError(pr.stderr, p.remote_url!, host, hasToken));
       }
       this.db.prepare('UPDATE projects SET last_sync_at = ? WHERE id = ?').run(Date.now(), projectId);
       const state = committed || pulled || pushed ? 'ok' : 'nothing';
@@ -1923,7 +1927,7 @@ const STOPPED = 'The sync was stopped, because the project was deleted or the se
 /** What git says when a server answers with another address. */
 const MOVED = /returned error: 30\d/;
 
-export function friendlyGitError(stderr: string, url: string, host: HostName | null, hasToken: boolean): string {
+export function friendlyGitError(stderr: string, url: string, host: HostName | null, hasToken: boolean, inApp = false): string {
   const said = G.scrubSecrets(stderr);
   // The numbers of an error can stand in an address as well.
   const where = originOf(url);
@@ -1948,8 +1952,8 @@ export function friendlyGitError(stderr: string, url: string, host: HostName | n
   }
   if (/protected branch|GH006/i.test(s))
     return `This branch is protected${host ? ` on ${host.name}` : ''}. Unlink the repository, then link it again with another branch.`;
-  if (/SSL certificate|certificate problem/i.test(s))
-    return 'This server does not trust the certificate of the git server. Whoever runs Open-OverLeaf can add it with GIT_SSL_CAINFO and NODE_EXTRA_CA_CERTS.';
+  // The last two are how Windows says it.
+  if (/SSL certificate|certificate problem|SEC_E_UNTRUSTED_ROOT|CERT_E_/i.test(s)) return distrusted('the certificate of the git server', inApp);
   if (/Could not resolve host|unable to access/i.test(s)) return 'Could not reach the git server. Check the network connection.';
   return said.trim().split('\n').slice(-3).join(' ') || 'Git failed for an unknown reason.';
 }

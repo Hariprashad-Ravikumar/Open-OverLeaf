@@ -1,6 +1,7 @@
 /** The server edition, in a process of its own inside the app. The key comes in a message, since other programs can read the arguments and variables of a process. */
 import { start } from '../../server/src/index.js';
 import { strayErrors } from '../../server/src/guard.js';
+import { Line, type Port } from './line.js';
 
 export interface Begin {
   dataDir: string;
@@ -8,12 +9,14 @@ export interface Begin {
   /** The port of the last time, to try first. */
   port: number;
 }
-export type ToServer = { begin: Begin } | { newer: string | null } | { stop: true };
+/** `line` comes with one end of a channel: a connection from the app itself. */
+export type ToServer = { line: true } | { begin: Begin } | { newer: string | null } | { stop: true };
 export type FromServer = { port: number } | { failed: string };
 
 const app = process.parentPort;
 let newer: string | null = null;
 let stop = async () => {};
+let take = (line: Port) => line.close();
 let stopping = false;
 
 const say = (what: FromServer) => app.postMessage(what);
@@ -33,6 +36,7 @@ async function begin({ dataDir, key, port }: Begin) {
     throw e;
   });
   stop = srv.stop;
+  take = (port) => void srv.server.emit('connection', new Line(port));
   process.on(
     'uncaughtException',
     strayErrors(
@@ -43,8 +47,9 @@ async function begin({ dataDir, key, port }: Begin) {
   say({ port: srv.port });
 }
 
-app.on('message', ({ data }: { data: ToServer }) => {
-  if ('begin' in data)
+app.on('message', ({ data, ports }: { data: ToServer; ports: Port[] }) => {
+  if ('line' in data) take(ports[0]);
+  else if ('begin' in data)
     begin(data.begin).catch((e: Error) => {
       console.error(e);
       say({ failed: e.message });
