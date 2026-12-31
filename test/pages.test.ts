@@ -22,7 +22,8 @@ printf '%%PDF the second %%%%EOF' > "$out/main.pdf"
 echo "Output written on main.pdf (1 page, 10 bytes)." > "$out/main.log"
 `;
 
-test('a PDF that TeX cuts off while it is being copied holds up nobody', async () => {
+// It has a script in place of latexmk, and Windows starts only its own kinds of programs by their name.
+test('a PDF that TeX cuts off while it is being copied holds up nobody', { skip: process.platform === 'win32' }, async () => {
   const dir = await tempDir();
   for (const d of ['bin', 'paper', 'build']) fs.mkdirSync(path.join(dir, d));
   fs.writeFileSync(path.join(dir, 'bin', 'latexmk'), LATEXMK.replace('$1', '1'), { mode: 0o755 });

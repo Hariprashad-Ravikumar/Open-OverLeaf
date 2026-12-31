@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mixedText } from '../../shared/encoding.js';
-import { endTree } from './sandbox.js';
+import { KeyedMutex } from './mutex.js';
+import { endTree, GROUPS } from './sandbox.js';
 
 export interface GitResult {
   code: number;
@@ -47,6 +48,9 @@ const BASE_ENV: Record<string, string> = {
   GIT_ALLOW_PROTOCOL: 'http:https:ssh',
 };
 
+/** Windows has paths of up to 260 letters unless a program asks for more. */
+const LONG = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+
 /** Who git signs in as. GitHub takes any name with a token. */
 export interface SignIn {
   login: string;
@@ -75,10 +79,10 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
   env.GIT_AUTHOR_EMAIL ??= 'open-overleaf@localhost';
   env.GIT_COMMITTER_NAME ??= env.GIT_AUTHOR_NAME;
   env.GIT_COMMITTER_EMAIL ??= env.GIT_AUTHOR_EMAIL;
-  const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...args];
+  const fullArgs = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', '-c', 'core.quotePath=false', ...LONG, ...args];
   return new Promise((resolve, reject) => {
     // Git starts helpers for a transfer. In a group of their own, all of them can be ended.
-    const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: !!opts.signal });
+    const child = spawn('git', fullArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: GROUPS && !!opts.signal, windowsHide: true });
     // Not by force, so that git takes away its lock files.
     const end = () => endTree(child, 'SIGTERM');
     opts.signal?.addEventListener('abort', end, { once: true });
@@ -182,14 +186,41 @@ function snapshotIndex(dir: string): string {
   return path.join(dir, '.git', 'ool-snapshot-index');
 }
 
-/** Everything in the folder but the files that `writeFileAtomic` is writing right now, which are gone a moment later. */
-export const EVERYTHING = ['--', '.', `:(exclude,glob)**/.${'[0-9a-f]'.repeat(16)}.tmp`];
+/** What `writeFileAtomic` writes before it gives the file its name. No version should hold one. */
+const HALF_SAVED = `.${'[0-9a-f]'.repeat(16)}.tmp`;
 
-export async function writeWorktreeTree(dir: string): Promise<string> {
-  const env = { GIT_INDEX_FILE: snapshotIndex(dir) };
-  await git(dir, ['add', '-A', ...EVERYTHING], { env });
-  const r = await git(dir, ['write-tree'], { env });
-  return r.stdout.trim();
+/**
+ * Stages every file. People go on saving while git reads the folder, so a file that it has just seen can be gone or
+ * have other text a moment later, and git stops there. It looks again then.
+ */
+export async function addAll(dir: string, env?: Record<string, string>): Promise<void> {
+  const ignored = path.join(dir, '.git', 'info', 'exclude');
+  const now = fs.existsSync(ignored) ? fs.readFileSync(ignored, 'utf8') : '';
+  if (!now.split('\n').includes(HALF_SAVED)) {
+    fs.mkdirSync(path.dirname(ignored), { recursive: true });
+    fs.writeFileSync(ignored, `${now}${now && !now.endsWith('\n') ? '\n' : ''}${HALF_SAVED}\n`);
+  }
+  for (let left = 10; ; left--) {
+    try {
+      await git(dir, ['add', '-A', '.'], { env });
+      return;
+    } catch (e) {
+      const moved = e instanceof GitError && /No such file|unable to (stat|index)|short read|failed to insert/i.test(e.message);
+      if (!moved || !left) throw e;
+      await new Promise((r) => setTimeout(r, 5 * (11 - left)));
+    }
+  }
+}
+
+/** The list of files that versions are made from belongs to one look at a time. */
+const looks = new KeyedMutex();
+
+export function writeWorktreeTree(dir: string): Promise<string> {
+  return looks.get(dir).run(async () => {
+    const env = { GIT_INDEX_FILE: snapshotIndex(dir) };
+    await addAll(dir, env);
+    return (await git(dir, ['write-tree'], { env })).stdout.trim();
+  });
 }
 
 /** Records the current files as a snapshot. Returns the snapshot sha, or null when nothing changed. */
@@ -345,7 +376,7 @@ export async function status(dir: string): Promise<StatusEntry[]> {
 }
 
 export async function commitAll(dir: string, message: string, author: Author): Promise<string | null> {
-  await git(dir, ['add', '-A', ...EVERYTHING]);
+  await addAll(dir);
   const staged = await git(dir, ['diff', '--cached', '--quiet'], { check: false });
   const hasHead = !!(await headSha(dir));
   if (staged.code === 0 && hasHead) return null;

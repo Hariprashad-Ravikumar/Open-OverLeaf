@@ -15,7 +15,7 @@ let url: string;
 const git = (cwd: string, ...args: string[]) =>
   exec('git', ['-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', '-c', 'protocol.version=2', ...args], {
     cwd,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', no_proxy: '127.0.0.1' },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: work + '/none', no_proxy: '127.0.0.1' },
   });
 
 before(async () => {

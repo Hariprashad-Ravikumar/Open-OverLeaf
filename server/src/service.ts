@@ -1382,6 +1382,11 @@ export class Workspace {
     }
   }
 
+  /** Whether git or a restore owns the folder at this moment. */
+  gitAtWork(projectId: string): boolean {
+    return this.gitBusy.has(projectId) || this.converting.has(projectId);
+  }
+
   /** The same for whoever wants to change files, and must not do it while git or a restore is at work. */
   async free(projectId: string): Promise<void> {
     if (!(await this.saved(projectId))) throw new HttpError(409, 'The files are being synced right now. Try again in a minute.');
@@ -1629,7 +1634,7 @@ export class Workspace {
       if (!(await G.mergeInProgress(dir))) throw new HttpError(400, 'No merge in progress');
       const left = await G.conflictedFiles(dir);
       if (left.length) throw new HttpError(400, `Choose a version for: ${left.join(', ')}`);
-      await G.git(dir, ['add', '-A', ...G.EVERYTHING]);
+      await G.addAll(dir);
       await G.git(dir, ['commit', '-q', '--no-edit'], { author });
     });
     return this.sync(projectId, user, '', true);

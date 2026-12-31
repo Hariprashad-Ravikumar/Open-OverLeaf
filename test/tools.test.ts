@@ -1,11 +1,17 @@
 /** What the app says when a program that a paper needs is not on the server. */
-import { test, after, before } from 'node:test';
+import * as nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { verdict } from '../shared/moving.js';
 import { signedIn, startServer, tempDir, type Client } from './helpers.js';
+
+// They need a folder with links to every program but a few, and a program on Windows doesn't start through a link.
+const skip = process.platform === 'win32';
+const test = (skip ? nodeTest.test.skip : nodeTest.test) as typeof nodeTest.test;
+const before = (fn: () => Promise<void>) => skip || nodeTest.before(fn);
+const after = (fn: () => Promise<void>) => skip || nodeTest.after(fn);
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let ada: Client;

@@ -30,6 +30,8 @@ interface Props {
   onMode: (m: Mode) => void;
   onPalette: () => void;
   onShare?: () => void;
+  /** The desktop app can't share, and says there how to write with others. */
+  alone?: boolean;
   /** Goes to where someone writes. Missing for people who only read. */
   onFollow?: (p: Presence) => void;
 }
@@ -124,7 +126,7 @@ export function TopBar(p: Props) {
             {others.length > 4 && <span className="presence-more">+{others.length - 4}</span>}
           </div>
         )}
-        {p.onShare && !phone && <button onClick={p.onShare}>{p.canShare ? 'Share' : 'People'}</button>}
+        {p.onShare && !phone && <button onClick={p.onShare}>{p.alone ? 'Co-authors' : p.canShare ? 'Share' : 'People'}</button>}
       </div>
     </header>
   );

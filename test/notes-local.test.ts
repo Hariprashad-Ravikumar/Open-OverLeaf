@@ -28,7 +28,7 @@ class RealTex implements Compiler {
     const sync = read(`${base}.synctex.gz`);
     return {
       pdf: read(`${base}.pdf`),
-      synctex: sync && new Uint8Array(gzipSync(gunzipSync(sync).toString('latin1').replaceAll(this.dir, '/work'))),
+      synctex: sync && new Uint8Array(gzipSync(gunzipSync(sync).toString('latin1').replaceAll(this.dir.replaceAll('\\', '/'), '/work'))),
       log: fs.readFileSync(path.join(this.dir, `${base}.log`), 'latin1'),
       blg: '',
       output: '',

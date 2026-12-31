@@ -2,13 +2,35 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+/**
+ * Gives a file the name of another one, in its place. Windows refuses that for as long as some program has the other one
+ * open. A virus scanner is done in a moment, so it is tried again. TeX keeps a file open while it reads it, which can take
+ * minutes, so then the text goes into the file that is there. Windows allows that.
+ */
+function replace(from: string, to: string): void {
+  for (let wait = 5; ; wait *= 2) {
+    try {
+      return fs.renameSync(from, to);
+    } catch (e) {
+      const held = process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '');
+      if (!held || !fs.statSync(to, { throwIfNoEntry: false })?.isFile()) throw e;
+      if (wait <= 20) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+        continue;
+      }
+      fs.writeFileSync(to, fs.readFileSync(from));
+      return fs.rmSync(from, { force: true });
+    }
+  }
+}
+
 export function writeFileAtomic(file: string, data: string | Uint8Array): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // Without the name of the file in it, because that may be as long as a name can be.
   const tmp = path.join(path.dirname(file), `.${crypto.randomBytes(8).toString('hex')}.tmp`);
   try {
     fs.writeFileSync(tmp, data);
-    fs.renameSync(tmp, file);
+    replace(tmp, file);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     throw e;

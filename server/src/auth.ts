@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { DB, UserRow } from './db.js';
 import { getSetting } from './db.js';
 import type { Config } from './config.js';
+import { APP_COOKIE } from '../../shared/appkey.js';
 import { bareName, guestName } from '../../shared/people.js';
 import { hashPassword, newId, verifyPassword } from './security.js';
 
@@ -32,6 +34,15 @@ export function parseCookies(header: string | undefined): Record<string, string>
     }
   }
   return out;
+}
+
+/** Whether a request comes from the desktop app's own window. Everywhere else there is no key, and every request may go on. */
+export function holdsKey(config: Pick<Config, 'key'>, cookieHeader: string | undefined): boolean {
+  if (config.key === null) return true;
+  const given = parseCookies(cookieHeader)[APP_COOKIE] ?? '';
+  const hash = (s: string) => crypto.createHash('sha256').update(s).digest();
+  // Through a hash both have the same length, so the time it takes says nothing about the key. An empty key opens nothing.
+  return crypto.timingSafeEqual(hash(given), hash(config.key)) && config.key.length >= 32;
 }
 
 export class Auth {

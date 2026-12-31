@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { textOf } from '../../shared/encoding.js';
@@ -85,7 +85,7 @@ export async function detectTex(): Promise<{
 }> {
   const has = (cmd: string, args: string[] = ['--version']) =>
     new Promise<string | null>((resolve) => {
-      const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
       let out = '';
       child.stdout.on('data', (d) => (out += d));
       child.on('error', () => resolve(null));
@@ -98,12 +98,14 @@ export async function detectTex(): Promise<{
     has('xelatex'),
     has('lualatex'),
   ]);
+  // TeX Live for Windows brings a program of the same name from Xpdf, which can't say where the words are.
+  const otherPdftotext = installed('pdftotext') && !/poppler/i.test(spawnSync('pdftotext', ['-v'], { encoding: 'utf8', windowsHide: true }).stderr ?? '');
   return {
     latexmk: !!latexmk,
     synctex: synctex !== null,
     engines: { pdflatex: !!pdflatex, xelatex: !!xelatex, lualatex: !!lualatex },
     version: pdflatex?.split('\n')[0] ?? null,
-    missing: Object.entries(HELPERS).flatMap(([name, what]) => (installed(name) ? [] : [{ name, for: what }])),
+    missing: Object.entries(HELPERS).flatMap(([name, what]) => (installed(name) && !(name === 'pdftotext' && otherPdftotext) ? [] : [{ name, for: what }])),
   };
 }
 
@@ -316,6 +318,9 @@ function searchPaths(projectDir: string, mainFile: string, pictures: string[]): 
   const bib = [...tex, path.join(projectDir, dir), projectDir];
   return { TEXINPUTS: list('TEXINPUTS', [...tex, ...pictures]), BIBINPUTS: list('BIBINPUTS', bib), BSTINPUTS: list('BSTINPUTS', bib) };
 }
+
+/** Folders as the system writes them and as TeX does, which has only forward slashes on Windows too. */
+const bothWays = (dirs: string[]) => [...new Set(dirs.flatMap((d) => [d, d.split(path.sep).join('/')]))];
 
 const reader = (projectDir: string) => (rel: string) => {
   try {
@@ -575,10 +580,18 @@ export async function compile(opts: CompileOptions, signal?: AbortSignal): Promi
     entries = opts.draft ? entries.filter((e, i) => told[i] === e) : told;
   }
   // Where the server keeps its files is nobody's business.
-  const roots = [...new Set([outDir, opts.buildDir, opts.projectDir])].sort((a, b) => b.length - a.length);
+  const roots = bothWays([outDir, opts.buildDir, opts.projectDir]).sort((a, b) => b.length - a.length);
   const generated = (name: string) => (/^[^/\\]+\.(bbl|vrb)$/.test(name) ? textAt(path.join(outDir, name)) : null);
   entries = settlePlaces(entries, { mainFile: opts.mainFile, files: names, read, text: inProject, made: generated, roots });
-  const bare = (s: string) => [...roots, path.dirname(opts.buildDir)].reduce((t, r) => t.replaceAll(`${r}/`, '').replaceAll(r, '.'), s);
+  const bare = (s: string) =>
+    [...roots, ...bothWays([path.dirname(opts.buildDir)])].reduce(
+      (t, r) =>
+        t
+          .replaceAll(`${r}/`, '')
+          .replaceAll(r + path.sep, '')
+          .replaceAll(r, '.'),
+      s,
+    );
 
   // When no file changed, latexmk runs nothing. The pages of the last run are then still right, if it made any.
   const pdfNow = fs.statSync(pdfPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
@@ -753,9 +766,10 @@ export async function synctexBackward(
   const input = /^Input:(.*)$/m.exec(out)?.[1];
   const line = /^Line:(\d+)$/m.exec(out)?.[1];
   if (!input || !line) return null;
-  let rel = path.resolve(projectDir, input);
-  const root = path.resolve(projectDir) + path.sep;
-  if (!rel.startsWith(root)) return null;
-  rel = rel.slice(root.length).split(path.sep).join('/');
+  // TeX writes where the folder really is, which is another name when somebody reaches it through a link.
+  const at = path.resolve(projectDir, input);
+  const root = [projectDir, fs.realpathSync(projectDir)].map((d) => path.resolve(d) + path.sep).find((d) => at.startsWith(d));
+  if (!root) return null;
+  const rel = at.slice(root.length).split(path.sep).join('/');
   return { file: rel, line: Number(line) };
 }

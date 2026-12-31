@@ -9,6 +9,7 @@ import type { Session } from '../main';
 import { chosen, filesOf, isMany, type Dropped } from '../move/drop';
 import { MoveIn, MoveStrip, useArrivals } from '../move/MoveIn';
 import { navigate } from '../router';
+import { DesktopLines } from './DesktopLines';
 import { AppHeader } from './AppHeader';
 import { inFilter, lastOpen, pick, search, sortPapers, tagsOf, type Filter, type Selection, type Sort } from './desk';
 import { FirstDesk, type Start } from './FirstDesk';
@@ -259,7 +260,8 @@ export function Dashboard({ session }: { session: Session }) {
           e.target.value = '';
         }}
       />
-      {!session.status.tex.latexmk && (
+      {session.status.desktop && <DesktopLines status={session.status} />}
+      {!session.status.desktop && !session.status.tex.latexmk && (
         <div className="banner warn">
           <Icon name="alert" /> TeX was not found on this server, so papers will not compile. Install TeX Live with latexmk, or run Open-OverLeaf with the
           Docker image.

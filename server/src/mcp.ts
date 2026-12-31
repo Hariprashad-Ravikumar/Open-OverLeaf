@@ -228,9 +228,10 @@ export function mcpRouter(config: Config, db: DB, core: Workspace, auth: Auth, v
   router.all('/', (req, res, next) => (req.method === 'POST' ? next() : void res.status(405).setHeader('Allow', 'POST').end()));
 
   router.post('/', express.text({ type: 'application/json', limit: '2mb' }), async (req: Request, res: Response) => {
-    const who = config.singleUser
-      ? { user: auth.singleUser(), token: 'assistant' }
-      : userFromToken(db, /^Bearer\s+(\S+)$/i.exec(req.get('authorization') ?? '')?.[1]);
+    const who =
+      config.singleUser && config.key === null
+        ? { user: auth.singleUser(), token: 'assistant' }
+        : userFromToken(db, /^Bearer\s+(\S+)$/i.exec(req.get('authorization') ?? '')?.[1]);
     if (!who) {
       res.setHeader('WWW-Authenticate', 'Bearer realm="Open-OverLeaf"');
       return void res.status(401).json({ error: 'Send an access token from your Open-OverLeaf account page as a Bearer token' });

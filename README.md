@@ -29,6 +29,8 @@ Or, if you already have Node.js 22.13 or newer and TeX on your computer, start i
 npx --yes https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/download/v0.3.0/open-overleaf-0.3.0.tgz --single-user --open
 ```
 
+Or get the app for macOS, Windows or Linux from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest). It needs TeX on your computer to compile. The first time, your system will warn you about it, and [Desktop app](#desktop-app) says why and what to press.
+
 To bring a paper over from Overleaf or another editor, download its source as a .zip and choose **Upload a .zip** in the **New** menu. To bring everything over at once, choose **Move from Overleaf** there.
 
 To try the editor with no server and no LaTeX installed, download `open-overleaf-browser-0.3.0.zip` (about 400 MB) from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest), unzip it, and run `node serve.mjs` or `python3 -m http.server 8080` in that folder. Then open <http://localhost:8080>. See [Without a server](#without-a-server) for what it can and cannot do.
@@ -131,7 +133,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 - Sync with a new or existing repository on GitHub, GitLab, Codeberg or your own GitLab, Forgejo or Gitea, or with any git address over HTTPS or SSH. One button commits, merges and pushes. A git server on your own network has to be named in `OPEN_OVERLEAF_GIT_HOSTS`.
 - `git clone` a project from Open-OverLeaf and push back to it. People who have the file open see your push merge into their editor.
-- Keep projects in step with a folder that Dropbox, Nextcloud, Syncthing or iCloud syncs
+- Keep a project in step with a folder on disk, and work on the same files in VS Code, Vim or any other editor. If Dropbox, Nextcloud, Syncthing or iCloud syncs that folder, the project is on all your computers. See [Folder sync](#folder-sync-and-dropbox).
 - Let an AI assistant that speaks MCP read a project, compile it, comment and suggest edits. See [AI assistants](#ai-assistants).
 
 **Optional AI help**
@@ -146,6 +148,7 @@ The browser edition is a folder of plain files. LaTeX itself runs in the page: p
 - Projects stay in that browser, on that device. Nothing you write is sent anywhere. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
 - After the first compile it works without a connection.
 - It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all the templates.
+- In Chrome, Edge and Opera on a computer it can keep a project in step with a folder. See [Folder sync](#folder-sync-and-dropbox).
 - It has no co-authors, git sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
 
 I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.
@@ -216,6 +219,44 @@ docker run -d -p 127.0.0.1:3210:3210 -v ool-data:/data open-overleaf
 
 The default image has a broad TeX Live selection (the image is about 3 GB). For every TeX package, build with `--build-arg TEXLIVE=texlive-full` (about 6 GB).
 
+### Desktop app
+
+The app is Open-OverLeaf for one person on one computer. Download the file for your system from the [release page](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/releases/latest):
+
+| System                      | File                                                                 |
+| --------------------------- | -------------------------------------------------------------------- |
+| Mac with an Apple chip      | `Open-OverLeaf-0.3.0-mac-arm64.dmg`                                  |
+| Mac with an Intel processor | `Open-OverLeaf-0.3.0-mac-x64.dmg`                                    |
+| Windows                     | `Open-OverLeaf-0.3.0-win-x64.exe`                                    |
+| Ubuntu and Debian           | `Open-OverLeaf-0.3.0-linux-amd64.deb`, or `arm64` for ARM machines   |
+| Other Linux systems         | `Open-OverLeaf-0.3.0-linux-x86_64.AppImage`, or `arm64` for ARM ones |
+
+The apps are not signed, because a signature costs money every year. If you'd rather not run an unsigned app, use the browser edition or npm. Your system will warn you the first time:
+
+- **macOS:** drag the app to Applications and open it once. Close the message that it can't be opened. Then go to **System Settings**, **Privacy & Security**, scroll down, press **Open Anyway**, and confirm it. Apple describes this on [its support page](https://support.apple.com/en-us/102445).
+- **Windows:** when it says "Windows protected your PC", press **More info** and then **Run anyway**.
+
+To check that you have the file that GitHub's machines built, compare its SHA-256 sum with the one in `SHA256SUMS.txt` on the release page:
+
+```bash
+shasum -a 256 Open-OverLeaf-0.3.0-mac-arm64.dmg            # macOS
+sha256sum Open-OverLeaf-0.3.0-linux-amd64.deb              # Linux
+certutil -hashfile Open-OverLeaf-0.3.0-win-x64.exe SHA256  # Windows
+```
+
+On Ubuntu install the .deb with `sudo apt install ./Open-OverLeaf-0.3.0-linux-amd64.deb`. Ubuntu 24.04 and later don't let an AppImage use the browser's sandbox, so the AppImage says so there and closes. The .deb brings the rule that allows it.
+
+What to know about it:
+
+- **LaTeX** is not in the app, because TeX Live takes several GB. The app looks for MacTeX, TeX Live, MiKTeX and TinyTeX where their installers put them. MiKTeX also needs Perl for latexmk. Without LaTeX everything works except compiling. Git is in the app.
+- **Your projects** are in the app's data folder, which **File**, **Open the Data Folder** shows. If you have run Open-OverLeaf on this computer before, the app asks once whether to use those projects. Removing the app leaves them where they are.
+- **Folder sync** works with any folder that you choose.
+- **Sharing by link doesn't work from the app**, since its server answers only on your computer. Write with others through git or a shared folder, or put the project on a server.
+- **Only the app's window can read your projects.** Other programs and web pages get no answer without a key that is new at every start. For git or an AI assistant you make an access token, as on a server.
+- **It connects to two places by itself.** Once a day it asks GitHub whether there is a newer version, and shows a line if so. You can turn that off in the Help menu. On Windows and Linux it also downloads the dictionary for the spell check from Google's server, as Chrome does. It never updates itself.
+
+On every change to the code, GitHub's test machines build the app for macOS (Apple chip and Intel), Windows and Ubuntu (Intel and ARM), install it, and make, compile and import a project in it. I haven't tried the installers on computers outside GitHub yet.
+
 ### From source
 
 You need Node.js 22.13 or newer, git, and a TeX distribution with latexmk (TeX Live on Linux and macOS, or MiKTeX on Windows). Papers can also need Biber, Ghostscript for EPS pictures and Python with Pygments for minted, and the app uses latexdiff, Pandoc and Poppler. The account page tells an admin which of them are missing.
@@ -284,9 +325,28 @@ The assistant can list and read files, search, compile and read the errors, run 
 
 ## Folder sync, and Dropbox
 
-Set `OPEN_OVERLEAF_SYNC_DIR` to a folder on the server, for example one inside Dropbox. Each project's owner can then turn on folder sync for that project, and Open-OverLeaf keeps the two in step in both directions. When both sides change the same lines, it keeps both versions of the file.
+A project can be kept in step with an ordinary folder, in both directions. Edit the files in VS Code or Vim, or put the folder inside Dropbox. Open-OverLeaf looks at both sides every two seconds. You turn it on in the project's menu, under **Work in your own tools**. Which folder it can be depends on how you run Open-OverLeaf:
 
-With Docker, mount the folder first:
+| How you run it                                              | The folder                                                                                                |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| On your own computer, in single-user mode on `127.0.0.1`    | Any folder. You type its path.                                                                            |
+| The desktop app                                             | Any folder that you choose in the system's window                                                         |
+| On a server for several people                              | The admin sets `OPEN_OVERLEAF_SYNC_DIR` to one folder, and each project gets a folder of its own in there |
+| The browser edition, in Chrome, Edge or Opera on a computer | Any folder that you choose in the browser's window. Firefox and Safari can't open folders.                |
+
+In the browser edition the sync runs while the page is in front, and once more when you switch to another program. After you close the page, the browser may ask for the folder again. A line over the editor says so, with a button to reconnect.
+
+What happens to a file:
+
+- **Changed on one side:** it is copied to the other. Text that is open in the editor changes in place.
+- **Changed on both sides, in different lines:** the lines are merged, as git does it.
+- **Changed on both sides, in the same lines or in lines right next to each other:** the project's version keeps the name. The folder's version is saved beside it, on both sides, with a name like `main (from folder 2026-12-30 19.05).tex`.
+- **Deleted on one side:** it is deleted on the other. Before a file goes from the project, a version is saved in History. If the other side has changed the file in the meantime, the file stays.
+- **All files gone at once**, as with an unplugged disk: nothing is deleted from the project. The server writes the folder again, or waits when the disk itself is missing. The browser edition asks first.
+
+If the folder has files in it when you start, they become part of the project. Where a file is on both sides and differs, you get both versions. Files that LaTeX and sync apps leave behind, `.git`, `node_modules` and links are left out.
+
+On a server with Docker, mount the folder first:
 
 ```bash
 docker run -d --name open-overleaf -p 127.0.0.1:3210:3210 -v ool-data:/data \
@@ -305,27 +365,27 @@ If you use an outside service instead, the text you ask about is sent to that se
 
 Set these as environment variables (or the matching `bin/open-overleaf.js` flags).
 
-| Variable                                                                 | Default            | What it does                                                                                                                          |
-| ------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPEN_OVERLEAF_PORT`                                                     | `3210`             | Port to listen on (`--port`)                                                                                                          |
-| `OPEN_OVERLEAF_HOST`                                                     | `127.0.0.1`        | Address to bind; `0.0.0.0` to serve a network (`--host`)                                                                              |
-| `OPEN_OVERLEAF_DATA_DIR`                                                 | `~/.open-overleaf` | Projects, history, database and keys (`--data`)                                                                                       |
-| `OPEN_OVERLEAF_SINGLE_USER`                                              | `false`            | No sign-in, one local account (`--single-user`)                                                                                       |
-| `OPEN_OVERLEAF_ALLOW_SIGNUP`                                             | `false`            | Let anyone who reaches the server create an account; the admin can change it later                                                    |
-| `OPEN_OVERLEAF_GUESTS`                                                   | `true`             | `0` turns off links that need no account; the admin can also do that in the app                                                       |
-| `OPEN_OVERLEAF_COMPILE_TIMEOUT`                                          | `240`              | Seconds before a compile is stopped                                                                                                   |
-| `OPEN_OVERLEAF_MAX_UPLOAD_MB`                                            | `50`               | Largest file upload                                                                                                                   |
-| `OPEN_OVERLEAF_MAX_IMPORT_MB`                                            | `500`              | Largest zip that becomes a project                                                                                                    |
-| `OPEN_OVERLEAF_SNAPSHOT_MINUTES`                                         | `5`                | How often history saves a version while people edit                                                                                   |
-| `OPEN_OVERLEAF_SHELL_ESCAPE`                                             | `false`            | Allow `\write18` and project `latexmkrc` files. Only for trusted users                                                                |
-| `OPEN_OVERLEAF_SECURE_COOKIES`                                           | `false`            | Set when Open-OverLeaf runs behind HTTPS                                                                                              |
-| `OPEN_OVERLEAF_SYNC_DIR`                                                 | none               | Folder that projects can sync with                                                                                                    |
-| `OPEN_OVERLEAF_AI_URL`, `OPEN_OVERLEAF_AI_MODEL`, `OPEN_OVERLEAF_AI_KEY` | none               | Address, model name and key for the AI help                                                                                           |
-| `OPEN_OVERLEAF_SANDBOX`                                                  | `auto`             | `off` stops confining compiles to their own project                                                                                   |
-| `OPEN_OVERLEAF_PRIVATE_URLS`                                             | `false`            | Let .bib addresses, linked files and git remotes point at your own network (on in single-user mode)                                   |
-| `OPEN_OVERLEAF_GIT_HOSTS`                                                | none               | Git servers on your own network that projects may sync with, for example `git.lab.example,10.0.0.5`                                   |
-| `OPEN_OVERLEAF_LOCAL_GIT`                                                | `false`            | Let people import from and sync with git folders on the server itself. Only for trusted users (on in single-user mode on `127.0.0.1`) |
-| `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses                                                       |
+| Variable                                                                 | Default            | What it does                                                                                                                                                                                   |
+| ------------------------------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPEN_OVERLEAF_PORT`                                                     | `3210`             | Port to listen on (`--port`)                                                                                                                                                                   |
+| `OPEN_OVERLEAF_HOST`                                                     | `127.0.0.1`        | Address to bind; `0.0.0.0` to serve a network (`--host`)                                                                                                                                       |
+| `OPEN_OVERLEAF_DATA_DIR`                                                 | `~/.open-overleaf` | Projects, history, database and keys (`--data`)                                                                                                                                                |
+| `OPEN_OVERLEAF_SINGLE_USER`                                              | `false`            | No sign-in, one local account (`--single-user`)                                                                                                                                                |
+| `OPEN_OVERLEAF_ALLOW_SIGNUP`                                             | `false`            | Let anyone who reaches the server create an account; the admin can change it later                                                                                                             |
+| `OPEN_OVERLEAF_GUESTS`                                                   | `true`             | `0` turns off links that need no account; the admin can also do that in the app                                                                                                                |
+| `OPEN_OVERLEAF_COMPILE_TIMEOUT`                                          | `240`              | Seconds before a compile is stopped                                                                                                                                                            |
+| `OPEN_OVERLEAF_MAX_UPLOAD_MB`                                            | `50`               | Largest file upload                                                                                                                                                                            |
+| `OPEN_OVERLEAF_MAX_IMPORT_MB`                                            | `500`              | Largest zip that becomes a project                                                                                                                                                             |
+| `OPEN_OVERLEAF_SNAPSHOT_MINUTES`                                         | `5`                | How often history saves a version while people edit                                                                                                                                            |
+| `OPEN_OVERLEAF_SHELL_ESCAPE`                                             | `false`            | Allow `\write18` and project `latexmkrc` files. Only for trusted users                                                                                                                         |
+| `OPEN_OVERLEAF_SECURE_COOKIES`                                           | `false`            | Set when Open-OverLeaf runs behind HTTPS                                                                                                                                                       |
+| `OPEN_OVERLEAF_SYNC_DIR`                                                 | none               | Folder that projects can sync with                                                                                                                                                             |
+| `OPEN_OVERLEAF_AI_URL`, `OPEN_OVERLEAF_AI_MODEL`, `OPEN_OVERLEAF_AI_KEY` | none               | Address, model name and key for the AI help                                                                                                                                                    |
+| `OPEN_OVERLEAF_SANDBOX`                                                  | `auto`             | `off` stops confining compiles to their own project                                                                                                                                            |
+| `OPEN_OVERLEAF_PRIVATE_URLS`                                             | `false`            | Let .bib addresses, linked files and git remotes point at your own network (on in single-user mode)                                                                                            |
+| `OPEN_OVERLEAF_GIT_HOSTS`                                                | none               | Git servers on your own network that projects may sync with, for example `git.lab.example,10.0.0.5`                                                                                            |
+| `OPEN_OVERLEAF_LOCAL_GIT`                                                | `false`            | Let people import from and sync with git folders on the server itself. In single-user mode, folder sync can use any folder too. Only for trusted users (on in single-user mode on `127.0.0.1`) |
+| `OPEN_OVERLEAF_HOSTS`                                                    | none               | Host names that single-user mode answers to, besides localhost and IP addresses                                                                                                                |
 
 To put Open-OverLeaf on the internet, run it behind a reverse proxy with HTTPS (Caddy, nginx, Traefik), set `OPEN_OVERLEAF_SECURE_COOKIES=true`, and forward websockets on `/ws/`.
 
@@ -390,6 +450,16 @@ npm run format
 npm run build:browser  # the edition without a server
 ```
 
+The desktop app is in `desktop/`, with a `package.json` of its own, so that nobody else has to download Electron:
+
+```bash
+npm run build:client
+cd desktop
+npm ci --ignore-scripts && npm run fetch   # Electron and git
+npm start                                  # the app from the source
+npm run pack                               # the installers for your system, in desktop/out
+```
+
 `scripts/screenshots.mjs` and `scripts/demo.mjs` make the pictures in this README from a running server.
 
 The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#set-up) lists the packages. The sync tests run two separate Open-OverLeaf servers against one bare repository, the way two co-authors would. The UI tests run the real browser bundle in jsdom against a live server.
@@ -397,6 +467,7 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 ## Limitations
 
 - You run it yourself. There is no hosted version.
+- The desktop apps are not signed, and they don't update themselves.
 - Word files lose page layout and most packages on the way in and out. Pandoc does the conversion, so check the result.
 - Single sign-on, audit logs and managed accounts are not built in.
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.

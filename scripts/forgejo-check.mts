@@ -120,6 +120,8 @@ try {
   const add = (n: string) => curl('-H', 'Content-Type: application/json', '-d', JSON.stringify({ name: n }), `${origin}/api/v1/user/repos`);
   const own = JSON.parse(curl(`${origin}/swagger.v1.json`)).paths['/user/repos'].get.parameters;
   console.log(`  can be sorted by: ${JSON.stringify(own.find((x: any) => x.name === 'order_by'))}`);
+  // Forgejo keeps these times in whole seconds, and the sync before this may have been in the same one.
+  await sleep(1500);
   for (let i = 0; i < 55; i++) add(`many-${i}`);
   const all = await repos();
   assert.equal(new Set(all.map((r: any) => r.fullName)).size, 56);

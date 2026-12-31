@@ -1,0 +1,8 @@
+lm cm-super booktabs natbib latexmk synctex texcount latexdiff epstopdf epstopdf-pkg biber biblatex csquotes logreq
+acmart revtex llncs elsarticle ieeetran beamer tikzposter exam koma-script subfiles todonotes titlesec enumitem
+siunitx multirow minted fvextra upquote lineno xstring framed catchfile ifplatform newfloat nomencl glossaries mfirstuc xfor datatool makeindex
+pgf pgfplots pict2e tcolorbox microtype pdflscape fancyhdr extsizes a0poster environ trimspaces
+babel-french hyphen-french babel-german hyphen-german babel-english carlisle colortbl makecell setspace caption float
+fontspec unicode-math lualatex-math luaotfload fixcmex polyglossia
+libertine inconsolata newtx fontaxes comment totpages ncctools preprint hyperxmp ifmtarg draftwatermark tex-gyre collection-fontsrecommended
+mylatexformat aliascnt cmap

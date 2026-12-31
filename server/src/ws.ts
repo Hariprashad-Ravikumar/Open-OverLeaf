@@ -1,7 +1,8 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Auth } from './auth.js';
+import { holdsKey, type Auth } from './auth.js';
+import type { Config } from './config.js';
 import type { Workspace } from './service.js';
 import { CLOSE_DOC_REPLACED, CLOSE_FORBIDDEN, rights } from './collab.js';
 import { colorIn } from './colors.js';
@@ -19,7 +20,7 @@ function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
-export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
+export function attachWebSockets(server: Server, core: Workspace, auth: Auth, config: Config) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 
   // Keep idle connections alive through proxies, and drop dead ones.
@@ -37,6 +38,10 @@ export function attachWebSockets(server: Server, core: Workspace, auth: Auth) {
   wss.on('close', () => clearInterval(ping));
 
   const accept = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (!holdsKey(config, req.headers.cookie)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
     const url = new URL(req.url ?? '/', 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean); // ws, doc|events, projectId, docId
     if (parts[0] !== 'ws' || !sameOrigin(req)) {

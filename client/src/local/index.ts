@@ -1,6 +1,6 @@
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
-import { here, live, tellHere as tell, type EventLink } from '../live';
+import { folders, here, live, tellHere as tell, type EventLink } from '../live';
 import { Backend, FileAnswer, type TemplateSource } from './backend';
 import { WorkerCompiler } from './compiler';
 import { memoryStore, openStore, type Store } from './store';
@@ -63,7 +63,26 @@ export async function install(version: string) {
     location.reload();
   });
   addEventListener('pagehide', leave);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && leave());
+  document.addEventListener('visibilitychange', () => {
+    backend.folders.lookNow();
+    if (document.visibilityState === 'hidden') leave();
+  });
+
+  // Chrome, Edge and Opera have this. A test puts a folder of its own in place of the window.
+  const pick = () =>
+    (window as { __oolFolder?: FileSystemDirectoryHandle }).__oolFolder ?? window.showDirectoryPicker?.({ id: 'open-overleaf', mode: 'readwrite' });
+  backend.folders.can = here.keeps && 'showDirectoryPicker' in window;
+  if (backend.folders.can) {
+    folders.choose = async () => {
+      try {
+        return !!(backend.folders.picked = (await pick()) ?? null);
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return false;
+        throw e;
+      }
+    };
+    folders.allow = (id) => backend.folders.allow(id);
+  }
 
   const web = window.fetch.bind(window);
   window.fetch = async (input, init) => {
@@ -114,6 +133,7 @@ export async function install(version: string) {
   live.events = (projectId) => {
     let off = () => {};
     let held = () => {};
+    let closed = false;
     const link: EventLink = {
       readyState: 0,
       onopen: null,
@@ -121,8 +141,10 @@ export async function install(version: string) {
       onclose: null,
       send() {},
       close() {
+        closed = true;
         off();
         held();
+        backend.hold(projectId, false);
         void backend.close(projectId).catch(() => {});
       },
     };
@@ -135,7 +157,12 @@ export async function install(version: string) {
     // Two tabs with the same project would write over each other, so the second one says so.
     void navigator.locks
       ?.request(`open-overleaf/${projectId}`, { ifAvailable: true }, (lock) => {
-        if (lock) return new Promise<void>((resolve) => (held = resolve));
+        // The page may have gone on while it waited.
+        if (closed) return;
+        if (lock) {
+          backend.hold(projectId, true);
+          return new Promise<void>((resolve) => (held = resolve));
+        }
         say({ type: 'elsewhere' });
       })
       .catch(() => {});

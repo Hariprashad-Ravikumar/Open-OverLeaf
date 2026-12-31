@@ -13,6 +13,8 @@ interface Props {
   onShare?: () => void;
   /** Whether this person can invite others. */
   shares: boolean;
+  /** The desktop app, where nobody else can come in. */
+  alone?: boolean;
   /** Came to read, without an account. */
   guest: boolean;
   onSync?: () => void;
@@ -46,11 +48,11 @@ export function ProjectMenu(p: Props) {
     <>
       {item('edit', 'Rename', p.onRename)}
       {item('copy', 'Make a copy', p.onCopy)}
-      {(p.phone || p.guest) && item(p.shares ? 'share' : 'user', p.shares ? 'Share' : 'Who is in the project', p.onShare)}
+      {(p.phone || p.guest) && item(p.shares ? 'share' : 'user', p.alone ? 'Write with co-authors' : p.shares ? 'Share' : 'Who is in the project', p.onShare)}
       {p.modes.map((m) => item(...MODE[m], () => p.onMode(m)))}
       {p.phone && (
         <>
-          {item('chat', 'Chat', p.onShare && (() => p.onPanel('chat')))}
+          {item('chat', 'Chat', p.alone ? undefined : p.onShare && (() => p.onPanel('chat')))}
           {item('book', 'References', () => p.onPanel('refs'))}
           {item('search', 'Search in all files', () => p.onPanel('search'))}
           {item('git', 'Git sync', p.onSync)}

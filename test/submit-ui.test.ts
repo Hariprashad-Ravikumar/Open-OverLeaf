@@ -29,8 +29,12 @@ after(async () => {
 
 test('limits and the double-blind switch change the list and the package', async () => {
   await page.until(() => page.$('.topbar'), 'the editor');
-  page.w.dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
-  page.type(await page.until(() => page.$('.palette input'), 'the command box'), '>before you submit');
+  const box = await page.until(() => {
+    // The header can be there a moment before the page listens to keys.
+    if (!page.$('.palette input')) page.w.dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+    return page.$('.palette input');
+  }, 'the command box');
+  page.type(box, '>before you submit');
   await page.until(() => page.byText('.palette-item[aria-selected="true"]', /Check before you submit/), 'the command');
   page.$('.palette input').dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   await page.until(() => page.$('.submit-view .journal'), 'the report', 60_000);

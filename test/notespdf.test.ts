@@ -235,11 +235,14 @@ Of what?
 });
 
 for (const compiler of ['xelatex', 'lualatex'])
-  test(`${compiler}: turned pages, pages of another size and a remark over two pages`, async () => {
-    const words = Array.from({ length: 700 }, (_, i) => `word${i}`).join(' ');
-    const p = await project(
-      {
-        'main.tex': `\\documentclass{article}
+  test(
+    `${compiler}: turned pages, pages of another size and a remark over two pages`,
+    { skip: compiler === 'lualatex' && process.platform !== 'linux' && 'there is no sandbox here' },
+    async () => {
+      const words = Array.from({ length: 700 }, (_, i) => `word${i}`).join(' ');
+      const p = await project(
+        {
+          'main.tex': `\\documentclass{article}
 \\usepackage[a5paper,margin=15mm]{geometry}
 \\usepackage{pdflscape}
 \\begin{document}
@@ -251,26 +254,27 @@ A table that is wide lies on its side.
 After it.
 \\end{document}
 `,
-      },
-      compiler,
-    );
-    const page = await p.compile();
-    await p.remark(page, 'Sideways', 'wide');
-    const last = page.filter((w) => w.page === 1 && w.text.startsWith('word')).at(-1)!.text;
-    const next = `word${Number(last.slice(4)) + 1}`;
-    const over = await p.remark(page, 'Two pages', last, next);
-    assert.deepEqual([...new Set(over.boxes.map((b) => b.page))], [1, 2]);
-    const { pages } = await p.pdf();
-    assert.deepEqual(pages[0].view.map(Math.round), [0, 0, 420, 595]);
-    const side = pages.find((x) => x.text.includes('on its side'))!;
-    assert.deepEqual(side.view.map(Math.round), [0, 0, 595, 420]);
-    assert.deepEqual(
-      side.notes.map((a) => [a.contentsObj.str, side.at(a).replace(/^w?i/, 'wi')]),
-      [['Sideways', 'wide']],
-    );
-    assert.deepEqual([pages[0].at(pages[0].notes[0]), pages[0].notes[0].contentsObj.str], [last, 'Two pages']);
-    assert.deepEqual([pages[1].at(pages[1].notes[0]), pages[1].notes[0].contentsObj.str], [next, 'Goes on from the page before.']);
-  });
+        },
+        compiler,
+      );
+      const page = await p.compile();
+      await p.remark(page, 'Sideways', 'wide');
+      const last = page.filter((w) => w.page === 1 && w.text.startsWith('word')).at(-1)!.text;
+      const next = `word${Number(last.slice(4)) + 1}`;
+      const over = await p.remark(page, 'Two pages', last, next);
+      assert.deepEqual([...new Set(over.boxes.map((b) => b.page))], [1, 2]);
+      const { pages } = await p.pdf();
+      assert.deepEqual(pages[0].view.map(Math.round), [0, 0, 420, 595]);
+      const side = pages.find((x) => x.text.includes('on its side'))!;
+      assert.deepEqual(side.view.map(Math.round), [0, 0, 595, 420]);
+      assert.deepEqual(
+        side.notes.map((a) => [a.contentsObj.str, side.at(a).replace(/^w?i/, 'wi')]),
+        [['Sideways', 'wide']],
+      );
+      assert.deepEqual([pages[0].at(pages[0].notes[0]), pages[0].notes[0].contentsObj.str], [last, 'Two pages']);
+      assert.deepEqual([pages[1].at(pages[1].notes[0]), pages[1].notes[0].contentsObj.str], [next, 'Goes on from the page before.']);
+    },
+  );
 
 test('each mark has its number beside it in the margin, in two columns too', async () => {
   const words = Array.from({ length: 900 }, (_, i) => `word${i}`).join(' ');

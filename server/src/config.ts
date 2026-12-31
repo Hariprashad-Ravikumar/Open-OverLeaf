@@ -41,7 +41,7 @@ export interface Config {
   syncDir: string | null;
   /** Let bibliography addresses point at this machine or the local network. */
   privateUrls: boolean;
-  /** Let a folder on this machine be a repository to import from and sync with. */
+  /** Let a folder on this machine be a repository to import from and sync with. In single-user mode, also let folder sync use any folder. */
   localGit: boolean;
   /** Git servers on the local network that projects may sync with, each as a name or an address, with a port or without. */
   gitHosts: string[];
@@ -49,6 +49,10 @@ export interface Config {
   aiUrl: string;
   aiModel: string;
   aiKey: string;
+  /** In the desktop app, what its window brings with every request. Without it any program or web page on the computer could read the papers. */
+  key: string | null;
+  /** In the desktop app, the version of a newer release when it has found one. */
+  newer?: () => string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -84,5 +88,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aiUrl: (env.OPEN_OVERLEAF_AI_URL ?? '').replace(/\/+$/, ''),
     aiModel: env.OPEN_OVERLEAF_AI_MODEL ?? '',
     aiKey: env.OPEN_OVERLEAF_AI_KEY ?? '',
+    key: null,
   };
 }

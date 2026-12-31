@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { loadConfig } from './config.js';
-import { openDb } from './db.js';
+import { holdFolder, openDb } from './db.js';
 import { Auth } from './auth.js';
 import { Workspace } from './service.js';
 import { createApp, VERSION } from './app.js';
@@ -10,6 +10,7 @@ import { strayErrors } from './guard.js';
 
 export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = {}) {
   const config = { ...loadConfig(), ...overrides };
+  const letGo = holdFolder(config.dataDir, config.key !== null);
   const db = openDb(config.dataDir);
   const auth = new Auth(db, config);
   const core = new Workspace(config, db);
@@ -17,8 +18,18 @@ export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = 
   const server = http.createServer(app);
   // A large project can take longer than five minutes on a slow line, which is where Node would give up.
   server.requestTimeout = 60 * 60_000;
-  const wss = attachWebSockets(server, core, auth);
-  await new Promise<void>((resolve) => server.listen(config.port, config.host, resolve));
+  const wss = attachWebSockets(server, core, auth, config);
+  await new Promise<void>((resolve, reject) => {
+    if (config.key !== null) server.once('error', reject);
+    server.listen(config.port, config.host, resolve);
+  }).catch(async (e) => {
+    // The app then tries another port, so nothing of this try may stay behind.
+    wss.close();
+    await core.shutdown();
+    db.close();
+    letGo();
+    throw e;
+  });
   // Only now is it certain that no other server is at work here.
   core.begin();
   const addr = server.address();
@@ -31,6 +42,7 @@ export async function start(overrides: Partial<ReturnType<typeof loadConfig>> = 
     server.closeAllConnections();
     await closed;
     db.close();
+    letGo();
   };
   return { server, port, config, core, db, stop };
 }

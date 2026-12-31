@@ -1,0 +1,53 @@
+/** The server edition, in a process of its own inside the app. The key comes in a message, since other programs can read the arguments and variables of a process. */
+import { start } from '../../server/src/index.js';
+import { strayErrors } from '../../server/src/guard.js';
+
+export interface Begin {
+  dataDir: string;
+  key: string;
+  /** The port of the last time, to try first. */
+  port: number;
+}
+export type ToServer = { begin: Begin } | { newer: string | null } | { stop: true };
+export type FromServer = { port: number } | { failed: string };
+
+const app = process.parentPort;
+let newer: string | null = null;
+let stop = async () => {};
+let stopping = false;
+
+const say = (what: FromServer) => app.postMessage(what);
+const end = async (code: number) => {
+  if (stopping) return;
+  stopping = true;
+  await stop().catch((e) => console.error(e));
+  process.exit(code);
+};
+
+async function begin({ dataDir, key, port }: Begin) {
+  const config = { host: '127.0.0.1', singleUser: true, localGit: true, privateUrls: true, hosts: [], dataDir, key, newer: () => newer };
+  const srv = await start({ ...config, port }).catch((e: NodeJS.ErrnoException) => {
+    // Another program has it now. EACCES is what Windows says for a range of ports that it keeps.
+    if (port && (e.code === 'EADDRINUSE' || e.code === 'EACCES')) return start({ ...config, port: 0 });
+    throw e;
+  });
+  stop = srv.stop;
+  process.on(
+    'uncaughtException',
+    strayErrors(
+      () => srv.core.docs.saveAll(),
+      () => void end(1),
+    ),
+  );
+  say({ port: srv.port });
+}
+
+app.on('message', ({ data }: { data: ToServer }) => {
+  if ('begin' in data)
+    begin(data.begin).catch((e: Error) => {
+      console.error(e);
+      say({ failed: e.message });
+    });
+  else if ('newer' in data) newer = data.newer;
+  else void end(0);
+});

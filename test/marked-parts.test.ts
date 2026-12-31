@@ -6,6 +6,8 @@ import path from 'node:path';
 import { markedPdf } from '../server/src/marked.js';
 import { signedIn, startServer, tempDir, type Client } from './helpers.js';
 
+// Windows starts only its own kinds of programs by their name, and the stand-in is a script.
+const skip = process.platform === 'win32';
 const PATH = process.env.PATH;
 let bin: string;
 let srv: Awaited<ReturnType<typeof startServer>>;
@@ -44,7 +46,7 @@ after(async () => {
 const words = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `Sentence number ${i + from} says something.`).join('\n');
 const main = (more: string) => `\\documentclass{article}\n\\begin{document}\nHi.\n${more}\n\\end{document}\n`;
 
-test('the answers to the reviewers do not take the marked PDF away, and a chapter with a new name is compared with itself', async () => {
+test('the answers to the reviewers do not take the marked PDF away, and a chapter with a new name is compared with itself', { skip }, async () => {
   const p = `/api/projects/${(await ada.call('POST', '/api/projects', { name: 'Revision', template: 'blank' })).id}`;
   const put = (file: string, body: string) => ada.call('PUT', `${p}/upload?path=${encodeURIComponent(file)}`, body, true);
   await put('main.tex', main('\\input{sec/results}'));
@@ -82,7 +84,7 @@ test('the answers to the reviewers do not take the marked PDF away, and a chapte
   assert.doesNotMatch(await (await ada.fetchRaw(`${p}/raw?path=response-to-reviewers.tex`)).text(), /providecommand/);
 });
 
-test('a chapter that latexdiff cannot compare stays without marks, and the rest is marked', async () => {
+test('a chapter that latexdiff cannot compare stays without marks, and the rest is marked', { skip }, async () => {
   const dir = await tempDir();
   const files = (o: Record<string, string>) => new Map(Object.entries(o).map(([f, t]) => [f, Buffer.from(t)]));
   const sub = (t: string) => `\\documentclass[../main]{subfiles}\n\\begin{document}\n${t}\n\\end{document}\n`;

@@ -25,12 +25,13 @@ after(async () => {
 
 /** Someone with the file open in a real editor's text, who can lose their line. */
 async function person(c: Client, id: string) {
-  const line = { up: true };
+  const line = { up: true, open: [] as WebSocket[] };
   const me = (await c.call('GET', '/api/me')).user;
   class Line extends WebSocket {
     constructor(url: string, protocols?: string | string[]) {
       super(line.up ? url : 'ws://127.0.0.1:9', protocols, { headers: { cookie: c.cookie } });
       this.on('error', () => {});
+      line.open.push(this);
     }
   }
   const get = (url: string) =>
@@ -76,9 +77,16 @@ async function table(edRole = 'editor') {
   state.forEach((s, i) => fs.cpSync(s, `${old}-${i}`, { recursive: true }));
   /** Everything since `table` is gone from the server's disk. */
   const cut = async () => {
+    // A server that is cut off says nothing more. One that stops in its own time would still answer that it has everything.
+    const before = [ed, rae].map((p) => p.line.up);
+    for (const { line } of [ed, rae]) {
+      line.up = false;
+      for (const ws of line.open.splice(0)) ws.terminate();
+    }
     await srv.stop();
     state.forEach((s, i) => (fs.rmSync(s, { recursive: true }), fs.cpSync(`${old}-${i}`, s, { recursive: true })));
     await up();
+    [ed, rae].forEach((p, i) => (p.line.up = before[i]));
   };
   const onDisk = () => fs.readFileSync(state[1], 'utf8');
   return { ada, id, ed, rae, cut, onDisk };
