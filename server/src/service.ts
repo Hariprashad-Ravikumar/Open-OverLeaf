@@ -36,6 +36,7 @@ import { rmrf, walk, writeFileAtomic, type TreeEntry } from './fsutil.js';
 import { receive, unzipProject } from './unzip.js';
 import { zipOf, type ZipFile } from './zipout.js';
 import * as G from './git.js';
+import { bringBack, forgetAside, goBack, keepReplaced, listed, look, setAside } from './aside.js';
 import { compile, ENGINES, filesRead, outputBase, servedDir, synctexBackward, synctexForward, type CompileResult, type Engine } from './compile.js';
 import { exportAs, importDocument } from './convert.js';
 import { markedPdf, type Marked } from './marked.js';
@@ -1243,22 +1244,68 @@ export class Workspace {
     });
   }
 
-  /** Runs a push while the folder belongs to git. Open editors then merge in what it changed. */
-  async receivePush(projectId: string, user: UserRow, run: () => Promise<void>) {
+  /**
+   * Runs a push while the folder belongs to git. Open editors then merge in what it changed. `run` answers with the commit
+   * that git was ready to take. With `look` it goes only that far, and takes nothing.
+   */
+  async receivePush(projectId: string, user: UserRow, run: (look: boolean) => Promise<string | null>) {
     await this.takeSnapshot(projectId);
     const dir = this.dir(projectId);
     let before: string | null = null;
-    await this.withGit(projectId, async () => {
+    const own: string[] = [];
+    const work = this.withGit(projectId, async () => {
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
       // Anything typed since the client looked becomes a commit it doesn't know, so the hook in githttp.ts asks it to pull first.
       await G.commitAll(dir, 'Edits in Open-OverLeaf', this.authorFor(user));
       before = await G.headSha(dir);
-      await run();
+      own.push(...(await this.keepOwn(projectId)));
+      const was = await look(dir);
+      const next = was.own.length ? await run(true) : null;
+      if (next) await setAside(dir, was, next);
+      try {
+        const taken = await run(false);
+        if (taken && (await G.headSha(dir)) === before) await goBack(dir, was, taken);
+      } finally {
+        own.push(...(await this.keepOwn(projectId)));
+      }
     });
+    await work.finally(() => this.tellOwn(projectId, own));
     if (!fs.existsSync(path.join(dir, this.project(projectId).main_file))) this.setMainFile(projectId, detectMainFile(dir));
     this.touch(projectId);
     this.events.emit(projectId, { type: 'history' });
     if ((await G.headSha(dir)) !== before) this.events.emit(projectId, { type: 'pushed', by: user.name || user.username });
+  }
+
+  /** The files of the project that git has put others in the place of. A version has them then. */
+  private keepOwn(projectId: string): Promise<string[]> {
+    return keepReplaced(this.dir(projectId), this.authorFor(this.user(this.project(projectId).owner_id)!));
+  }
+
+  private ownNews(files: string[]): string {
+    const many = files.length > 1;
+    return `Git has brought in ${listed(files)} from your co-authors. You had ${many ? 'files' : 'a file'} of the same name that ${many ? 'were' : 'was'} not in git. History has ${many ? 'them' : 'it'}.`;
+  }
+
+  private newsFile = (projectId: string) => path.join(this.dir(projectId), '.git', 'ool-news.json');
+  /** Tells everybody who has the project open, but not `except`. When nobody is there, it waits for the next one. */
+  private tellOwn(projectId: string, files: string[], except?: string) {
+    if (!files.length) return;
+    const here = this.events.online(projectId).filter((u) => ['owner', 'editor'].includes(this.role(projectId, u.id) ?? ''));
+    for (const u of here) if (u.id !== except) this.events.tell(u.id, { type: 'notice', text: this.ownNews(files) }, projectId);
+    if (!here.length && !except) writeFileAtomic(this.newsFile(projectId), JSON.stringify([...new Set([...this.waitingNews(projectId), ...files])]));
+  }
+
+  private waitingNews(projectId: string): string[] {
+    const file = this.newsFile(projectId);
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+  }
+
+  /** Somebody has opened the project. */
+  joined(projectId: string, userId: string) {
+    const files = this.waitingNews(projectId);
+    if (!files.length || !['owner', 'editor'].includes(this.role(projectId, userId) ?? '')) return;
+    this.events.tell(userId, { type: 'notice', text: this.ownNews(files) }, projectId);
+    fs.rmSync(this.newsFile(projectId), { force: true });
   }
 
   async versionFile(projectId: string, sha: string, rel: string) {
@@ -1358,9 +1405,10 @@ export class Workspace {
 
   /** Restores one file, or the whole project when rel is omitted, to an older version. */
   async restore(projectId: string, user: UserRow, sha: string, rel?: string) {
-    await this.takeSnapshot(projectId, 'Before restoring an older version');
+    const dir = this.dir(projectId);
+    // With the files that .gitignore names, where the older version has others in their place.
+    await this.takeSnapshot(projectId, 'Before restoring an older version', rel ? [cleanRelPath(rel)] : await G.listTree(dir, sha));
     await this.withGit(projectId, async () => {
-      const dir = this.dir(projectId);
       if (rel) {
         const clean = cleanRelPath(rel);
         const data = await G.showFile(dir, sha, clean);
@@ -1368,7 +1416,8 @@ export class Workspace {
         this.putBack(projectId, clean, (await this.likeTheOthers(projectId, sha, clean, data)) ?? data);
       } else {
         const files = new Set(await G.listTree(dir, sha));
-        for (const e of walk(dir)) if (e.type === 'file' && !files.has(e.path)) rmrf(path.join(dir, e.path));
+        const own = new Set((await look(dir)).own);
+        for (const e of walk(dir)) if (e.type === 'file' && !files.has(e.path) && !own.has(e.path)) rmrf(path.join(dir, e.path));
         for (const f of files) {
           const data = await G.showFile(dir, sha, f);
           if (data) this.putBack(projectId, f, data);
@@ -1581,12 +1630,14 @@ export class Workspace {
     const author = this.authorFor(user);
     const host = this.hostAt(user, p.remote_url);
     const hasToken = !!this.signInFor(user, p.remote_url);
-    const summary = await this.withGit(projectId, async (): Promise<SyncSummary> => {
+    const own: string[] = [];
+    const work = this.withGit(projectId, async (): Promise<SyncSummary> => {
       const dir = this.dir(projectId);
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'Finish or cancel the open merge first');
       const committed = await G.commitAll(dir, message.trim() || `Update from Open-OverLeaf by ${author.name}`, author);
       let pulled = 0;
       let pushed = false;
+      own.push(...(await this.keepOwn(projectId)));
       for (let attempt = 0; attempt < 3; attempt++) {
         const f = await this.withRemote(projectId, user, fetchOf(branch), 120_000);
         const remoteRef = `refs/remotes/origin/${branch}`;
@@ -1599,6 +1650,8 @@ export class Workspace {
           if (newOnes > 0) {
             const base = head ? await G.git(dir, ['merge-base', 'HEAD', remoteRef], { check: false }) : null;
             const unrelated = !base || base.code !== 0;
+            const was = await look(dir);
+            await setAside(dir, was, remoteSha);
             const m = await G.git(
               dir,
               // The first edit here gives a file from Windows other line ends. That alone is no reason for a conflict.
@@ -1609,6 +1662,9 @@ export class Workspace {
               { author, check: false },
             );
             pulled += newOnes;
+            // Git may have stopped among the files. Everything that was here is in the last commit, or was set aside.
+            if (m.code !== 0 && !(await G.mergeInProgress(dir))) await goBack(dir, was, remoteSha);
+            own.push(...(await this.keepOwn(projectId)));
             if (m.code !== 0) {
               const conflicts = await G.conflictedFiles(dir);
               if (conflicts.length) {
@@ -1621,8 +1677,6 @@ export class Workspace {
                   message: "Your changes and a co-author's changes overlap. Pick which version to keep for each file.",
                 };
               }
-              // Git may have stopped among the files. Everything that was here is in the last commit.
-              if (!(await G.mergeInProgress(dir))) await G.git(dir, ['reset', '-q', '--hard'], { check: false });
               throw new HttpError(500, `Merge failed: ${G.scrubSecrets(m.stderr || m.stdout)}`);
             }
           }
@@ -1646,8 +1700,12 @@ export class Workspace {
       if (committed) parts.push('committed your changes');
       if (pulled) parts.push(`brought in ${pulled} commit${pulled === 1 ? '' : 's'} from co-authors`);
       if (pushed) parts.push(`pushed to ${branch}`);
-      return { state, committed, pulled, pushed, conflicts: [], message: parts.length ? capitalize(parts.join(', ')) + '.' : 'Already up to date.' };
+      const done = parts.length ? capitalize(parts.join(', ')) + '.' : 'Already up to date.';
+      return { state, committed, pulled, pushed, conflicts: [], message: own.length ? `${done} ${this.ownNews(own)}` : done };
     });
+    const summary = await work.catch((e) => (this.tellOwn(projectId, own), Promise.reject(e)));
+    // What it answers with is on the screen of the person who asked, except when there is a conflict.
+    this.tellOwn(projectId, own, summary.state === 'conflict' ? undefined : user.id);
     this.touch(projectId);
     this.events.emit(projectId, { type: 'history' });
     return summary;
@@ -1678,7 +1736,16 @@ export class Workspace {
         const stage = choice === 'ours' ? ':2:' : ':3:';
         const exists = await G.git(dir, ['cat-file', '-e', `${stage}${clean}`], { check: false });
         if (exists.code === 0) {
-          await G.git(dir, ['checkout', `--${choice}`, '--', clean]);
+          const abs = path.join(dir, clean);
+          const now = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
+          const r = await G.git(dir, ['checkout', `--${choice}`, '--', clean], { check: false });
+          if (r.code !== 0) {
+            // Git has taken the file away first.
+            if (now) writeFileAtomic(abs, now);
+            console.error('[git]', G.scrubSecrets(r.stderr.trim()));
+            const other = choice === 'theirs' ? 'Keep yours, or cancel the merge and sync again later.' : 'Cancel the merge and sync again later.';
+            throw new HttpError(409, `This version of ${clean} can't be fetched right now. ${other}`);
+          }
           await G.git(dir, ['add', '--', clean]);
         } else {
           await G.git(dir, ['rm', '-q', '--', clean], { check: false });
@@ -1700,6 +1767,7 @@ export class Workspace {
       await this.keepMerge(projectId, 'Before finishing the merge');
       await G.addAll(dir);
       await G.git(dir, ['commit', '-q', '--no-edit'], { author });
+      forgetAside(dir);
     });
     return this.sync(projectId, user, '', true);
   }
@@ -1709,7 +1777,8 @@ export class Workspace {
       const dir = this.dir(projectId);
       if (!(await G.mergeInProgress(dir))) return;
       await this.keepMerge(projectId, 'Before cancelling the merge');
-      const written = await G.abortMerge(dir);
+      const written = await G.abortMerge(dir, () => bringBack(dir));
+      forgetAside(dir);
       for (const [rel, text] of written) writeFileAtomic(path.join(dir, rel), text);
     });
   }

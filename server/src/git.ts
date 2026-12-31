@@ -220,10 +220,12 @@ export async function addAll(dir: string, env?: Record<string, string>, also: st
 /** The list of files that versions are made from belongs to one look at a time. */
 const looks = new KeyedMutex();
 
-export function writeWorktreeTree(dir: string, also?: string[]): Promise<string> {
+export function writeWorktreeTree(dir: string, also: string[] = []): Promise<string> {
   return looks.get(dir).run(async () => {
     const env = { GIT_INDEX_FILE: snapshotIndex(dir) };
-    await addAll(dir, env, also);
+    // A co-author can have put a file into git that .gitignore names. It belongs to the project like the others.
+    const known = (await git(dir, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { check: false })).stdout.split('\0').filter(Boolean);
+    await addAll(dir, env, [...new Set([...known, ...also])]);
     return (await git(dir, ['write-tree'], { env })).stdout.trim();
   });
 }
@@ -242,11 +244,18 @@ export async function snapshot(dir: string, message: string, author: Author, als
       if (headTree === tree) return null;
     }
   }
+  return commitTo(dir, tree, message, author);
+}
+
+/** Puts a version on top of the others. `at` is its time when that isn't now. */
+export async function commitTo(dir: string, tree: string, message: string, author: Author, at?: number): Promise<string> {
+  const prev = await revParse(dir, SNAPSHOT_REF);
   // The first snapshot hangs off the current commit, so its diff shows only what changed since then.
   const parent = prev ?? (await headSha(dir));
   const args = ['commit-tree', tree, '-m', message];
   if (parent) args.splice(2, 0, '-p', parent);
-  const commit = (await git(dir, args, { author })).stdout.trim();
+  const date = `@${Math.floor((at ?? 0) / 1000)} +0000`;
+  const commit = (await git(dir, args, { author, env: at ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {} })).stdout.trim();
   await git(dir, ['update-ref', SNAPSHOT_REF, commit, ...(prev ? [prev] : [])]);
   return commit;
 }
@@ -402,9 +411,9 @@ export async function touchedByMerge(dir: string): Promise<string[]> {
 /**
  * Takes a merge back. Git refuses to when somebody has changed a file since that the merge had changed too. So these files go
  * back first, and what was written in them is put on the text from before the merge: the answer has their new contents, where
- * both fit together.
+ * both fit together. `after` runs when the merge is gone.
  */
-export async function abortMerge(dir: string): Promise<Map<string, Uint8Array>> {
+export async function abortMerge(dir: string, after?: () => Promise<void>): Promise<Map<string, Uint8Array>> {
   const names = async (...args: string[]) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...args])).stdout.split('\0').filter(Boolean);
   const conflicts = new Set(await conflictedFiles(dir));
   const merged = new Set(await touchedByMerge(dir));
@@ -418,6 +427,7 @@ export async function abortMerge(dir: string): Promise<Map<string, Uint8Array>> 
   // Somebody made a file again that the merge had deleted. The version that was saved before this has it.
   for (const f of await names('--cached', '--diff-filter=D', 'HEAD')) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
   await git(dir, ['merge', '--abort']);
+  await after?.();
   const out = new Map<string, Uint8Array>();
   for (const [f, [base, now]] of was) {
     const abs = path.join(dir, f);
