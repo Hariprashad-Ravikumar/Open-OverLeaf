@@ -875,7 +875,7 @@ Its authors say that the air slows the bob more than the thread does~\cite{huyge
     await q.api('PUT', `/api/projects/${pid}/upload?path=notes.txt`, 'From here\n');
     await q.api('POST', `/api/projects/${pid}/sync`, { message: 'Second' });
     await q.open(pid);
-    await q.waitForSelector('.ed > .banner:has-text("git merge is open")');
+    await q.waitForSelector('.ed > .banner:has-text("until the merge is over")');
     await q.shot(`99-folder-merge-bar${end}`);
     await q.api('POST', `/api/projects/${pid}/sync/abort`, {});
     await q.context().close();

@@ -287,9 +287,12 @@ function Trouble({ project, inBar, onLook }: { project: ProjectInfo; inBar?: boo
           ]
         : state === 'merge'
           ? [
-              'A git merge is open in this project. Until you finish or cancel it, nothing goes to the folder or comes from it.',
-              inBar && 'Show the folder',
-              onLook,
+              // The editor has a line of its own for the merge, with a button.
+              inBar
+                ? 'Nothing goes to the folder or comes from it until the merge is over.'
+                : 'A git merge is open in this project. Until you finish or cancel it, nothing goes to the folder or comes from it.',
+              false,
+              undefined,
             ]
           : state === 'empty'
             ? [
