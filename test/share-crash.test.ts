@@ -279,6 +279,35 @@ test('when the relay has no more room, a snapshot makes some, also with changes 
   assert.equal((await ada.state()).trouble, null);
 });
 
+test('when the database refuses a text and takes a picture, the text is asked for again after the page died', async () => {
+  const srv = await server();
+  const { store, copies } = copied();
+  let refuses = false;
+  const picky: Store = {
+    ...store,
+    save: async (c) => {
+      if (refuses && Object.keys(c).some((k) => k.startsWith('doc/'))) throw new Error('Not now');
+      return store.save(c);
+    },
+  };
+  const ada = await browser('Ada');
+  await ada.open(await ada.make());
+  const bob = await browser('Bob', picky);
+  await bob.join((await ada.share(srv.address)).edit!);
+  await same(ada, bob);
+  await bob.b.flush();
+  refuses = true;
+  await ada.call('PUT', ada.at('/upload?path=fig.png'), strToU8('a picture'));
+  await ada.type('main.tex', 0, 'Typed by Ada. ');
+  await waitFor(() => copies.at(-1)!.wrote.includes(`file/${bob.id}/fig.png`));
+  await same(ada, bob);
+  await sleep(600);
+  await bob.b.flush().catch(() => {});
+  const back = await from(copies.at(-1)!.all, bob.id);
+  assert.match((await same(ada, back)).files['main.tex'] as string, /^Typed by Ada/);
+  refuses = false;
+});
+
 test('a change whose beginning somebody keeps back takes no file away, and is still there after the page died', async () => {
   const srv = await server();
   const ada = await browser('Ada');

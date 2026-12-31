@@ -497,9 +497,11 @@ export class Backend {
           const large = list.filter(([k, v]) => !isSmall(k, v)).map(([k]) => k);
           const missing = new Set(large);
           const lost: Record<string, unknown> = {};
+          let textLost = false;
           for (const one of [null, ...large]) {
             if (one) missing.delete(one);
-            const rooms = roomsWithout(changes, [...missing]);
+            // Without the texts the note that they are here must not be saved either.
+            const rooms = textLost ? {} : roomsWithout(changes, [...missing]);
             const part: Record<string, unknown> = one
               ? { [one]: changes[one], ...rooms }
               : { ...Object.fromEntries(list.filter(([k, v]) => isSmall(k, v))), ...rooms };
@@ -511,6 +513,7 @@ export class Backend {
               // A PDF can be made again.
               () => {
                 if (one) missing.add(one);
+                else textLost = true;
                 if (one && /^(build|thumb)\//.test(one)) return;
                 // Once there is room, what is said of the room goes with it.
                 for (const k of Object.keys(part)) lost[k] = changes[k];
