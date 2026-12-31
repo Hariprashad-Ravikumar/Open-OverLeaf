@@ -138,3 +138,15 @@ test('what people type while a merge is open is in the project or in History whe
     assert.equal((await ada.call('GET', `${p.at}/sync`)).merging, false);
   }
 });
+
+test('two people who choose a version at the same moment do not delete the file', async () => {
+  const p = await conflict('Twice');
+  const choose = (choice: string) => ada.call('POST', `${p.at}/sync/resolve`, { path: 'main.tex', choice });
+  const [first, second] = await Promise.allSettled([choose('ours'), choose('theirs')]);
+  assert.equal(first.status, 'fulfilled');
+  assert.match(String((second as PromiseRejectedResult).reason?.message), /409.*already chosen a version of main\.tex/);
+  assert.match(read(p.dir, 'main.tex'), /Ours\./);
+  await ada.call('POST', `${p.at}/sync/finish`);
+  await assert.rejects(choose('theirs'), /already chosen/);
+  assert.match(read(p.dir, 'main.tex'), /Ours\./);
+});

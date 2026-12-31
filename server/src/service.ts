@@ -1651,6 +1651,8 @@ export class Workspace {
     const clean = cleanRelPath(rel);
     await this.withGit(projectId, async () => {
       const dir = this.dir(projectId);
+      // Two people can press at once. For the second one there is no "ours" and "theirs" any more, and git would take that as deleted.
+      if (!(await G.conflictedFiles(dir)).includes(clean)) throw new HttpError(409, `Somebody has already chosen a version of ${clean}`);
       if (choice === 'edited') {
         const text = fs.existsSync(path.join(dir, clean)) ? fs.readFileSync(path.join(dir, clean), 'utf8') : '';
         if (/^(<{7}|>{7}|={7})( |$)/m.test(text))
