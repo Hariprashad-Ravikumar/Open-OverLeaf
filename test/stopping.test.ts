@@ -55,7 +55,8 @@ test('TeX ends when its project is deleted, and the folder stays gone', async ()
 });
 
 test('a remote that never answers does not hold up a server that stops', async () => {
-  const silent = net.createServer((s) => s.on('error', () => {}));
+  let calls = 0;
+  const silent = net.createServer((s) => (calls++, s.on('error', () => {})));
   await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
   const { port } = silent.address() as net.AddressInfo;
   const srv = await startServer({ gitHosts: ['127.0.0.1'] });
@@ -65,13 +66,14 @@ test('a remote that never answers does not hold up a server that stops', async (
   const asked = [ada.call('POST', `/api/projects/${id}/sync/link`, { remote, branch: 'main' }), ada.call('POST', '/api/projects/import-git', { url: remote })];
   for (const a of asked) a.catch(() => {});
   const remotes = () => processes().filter((l) => l.includes(`127.0.0.1:${port}`));
-  await waitFor(() => remotes().length > 2, 10_000);
+  await waitFor(() => remotes().length > 2 && calls === 2, 10_000);
   await waitFor(() => srv.core.project(id).remote_url === remote);
   const said = srv.core.sync(id, srv.db.prepare('SELECT * FROM users').get() as any, 'x').then(
     () => 'nothing',
     (e) => e.message,
   );
-  await sleep(300);
+  // A slow machine needs a while until git asks.
+  await waitFor(() => calls === 3, 10_000);
   const begun = Date.now();
   await srv.stop();
   assert.ok(Date.now() - begun < 4000, `it took ${Date.now() - begun} ms`);

@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { buffer, json, text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
 import { WebSocket } from 'ws';
+import { policyOf } from '../server/src/app.js';
 import { start } from '../server/src/index.js';
 import { friendlyGitError } from '../server/src/service.js';
 import { client, startServer, tempDirSync } from './helpers.js';
@@ -300,13 +301,7 @@ test('over the line somebody sits at this computer: any folder can be chosen, an
   assert.match(execFileSync('git', ['--git-dir', bare, 'ls-tree', '--name-only', 'main'], { encoding: 'utf8' }), /main\.tex/);
 });
 
-test('the page of the app may open no connection of its own, and a page in a browser may', async () => {
-  const policy = async (base: string, cookie?: string) =>
-    (await fetch(`${base}/`, { headers: cookie ? { cookie } : {} })).headers.get('content-security-policy');
-  const inApp = await policy(srv.base, withKey);
-  if (inApp === null) return;
-  assert.match(inApp, /connect-src 'self' data: blob:;/);
-  const server = await startServer({ singleUser: true });
-  assert.match((await policy(server.base))!, /connect-src 'self' ws: wss: data: blob:;/);
-  await server.stop();
+test('the page of the app may open no connection of its own, and a page in a browser may', () => {
+  assert.match(policyOf({ key: KEY }), /; connect-src 'self' data: blob:;/);
+  assert.match(policyOf({ key: null }), /; connect-src 'self' ws: wss: data: blob:;/);
 });
