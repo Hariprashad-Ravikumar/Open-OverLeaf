@@ -56,9 +56,11 @@ export function getUser(token: string) {
   return gh<GitHubUser>(token, '/user');
 }
 
+export const MOST_REPOS = 500;
+
 export async function listRepos(token: string): Promise<GitHubRepo[]> {
   const out: GitHubRepo[] = [];
-  for (let page = 1; page <= 5; page++) {
+  for (let page = 1; page <= MOST_REPOS / 100; page++) {
     const batch = await gh<GitHubRepo[]>(token, `/user/repos?per_page=100&sort=updated&page=${page}`);
     out.push(...batch);
     if (batch.length < 100) break;

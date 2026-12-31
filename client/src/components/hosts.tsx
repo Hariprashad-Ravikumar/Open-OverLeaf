@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { GITHUB, KNOWN_HOSTS, type HostLogin, type HostName, type Repo } from '../../../shared/githosts';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { GITHUB, KNOWN_HOSTS, onGitHub, type HostLogin, type HostName, type Repo, type Repos } from '../../../shared/githosts';
 import { get } from '../api';
 import { Link } from '../router';
 import { Spinner } from './ui';
@@ -36,16 +36,39 @@ export function HostChoice({ hosts, origin, onChange }: { hosts: HostLogin[]; or
   );
 }
 
-/** The repositories at a host, to pick one by pressing it. */
+/** What an address in the field above stands for. The short form is always GitHub's, whichever host is chosen below. */
+export function AddressHint({ id, value }: { id: string; value: string }) {
+  const short = onGitHub(value);
+  return (
+    <p className="field-hint" id={id}>
+      {short ? (
+        <>
+          This is <b>github.com/{short}</b>. For a repository on another host, enter its whole address.
+        </>
+      ) : (
+        'owner/repo is short for GitHub. For any other host, enter the whole address.'
+      )}
+    </p>
+  );
+}
+
+/** With more repositories than this there is a field to search them. */
+const FEW = 8;
+
+/** The repositories at a host, to pick one by pressing it. The list is one stop for the Tab key, and the arrow keys move in it. */
 export function RepoList({ host, picked, onPick }: { host: HostLogin; picked: string; onPick: (address: string, r: Repo) => void }) {
-  const [found, setFound] = useState<{ origin: string; repos: Repo[]; error?: string } | null>(null);
+  const [found, setFound] = useState<(Repos & { origin: string; error?: string }) | null>(null);
   const [tries, setTries] = useState(0);
+  const [find, setFind] = useState('');
+  const [stop, setStop] = useState('');
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let on = true;
     setFound(null);
-    get<Repo[]>(`/api/hosts/repos?origin=${encodeURIComponent(host.origin)}`).then(
-      (repos) => on && setFound({ origin: host.origin, repos }),
-      (e: Error) => on && setFound({ origin: host.origin, repos: [], error: e.message }),
+    setFind('');
+    get<Repos>(`/api/hosts/repos?origin=${encodeURIComponent(host.origin)}`).then(
+      (r) => on && setFound({ ...r, origin: host.origin }),
+      (e: Error) => on && setFound({ origin: host.origin, repos: [], more: false, error: e.message }),
     );
     return () => void (on = false);
   }, [host.origin, tries]);
@@ -65,23 +88,66 @@ export function RepoList({ host, picked, onPick }: { host: HostLogin; picked: st
       </p>
     );
   if (!found.repos.length) return <p className="muted">This token reaches no repositories on {host.name} yet.</p>;
+
+  // The short form is GitHub's.
+  const addressOf = (r: Repo) => (host.origin === GITHUB ? r.fullName : r.cloneUrl);
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length ? found.repos.filter((r) => words.every((w) => r.fullName.toLowerCase().includes(w))) : found.repos;
+  const tab = shown.find((r) => r.fullName === stop) ?? shown.find((r) => addressOf(r) === picked) ?? shown[0];
+  const go = (to: number) => list.current?.querySelectorAll<HTMLElement>('[role=option]')[Math.max(0, Math.min(shown.length - 1, to))]?.focus();
+  const onKey = (e: KeyboardEvent) => {
+    const at = shown.indexOf(tab);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: shown.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    go(to);
+  };
   return (
-    <div className="repo-list" role="group" aria-label={`Your repositories on ${host.name}`}>
-      {found.repos.map((r) => {
-        // The short form is GitHub's.
-        const address = host.origin === GITHUB ? r.fullName : r.cloneUrl;
-        return (
-          <button
-            type="button"
-            key={r.fullName}
-            className={picked === address ? 'active' : ''}
-            aria-pressed={picked === address}
-            onClick={() => onPick(address, r)}
-          >
-            {r.fullName} {r.private && <span className="muted small">private</span>}
-          </button>
-        );
-      })}
+    <div className="repo-pick">
+      {found.repos.length > FEW && (
+        <>
+          <label>
+            Find a repository on {host.name}
+            <input
+              type="search"
+              value={find}
+              autoComplete="off"
+              onChange={(e) => setFind(e.target.value)}
+              onKeyDown={(e) => e.key === 'ArrowDown' && tab && (e.preventDefault(), go(shown.indexOf(tab)))}
+            />
+          </label>
+          <p className="visually-hidden" role="status">
+            {words.length && shown.length ? `${shown.length} ${shown.length === 1 ? 'repository' : 'repositories'} found` : ''}
+          </p>
+        </>
+      )}
+      {shown.length > 0 && (
+        <div className="repo-list" role="listbox" aria-label={`Your repositories on ${host.name}`} ref={list} onKeyDown={onKey}>
+          {shown.map((r) => {
+            const on = picked === addressOf(r);
+            return (
+              <button
+                type="button"
+                role="option"
+                key={r.fullName}
+                className={on ? 'active' : ''}
+                aria-selected={on}
+                tabIndex={r === tab ? 0 : -1}
+                onFocus={() => setStop(r.fullName)}
+                onClick={() => onPick(addressOf(r), r)}
+              >
+                {r.fullName} {r.private && <span className="muted small">private</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <p className="muted small" role={shown.length ? undefined : 'status'}>
+        {!shown.length && 'No repository in this list has that in its name. '}
+        {found.more
+          ? `These are ${found.repos.length} of your repositories on ${host.name}. If yours isn't here, type its address above.`
+          : !shown.length && 'You can also type its address above.'}
+      </p>
     </div>
   );
 }

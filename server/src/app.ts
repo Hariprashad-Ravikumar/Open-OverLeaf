@@ -21,6 +21,7 @@ import { newId, verifyPassword, hashPassword } from './security.js';
 import { guestGate, People, requireAccount } from './people.js';
 import * as GH from './github.js';
 import { GITHUB } from '../../shared/githosts.js';
+import { refuseForeign } from './hosts.js';
 import { createToken, gitRouter, listTokens } from './githttp.js';
 import { mcpRouter } from './mcp.js';
 import { entryIn, Library } from './library.js';
@@ -225,11 +226,12 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
   );
 
   const connectGitHub = async (u: UserRow, token: string) => {
+    refuseForeign('github', token, 'GitHub');
     let gh: GH.GitHubUser;
     try {
       gh = await GH.getUser(token);
     } catch (e) {
-      throw new HttpError(400, `GitHub did not accept that token. Copy it again. (${(e as Error).message})`);
+      throw new HttpError(400, `GitHub did not accept that token. Copy it again. (${(e as Error).message})`, 'token');
     }
     db.prepare('UPDATE users SET github_token = ?, github_login = ? WHERE id = ?').run(core.secrets.seal(token), gh.login, u.id);
     // Commits only count on a GitHub profile when the email matches the account.
@@ -1474,9 +1476,10 @@ export function createApp(config: Config, db: DB, core: Workspace, auth: Auth) {
           ? err.message
           : 'Something went wrong';
     if (!res.headersSent)
-      res
-        .status(status)
-        .json({ error: status >= 500 && !(err instanceof HttpError) && !(err instanceof GH.GitHubError) ? `Server error: ${message}` : message });
+      res.status(status).json({
+        error: status >= 500 && !(err instanceof HttpError) && !(err instanceof GH.GitHubError) ? `Server error: ${message}` : message,
+        ...(err instanceof HttpError && err.field ? { field: err.field } : {}),
+      });
   });
 
   return app;

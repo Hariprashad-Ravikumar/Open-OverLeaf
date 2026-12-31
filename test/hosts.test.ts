@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { originOf, repoWebUrl, typedOrigin } from '../shared/githosts.js';
+import { onGitHub, originOf, repoWebUrl, typedOrigin } from '../shared/githosts.js';
 import { scrubSecrets } from '../server/src/git.js';
 import { remoteEnv } from '../server/src/remotes.js';
 import { friendlyGitError } from '../server/src/service.js';
@@ -63,6 +63,7 @@ test('an address is read the same way everywhere', () => {
     'not an address',
   ])
     assert.throws(() => typedOrigin(bad), Error, bad);
+  assert.throws(() => typedOrigin('git.example.org/gitlab'), /Leave out what comes after git\.example\.org\. A server that lives under a path/);
   assert.equal(originOf('https://git.example.org/a/b.git'), 'https://git.example.org');
   for (const none of [
     'http://git.example.org/a',
@@ -134,9 +135,10 @@ for (const kind of ['gitlab', 'forgejo'] as const) {
     const h = host();
     for (let i = 0; i < 5; i++) h.add(kind === 'gitlab' ? `group/sub/paper-${i}` : `ada-l/paper-${i}`, i > 0, `2026-01-0${i + 1}T00:00:00Z`);
     h.most = 3;
-    const list = await ada.call('GET', `/api/hosts/repos?origin=${encodeURIComponent(h.origin)}`);
+    const { repos: list, more } = await ada.call('GET', `/api/hosts/repos?origin=${encodeURIComponent(h.origin)}`);
     h.most = 50;
     assert.equal(list.length, 5);
+    assert.equal(more, false, 'that is all of them');
     const first = list.find((r: any) => r.fullName.endsWith('paper-0'));
     assert.deepEqual(first, {
       fullName: first.fullName,
@@ -146,6 +148,29 @@ for (const kind of ['gitlab', 'forgejo'] as const) {
       webUrl: `${h.origin}/${first.fullName}`,
     });
     if (kind === 'forgejo') assert.match(list[0].fullName, /paper-4/, 'the last changed one first');
+  });
+
+  test(`${kind}: of very many repositories the last changed ones are there, and it says that there are more`, async () => {
+    const many = await standIn(kind, cert);
+    const at = `/api/hosts/repos?origin=${encodeURIComponent(many.origin)}`;
+    try {
+      for (let i = 0; i < 620; i++) many.repos.set(`ada-l/p${String(i).padStart(3, '0')}`, { private: true, at: new Date(1.7e12 + i * 1000).toISOString() });
+      await ada.call('PUT', '/api/me/hosts', { kind, origin: many.origin, token: many.token });
+      const { repos, more } = await ada.call('GET', at);
+      assert.equal(more, true);
+      assert.equal(repos[0].fullName, 'ada-l/p619', 'the one changed last');
+      assert.equal(repos[1].fullName, 'ada-l/p618');
+      if (kind === 'gitlab') return;
+      // An older server knows no such order. Some say so, and some only give them by name.
+      for (const order of ['refuses', 'ignores'] as const) {
+        many.order = order;
+        const old = await ada.call('GET', at);
+        assert.deepEqual([old.repos.length, old.more, old.repos[0].fullName], [250, true, 'ada-l/p249'], order);
+      }
+    } finally {
+      await ada.call('DELETE', `/api/me/hosts?origin=${encodeURIComponent(many.origin)}`);
+      many.close();
+    }
   });
 
   test(`${kind}: a new repository is made and pushed to`, async () => {
@@ -209,6 +234,43 @@ for (const kind of ['gitlab', 'forgejo'] as const) {
     assert.equal((await ada.call('POST', P(id, '/sync'), { message: 'x' })).pushed, true);
   });
 }
+
+test('a token that says whose it is goes to no other host', async () => {
+  const before = [lab.asked.length, forge.asked.length];
+  const put = (kind: string, origin: string, token: string) => ada.call('PUT', '/api/me/hosts', { kind, origin, token });
+  for (const token of ['github_pat_11AAAA', 'ghp_abcdef', 'gho_abcdef']) {
+    await assert.rejects(put('gitlab', lab.origin, token), refused(400, /token from GitHub.*was not sent/));
+    await assert.rejects(put('forgejo', forge.origin, token), refused(400, /token from GitHub.*was not sent/));
+  }
+  await assert.rejects(put('forgejo', forge.origin, 'glpat-abc'), refused(400, /token from GitLab.*was not sent/));
+  await assert.rejects(put('github', '', 'glpat-abc'), refused(400, /token from GitLab.*was not sent to GitHub/));
+  await assert.rejects(ada.call('PUT', '/api/me/github', { token: 'glpat-abc' }), refused(400, /token from GitLab.*was not sent to GitHub/));
+  assert.deepEqual([lab.asked.length, forge.asked.length], before);
+  assert.equal((await ada.call('GET', '/api/me/hosts')).length, 2, 'the good ones stay');
+});
+
+test('an error says which field it is about', async () => {
+  const field = async (kind: string, origin: string, token: string) =>
+    ada.call('PUT', '/api/me/hosts', { kind, origin, token }).then(
+      () => 'none',
+      (e: any) => e.data.field,
+    );
+  assert.equal(await field('forgejo', 'http://git.example.org', 'x'), 'address');
+  assert.equal(await field('gitlab', 'https://git.example.org/gitlab', 'x'), 'address');
+  assert.equal(await field('forgejo', 'https://127.0.0.1:1', 'x'), 'address', 'nothing answers');
+  assert.equal(await field('gitlab', forge.origin, 'x'), 'address', 'another kind of server');
+  assert.equal(await field('gitlab', 'codeberg.org', 'x'), 'address');
+  assert.equal(await field('forgejo', forge.origin, 'wrong'), 'token');
+  assert.equal(await field('forgejo', forge.origin, 'two words'), 'token');
+  assert.equal(await field('forgejo', forge.origin, 'glpat-x'), 'token');
+});
+
+test('the short form is GitHub, and nothing else is taken for it', async () => {
+  assert.equal(onGitHub(' ada-l/one '), 'ada-l/one');
+  assert.equal(onGitHub('ada/paper.git'), 'ada/paper');
+  for (const none of ['group/sub/paper', 'https://git.example.org/a/b', './a', 'a/..', '-x/y', 'a', '']) assert.equal(onGitHub(none), null, none);
+  await assert.rejects(ada.call('POST', '/api/projects/import-git', { url: 'group/sub/paper' }), refused(400, /whole address.*GitHub/));
+});
 
 test('each host only ever gets its own token', async () => {
   // The same machine at another port, and under another name, is another host.

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from '../router';
 import { del, get, post, timeAgo, type SyncStatus, type SyncSummary } from '../api';
-import { HostChoice, RepoList, TokenHint, useHosts } from '../components/hosts';
+import { AddressHint, HostChoice, RepoList, TokenHint, useHosts } from '../components/hosts';
 import { useKeptFocus } from '../components/focus';
 import { askFirst, Icon, Modal, Spinner, toast, unlessBusy } from '../components/ui';
 
@@ -109,7 +109,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
               </a>
             ) : (
               <code>{st.remote}</code>
-            )}
+            )}{' '}
             <span className="muted">
               branch {st.branch}, {st.lastSyncAt ? `last synced ${timeAgo(st.lastSyncAt)}` : 'not synced yet'}
             </span>
@@ -321,11 +321,13 @@ function LinkForm({
             <input
               value={remote}
               onChange={(e) => (setRemote(e.target.value), setError(''))}
-              placeholder="owner/repo, https://..., or git@host:owner/repo.git"
+              placeholder="https://git.example.org/ada/paper.git"
               {...bad}
+              aria-describedby="link-error link-hint"
             />
           </label>
           {wrong}
+          <AddressHint id="link-hint" value={remote} />
           <label>
             Branch
             <input value={branch} onChange={(e) => setBranch(e.target.value)} />

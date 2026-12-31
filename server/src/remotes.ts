@@ -1,6 +1,7 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { HttpError } from '../../shared/errors.js';
+import { GITHUB, onGitHub } from '../../shared/githosts.js';
 import type { Config } from './config.js';
 import { tokenAuth, type SignIn } from './git.js';
 import { fetchPublic, isPrivateAddress } from './net.js';
@@ -11,7 +12,8 @@ import { fetchPublic, isPrivateAddress } from './net.js';
  */
 export function normalizeRemote(input: string): string {
   const s = input.trim();
-  if (/^[\w.-]+\/[\w.-]+$/.test(s) && !/^[.-]|\/\.\.?$/.test(s)) return `https://github.com/${s.replace(/\.git$/, '')}.git`;
+  const short = onGitHub(s);
+  if (short) return `${GITHUB}/${short}.git`;
   const gh = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(s);
   if (gh) return `https://github.com/${gh[1]}/${gh[2]}.git`;
   if (/^https?:\/\//i.test(s)) {
@@ -20,7 +22,7 @@ export function normalizeRemote(input: string): string {
     if (url) return url.href;
   }
   if (isFolder(s) || hostOf(s)) return s;
-  throw new HttpError(400, 'Enter owner/repo or a git URL');
+  throw new HttpError(400, 'Enter the whole address of the repository, or owner/repo for one on GitHub');
 }
 
 const isFolder = (url: string) => /^(\/|file:\/\/)/i.test(url);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, post } from '../api';
-import { HostChoice, RepoList, TokenHint, useHosts } from '../components/hosts';
+import { AddressHint, HostChoice, RepoList, TokenHint, useHosts } from '../components/hosts';
 import { Icon, Modal, Spinner, toastError } from '../components/ui';
 import { navigate } from '../router';
 
@@ -146,14 +146,15 @@ export function ImportGit({ onClose }: { onClose: () => void }) {
           value={url}
           onChange={(e) => (setUrl(e.target.value), setError(''))}
           onKeyDown={onEnter}
-          placeholder="owner/repo, or any git URL"
+          placeholder="https://git.example.org/ada/paper.git"
           aria-invalid={!!error}
-          aria-describedby="import-error"
+          aria-describedby="import-error import-hint"
         />
       </label>
       <p id="import-error" className={error ? 'field-error' : 'visually-hidden'} role="alert">
         {error}
       </p>
+      <AddressHint id="import-hint" value={url} />
       <label>
         Branch
         <input value={branch} onChange={(e) => setBranch(e.target.value)} onKeyDown={onEnter} aria-describedby="import-branch" />

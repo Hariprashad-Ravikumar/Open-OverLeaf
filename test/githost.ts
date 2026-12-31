@@ -46,6 +46,8 @@ export async function standIn(kind: 'gitlab' | 'forgejo', at: Pick<ReturnType<ty
     odd: null as null | ((req: IncomingMessage, res: ServerResponse) => boolean),
     /** The most this server gives on one page, whatever it is asked for. */
     most: 50,
+    /** What a Forgejo does when it is asked for the last changed ones first. Older ones, and Gitea, don't know that. */
+    order: 'knows' as 'knows' | 'refuses' | 'ignores',
     /** False for a token that may only read. */
     writes: true,
     add(name: string, isPrivate = true, at = new Date().toISOString()) {
@@ -80,7 +82,11 @@ export async function standIn(kind: 'gitlab' | 'forgejo', at: Pick<ReturnType<ty
     if (what === (kind === 'gitlab' ? 'GET /projects' : 'GET /user/repos')) {
       const size = Math.min(s.most, Number(where.searchParams.get(kind === 'gitlab' ? 'per_page' : 'limit')));
       const page = Number(where.searchParams.get('page'));
-      const all = [...repos.keys()];
+      const by = where.searchParams.get('order_by');
+      if (kind === 'forgejo' && by && s.order === 'refuses') return json(res, 422, { message: 'invalid order_by' });
+      const all = [...repos.keys()].sort();
+      if (by === (kind === 'gitlab' ? 'last_activity_at' : 'recentupdate') && s.order === 'knows')
+        all.sort((a, b) => repos.get(b)!.at.localeCompare(repos.get(a)!.at));
       const next = page * size < all.length ? { link: `<${s.origin}/next?page=${page + 1}>; rel="next"` } : { link: `<${s.origin}/first>; rel="first"` };
       return json(res, 200, all.slice((page - 1) * size, page * size).map(shown), next);
     }

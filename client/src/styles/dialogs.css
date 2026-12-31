@@ -226,6 +226,13 @@ p > .spinner {
 .member-row + .member-row {
   border-top: 1px solid var(--line);
 }
+.host-row {
+  flex-wrap: wrap;
+}
+.host-row > div {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
 .member-row select {
   width: 136px;
   flex-shrink: 0;
@@ -361,13 +368,13 @@ span.member-name {
 .sync-unlink button {
   flex-shrink: 0;
 }
-.link-form input:not([type='checkbox']) {
+.link-form :is(input:not([type='checkbox']), select) {
   max-width: 480px;
 }
 .repo-list {
   max-width: 480px;
   max-height: 210px;
-  margin: 0 0 16px;
+  margin: 0 0 8px;
   overflow: auto;
   border-block: 1px solid var(--line);
 }
@@ -375,8 +382,20 @@ span.member-name {
   width: 100%;
   border: none;
   background: none;
+  height: auto;
+  min-height: 32px;
+  padding-block: 4px;
   justify-content: flex-start;
   font-weight: 450;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.repo-list button:focus-visible {
+  outline-offset: -2px;
+}
+.repo-list button .muted {
+  white-space: nowrap;
 }
 .repo-list button:hover:not(:disabled) {
   background: var(--hover);

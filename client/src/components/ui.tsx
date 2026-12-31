@@ -157,7 +157,8 @@ export function Modal({
         e.preventDefault();
         (box.contains(document.activeElement) ? there! : (box.querySelector<HTMLElement>('.modal-body')?.querySelector<HTMLElement>(FOCUSABLE) ?? box)).focus();
       } else if (e.key === 'Tab') {
-        const list = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+        // A list that is one stop has only one line that Tab comes to.
+        const list = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0);
         if (!list.length) return;
         const at = list.indexOf(document.activeElement as HTMLElement);
         if (e.shiftKey && at <= 0) (e.preventDefault(), list[list.length - 1].focus());

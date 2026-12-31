@@ -10,6 +10,10 @@ import path from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const outDir = process.argv[2];
 if (outDir) fs.mkdirSync(outDir, { recursive: true });
+// Git hosts for the pictures of syncing, on this machine.
+const { tsImport } = await import('tsx/esm/api');
+const { certificate, coAuthor, standIn } = await tsImport('../test/githost.ts', import.meta.url);
+const cert = certificate();
 const port = Number(process.env.PORT ?? 4320);
 const base = `http://127.0.0.1:${port}`;
 const headers = { 'x-open-overleaf': '1' };
@@ -20,6 +24,8 @@ const server = spawn('node', ['--disable-warning=ExperimentalWarning', 'dist/ser
     OPEN_OVERLEAF_PORT: String(port),
     OPEN_OVERLEAF_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ool-tour-')),
     OPEN_OVERLEAF_ALLOW_SIGNUP: 'true',
+    OPEN_OVERLEAF_GIT_HOSTS: '127.0.0.1',
+    ...cert.trust,
   },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
@@ -36,6 +42,7 @@ for (
 
 const browser = await chromium.launch(process.env.LAUNCH ? JSON.parse(process.env.LAUNCH) : {});
 const problems = [];
+const gitHosts = [];
 const cookies = {};
 
 /** Runs in the page: what a person with a keyboard, a screen reader or a small screen would trip over. */
@@ -569,6 +576,114 @@ try {
   await p.waitForSelector('.pdf-page canvas');
   await p.shot('89-low-read');
 
+  // Several git hosts. The browser is told the names that people would see there.
+  const names = [
+    ['forgejo', 'https://codeberg.org', 'Codeberg'],
+    ['gitlab', 'https://gitlab.com', 'GitLab'],
+    ['forgejo', 'https://git.physics.example.edu', 'git.physics.example.edu'],
+  ];
+  for (const [kind, origin, name] of names) gitHosts.push(Object.assign(await standIn(kind, cert), { kind, shown: origin, name }));
+  const [berg, lab, own] = gitHosts;
+  const day = (n) => new Date(Date.UTC(2026, 11, 28) - n * 86_400_000).toISOString();
+  for (const [i, name] of ['pendulum', 'field-notes', 'group/clocks/period-of-a-pendulum-with-large-swings', 'slides'].entries())
+    berg.repos.set(name.includes('/') ? name : `ada-l/${name}`, { private: i % 2 === 0, at: day(i) });
+  for (let i = 0; i < 260; i++) berg.repos.set(`ada-l/exercise-${String(i + 1).padStart(3, '0')}`, { private: i % 3 === 0, at: day(10 + i) });
+  for (const [i, name] of ['optics/papers/lens', 'optics/papers/mirror', 'ada-l/thesis'].entries()) lab.repos.set(name, { private: true, at: day(i) });
+  for (const h of gitHosts) await p.api('PUT', '/api/me/hosts', { kind: h.kind, origin: h.origin, token: h.token });
+  const linked = {};
+  for (const [h, title, repo] of [
+    [berg, 'Pendulum on Codeberg', 'pendulum-paper'],
+    [lab, 'Lens on GitLab', 'lens-paper'],
+  ]) {
+    const project = (linked[h.name] = await make(title, 'article', demo));
+    await p.api('POST', `/api/projects/${project}/sync/create-repo`, { name: repo, origin: h.origin });
+  }
+  // One is the same on both sides, and the other has news on both.
+  coAuthor(path.join(berg.root, 'ada-l/pendulum-paper.git')).push('notes.tex', 'The long pendulum needs a second look.\n');
+  await p.api('PUT', `/api/projects/${linked.Codeberg}/upload?path=appendix.tex`, 'The clocks that were used.\n');
+  for (const [end, look] of [
+    ['', {}],
+    ['-dark', { theme: 'dark' }],
+    ['-phone', { width: 390, height: 800, phone: true }],
+    ['-dark-phone', { theme: 'dark', width: 390, height: 800, phone: true }],
+  ]) {
+    const q = await person('ada', look);
+    await q.route(/\/api\/(me\/hosts|hosts\/|projects(\/[^/]+(\/sync.*)?)?$)/, async (route) => {
+      let [url, data] = [route.request().url(), route.request().postData()];
+      for (const h of gitHosts) {
+        url = url.replaceAll(encodeURIComponent(h.shown), encodeURIComponent(h.origin));
+        data = data?.replaceAll(h.shown, h.origin);
+      }
+      const answer = await route.fetch({ url, postData: data ?? undefined });
+      let body = await answer.text();
+      for (const h of gitHosts) body = body.replaceAll(h.origin, h.shown).replaceAll(h.origin.slice(8), h.name);
+      await route.fulfill({ response: answer, body });
+    });
+    const see = (selector) => q.locator(selector).first().scrollIntoViewIfNeeded();
+    const choose = (name) => q.selectOption('.modal label:has-text("Git host") select', { label: name });
+    const git = async (project) => {
+      await q.go(`/project/${project}?mode=write`);
+      await q.waitForFunction(() => window.__oolView);
+      if (look.phone) {
+        await q.click('.phone-bar [data-rail=more]');
+        await q.click('.palette-item:has-text("Git sync")');
+      } else await q.click('[data-rail=github]');
+      await q.waitForSelector('.modal .link-form, .modal .sync-view');
+    };
+
+    await q.go('/account');
+    await q.waitForSelector('.host-row');
+    await see('.host-row');
+    await q.shot(`96-hosts${end}`);
+    await q.click('button:has-text("Connect another git host")');
+    await q.selectOption('label:has-text("Git host") select', 'other');
+    await q.fill('label:has-text("Address of the server") input', 'https://example.org/gitlab');
+    await q.fill('label:has(+ #host-error) input', 'a-token');
+    await see('#host-error + .row');
+    await q.shot(`96-hosts-address${end}`);
+    await q.click('button:has-text("Cancel")');
+    await q.click('button[aria-label="Replace the token for Codeberg"]');
+    await q.fill('label:has(+ #host-error) input', 'glpat-for-another-host');
+    await q.click('#host-error + .row button');
+    await q.waitForSelector('#host-error.field-error');
+    await see('#host-error + .row');
+    await q.shot(`96-hosts-replace${end}`);
+
+    await q.go('/');
+    await q.click('.new-btn');
+    await q.click('.menu button:has-text("from git")');
+    await choose('Codeberg');
+    await q.waitForSelector('.repo-list button:has-text("pendulum")');
+    await q.shot(`97-import-hosts${end}`);
+    await q.fill('.modal input[type=search]', 'pend');
+    await q.click('.repo-list button:has-text("period-of-a-pendulum")');
+    await see('.repo-pick > :last-child');
+    await q.shot(`97-import-found${end}`);
+    await q.fill('.modal input[aria-describedby*=import-hint]', 'ada-l/one');
+    await q.fill('.modal input[type=search]', 'nothing like it');
+    await see('#import-hint');
+    await q.shot(`97-import-short${end}`);
+
+    await git(thesis);
+    await choose('git.physics.example.edu');
+    await q.shot(`98-sync-new${end}`);
+    await q.click('.link-form button:has-text("Use an existing")');
+    await choose('GitLab');
+    await q.waitForSelector('.repo-list button:has-text("mirror")');
+    await q.shot(`98-sync-existing${end}`);
+    await choose('Codeberg');
+    await q.waitForSelector('.repo-list button:has-text("pendulum")');
+    await q.locator('.repo-list button').first().focus();
+    await q.keyboard.press('ArrowDown');
+    await see('.link-form > .row.end');
+    await q.shot(`98-sync-existing-many${end}`);
+    await git(linked.GitLab);
+    await q.shot(`98-sync-gitlab${end}`);
+    await git(linked.Codeberg);
+    await q.shot(`98-sync-codeberg${end}`);
+    await q.context().close();
+  }
+
   const out = await person('nobody');
   await out.go('/login');
   await out.shot('90-sign-in');
@@ -596,6 +711,7 @@ try {
   problems.push(String(e.stack ?? e));
 } finally {
   await browser.close();
+  for (const h of gitHosts) h.close();
   server.kill('SIGTERM');
 }
 const list = [...new Set(problems)];
