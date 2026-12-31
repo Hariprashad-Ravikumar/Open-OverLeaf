@@ -32,7 +32,7 @@ test('results that agree are left alone', () => {
     [r`The mass is $0.938\GeV$.`, r`It weighs $938.3(4)$~MeV.`],
     [r`It moves at \SI{5.2(1)}{\kilo\metre\per\second}.`, r`The speed is \SI{5200(100)}{\metre\per\second}.`],
     [r`The accuracy is 87.3\%.`, r`The accuracy is 0.873.`],
-    [r`The accuracy is 0.873.`, TABLE(r`ours & 87.3 & 88.1`, 'Accuracy in percent.', r`Model & A [\%] & B [\%]`)],
+    [r`The accuracy is 0.873.`, TABLE(r`ours & 87.3 & 88.1`, 'Accuracy.', r`Model & A [\%] & B [\%]`)],
     [r`The pion mass is $138.2(5)$~MeV.`, TABLE(r`a12 & 1.2 & 138.2(5)`)],
     [r`The pion mass is $138.2(5)$~MeV.`, TABLE(r`a12 & 1.2 & 0.1382(5)`, 'Runs.', r`Ensemble & $g_A$ & $m_\pi$ [GeV]`)],
     // Errors put together, and written in another way.
@@ -64,33 +64,37 @@ test('each kind of difference is named', () => {
   assert.equal(found(r`We find $g_A = 1.264(28)$.`, body), 'differs: The abstract gives 1.264(28). The text gives 1.246(28), with other digits.');
   assert.equal(
     found(r`We find $g_T = 1.246(28)$.`, body),
-    'differs: The abstract gives 1.246(28). The text gives 1.246(28) for axial charge, not for tensor charge.',
+    r`look: The abstract has “We find $g_T = 1.246(28)$.”. The text has “The fit gives $g_A = 1.246(28)$.”. Compare what the numbers stand for.`,
   );
   assert.equal(found(r`The mass is $938$~GeV.`, r`The mass is $938$~MeV.`), 'differs: The abstract gives 938 GeV. The text gives 938 MeV, in another unit.');
   assert.equal(
     found(r`The area is $0.841(12)$~fm.`, r`The area is $0.841(12)$~fm$^2$.`),
-    'differs: The abstract gives 0.841(12) fm. The text gives 0.841(12) fm^2, in another unit.',
+    // The 2 may be the mark of a footnote.
+    r`look: The abstract has “The area is $0.841(12)$~fm.”. The text has “The area is $0.841(12)$~fm$^2$.”. Compare the units.`,
   );
   assert.equal(
     found(r`We find $g_A = 1.246(28)$.`, r`The fit gives $g_A = 1.246(28)(11)$.`),
-    'look: The abstract gives 1.246(28). The text gives 1.246(28)(11), so a part of the error is missing in 1.246(28).',
+    r`look: The abstract has “We find $g_A = 1.246(28)$.”. The text has “The fit gives $g_A = 1.246(28)(11)$.”. Compare the errors.`,
   );
-  assert.match(found(r`We find $g_A = 1.246(39)$.`, r`The fit gives $g_A = 1.246(28)(11)$.`), /^look: .* The errors were added as they are\./);
-  assert.match(
-    found(r`We find $g_A = 1.25$.`.replace('1.25', '1.23'), r`The fit gives $g_A = 1.246(28)$.`),
-    /^look: .* is inside that error bar, but it is not the same value\.$/,
+  assert.match(found(r`We find $g_A = 1.246(39)$.`, r`The fit gives $g_A = 1.246(28)(11)$.`), /^look: .* Compare the errors\.$/);
+  assert.match(found(r`We find $g_A = 1.25$.`.replace('1.25', '1.23'), r`The fit gives $g_A = 1.246(28)$.`), /^look: .* Compare the numbers\.$/);
+  assert.equal(
+    found(r`The gain is 12.7\%.`, r`Nothing of the kind.`),
+    r`look: The abstract has “The gain is 12.7\%.”. No match for it was found in the rest of the paper.`,
   );
-  assert.equal(found(r`The gain is 12.7\%.`, r`Nothing of the kind.`), 'look: The abstract gives 12.7%. It was not found anywhere else in the paper.');
   assert.equal(
     found(r`We find $g_A = 1.51(3)$.`, body),
-    'look: The abstract gives 1.51(3). It was not found anywhere else in the paper. The text gives 1.246(28) for the axial charge.',
+    r`look: The abstract has “We find $g_A = 1.51(3)$.”. No match for it was found in the rest of the paper. The text has “The fit gives $g_A = 1.246(28)$.”, and that may be about the same thing.`,
   );
   assert.match(
     found(r`The rate is below 4.5\%.`, r`The rate is above 4.5\%.`),
     /^differs: The abstract gives < 4.5%\. The text gives > 4.5%, as a limit in the other direction\.$/,
   );
-  assert.match(found(r`The solubility is less than 0.5~mg/L.`, r`The solubility exceeds 0.5~mg/L.`), /^(look|differs): .* other direction\.$/);
-  assert.match(found(r`We find $g_A = 1.246(11)$.`, TABLE('all & 1.246(28) & 138')), /^differs: .* A table gives 1.246\(28\)/);
+  assert.match(found(r`The solubility is less than 0.5~mg/L.`, r`The solubility exceeds 0.5~mg/L.`), /^look: .* Compare the limits\.$/);
+  assert.match(
+    found(r`We find $g_A = 1.246(11)$.`, TABLE('all & 1.246(28) & 138')),
+    /^look: .* A table has “all & 1\.246\(28\) & 138”\. Compare the errors\. Read the head/,
+  );
   assert.match(found(r`Nothing.`, body, r`We found $g_A = 1.246(11)$.`), /^differs: The conclusion gives 1.246\(11\)\./);
   // The abstract is right, and the text has a slip that only the table shows.
   assert.match(
@@ -123,15 +127,23 @@ test('a number is found in every file of the paper, through macros and tables of
     { path: 'old.tex', src: r`We got $g_A = 1.246(77)$.` },
   ];
   const list = checkOwn(claimsOf(files));
-  assert.deepEqual(say(list), ['differs: The conclusion gives 1.246(82). A table gives 1.246(28), with another error.']);
-  const [f] = loud(list);
+  const [f, ...more] = loud(list).filter((x) => !x.alike);
+  assert.deepEqual(
+    [say([f]), more],
+    [
+      [
+        r`look: The conclusion has “We got $g_A = 1.246(82)$”. A table has “\multirow{2}{*}{A} & 1.246(28)”. Compare the errors. Read the head and the caption of the table too.`,
+      ],
+      [],
+    ],
+  );
   assert.equal(files[3].src.slice(f.claim.from, f.claim.to), 'We got $g_A = 1.246(82)$');
   assert.equal(f.other!.claim.file, 'tab.tex');
 });
 
 test('labels bring the numbers of tables', () => {
   const claims = claimsOf(paper(r`We find $g_A = 1.246(11)$.`, TABLE('all & 1.246(28) & 138')));
-  assert.match(checkOwn(claims, { label: (l) => (l === 'tab:a' ? '3' : undefined) })[0].message, /Table 3 gives 1\.246\(28\)/);
+  assert.match(checkOwn(claims, { label: (l) => (l === 'tab:a' ? '3' : undefined) })[0].message, /Table 3 has “all & 1\.246\(28\) & 138”/);
 });
 
 const CITED = passagesOf([
@@ -148,13 +160,13 @@ test('a number is looked up in the paper that its sentence cites', () => {
   assert.deepEqual(cite(r`Earlier work found $g_A = 1.218(39)$~\cite{a}.`), []);
   assert.deepEqual(cite(r`Earlier work found $1.22$ at 0.135~GeV~\cite{a}.`), []);
   assert.deepEqual(cite(r`Earlier work found $g_A = 1.218(52)$~\cite{a}.`), [
-    'differs: You write 1.218(52). Gupta et al. (2018) gives 1.218(25)(30), with another error.',
+    r`look: You write “Earlier work found $g_A = 1.218(52)$~\cite{a}.”. The text of Gupta et al. (2018), as it was read here, has “We obtain g_A = 1.218(25)(30).”. Compare the errors.`,
   ]);
   assert.deepEqual(cite(r`Earlier work found $g_A = 0.989(34)$~\cite{a}.`), [
-    'differs: You write 0.989(34). Gupta et al. (2018) gives 0.989(34) for tensor charge, not for axial charge.',
+    r`look: You write “Earlier work found $g_A = 0.989(34)$~\cite{a}.”. The text of Gupta et al. (2018), as it was read here, has “The tensor charge is g_T = 0.989(34).”. Compare what the numbers stand for.`,
   ]);
   assert.deepEqual(cite(r`Earlier work found $x = 7.77(1)$~\cite{a}.`), [
-    'look: You write 7.77(1). It was not found in the text of Gupta et al. (2018). It may be in a figure, or in another version.',
+    r`look: You write “Earlier work found $x = 7.77(1)$~\cite{a}.”. No match for it was found in the text of Gupta et al. (2018). It may be in a figure, or in another version.`,
   ]);
   // From a PDF nothing is certain.
   assert.match(cite(r`Earlier work found $g_A = 1.218(52)$~\cite{a}.`, true)[0], /^look/);

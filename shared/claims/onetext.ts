@@ -27,7 +27,7 @@ const pairs = (s: string) => Object.fromEntries(s.split(' ').map((p) => p.split(
 const words = (s: string) => new Set(s.split(' '));
 const SYMBOLS: Record<string, string> = {
   ...pairs(
-    'alpha=α beta=β gamma=γ delta=δ epsilon=ε varepsilon=ε zeta=ζ eta=η theta=θ vartheta=θ iota=ι kappa=κ lambda=λ mu=μ nu=ν xi=ξ pi=π rho=ρ varrho=ρ sigma=σ tau=τ ' +
+    'alpha=α beta=β gamma=γ delta=δ epsilon=ε varepsilon=ε zeta=ζ eta=η theta=θ vartheta=θ iota=ι kappa=κ lambda=λ mu=μ nu=ν xi=ξ pi=π varpi=ϖ rho=ρ varrho=ρ sigma=σ tau=τ ' +
       'upsilon=υ phi=φ varphi=φ chi=χ psi=ψ omega=ω Gamma=Γ Delta=Δ Theta=Θ Lambda=Λ Xi=Ξ Pi=Π Sigma=Σ Upsilon=Υ Phi=Φ Psi=Ψ Omega=Ω ell=ℓ hbar=ħ partial=∂ cdot=· ast=* star=* ' +
       "infty=∞ dagger=† langle=⟨ rangle=⟩ sum=Σ int=∫ prod=∏ ldots=... dots=... cdots=... prime=' circ=° %=% percent=% otimes=⊗ oplus=⊕ nabla=∇ odot=⊙ degree=° textdegree=° " +
       'textminus=− texteuro=€ euro=€ EUR=€ pounds=£ textsterling=£ textyen=¥ textperthousand=‰ permil=‰ ohm=Ω micro=µ textmu=µ upmu=µ AA=Å angstrom=Å Angstrom=Å &=& #=# $=$ _=_ {={ }=} |=| lbrace={ rbrace=} vert=| lvert=| rvert=| mid=| textendash=– textemdash=— slash=/ ' +
@@ -66,6 +66,12 @@ const INVISIBLE = words(
     'bibliographystyle bibliography todo marginpar tnote tablenotemark cline cmidrule addlinespace vskip hskip nocite',
 );
 const REFERENCES = words('ref eqref autoref cref Cref pageref nameref subref vref ref* hyperref');
+/** Read as well as it goes, but they may change what a number says, or give two things the same name. */
+const CHANGES = words(
+  'phantom hphantom vphantom footnote footnotemark footnotetext tablefootnote todo marginpar tnote tablenotemark bar hat tilde vec overline widetilde widehat underline mathcal cal mathbb mathbbm ' +
+    'mathfrak mathscr begin end multicolumn multirow added replaced deleted sout st ang farcs farcm arcsec arcmin frac dfrac tfrac nicefrac sfrac strut ul uline',
+);
+const HARMLESS = words('dot ddot LaTeX TeX S P copyright');
 /** What stands in for a reference to a figure or an equation. */
 const REF = '…';
 
@@ -87,7 +93,7 @@ class Reader {
   constructor(
     private toks: Token[],
     private macros: Macros,
-    private left = { steps: MOST, depth: 0 },
+    private left: { steps: number; depth: number; odd?: boolean } = { steps: MOST, depth: 0 },
   ) {}
 
   private is(kind: string, val: string) {
@@ -223,9 +229,24 @@ class Reader {
     const star = name.endsWith('*') ? name.slice(0, -1) : name;
     const own = Object.hasOwn(this.macros, star) ? this.macros[star] : undefined;
     if (own) return this.macro(star, own);
+    if (CHANGES.has(star)) this.left.odd = true;
     if (/^[td]?frac$|^nicefrac$|^sfrac$/.test(star)) {
       const [num, den] = [this.group().trim(), this.group().trim()];
       return [...num].length > 1 || [...den].length > 1 ? `(${num})/(${den})` : `${num}/${den}`;
+    }
+    // The package changes: what is there now counts.
+    if (star === 'added' || star === 'replaced') {
+      this.option();
+      const now = this.group();
+      if (star === 'replaced') this.rawGroup();
+      return now;
+    }
+    if (star === 'deleted' || star === 'sout' || star === 'st') return (this.option(), this.rawGroup(), '');
+    // 0\farcs82 is 0.82 seconds of arc.
+    if ((star === 'farcs' || star === 'farcm') && /^\d$/.test(this.toks[this.i]?.[1] ?? '')) {
+      let digits = '';
+      while (/^\d$/.test(this.toks[this.i]?.[1] ?? '')) digits += this.toks[this.i++][1];
+      return `.${digits} ${star === 'farcs' ? 'arcsec' : 'arcmin'}`;
     }
     if (star === 'sqrt') return (this.option(), `√(${this.group().trim()})`);
     if (star === '(' || star === '[') return ((this.math = true), '');
@@ -271,6 +292,7 @@ class Reader {
       }[star];
       return (this.group() + (mark ?? '')).normalize('NFC');
     }
+    if (!Object.hasOwn(SYMBOLS, star) && !HARMLESS.has(star)) this.left.odd = true;
     return SYMBOLS[star] ?? star;
   }
 
@@ -319,7 +341,11 @@ class Reader {
     this.option();
     const range = name.endsWith('range');
     const bare = name.startsWith('num');
-    if (name === 'ang') return `${number(this.inside(this.rawGroup()).split(';')[0])}°`;
+    if (name === 'ang') {
+      const parts = this.inside(this.rawGroup()).split(';').map(number);
+      // \ang{;;12.3} is 12.3 seconds of arc.
+      return parts.flatMap((p, i) => (p ? (i ? `${p} ${['arcmin', 'arcsec'][i - 1] ?? ''}` : `${p}°`) : [])).join(' ');
+    }
     if (name === 'si' || name === 'unit') return markUnit(this.unit(this.rawGroup()));
     const values = [this.inside(this.rawGroup())];
     if (range) values.push(this.inside(this.rawGroup()));
@@ -398,13 +424,14 @@ function unitText(toks: Token[]): string {
   return out.join(' ').replace(/ c\^\{-(\d)\}/g, (_, p) => (p === '1' ? '/c' : `/c^${p}`));
 }
 
-/** LaTeX as one line of text. */
-export function numbersText(src: string, macros: Macros = {}, budget = { steps: MOST }): string {
+/** LaTeX as one line of text. `budget.odd` is set when a command in it isn't known here, or may change what a number says. */
+export function numbersText(src: string, macros: Macros = {}, budget: { steps: number; odd?: boolean } = { steps: MOST }): string {
   const clean = src.replace(/%\n/g, '').replace(/\\(?:penalty\s*-?\d*|[hvm]skip\s*-?[\d.]+\s*(?:pt|em|ex|mu|cm)(?:\s*plus\s*[\d.]+\w+)?)/g, ' ');
   // One sentence gets a share, and all of a paper have one budget, so that macros that hold each other end somewhere.
-  const left = { steps: Math.min(MOST, budget.steps), depth: 0 };
+  const left: { steps: number; depth: number; odd?: boolean } = { steps: Math.min(MOST, budget.steps), depth: 0 };
   const text = new Reader(tokens(clean), macros, left).run();
   budget.steps -= Math.min(MOST, budget.steps) - Math.max(0, left.steps);
+  budget.odd = !!left.odd || left.steps <= 0;
   return text
     .replace(/\s+/g, ' ')
     .replace(/[\u2010\u2011]/g, '-') // Word has a hyphen of its own that never ends a line

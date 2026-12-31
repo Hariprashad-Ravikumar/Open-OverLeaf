@@ -17,10 +17,12 @@ const paper = (body: string, abstract = 'Nothing.', before = '') =>
   r`\documentclass{article}${before}\begin{document}\begin{abstract}${abstract}\end{abstract}\section{Results}${body}\end{document}`;
 const own = (abstract: string, body: string, before = '') => checkOwn(claimsOf([{ path: 'main.tex', src: paper(body, abstract, before) }]));
 const loud = (list: Found[]) => list.filter((f) => f.level !== 'fine').map((f) => `${f.level}: ${f.message}`);
-/** The two say the same, and the number was compared. */
+/** All but what is read as the same and only isn't written in a plain way. */
+const otherwise = (list: Found[]) => loud(list.filter((f) => !f.alike));
+/** The two are read as the same, and the number was compared. */
 const same = (abstract: string, body: string, before = '') => {
   const list = own(abstract, body, before);
-  assert.deepEqual(loud(list), [], `${abstract} | ${body}`);
+  assert.deepEqual(otherwise(list), [], `${abstract} | ${body}`);
   assert.ok(list.length, `nothing compared: ${abstract}`);
 };
 const other = (abstract: string, body: string, says: RegExp) => assert.match(loud(own(abstract, body)).join('\n'), says, `${abstract} | ${body}`);
@@ -40,7 +42,7 @@ test('correct numbers agree with a PDF, whatever is raised and lowered in it', (
   for (const [name, passages] of readings) {
     const list = cite(fixture.tex, passages);
     assert.ok(list.length > 65, `${name}: ${list.length}`);
-    assert.deepEqual(loud(list), [], name);
+    assert.deepEqual(otherwise(list), [], name);
   }
 });
 
@@ -59,10 +61,12 @@ test('wrong numbers beside a PDF are still shown', () => {
         if (now !== line) assert.ok(loud(cite([now], passages)).length, `${name}, ${what}: ${now}`);
       }
   const across = passagesOfPdf(['The exponent is ν⊥ = 1.0969(3) for this one.']);
-  assert.deepEqual(loud(cite([r`It is $\nu_\perp = 1.0969(3)$.`], across)), []);
+  assert.deepEqual(otherwise(cite([r`It is $\nu_\perp = 1.0969(3)$.`], across)), []);
   // Another quantity with the same number.
   const tn = passagesOfPdf(['The transition is at Tn = 38.6(4) K and it is sharp.']);
-  assert.deepEqual(loud(cite(['It is at $T_c = 38.6(4)$ K.'], tn)), ['look: You write 38.6(4) K. a gives 38.6(4) K for Tn, not for T_c.']);
+  assert.deepEqual(loud(cite(['It is at $T_c = 38.6(4)$ K.'], tn)), [
+    r`look: You write “It is at $T_c = 38.6(4)$ K~\cite{a}.”. The text of a, as it was read here, has “The transition is at Tn = 38.6(4) K and it is sharp.”. Compare what the numbers stand for.`,
+  ]);
 });
 
 test('what is raised and lowered on a page is found by its place', () => {
@@ -105,7 +109,7 @@ test('a dash between two numbers, or around an aside, is no minus', () => {
   same(r`The shift is $- 4.75$ eV.`, 'The shift is $-4.75$ eV.');
   same('The shift lies in $[-4.75, 2.35]$ eV.', 'It goes from $-4.75$ eV to 2.35 eV.');
   other('The shift of the level is $x = -4.75$ eV.', 'The shift of the level is $x = 4.75$ eV.', /^differs: .* with the opposite sign\.$/);
-  other('The scan of the energy covers 1.25 -- 4.75 GeV.', 'The scan of the energy covers 1.25 -- 4.57 GeV.', /4\.75 GeV.*4\.57 GeV, with other digits/);
+  other('The scan of the energy covers 1.25 -- 4.75 GeV.', 'The scan of the energy covers 1.25 -- 4.57 GeV.', /4\.75 GeV.*4\.57 GeV.*Compare the numbers/);
   const values = (text: string) => parse(text, readAnyUnit).map((q) => Number(q.value));
   assert.deepEqual(values('0.12 −0.45 0.33'), [0.12, -0.45, 0.33]);
   assert.deepEqual(values('at 1.5 ± 0.2 – 3.5 ± 0.2 eV'), [1.5, 3.5]);
@@ -135,12 +139,12 @@ test('a short unit of siunitx is read, and one that is not known agrees with no 
     ['gauss', 'tesla'],
   ]) {
     const says = loud(own(r`${about} \qty{42.5(3)}{${'\\' + a}}.`, r`${about} \SI{42.5(3)}{${'\\' + b}}.`));
-    assert.match(says.join(), /in another unit\.$/, `${a} ${b}`);
+    assert.match(says.join(), /in another unit\.$|Compare (?:the powers of ten and )?the units\.$/, `${a} ${b}`);
     same(r`${about} \qty{42.5(3)}{${'\\' + a}}.`, r`${about} \SI{42.5(3)}{${'\\' + a}}.`);
   }
   // Nobody here knows what a gadget is.
   for (const a of ['widget', 'kcal'])
-    assert.match(loud(own(r`${about} \qty{42.5(3)}{${`\\${a}`}}.`, r`${about} \SI{42.5(3)}{\gadget}.`)).join(), /^look: .* can't be told here\.$/);
+    assert.match(loud(own(r`${about} \qty{42.5(3)}{${`\\${a}`}}.`, r`${about} \SI{42.5(3)}{\gadget}.`)).join(), /^look: .* Compare the units\.$/);
   same(r`${about} \qty{42.5(3)}{\gadget}.`, r`${about} \SI{42.5(3)}{\gadget}.`);
   for (const [a, b] of [
     [r`\qty{42.5}{\um}`, r`42.5 $\mu$m`],
@@ -166,17 +170,17 @@ test('a short unit of siunitx is read, and one that is not known agrees with no 
     ])
       same(`It is ${x}.`, `It is ${y}.`, r`\DeclareSIUnit\hubble{\km\per\s\per\mega\parsec}\newcommand{\mine}{\nano\metre}`);
   other('The film is \\SI{42.5}{\\um} thick.', 'The film is \\SI{42.5}{\\nm} thick.', /42\.5 µm.*42\.5 nm, in another unit\.$/);
-  other('The dose is 42.5 U/mL.', 'The dose is 42.5 mU/mL.', /^look: .* can't be told here\.$/);
-  other('The energy is 13.6 TeV.', 'The energy is 13.6 TeV/nucleon.', /^look: .* can't be told here\.$/);
+  other('The dose is 42.5 U/mL.', 'The dose is 42.5 mU/mL.', /^look: .* Compare the units\.$/);
+  other('The energy is 13.6 TeV.', 'The energy is 13.6 TeV/nucleon.', /^look: .* Compare the units\.$/);
   // One letter may be a unit or something else.
-  other('The force is 42.5(3) N.', 'The force is 42.5(3) kN.', /^look: .* can't be told here\.$/);
-  other('It reads 98.6(2) kb.', 'It reads 98.6(2) Mb.', /^look: .* can't be told here\.$/);
-  other('It is 42.5 m long.', 'It is 42.5 furlongs long.', /^look: .* can't be told here\.$/);
+  other('The force is 42.5(3) N.', 'The force is 42.5(3) kN.', /^look: .* Compare the units\.$/);
+  other('It reads 98.6(2) kb.', 'It reads 98.6(2) Mb.', /^look: .* Compare the units\.$/);
+  other('It is 42.5 m long.', 'It is 42.5 furlongs long.', /^look: .* Compare the units\.$/);
   same('It is 42.5 m long.', 'It is 42.5 long, measured in m.');
   same('The force is 42.5(3) N.', r`The force is \qty{42.5(3)}{\newton}.`);
   // Nobody means a kelvin above the line here, but an hour may stand there.
   same('The heat is 42.5 J/kg K.', r`The heat is 42.5 J kg$^{-1}$ K$^{-1}$.`);
-  other('The exposure is 42.5 mg/L h.', r`The exposure is 42.5 mg L$^{-1}$ h$^{-1}$.`, /^look: .* Whether the two units are the same can't be told here\.$/);
+  other('The exposure is 42.5 mg/L h.', r`The exposure is 42.5 mg L$^{-1}$ h$^{-1}$.`, /^look: .* Compare the units\.$/);
 });
 
 test('units that are made of letters with other uses are read where they go on', () => {
@@ -214,7 +218,9 @@ test('no number beside a citation is passed over without a word', () => {
   const shown = report('We get $1.25(3)$~eV.', r`The gap is $1.25(3)$~eV~\cite{one}.`, 'The gap is $1.52(3)$~eV.');
   assert.deepEqual(
     shown.cited.rows.map((x) => `${x.level}: ${x.message}`),
-    ['look: You write 1.25(3) eV. one gives 1.52(3) eV, with other digits. The same number stands in a sentence without a citation, so it may be your own.'],
+    [
+      r`look: You write “The gap is $1.25(3)$~eV~\cite{one}.”. The text of one, as it was read here, has “The gap is 1.52(3) eV.”. Compare the numbers. The same number may stand in a sentence without a citation, so it may be your own.`,
+    ],
   );
   assert.deepEqual({ ...shown.left }, { plain: 0, own: 0, unread: 0 });
   // The sentence compares the two itself.
@@ -243,16 +249,12 @@ test('the names of lattice QCD stay in lattice QCD', () => {
     [r`\mu_n = 1.35(4)`, r`\mu_h = 1.35(4)`],
   ]) {
     const says = loud(own(`We find $${a}$.`, `We find $${b}$.`)).join();
-    assert.match(says, /for [^ ]+, not for [^ ]+\.$/, a);
+    assert.match(says, /Compare what the numbers stand for\.$/, a);
     assert.doesNotMatch(says, /flow|EDM|sigma term|moment/, a);
   }
   // In a paper of that field they are what they were.
-  other('The nucleon has $g_A = 1.246(28)$.', 'The nucleon has $g_T = 1.246(28)$.', /for tensor charge, not for axial charge/);
-  other(
-    'With the gradient flow of QCD, $w_0 = 0.171(1)$~fm.',
-    'The lattice spacing of QCD is 0.171(1)~fm.',
-    /for lattice spacing, not for gradient flow scale/,
-  );
+  other('The nucleon has $g_A = 1.246(28)$.', 'The nucleon has $g_T = 1.246(28)$.', /Compare what the numbers stand for/);
+  other('With the gradient flow of QCD, $w_0 = 0.171(1)$~fm.', 'The lattice spacing of QCD is 0.171(1)~fm.', /Compare what the numbers stand for/);
 });
 
 // ---------------------------------------------------------------- not found, but not far
@@ -261,18 +263,14 @@ test('a number that stands somewhere with another power, unit or sign is led to'
   other(
     r`The current is $3.17(12)\times10^6$ A/cm$^2$.`,
     TABLE(r`Current & $3.17(12)\times10^5$ & A/cm$^2$`),
-    /^differs: The abstract gives 3\.17\(12\) × 10\^6 A\/cm\^2\. A table gives 3\.17\(12\) × 10\^5 A\/cm\^2, with another power of ten\.$/,
+    /^look: The abstract has “.*10\^6\$ A\/cm\$\^2\$\.”\. A table has “Current .*10\^5\$ & A\/cm\$\^2\$”\. Compare the powers of ten and the units\./,
   );
   same(r`The current is 42.5(3) mA.`, TABLE('Current & 42.5(3) & mA'));
   same(r`The current is 42.5(3) mA.`, TABLE('Current & 0.0425(3) & A'));
-  other(
-    'It is $0.52 \\pm 0.03$ eV.',
-    'We see −0.52(3) eV.',
-    /^look: .* It was not found like that anywhere else in the paper\. The text gives −0\.52\(3\) eV\. Whether the two have the same sign can't be told here\.$/,
-  );
-  other('The gain is 42~mV.', 'We measured a gain of 42 here.', /^look: .* It was not found like that .* The text gives 42, without a unit\.$/);
-  other('It weighs 5.31(4) kg.', 'We saw 53.1(4) of them.', /The text gives 53\.1\(4\), with another power of ten\.$/);
-  other('The gain is 12.7\\%.', 'Nothing of the kind.', /It was not found anywhere else in the paper\.$/);
+  other('It is $0.52 \\pm 0.03$ eV.', 'We see −0.52(3) eV.', /^look: .* The text has “We see −0\.52\(3\) eV\.”\. Compare the signs\.$/);
+  other('The gain is 42~mV.', 'We measured a gain of 42 here.', /^look: .* The text has “We measured a gain of 42 here\.”\. Compare the units\.$/);
+  other('It weighs 5.31(4) kg.', 'We saw 53.1(4) of them.', /The text has “We saw 53\.1\(4\) of them\.”\. Compare the powers of ten and the units\.$/);
+  other('The gain is 12.7\\%.', 'Nothing of the kind.', /No match for it was found in the rest of the paper\.$/);
 });
 
 // ---------------------------------------------------------------- speed, and a model

@@ -37,6 +37,8 @@ export interface ClaimRow {
   message: string;
   here: Spot;
   there?: Spot;
+  /** Both look the same, as far as they could be read. */
+  alike?: boolean;
   /** What a cited paper says. */
   source?: NonNullable<Found['source']> & { name: string; page?: number };
 }
@@ -143,6 +145,17 @@ export function claimsWork({ own }: ClaimsReport): Finding[] {
         goTo: 'claims',
       },
     ];
+  const look = own.rows.length;
+  if (look)
+    return [
+      {
+        // When all of them seem to say the same, there is nothing to hurry about.
+        level: own.rows.every((r) => r.alike) ? 'ok' : 'advice',
+        title: `${look} ${look === 1 ? 'number is' : 'numbers are'} worth a look in Claims`,
+        detail: own.rows[0].message,
+        goTo: 'claims',
+      },
+    ];
   // It says nothing when there was nothing to compare.
   return own.compared ? [{ level: 'ok', title: `The numbers in the abstract and the conclusion: no differences found`, detail: '' }] : [];
 }
@@ -193,22 +206,26 @@ export function* checkingClaims(input: ClaimsInput): Generator<void, ClaimsRepor
   const cited = yield* checkingCited(numbers, library, names, left);
 
   const line = new Map<string, (pos: number) => number>();
-  const spot = (c: Claim, number: string): Spot => {
+  /** `quoted` is there when the number wasn't read for sure. Then the source is shown as it stands. */
+  const spot = (c: Claim, number: string, quoted?: string): Spot => {
     if (!line.has(c.file)) line.set(c.file, linesOf(input.files.find((f) => f.path === c.file)!.text));
-    return { file: c.file, line: line.get(c.file)!(c.from), where: c.where, text: c.text.slice(c.where === 'table' ? c.lead : 0).slice(0, 1200), number };
+    const text = quoted !== undefined && c.tex !== undefined ? c.tex.replace(/\s+/g, ' ').trim() : c.text.slice(c.where === 'table' ? c.lead : 0);
+    return { file: c.file, line: line.get(c.file)!(c.from), where: c.where, text: text.slice(0, 1200), number: quoted ?? number };
   };
   const row = (f: Found): ClaimRow => ({
     id: f.id,
     level: f.level,
     message: f.message,
-    here: spot(f.claim, f.number),
-    ...(f.other && { there: spot(f.other.claim, f.other.number) }),
+    here: spot(f.claim, f.number, f.quoted),
+    ...(f.other && { there: spot(f.other.claim, f.other.number, f.other.quoted) }),
+    ...(f.alike && { alike: true }),
     ...(f.source && {
       source: { ...f.source, name: names.paper(f.source.key), page: texts.get(f.source.key)?.passages.find((p) => p.id === f.source!.passage)?.page },
     }),
   });
+  const order = (f: Found) => (f.level === 'differs' ? 0 : f.alike ? 2 : 1);
   const part = (list: Found[], counts: (f: Found) => boolean) => {
-    const loud = list.filter((f) => f.level !== 'fine').sort((a, b) => Number(b.level === 'differs') - Number(a.level === 'differs'));
+    const loud = list.filter((f) => f.level !== 'fine').sort((a, b) => order(a) - order(b));
     const counted = list.filter(counts);
     return { compared: counted.length, agree: counted.filter((f) => f.level === 'fine').length, rows: loud.slice(0, MOST_ROWS).map(row) };
   };

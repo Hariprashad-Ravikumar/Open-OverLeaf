@@ -245,9 +245,9 @@ try {
   const claims = await make('Paper with claims', 'blank', {
     'main.tex': String.raw`\documentclass{article}
 \begin{document}
-\begin{abstract}We measure the free fall of a brass bob and find $g = 9.812(14)$~m/s$^2$ and a period of $2.007(3)$~s, which is 12.7\% better than before.\end{abstract}
+\begin{abstract}We measure the free fall of a brass bob. We find $g = 9.812(14)$~m/s$^2$. The period is $2.007(3)$~s, which is 12.7\% better than before.\end{abstract}
 \section{Results}
-The fit to all swings gives $g = 9.812(41)$~m/s$^2$. The mean period is $2.0068(31)$~s.
+The fit gives $g = 9.812(41)$~m/s$^2$. The mean period is $2.0068(31)$~s.
 An earlier experiment found $9.79(5)$~m/s$^2$~\cite{huygens1673} and a later one $9.8067(2)$~m/s$^2$~\cite{later}.
 Its authors say that the air slows the bob more than the thread does~\cite{huygens1673}.
 \bibliography{references}

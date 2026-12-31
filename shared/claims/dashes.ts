@@ -53,26 +53,3 @@ export function settleDashes(written: string, unitAt: UnitAt): string {
     return dash === '−' && !endsWithNumber(near, unitAt) ? dash : NO_SIGN;
   });
 }
-
-/** Whether a number has a dash before it that could be a minus or something else, so that nobody is told that a sign is wrong. */
-export function signIsUnclear(text: string, start: number): boolean {
-  const own = /[-−–]/.test(text[start] ?? '');
-  const before = text.slice(Math.max(0, start - 40), start);
-  // It was not taken for a sign, or a word says it.
-  if (!own) return /(?:[-−–—]\s?|(?:minus|negative)\s)$/i.test(before) && !/\d\)?\s?[-−–—]+\s?$/.test(before);
-  const near = before.trimEnd();
-  const spaced = /\s/.test(text[start + 1] ?? '');
-  if (!near || BEFORE_SIGN.test(near)) return false;
-  return LINK.test(near) ? spaced : spaced || text[start] === '–';
-}
-
-/** What the number belongs to has a minus of its own: "-ΔH = 1.24 eV", "E_a - E_b = 1.24 eV". */
-export const minusBefore = (text: string, start: number) =>
-  /(?:^|[\s(=,;:])[-−–]\s?[\p{L}⟨|][^=≈≃~<>≤≥;,]{0,40}[=≈≃~<>≤≥]\s?\(?$/u.test(text.slice(Math.max(0, start - 60), start));
-
-/** A number that got smaller may be given with a minus or without: "it drops by 4.75%", "a change of −4.75%". */
-const DOWN =
-  /(?<!\p{L})(?:decreas|reduc|drop|fall|fell|lower|loss|los[et]|declin|shrink|shrank|below|less|magnitude|absolute|modulus|deficit|redshift|attenuat|negative|minus|opposite|weaken|slow)(?:[^.;]|\.(?=\d)){0,160}$|\|[^|]{1,30}\|\s?[=≈≃~<>≤≥]\s?$/iu;
-const DOWN_BEHIND = /^[^.;,\d]{0,30}(?<!\p{L})(?:decreas|reduction|drop|lower|loss|declin|below|less|smaller|in magnitude)/iu;
-export const maySayDown = (text: string, start: number, end: number) =>
-  DOWN.test(text.slice(Math.max(0, start - 190), start)) || DOWN_BEHIND.test(text.slice(end, end + 50));

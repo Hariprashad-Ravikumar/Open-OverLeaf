@@ -163,10 +163,10 @@ await step('the numbers of a paper are compared, and nothing leaves the page', a
     mimeType: 'application/pdf',
     buffer: onePage(`${'Some words about the samples and the scale. '.repeat(8)}The mass of the sample is 3.251(81) kg. It turns at Tc = 38.6(4) K.`),
   });
-  await page.locator('.claim', { hasText: 'You write 3.251(18) kg' }).waitFor({ timeout: 30_000 });
+  await page.locator('.claim', { hasText: 'You write “' }).waitFor({ timeout: 30_000 });
   await row.getByText('Read from your PDF').waitFor();
   // The PDF has T_c as Tc, and that is the same.
-  await page.getByText('2 numbers beside a citation compared with the paper that is cited. 1 agrees.').waitFor();
+  await page.getByText('2 numbers beside a citation compared with the paper that is cited. 1 clearly agrees.').waitFor();
   await picture('claims');
   assert.deepEqual(outside, []);
   page.off('request', note);
