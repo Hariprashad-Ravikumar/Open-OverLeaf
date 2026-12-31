@@ -9,7 +9,7 @@ import type { WebSocket } from 'ws';
 import type { Role } from './db.js';
 import { diskTrouble, walk, writeFileAtomic } from './fsutil.js';
 import { Follow } from './follow.js';
-import { suggested } from './reviewer.js';
+import { Trial } from './reviewer.js';
 import { newId } from './security.js';
 import { HttpError } from '../../shared/errors.js';
 import { decodeText, inUtf8, isOldName, namedEncoding, projectEncoding, sameLines, sayUtf8, texReads, type Decoded } from '../../shared/encoding.js';
@@ -127,8 +127,7 @@ class SharedDoc {
   closed = false;
   /** When the people in the file last heard that it is not saved, or 0 while all is well. */
   private troubleAt = 0;
-  /** Copy of the doc where a reviewer's update is tried before it is let in. */
-  private trial: Y.Doc | null = null;
+  private trial = new Trial(this.ydoc);
   private toMend = false;
   /** Who writes with which number. A reviewer can't go on in the name of somebody else's window. */
   private owners = new Map<number, string>();
@@ -174,7 +173,7 @@ class SharedDoc {
   }
 
   private onUpdate(update: Uint8Array, origin: unknown) {
-    if (this.trial) Y.applyUpdate(this.trial, update);
+    this.trial.hear(update);
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
     syncProtocol.writeUpdate(enc, update);
@@ -251,13 +250,9 @@ class SharedDoc {
     const had = Y.encodeStateVector(this.ydoc);
     if (user.canWrite) Y.applyUpdate(this.ydoc, update, ws);
     else {
-      this.trial ??= this.copy();
-      const next = this.isTheirs(update, conn) ? suggested(this.ydoc, this.trial, update, user.id) : null;
-      if (!next || (user.guest && namesOf(this.trial, user.id).some((n) => !isGuestName(n)))) {
-        this.trial.destroy();
-        this.trial = null;
-        return false;
-      }
+      const named = (after: Y.Doc) => !user.guest || namesOf(after, user.id).every((n) => isGuestName(n));
+      const next = this.isTheirs(update, conn) ? this.trial.take(update, user.id, named) : null;
+      if (!next) return false;
       Y.applyUpdate(this.ydoc, next, ws);
     }
     const known = Y.decodeStateVector(had);
@@ -267,18 +262,12 @@ class SharedDoc {
     return true;
   }
 
-  private copy(): Y.Doc {
-    const copy = new Y.Doc();
-    Y.applyUpdate(copy, Y.encodeStateAsUpdate(this.ydoc));
-    return copy;
-  }
-
   /** Words that come under the number of somebody else's window would stand in the way of what that one sends next. */
   private isTheirs(update: Uint8Array, { user }: Conn): boolean {
     const others = new Set([...this.conns.values()].flatMap((c) => (c.user.id === user.id ? [] : [...c.awarenessIds])));
     for (const { id, length } of Y.decodeUpdate(update).structs) {
       if (id.clock + length <= Y.getState(this.ydoc.store, id.client)) continue;
-      if (id.client === this.ydoc.clientID || id.client === this.trial!.clientID || others.has(id.client)) return false;
+      if (id.client === this.ydoc.clientID || others.has(id.client)) return false;
       if ((this.owners.get(id.client) ?? user.id) !== user.id) return false;
     }
     return true;
@@ -459,7 +448,7 @@ class SharedDoc {
     for (const { ws } of this.conns.values()) ws.close(code, reason);
     this.conns.clear();
     this.awareness.destroy();
-    this.trial?.destroy();
+    this.trial.destroy();
     this.ydoc.destroy();
   }
 }

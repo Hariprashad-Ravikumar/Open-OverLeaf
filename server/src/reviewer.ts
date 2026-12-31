@@ -1,14 +1,29 @@
 import * as Y from 'yjs';
 import { adopt } from '../../shared/adopt.js';
-import { entriesOf, isMark, isNote, Letters, mend, noteAgain, noteLeft, takeBackLeft, type Id, type Row, type Stretch } from '../../shared/letters.js';
-import { deletionMap, othersIn, readRuns, shownWithout } from '../../shared/tracking.js';
+import {
+  entriesOf,
+  erase,
+  idOf,
+  isMark,
+  isNote,
+  Letters,
+  mend,
+  noteAgain,
+  noteLeft,
+  putBack,
+  type Id,
+  type Piece,
+  type Row,
+  type State,
+  type Stretch,
+} from '../../shared/letters.js';
+import { deletionMap, newMarkId, othersIn, readRuns, runsOf, shownWithout } from '../../shared/tracking.js';
 
 type Entries = Map<string, Y.Item>;
 const entriesIn = (doc: Y.Doc) => (deletionMap(doc) as unknown as { _map: Entries })._map;
 
 /**
- * Looks at what somebody sent who may only suggest. `trial` is a copy of the document where it is tried first.
- * Answers with what goes into the document, or null when something else would change than their own suggestions.
+ * Looks at what somebody sent who may only suggest, on a copy of the document.
  *
  * The rule: without their suggestions, the text before and the text after are the same, letter by letter. That is the text
  * as it is now, and every suggestion of somebody else in it. What is written down beside the deletions about which letters
@@ -16,18 +31,39 @@ const entriesIn = (doc: Y.Doc) => (deletionMap(doc) as unknown as { _map: Entrie
  * them. The server writes it itself, and it knows, since the two texts are the same: the letter that now stands at a place
  * is the one that stood there.
  */
-export function suggested(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string): Uint8Array | null {
-  const made: Uint8Array[] = [];
-  const keep = (u: Uint8Array) => void made.push(u);
-  trial.on('update', keep);
-  try {
-    return look(doc, trial, update, userId) ? Y.mergeUpdates(made) : null;
-  } finally {
-    trial.off('update', keep);
+export class Trial {
+  private copy: Y.Doc | null = null;
+  constructor(private doc: Y.Doc) {}
+
+  /** The copy goes along with the document. */
+  hear(update: Uint8Array) {
+    if (this.copy) Y.applyUpdate(this.copy, update);
+  }
+  destroy() {
+    this.copy?.destroy();
+    this.copy = null;
+  }
+
+  /** What goes into the document, or null when something else would change than their own suggestions. `also` can turn it down too. */
+  take(update: Uint8Array, userId: string, also: (after: Y.Doc) => boolean = () => true): Uint8Array | null {
+    for (const late of [false, true]) {
+      if (!this.copy) {
+        this.copy = new Y.Doc();
+        Y.applyUpdate(this.copy, Y.encodeStateAsUpdate(this.doc));
+      }
+      const made: Uint8Array[] = [];
+      const keep = (u: Uint8Array) => void made.push(u);
+      this.copy.on('update', keep);
+      const fine = look(this.doc, this.copy, update, userId, late) && also(this.copy);
+      this.copy.off('update', keep);
+      if (fine) return Y.mergeUpdates(made);
+      this.destroy();
+    }
+    return null;
   }
 }
 
-function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string): boolean {
+function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string, isLate: boolean): boolean {
   Y.applyUpdate(trial, update);
   if (trial.store.pendingStructs || trial.store.pendingDs) return false;
   const [had, has] = [entriesIn(doc), entriesIn(trial)];
@@ -35,32 +71,107 @@ function look(doc: Y.Doc, trial: Y.Doc, update: Uint8Array, userId: string): boo
     const old = had.get(key);
     return isNote(key) && !(old && Y.compareIDs(old.id, item.id) && old.deleted === item.deleted) ? [key] : [];
   });
-  adopt(trial, 'server');
-  mend(trial, 'server');
-  if (othersIn(trial, userId) !== othersIn(doc, userId) || !ownNames(trial, userId)) return false;
-
-  const [before, after] = [new Letters(doc), new Letters(trial)];
-  if (after.foreign || after.twice().length || !honest(before, after, userId)) return false;
-  const links = sameText(doc, before, after, userId);
-  if (!links) return false;
-
-  const left = givenBack(before, after, userId);
-  const again = struckAgain(doc, trial, userId);
-  if (!rows.length && !links.length && !left.length && !again.length) return true;
-  trial.transact(() => {
+  const forget = () => {
     const map = deletionMap(trial) as Y.Map<unknown>;
-    for (const key of rows) {
+    for (const key of rows.splice(0)) {
       const old = deletionMap(doc).get(key);
       if (old) map.set(key, old);
       else if (map.has(key)) map.delete(key);
     }
+  };
+  adopt(trial, 'server');
+  const before = new Letters(doc);
+  if (isLate) trial.transact(() => (late(doc, trial, before, new Letters(trial), userId), forget()), 'server');
+  mend(trial, 'server');
+  if (othersIn(trial, userId) !== othersIn(doc, userId) || !ownNames(trial, userId)) return false;
+
+  const after = new Letters(trial);
+  if (after.foreign || after.twice().length || !honest(before, after, userId)) return false;
+  const links = sameText(doc, before, after, userId);
+  if (!links) return false;
+  links.push(...ownWords(doc, before, after, userId));
+  const left = givenBack(before, after, userId);
+  if (!rows.length && !links.length && !left.length) return true;
+  trial.transact(() => {
+    forget();
     noteAgain(trial, links);
-    for (const x of again) takeBackLeft(trial, after, x.id, x.at);
-    for (const x of left) noteLeft(trial, x.key, x.id, x.rows);
+    noteLeft(trial, left);
   }, 'server');
   // Nothing they wrote beside the deletions is there any more. It still has to be the same text.
   const now = new Letters(trial);
   return !now.twice().length && !now.owed().length && !!sameText(doc, before, now, userId);
+}
+
+/**
+ * Makes what they did fit when others changed the same words before they heard of it. What others decided stays: a strike of
+ * words that are deleted by now says nothing any more, words that they brought back stay out, and new words of theirs that
+ * somebody accepted are struck when they take them away. And their copies of old letters give way to those letters, or to
+ * copies right beside them, since somebody can have typed between the two. What they say of their copies is believed here,
+ * and whatever comes of that still has to be the same text.
+ */
+function late(doc: Y.Doc, trial: Y.Doc, before: Letters, after: Letters, userId: string): void {
+  /** The letter that one was here, and what was the case with it. */
+  const old = (id: Id): State | null => {
+    for (const x of after.copies(id)) {
+      const p = x[1] < Y.getState(doc.store, x[0]) ? before.state(x, 1) : null;
+      if (p) return p;
+    }
+    return null;
+  };
+  const gone = (p: State) => !p.live.length && !p.by.length;
+
+  const entries = new Map<string, Piece[]>();
+  const changed = new Set<string>();
+  for (const g of after.gone)
+    for (const b of g.by) {
+      if (b.u !== userId) continue;
+      const list = entries.get(b.key) ?? [];
+      entries.set(b.key, list);
+      for (let i = 0; i < g.s.length; i++) {
+        const at: Id = [g.at[0], g.at[1] + i];
+        const p = old(at);
+        if (p && (gone(p) || String(p.newest) !== String(at))) changed.add(b.key);
+        if (!p || !gone(p)) list.push({ rank: g.rank + i, s: b.s[i], ins: b.ins, at: [...(p?.newest ?? at), 1] });
+      }
+    }
+
+  const [out, back]: [Stretch[], Piece[]] = [[], []];
+  for (const t of after.text())
+    for (let i = 0; t.ins?.u !== userId && i < t.s.length; i++) {
+      const at: Id = [t.at[0], t.at[1] + i];
+      const p = at[1] < Y.getState(doc.store, at[0]) ? null : old(at);
+      if (!p) continue;
+      out.push([...at, 1]);
+      // Somebody else has it struck, or brought it back already.
+      if (p.by.some((b) => b.u !== userId) || after.state(p.newest, 1)?.live.some((x) => String(x) === String(p.newest))) continue;
+      if (!gone(p)) back.push({ rank: after.rankOf(p.newest), s: t.s[i], ins: t.ins, at: [...p.newest, 1] });
+    }
+
+  const own: Piece[] = [];
+  let name = '';
+  for (const p of before.text()) {
+    const mark = before.markOf([p.at[0], p.at[1]]);
+    if (p.ins || mark?.u !== userId) continue;
+    name = mark.n;
+    for (let i = 0; i < p.s.length; i++) {
+      const q = after.state([p.at[0], p.at[1] + i], 1);
+      if (q && gone(q)) own.push({ rank: q.rank, s: p.s[i], at: [p.at[0], p.at[1] + i, 1] });
+    }
+  }
+
+  const map = deletionMap(trial);
+  for (const key of changed) {
+    const [d, pieces] = [map.get(key)!, entries.get(key)!];
+    map.delete(key);
+    // Under a name of its own, since they can be writing it anew at this moment.
+    if (pieces.length) map.set(`${idOf(key, d)}~${newMarkId()}`, { ...d, id: idOf(key, d), ...runsOf(pieces) });
+  }
+  if (own.length) {
+    const id = newMarkId();
+    map.set(id, { id, u: userId, n: name, t: Date.now(), ...runsOf(own) });
+  }
+  putBack(trial, back);
+  erase(trial, out);
 }
 
 /** Whether every suggestion of theirs has a name that nobody else's has. One that hides behind another would be accepted with it. */
@@ -113,33 +224,28 @@ function sameText(doc: Y.Doc, before: Letters, after: Letters, userId: string): 
   return i === was.length && j === is.length ? links : null;
 }
 
-type LeftRows = Parameters<typeof noteLeft>[3];
-/** Letters that they gave back while others still have them struck. */
-function givenBack(before: Letters, after: Letters, userId: string): { key: string; id: string; rows: LeftRows }[] {
-  const out = new Map<string, { key: string; id: string; rows: LeftRows }>();
+/** New copies of their own new words, where others have struck those. They show in neither text. */
+function ownWords(doc: Y.Doc, before: Letters, after: Letters, userId: string): Row[] {
+  const out: Row[] = [];
   for (const g of before.gone)
-    for (const b of g.by) {
-      if (b.u !== userId || g.by.length < 2) continue;
-      for (let i = 0; i < g.s.length;) {
-        const p = after.state([g.at[0], g.at[1] + i], g.s.length - i);
-        const n = p?.n ?? 1;
-        if (p?.by.length && !p.by.some((c) => c.u === userId)) {
-          const x = out.get(b.key) ?? { key: b.key, id: b.id, rows: [] };
-          out.set(b.key, x);
-          x.rows.push({ at: [g.at[0], g.at[1] + i, n], s: g.s.slice(i, i + n), ...(g.ins && { ins: g.ins }), by: p.by.map((c) => c.key) });
-        }
-        i += n;
-      }
+    for (let i = 0; g.ins?.u === userId && i < g.s.length; i++) {
+      const at: Id = [g.at[0], g.at[1] + i];
+      for (const x of after.copies(at)) if (x[1] >= Y.getState(doc.store, x[0])) out.push([...x, 1, ...at]);
     }
-  return [...out.values()];
+  return out;
 }
 
-/** Suggestions of theirs that are new here. One can be there again after an undo. */
-function struckAgain(doc: Y.Doc, trial: Y.Doc, userId: string): { id: string; at: Stretch[] }[] {
-  const gave = new Set([...deletionMap(doc).entries()].flatMap(([key, v]) => (key.startsWith('left-') ? [String(v?.id)] : [])));
-  if (!gave.size) return [];
-  const old = new Set(entriesOf(doc).map(([key]) => key));
-  return entriesOf(trial).flatMap(([key, d]) =>
-    d.u === userId && !old.has(key) && gave.has(d.id) ? [{ id: d.id, at: d.runs.flatMap((r) => r.at ?? []) }] : [],
-  );
+/** Letters that they gave back while others still have them struck. */
+function givenBack(before: Letters, after: Letters, userId: string): Parameters<typeof noteLeft>[1] {
+  const out: Parameters<typeof noteLeft>[1] = [];
+  for (const g of before.gone) {
+    if (g.by.length < 2 || !g.by.some((b) => b.u === userId)) continue;
+    for (let i = 0; i < g.s.length;) {
+      const p = after.state([g.at[0], g.at[1] + i], g.s.length - i);
+      const n = p?.n ?? 1;
+      if (p?.by.length && !p.by.some((c) => c.u === userId)) out.push({ at: [...p.newest, n], s: g.s.slice(i, i + n), ...(g.ins && { ins: g.ins }) });
+      i += n;
+    }
+  }
+  return out;
 }

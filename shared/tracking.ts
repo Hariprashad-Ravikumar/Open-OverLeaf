@@ -10,10 +10,10 @@ import {
   lastAt,
   Letters,
   noteLeft,
+  noteTook,
   putBack,
   putBehind,
   sameMark,
-  takeBackLeft,
   type Claim,
   type Gone,
   type Id,
@@ -314,14 +314,6 @@ export function applyTracked(doc: Y.Doc, edits: Edit[], user: TrackedUser, now =
     }
     for (const [key, pieces] of written) {
       const was = open.has(key) ? map.get(key) : undefined;
-      // It may have given some of these back before.
-      if (was)
-        takeBackLeft(
-          doc,
-          l,
-          idOf(key, was),
-          pieces.map((p) => p.at),
-        );
       map.set(key, { id: was ? idOf(key, was) : key, u: user.id, n: user.name, t: now, ...runsOf(pieces) });
     }
   });
@@ -430,27 +422,23 @@ export function evenLines(doc: Y.Doc, origin: unknown): void {
   }, origin);
 }
 
-/** Puts back what these claims took out, unless somebody else struck it too. Nobody else's suggestion is touched. */
+/** Puts back what these claims took out, unless somebody else struck it too, or it stays out with `drop`. Nobody else's suggestion is touched. */
 export function giveBack(doc: Y.Doc, list: { g: Gone; freed: Claim[]; drop?: boolean }[]): void {
-  const back: Piece[] = [];
-  const out: Stretch[] = [];
-  const left = new Map<string, { id: string; rows: Parameters<typeof noteLeft>[3] }>();
+  const [back, left]: [Piece[], Piece[]] = [[], []];
+  const [out, took]: [Stretch[], Stretch[]] = [[], []];
   for (const { g, freed, drop } of list) {
     // Somebody may have brought it back without knowing that it was struck. A new copy stays whoever takes that one out now.
     for (const id of g.live) out.push([...id, g.s.length]);
-    if (drop) continue;
-    const others = g.by.filter((b) => !freed.includes(b)).map((b) => b.key);
-    if (!others.length) back.push(g);
-    else
-      for (const { key, id } of freed) {
-        const x = left.get(key) ?? { id, rows: [] };
-        x.rows.push({ at: g.at, s: g.s, ...(g.ins && { ins: g.ins }), by: others });
-        left.set(key, x);
-      }
+    if (drop) took.push(g.at);
+    else (g.by.length > freed.length ? left : back).push(g);
   }
   putBack(doc, back);
   erase(doc, out);
-  for (const [key, { id, rows }] of left) noteLeft(doc, key, id, rows);
+  noteTook(doc, took);
+  noteLeft(
+    doc,
+    left.map((g) => ({ at: g.at, s: g.s, ...(g.ins && { ins: g.ins }) })),
+  );
 }
 
 /** Accepts or rejects suggestions. Pass null for all of them. */

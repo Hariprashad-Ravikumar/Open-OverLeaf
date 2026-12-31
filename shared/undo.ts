@@ -4,6 +4,7 @@ import {
   accept,
   entriesOf,
   erase,
+  forgetTook,
   hasMarks,
   idOf,
   isMark,
@@ -12,7 +13,6 @@ import {
   putBack,
   sameMark,
   suggestAgain,
-  takeBackLeft,
   type Claim,
   type Id,
   type Marked,
@@ -270,10 +270,11 @@ export class Undo extends Y.UndoManager {
     });
 
     const map = deletionMap(doc);
-    for (const { of, pieces } of again.values()) {
-      const at = pieces.map((p) => p.at);
-      takeBackLeft(doc, l, of.id, at);
-    }
+    forgetTook(
+      doc,
+      l,
+      [...again.values()].flatMap((x) => x.pieces.map((p) => p.at)),
+    );
     accept(doc, yes);
     suggestAgain(doc, l, suggest);
     const entries = new Map(entriesOf(doc));

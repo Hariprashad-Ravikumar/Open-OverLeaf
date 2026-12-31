@@ -17,21 +17,23 @@ interface Again {
   was: Row[];
 }
 /**
- * Letters that a strike gave back while others still had them struck. Two people can do that at the same moment, each
- * leaving it to the other. So it is written down, and once all of them have, the letters come back.
+ * Letters that should be back in the text as soon as nobody has them struck any more: one of several people gave them back,
+ * or brought them back without knowing of the others. Two people can give the same letters back at the same moment, each
+ * leaving it to the other, so it has to be written down.
  */
 interface Left {
-  /** The entry that gave them back, and the suggestion it belonged to. Empty when `mend` took them out for the ones in `by`. */
-  of: string;
-  id: string;
-  left: { at: Stretch; s: string; ins?: Mark; by: string[] }[];
+  left: { at: Stretch; s: string; ins?: Mark }[];
+}
+/** Letters that stay out, since somebody accepted that they are deleted. */
+interface Took {
+  took: Stretch[];
 }
 /** New words that somebody accepted, letter by letter. What the author typed into them at that moment nobody has accepted. */
 interface Yes {
   yes: Stretch[];
 }
 /** Whether something in the map of deletions is no suggested deletion, but says something of letters. */
-export const isNote = (key: string) => /^(again|left|yes)-/.test(key);
+export const isNote = (key: string) => /^(again|left|took|yes)-/.test(key);
 
 /**
  * Yjs takes out marks that it holds for needless whenever somebody else's change comes in. The end of a suggestion is one
@@ -323,7 +325,7 @@ export class Letters {
     const rows = [...more];
     for (const [key, v] of doc.getMap<Partial<Again>>('deletions').entries()) if (key.startsWith('again-') && Array.isArray(v?.was)) rows.push(...v.was);
     this.same = new Same(doc, rows);
-    this.accepted();
+    this.yes = this.roots('yes');
     let rank = 0;
     for (let item = doc.getText('content')._start; item; item = item.right) {
       const line = { item, rank, index: this.length };
@@ -339,21 +341,24 @@ export class Letters {
     this.claims();
   }
 
-  private accepted() {
+  /** Stretches that somebody wrote down, by the first letters that they go back to. `now` leaves out those that came back since. */
+  private roots(prefix: 'yes' | 'took', now = false) {
     const all: { client: number; clock: number; n: number }[] = [];
-    for (const [key, v] of this.doc.getMap<Partial<Yes>>('deletions').entries()) {
-      if (!key.startsWith('yes-') || !Array.isArray(v?.yes)) continue;
-      for (const at of v.yes) {
+    for (const [key, v] of this.doc.getMap<Partial<Yes & Took>>('deletions').entries()) {
+      const list = key.startsWith(`${prefix}-`) ? v?.[prefix] : undefined;
+      if (!Array.isArray(list)) continue;
+      for (const at of list) {
         if (!Array.isArray(at) || !at.every(whole) || Y.getState(this.doc.store, at[0]) < at[1] + at[2]) continue;
         for (let i = 0; i < at[2];) {
-          const { ids, n } = this.same.of([at[0], at[1] + i]);
+          const id: Id = [at[0], at[1] + i];
+          const { ids, n } = this.same.of(id);
           const step = Math.min(n, at[2] - i);
-          all.push({ client: ids[0][0], clock: ids[0][1], n: step });
+          if (!now || !this.same.isOld(id)) all.push({ client: ids[0][0], clock: ids[0][1], n: step });
           i += step;
         }
       }
     }
-    if (all.length) this.yes = Spans.over(all);
+    return Spans.over(all);
   }
 
   private claims() {
@@ -470,49 +475,58 @@ export class Letters {
     return out;
   }
 
-  /** Letters that everybody who had struck them gave back, and that are not in the text yet. */
+  private *left(): Generator<Left['left'][number]> {
+    for (const [key, v] of this.doc.getMap<Partial<Left>>('deletions').entries())
+      if (key.startsWith('left-') && Array.isArray(v?.left))
+        for (const x of v.left) if (typeof x?.s === 'string' && x.s && known({ s: x.s, at: [x.at] })) yield x;
+  }
+  /** Letters that should be back in the text, and are not there yet. */
   owed(): Piece[] {
-    const rows: Left['left'] = [];
-    const given = new Map<string, { client: number; clock: number; n: number }[]>();
-    for (const [key, v] of this.doc.getMap<Partial<Left>>('deletions').entries()) {
-      if (!key.startsWith('left-') || !Array.isArray(v?.left) || typeof v.of !== 'string') continue;
-      const list = given.get(v.of) ?? [];
-      given.set(v.of, list);
-      for (const x of v.left) {
-        if (!x || typeof x.s !== 'string' || !Array.isArray(x.by) || !x.by.length || !known({ s: x.s, at: [x.at] })) continue;
-        rows.push(x);
-        for (let i = 0; i < x.at[2];) {
-          const { ids, n } = this.same.of([x.at[0], x.at[1] + i]);
-          const step = Math.min(n, x.at[2] - i);
-          list.push({ client: ids[0][0], clock: ids[0][1], n: step });
-          i += step;
-        }
-      }
-    }
-    if (!rows.length) return [];
-    const gave = new Map([...given].map(([of, list]) => [of, Spans.over(list)]));
     const out = new Map<number, Piece>();
-    for (const x of rows) {
-      if (!x.by.every((b) => gave.has(b))) continue;
+    let took: Spans<{ clock: number; n: number }> | null = null;
+    for (const x of this.left())
       for (let i = 0; i < x.at[2];) {
         const at: Id = [x.at[0], x.at[1] + i];
         const p = this.state(at, x.at[2] - i);
-        const { ids, n: most } = this.same.of(at);
-        let n = Math.min(p?.n ?? 1, most);
+        let n = p?.n ?? 1;
         // One that came back since then has a newer letter.
-        let all = !!p && !p.live.length && !p.by.length && !this.same.isOld(at);
-        for (const b of all ? x.by : []) {
-          const g = gave.get(b)!.at(ids[0]);
-          n = Math.min(n, g.n);
-          all &&= !!g.x;
+        if (p && !p.live.length && !p.by.length && !this.same.isOld(at)) {
+          const t = (took ??= this.roots('took', true)).at(this.same.of(at).ids[0]);
+          n = Math.min(n, t.n);
+          const ins = isMark(x.ins) && !p.yes ? x.ins : undefined;
+          // One letter at a time, where two of them say it with other ends.
+          if (!t.x) for (let k = 0; k < n; k++) out.set(p.rank + k, { rank: p.rank + k, s: x.s[i + k], ins, at: [...from(p.newest, k), 1] });
         }
-        const ins = isMark(x.ins) && !p?.yes ? x.ins : undefined;
-        // One letter at a time, where two of them say it with other ends.
-        if (all) for (let k = 0; k < n; k++) out.set(p!.rank + k, { rank: p!.rank + k, s: x.s[i + k], ins, at: [...from(p!.newest, k), 1] });
         i += n;
       }
-    }
     return [...out.values()].sort((a, b) => a.rank - b.rank);
+  }
+  /** What was written down of letters that are in the text by now, and that nobody has struck, and what is left of it. */
+  over(): [string, Left | Took | null][] {
+    const out: [string, Left | Took | null][] = [];
+    for (const [key, v] of this.doc.getMap<Partial<Left & Took>>('deletions').entries()) {
+      const left = key.startsWith('left-') && Array.isArray(v?.left) ? v.left : null;
+      const took = key.startsWith('took-') && Array.isArray(v?.took) ? v.took : null;
+      const stay: Left['left'] = [];
+      let less = false;
+      for (const x of left ?? took?.map((at) => ({ at, s: '' })) ?? []) {
+        if (!Array.isArray(x?.at) || !x.at.every(whole) || typeof x.s !== 'string') continue;
+        for (let i = 0; i < x.at[2];) {
+          const p = this.state([x.at[0], x.at[1] + i], x.at[2] - i);
+          const n = p?.n ?? x.at[2] - i;
+          if (p?.live.length && !p.by.length) less = true;
+          else {
+            const last = stay.at(-1);
+            const at: Stretch = [x.at[0], x.at[1] + i, n];
+            if (i && last && last.at[1] + last.at[2] === at[1]) [last.at[2], last.s] = [last.at[2] + n, last.s + x.s.slice(i, i + n)];
+            else stay.push({ ...x, at, s: x.s.slice(i, i + n) });
+          }
+          i += n;
+        }
+      }
+      if (less) out.push([key, !stay.length ? null : left ? { left: stay } : { took: stay.map((x) => x.at) }]);
+    }
+    return out;
   }
 
   /**
@@ -546,7 +560,7 @@ export class Letters {
     const p = this.find(id);
     return p ? p.line.rank + p.off : -1;
   }
-  private markOf(id: Id): Mark | undefined {
+  markOf(id: Id): Mark | undefined {
     const rank = this.rankOf(id);
     return this.marks[lastAt(this.marks, rank, (m) => m.rank)]?.ins;
   }
@@ -714,9 +728,37 @@ const fresh = (doc: Y.Doc) => `${doc.clientID.toString(36)}-${Y.getState(doc.sto
 export function noteAgain(doc: Y.Doc, was: Row[]): void {
   if (was.length) doc.getMap<unknown>('deletions').set(`again-${fresh(doc)}`, { was } satisfies Again);
 }
-/** Writes down that an entry gave some letters back that others still have struck. */
-export function noteLeft(doc: Y.Doc, of: string, id: string, left: Left['left']): void {
-  if (left.length) doc.getMap<unknown>('deletions').set(`left-${fresh(doc)}`, { of, id, left } satisfies Left);
+/** Writes down that some letters come back once nobody has them struck any more. */
+export function noteLeft(doc: Y.Doc, left: Left['left']): void {
+  if (left.length) doc.getMap<unknown>('deletions').set(`left-${fresh(doc)}`, { left } satisfies Left);
+}
+/** Writes down that some letters stay out of the text. */
+export function noteTook(doc: Y.Doc, took: Stretch[]): void {
+  if (took.length) doc.getMap<unknown>('deletions').set(`took-${fresh(doc)}`, { took: joinStretches([], took) } satisfies Took);
+}
+/** Takes letters out of what was written down before. `which` says of a letter whether it goes. */
+function forget(doc: Y.Doc, prefix: 'yes' | 'took', which: (id: Id) => boolean, own: boolean): void {
+  const map = doc.getMap<Partial<Yes & Took>>('deletions');
+  const made = (map as unknown as { _map: Map<string, Y.Item> })._map;
+  for (const [key, v] of [...map.entries()]) {
+    if (!key.startsWith(`${prefix}-`) || !Array.isArray(v?.[prefix]) || (own && made.get(key)?.id.client !== doc.clientID)) continue;
+    const stay: Stretch[] = [];
+    let less = false;
+    for (const [c, k, n] of v[prefix])
+      for (let i = 0; i < n; i++) {
+        const last = stay.at(-1);
+        if (which([c, k + i])) less = true;
+        else if (last && last[0] === c && last[1] + last[2] === k + i) last[2]++;
+        else stay.push([c, k + i, 1]);
+      }
+    if (stay.length && less) map.set(key, { [prefix]: stay });
+    else if (less) map.delete(key);
+  }
+}
+/** Takes back that this window accepted a deletion. */
+export function forgetTook(doc: Y.Doc, l: Letters, list: Stretch[]): void {
+  const roots = new Set(list.flatMap(([c, k, n]) => Array.from({ length: n }, (_, i) => String(l.copies([c, k + i])[0]))));
+  forget(doc, 'took', (id) => roots.has(String(l.copies(id)[0])), true);
 }
 
 /** Puts letters back into the text, each where it was. */
@@ -741,27 +783,6 @@ export function putBack(doc: Y.Doc, list: Piece[]): void {
   });
 }
 
-/** Forgets that a suggestion gave some letters back, since it has struck them again. */
-export function takeBackLeft(doc: Y.Doc, l: Letters, id: string, list: Stretch[]): void {
-  const map = doc.getMap<Partial<Left>>('deletions');
-  const rows = [...map.entries()].filter(([key, v]) => key.startsWith('left-') && v?.id === id && Array.isArray(v.left));
-  if (!rows.length) return;
-  const again = new Set<number>();
-  for (const [client, clock, n] of list) for (let i = 0; i < n; i++) again.add(l.state([client, clock + i], 1)?.rank ?? -2);
-  for (const [key, v] of rows) {
-    const left: Left['left'] = [];
-    for (const x of v.left!)
-      for (let i = 0; i < (x?.s?.length ?? 0); i++) {
-        if (again.has(l.state([x.at[0], x.at[1] + i], 1)?.rank ?? -1)) continue;
-        const last = left.at(-1);
-        if (last && last.by === x.by && i && last.at[1] + last.at[2] === x.at[1] + i) (last.at[2]++, (last.s += x.s[i]));
-        else left.push({ ...x, at: [x.at[0], x.at[1] + i, 1], s: x.s[i] });
-      }
-    if (left.length) map.set(key, { ...v, left });
-    else map.delete(key);
-  }
-}
-
 /** Accepts new words, these letters and no others. */
 export function accept(doc: Y.Doc, list: Piece[]): void {
   if (!list.length) return;
@@ -775,24 +796,9 @@ export function accept(doc: Y.Doc, list: Piece[]): void {
 /** Takes back that this window accepted new words. They are suggested again, unless somebody else has accepted them too. */
 export function suggestAgain(doc: Y.Doc, l: Letters, list: { at: Stretch; ins?: Mark }[]): void {
   if (!list.length) return;
-  const map = doc.getMap<Partial<Yes>>('deletions');
-  const roots = new Set<string>();
-  for (const { at } of list) for (let i = 0; i < at[2]; i++) roots.add(String(l.copies([at[0], at[1] + i])[0]));
-  const made = (map as unknown as { _map: Map<string, Y.Item> })._map;
+  const roots = new Set(list.flatMap(({ at: [c, k, n] }) => Array.from({ length: n }, (_, i) => String(l.copies([c, k + i])[0]))));
   doc.transact((tr) => {
-    for (const [key, v] of [...map.entries()]) {
-      if (!key.startsWith('yes-') || made.get(key)?.id.client !== doc.clientID) continue;
-      const left: Stretch[] = [];
-      let less = false;
-      for (const [c, k, n] of v.yes!)
-        for (let i = 0; i < n; i++) {
-          if (roots.has(String(l.copies([c, k + i])[0]))) less = true;
-          else left.splice(0, left.length, ...joinStretches(left, [[c, k + i, 1]]));
-        }
-      if (!less) continue;
-      if (left.length) map.set(key, { yes: left });
-      else map.delete(key);
-    }
+    forget(doc, 'yes', (id) => roots.has(String(l.copies(id)[0])), true);
     const done: Marked[] = tr.meta.get(MARKED) ?? [];
     tr.meta.set(MARKED, done);
     for (const { at, ins } of list) {
@@ -811,6 +817,15 @@ export function suggestAgain(doc: Y.Doc, l: Letters, list: { at: Stretch; ins?: 
 export function mend(doc: Y.Doc, origin: unknown): void {
   if (![...doc.getMap<unknown>('deletions').keys()].some((k) => /^(again|left)-/.test(k))) return;
   let l = new Letters(doc);
+  // Whatever was said of letters that are in the text now is over. Said of one copy, it would come true once another one goes.
+  const over = l.over();
+  if (over.length) {
+    doc.transact(() => {
+      const map = doc.getMap<unknown>('deletions');
+      for (const [key, v] of over) v ? map.set(key, v) : map.delete(key);
+    }, origin);
+    l = new Letters(doc);
+  }
   const owed = l.owed();
   if (owed.length) {
     doc.transact(() => putBack(doc, owed), origin);
@@ -824,9 +839,7 @@ export function mend(doc: Y.Doc, origin: unknown): void {
       // Whoever brought them back doesn't do it again. So they come back once those who have them struck now give them back.
       noteLeft(
         doc,
-        '',
-        '',
-        struck.map((g) => ({ at: g.at, s: g.s, ...(g.ins && { ins: g.ins }), by: g.by.map((b) => b.key) })),
+        struck.map((g) => ({ at: g.at, s: g.s, ...(g.ins && { ins: g.ins }) })),
       );
     }, origin);
     l = new Letters(doc);

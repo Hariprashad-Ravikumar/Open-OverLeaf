@@ -1,7 +1,7 @@
 /** Several people in one text with suggestions, on a server or without one, and what a simple model says of the same steps. */
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
-import { suggested } from '../server/src/reviewer.js';
+import { Trial } from '../server/src/reviewer.js';
 import { adopt } from '../shared/adopt.js';
 import { mend } from '../shared/letters.js';
 import { applyPlain, applyTracked, listChanges, readRuns, settle, textBefore } from '../shared/tracking.js';
@@ -29,6 +29,7 @@ export class Table {
   people: Person[];
   hub = new Y.Doc();
   refused = 0;
+  private trial = new Trial(this.hub);
   private ids = 10;
 
   constructor(
@@ -38,6 +39,7 @@ export class Table {
   ) {
     this.hub.clientID = 1;
     this.hub.getText('content').insert(0, line);
+    this.hub.on('update', (u: Uint8Array) => this.trial.hear(u));
     this.people = roles.map((r, i) => this.sit({ name: `u${i}`, reviewer: r === 'reviewer' } as Person));
   }
 
@@ -57,9 +59,7 @@ export class Table {
     const p = this.people[who];
     for (const u of p.out.splice(0)) {
       if (p.reviewer) {
-        const trial = new Y.Doc();
-        Y.applyUpdate(trial, Y.encodeStateAsUpdate(this.hub));
-        const next = suggested(this.hub, trial, u, p.name);
+        const next = this.trial.take(u, p.name);
         if (!next) {
           this.refused++;
           this.sit(p);
