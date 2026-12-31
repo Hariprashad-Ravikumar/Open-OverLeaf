@@ -66,7 +66,7 @@ export function joinStretches(a: Stretch[], b: Stretch[]): Stretch[] {
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 /** Whether a run says of each of its letters which one it is. Those from before 0.3 don't. */
-const known = (r: Run) =>
+export const known = (r: Run) =>
   Array.isArray(r.at) &&
   r.at.every((s) => Array.isArray(s) && s.length === 3 && s.every(whole) && s[2] > 0) &&
   r.at.reduce((n, s) => n + s[2], 0) === r.s.length;
