@@ -41,7 +41,8 @@ export function withMode(loc: string, m: Mode): string {
 
 /** Where a project opens: what the address says, then where this person was last, then what they are here for. */
 export function startMode(asked: Mode | null, last: unknown, who: Who, phone: boolean): Mode {
-  if (asked) return asked;
+  // A guest has no Submit, not from an address either.
+  if (asked && !(asked === 'submit' && who.guest)) return asked;
   // Whoever came to read starts with the pages, also after a look at the source.
   if ((who.guest && who.role !== 'editor') || who.role === 'viewer') return 'read';
   if (last === 'write' || last === 'read') return last;

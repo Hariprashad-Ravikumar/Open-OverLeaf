@@ -4,14 +4,41 @@
  */
 import { finish } from '../pagetext.js';
 import { Dec } from './decimal.js';
+import { maySayDown, signIsUnclear } from './dashes.js';
 import { readText, type Reading } from './gate.js';
 import { clashes, Lexicon, sayConcept, type Concept } from './lexicon.js';
-import { compatible, compare, errSize, isCount, isOk, rankOf, sig, symbolKey, symbolsClash, totalError, type Quantity, type Verdict } from './quantities.js';
+import {
+  compatible,
+  compare,
+  errSize,
+  isCount,
+  isOk,
+  inOneList,
+  lowered,
+  rankOf,
+  sig,
+  symbolKey,
+  symbolsClash,
+  totalError,
+  type Quantity,
+  type Unit,
+  type Verdict,
+} from './quantities.js';
 import { claimsOf, type Claim, type Passage, type SourceFile } from './sentences.js';
-import { countedWord, isCounted, maybeUnit, readAnyUnit } from './units.js';
+import { isCounted, looseUnit, maybeSame, readAnyUnit, samePhrase, sameUnit, type Loose } from './units.js';
 
 /** What the auditor says, and a few things more that happen while people copy numbers. */
-export type Said = Verdict | 'errors added without squares' | 'other digits' | 'other direction' | 'error not repeated' | 'unit not read' | 'unit missing';
+export type Said =
+  | Verdict
+  | 'errors added without squares'
+  | 'other digits'
+  | 'other direction'
+  | 'error not repeated'
+  | 'unit not read'
+  | 'unit missing'
+  | 'sign not clear'
+  | 'comma not clear'
+  | 'power in the head';
 export type Level = 'differs' | 'look' | 'fine';
 
 const agrees = (said: Said) => rankOf(said as Verdict) >= 0 && isOk(said as Verdict);
@@ -44,12 +71,18 @@ interface Num {
   scale: number;
   digits: string;
   symbol: string;
-  /** What stands behind it and may be its unit. */
-  maybe: string;
-  /** What it counts: 1204 pictures. */
-  counts: string;
-  /** The head of its column or its caption names a power of ten that the cell leaves out. */
-  powered: boolean;
+  /** What stands behind it and may be its unit, or say what it counts: 63.7 kt, 1204 pictures. */
+  loose: Loose | null;
+  /** The powers of ten that the head of its column, the name of its row or its caption give and the cell leaves out. */
+  powers: Power[];
+  /** The number behind it, for an error in a column of its own. */
+  next?: Quantity;
+}
+interface Power {
+  by: number;
+  unit: Unit | null;
+  /** It stands there as a factor, as in `n (10^{18} cm^{-3})`. */
+  sure: boolean;
 }
 interface Place {
   text: string;
@@ -90,10 +123,37 @@ const headsOf = (text: string, lead: number, start: number) => {
   const first = text.indexOf(';', lead);
   return [text.slice(0, lead), text.slice(lead, first < 0 || first > start ? start : first), text.slice(Math.max(lead, text.lastIndexOf(';', start)), start)];
 };
+const FACTOR =
+  /(?:10\^\{?([-−]?\d{1,3})\}?|10(⁻?[¹²³⁴⁵⁶⁷⁸⁹⁰]+)|(?<![\d\p{L}.])1[eE]([-+−]?\d{1,3})(?!\d))|\b(thousand|million|billion|trillion)s?\b|[([](?:in )?([kKMBG])[)\]]/gu;
+const LARGE: Record<string, number> = { thousand: 3, k: 3, K: 3, million: 6, M: 6, billion: 9, B: 9, G: 9, trillion: 12 };
+/** What a head says about the size of the numbers below it. A caption may speak of another number. */
+function powersIn(head: string, caption: boolean): Power[] {
+  return [...head.matchAll(FACTOR)].map((m) => {
+    const by = m[4] ? LARGE[m[4]] : m[5] ? LARGE[m[5]] : Number(m[1] ? m[1].replace('−', '-') : m[2] ? lowered(m[2]) : m[3].replace('−', '-'));
+    const end = m.index + m[0].length;
+    const before = head.slice(Math.max(0, m.index - 12), m.index);
+    return {
+      by,
+      unit: readAnyUnit(head, end)[0] ?? looseUnit(head, end)?.unit ?? null,
+      sure: !caption && (!!m[5] || /(?:[([/,×·]|\b(?:in|of))\s*$/.test(before)),
+    };
+  });
+}
 const HEAD = /([^\s;:]{1,24})(?: [[(][^\])]{0,20}[\])])?: \(?$/;
 function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
   at.count = reading.numbers.length;
-  return reading.numbers.map((q, i) => {
+  const table = at.claim?.where === 'table' || at.passage?.kind === 'table';
+  const loose = reading.numbers.map((q) => (q.unit ? null : looseUnit(reading.text, q.end)));
+  // In "15 and 25 kt" both are kilotons.
+  for (let i = loose.length - 2; i >= 0; i--) {
+    const [q, next] = [reading.numbers[i], reading.numbers[i + 1]];
+    if (!q.unit && !loose[i] && loose[i + 1] && inOneList(reading.text.slice(q.end, next.start))) loose[i] = loose[i + 1];
+  }
+  return reading.numbers.map((read, i) => {
+    let q = read;
+    // €63.7 is 63.7 €.
+    const money = q.unit ? null : /(?:^|[\s(~≈=<>])([€$£])\s?$/.exec(reading.text.slice(Math.max(0, q.start - 4), q.start));
+    if (money && !loose[i]?.unit.name.match(/^[kMG]$/)) q = { ...q, unit: readAnyUnit(` ${money[1]}`, 0)[0] };
     const start = q.start + lead;
     const head = q.symbol || HEAD.exec(at.text.slice(Math.max(lead, start - 60), start))?.[1] || '';
     return {
@@ -106,12 +166,15 @@ function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
       scale: Number(q.unit?.scale ?? 1),
       digits: digitsOf(q),
       symbol: symbolKey(head),
-      maybe: q.unit ? '' : maybeUnit(at.text, start + q.end - q.start),
-      counts: q.unit ? '' : countedWord(at.text, start + q.end - q.start),
-      powered: lead > 0 && !/10\^/.test(q.text) && headsOf(at.text, lead, start).some((h) => /10\^\{?[-−]?\d/.test(h)),
+      loose: q.unit || !loose[i] ? null : { ...loose[i]!, end: loose[i]!.end + lead },
+      powers: table && !hasPower(q) ? headsOf(at.text, lead, start).flatMap((h, k) => powersIn(h, !k)) : [],
+      next: table && !q.errors.length ? reading.numbers[i + 1] : undefined,
     };
   });
 }
+
+/** The number itself says its power of ten. */
+const hasPower = (q: Quantity) => /10\^|10[⁻¹²³⁴-⁹]|\d[eE][-−+]?\d|\d\)?[ -]?(?:thousand|million|billion|trillion)/i.test(q.text);
 
 const field = new Lexicon();
 /** The lead of a table row, its caption, is the same for each row. Its numbers are none of the row. */
@@ -163,17 +226,51 @@ function endsWith(at: Num, name: string, other: Num): boolean {
   return !/[\p{L}\p{N}]/u.test(text[k - 1] ?? '') || letters(before(other)).endsWith(text[k - 1] + name);
 }
 
+const unitOf = (n: Num) => n.q.unit ?? n.loose?.unit ?? null;
+/** What the two units say about each other. */
+function units(a: Num, b: Num): 'missing' | 'known' | 'same' | 'unclear' {
+  const [x, y] = [unitOf(a), unitOf(b)];
+  if (!x || !y) return 'missing';
+  const clear = (n: Num) => !!n.q.unit && !n.q.unit.rest && !isCounted(n.q.unit);
+  if (clear(a) && clear(b)) return !compatible(x, y) && maybeSame(x, y) ? 'unclear' : 'known';
+  // Written with the same letters, whatever they mean. Of the same thing in other amounts, 42 cells/mL and 42 cells/µL, the rest is known.
+  if (sameUnit(x, y) || samePhrase(a.loose?.phrase ?? '', b.loose?.phrase ?? '')) return 'same';
+  return a.q.unit && b.q.unit && compatible(x, y) && (x.rest ?? '') === (y.rest ?? '') ? 'known' : 'unclear';
+}
+const bare = (q: Quantity): Quantity => ({ ...q, unit: null, symbol: '' });
+
+/** The error of a value may stand in the next column: 5.27 & 0.03. */
+function errorBeside(c: Quantity, s: Num): boolean {
+  if (!s.next || !c.errors.length || c.errors.length > 1) return false;
+  const by = c.unit && s.q.unit && compatible(c.unit, s.q.unit) ? s.q.unit.scale.div(c.unit.scale) : Dec.one;
+  const { next } = s;
+  if (next.errors.length || (next.unit && s.q.unit && !sameUnit(next.unit, s.q.unit))) return false;
+  const least = c.quantum.mul(Dec.of('0.5'));
+  return [c.errors[0].plus, c.errors[0].minus].every((e) => next.value.abs().mul(by).sub(e).abs().lte(least));
+}
+
 function judge(a: Num, b: Num): Said {
   const none = 'not in the source';
   // 0 V and 0 kg say nothing about each other.
-  if ((a.value === 0 || b.value === 0) && a.q.unit && b.q.unit && !compatible(a.q.unit, b.q.unit)) return none;
-  if (a.q.unit && b.q.unit && (a.q.unit.rest ?? '') !== (b.q.unit.rest ?? '')) {
-    const bare = compare({ ...a.q, unit: null, symbol: '' }, { ...b.q, unit: null, symbol: '' });
-    return isOk(bare) ? 'unit not read' : none;
+  if ((a.value === 0 || b.value === 0) && unitOf(a) && unitOf(b) && !compatible(unitOf(a)!, unitOf(b)!)) return none;
+  const how = units(a, b);
+  if (how === 'unclear') {
+    if (isOk(compare(bare(a.q), bare(b.q)))) return 'unit not read';
+    // Words behind both, as in 17.4 points and 71.4 percentage points, may be no units at all.
+    if (a.q.unit || b.q.unit) return none;
+  }
+  if (!a.powers.length !== !b.powers.length && a.digits === b.digits) {
+    const said = b.powers.length ? judgePower(a, b, b.powers, (q) => [a.q, q]) : judgePower(b, a, a.powers, (q) => [q, b.q]);
+    if (said) return said;
   }
   // Most pairs have nothing to do with each other, and exact arithmetic on all of them would take long.
   if (!close(a, b) && a.digits !== b.digits && !slipped(a.digits, b.digits)) return none;
   let [c, s] = [percentOf(a, b) ? hundred(a.q) : a.q, b.q];
+  if (how === 'same')
+    [c, s] = [
+      { ...c, unit: null },
+      { ...s, unit: null },
+    ];
   const same = sameName(a, b);
   if (same)
     [c, s] = [
@@ -183,37 +280,69 @@ function judge(a: Num, b: Num): Said {
   // One letter may stand for two things, and then the words count.
   const other = a.about && b.about && clashes(a.about, b.about) && !(same && letters(a.q.symbol).length > 1);
   const verdict = compare(c, s);
-  if (verdict === 'belongs to another quantity' || other) {
-    const bare = compare({ ...c, symbol: '' }, { ...s, symbol: '' });
-    return isOk(bare) ? 'belongs to another quantity' : none;
-  }
+  if (verdict === 'belongs to another quantity' || other)
+    return isOk(compare({ ...c, symbol: '' }, { ...s, symbol: '' })) ? 'belongs to another quantity' : none;
   if (isOk(verdict)) {
-    // 98 kb is no 98 mb, 5 N is no 5 kN, and 1204 pictures are no 1204 m.
-    const [x, y] = [a, b].map((n) => n.maybe || n.q.unit?.name || '');
-    if ((x && y && x !== y && (a.maybe || b.maybe)) || (a.q.unit && b.counts) || (b.q.unit && a.counts)) return 'unit not read';
     // Q² < 1 here and Q² > 1 there are two ranges. A limit of 4.5% is a result.
     if (c.bound && s.bound && c.bound !== s.bound) return a.digits.length > 1 || (!c.symbol && !s.symbol) ? 'other direction' : verdict;
     return verdict;
   }
+  if (verdict === 'opposite sign' && [a, b].some((n) => signIsUnclear(n.at.text, n.q.start) || (n.value > 0 && maySayDown(n.at.text, n.q.start, n.q.end))))
+    return 'sign not clear';
+  // A 3 may be anything, and 2.67 of another unit is one of them.
+  if (verdict === 'different unit' && a.digits !== b.digits && Math.min(a.digits.length, b.digits.length) < 2) return none;
   // The place that is compared with gives the value alone, or with a part of the error. That is no contradiction.
   if (verdict === 'different uncertainty' && c.errors.length > s.errors.length) {
-    if (!s.errors.length) return 'error not repeated';
+    if (!s.errors.length) return errorBeside(c, b) ? 'exact' : 'error not repeated';
     if (s.errors.every((e) => c.errors.some((o) => o.plus.eq(e.plus) && o.minus.eq(e.minus)))) return 'exact';
   }
   if (verdict === 'different uncertainty' && c.errors.length === 1 && s.errors.length > 1) {
     const sum = s.errors.reduce((n, e) => n.add(errSize(e)), Dec.zero);
     if (sum.sub(errSize(c.errors[0])).abs().lte(c.quantum)) return 'errors added without squares';
   }
-  const explicit = (q: Quantity) => /10\^|10⁻/.test(q.text);
-  if (verdict === 'different power of ten' && c.value.sign === s.value.sign && ((a.powered && explicit(s)) || (b.powered && explicit(c))))
-    return errorsLike(c, s) || !c.errors.length ? 'rounded' : 'different uncertainty';
+  if (verdict === 'different power of ten' && !c.unit === !s.unit) {
+    // 1,246 may be 1.246.
+    const [big, small] = c.value.abs().cmp(s.value.abs()) > 0 ? [c, s] : [s, c];
+    if (/\d,\d{3}(?!\d)/.test(big.text) && !small.text.includes(',') && big.value.abs().eq(small.value.abs().scale(3))) return 'comma not clear';
+  }
   // The unit may stand in the head of a column or in the sentence before.
   if (verdict === 'different power of ten' && !c.unit !== !s.unit) return none;
   if (verdict === none || verdict.startsWith('inside')) {
-    const units = !c.unit || !s.unit || (compatible(c.unit, s.unit) && c.unit.scale.eq(s.unit.scale));
-    if (units && c.quantum.eq(s.quantum) && c.value.sign === s.value.sign && slipped(a.digits, b.digits) && errorsLike(c, s)) return 'other digits';
+    const alike = !c.unit || !s.unit || (compatible(c.unit, s.unit) && c.unit.scale.eq(s.unit.scale));
+    if (alike && c.quantum.eq(s.quantum) && c.value.sign === s.value.sign && slipped(a.digits, b.digits) && errorsLike(c, s)) return 'other digits';
   }
   return verdict;
+}
+
+/**
+ * A cell under a head with a power of ten, against a number that is given in full. Some people write what the cells were
+ * multiplied with into the head, and some what they have to be multiplied with, so either is taken.
+ */
+function judgePower(full: Num, cell: Num, powers: Power[], order: (cell: Quantity) => [Quantity, Quantity]): Said | null {
+  const explicit = hasPower(full.q);
+  if (!explicit && !unitOf(full)) return null;
+  let best: Said | null = null;
+  for (const { by, unit } of powers)
+    for (const e of [by, -by]) {
+      const up = (d: Dec) => d.scale(e);
+      const q: Quantity = {
+        ...cell.q,
+        value: up(cell.q.value),
+        quantum: up(cell.q.quantum),
+        errors: cell.q.errors.map((x) => ({ ...x, plus: up(x.plus), minus: up(x.minus) })),
+        total: cell.q.total && up(cell.q.total),
+        unit: cell.q.unit ?? unit,
+      };
+      const known = full.q.unit && !full.q.unit.rest && !isCounted(full.q.unit) && q.unit && !q.unit.rest && !isCounted(q.unit);
+      if (unitOf(full) && q.unit && !known && !sameUnit(unitOf(full)!, q.unit)) continue;
+      const [c, s] = order(known ? q : { ...q, unit: null }).map((x) => ({ ...x, symbol: '', ...(!known && { unit: null }) }));
+      const said = compare(c, s);
+      if (isOk(said)) return said === 'exact' ? 'rounded' : said;
+      if (said === 'different uncertainty') best = !s.errors.length && c.errors.length ? (errorBeside(c, cell) ? 'exact' : 'error not repeated') : said;
+      else if (said === 'opposite sign') best ??= said;
+    }
+  if (best) return best;
+  return powers.some((p) => p.sure) ? 'power in the head' : null;
 }
 const isSymbol = (s: string) => /[_^\u0370-\u03ff]/.test(s) || (s.length > 0 && s.length < 3);
 
@@ -234,6 +363,7 @@ function evidence(a: Num, b: Num, said: Said): number {
   // The same limit with the other sign is rarely chance.
   if (said === 'other direction') return sum + 0.75;
   if (said === 'other digits') return digits >= 3 ? sum + (errors ? 1 : 0) : 0;
+  if (said === 'power in the head' && digits >= 2) sum += 0.5;
   if (said === 'belongs to another quantity') return digits >= 3 || errors ? 1 + words * 0.25 : 0;
   if (digits >= 3) sum += digits >= 4 || errors ? 1 : 0.75;
   else if (digits === 2) sum += errors && errorsLike(a.q, b.q) ? 0.75 : errors ? 0.5 : 0.25;
@@ -324,7 +454,7 @@ function lookUp(c: Num, pools: Pool[], least = 1, among: (s: Num) => boolean = (
     if (said === 'not in the source') continue;
     if (agrees(said)) {
       // An error bar with the same number says more than a number alone.
-      const alike = !c.q.unit === !s.q.unit;
+      const alike = !unitOf(c) === !unitOf(s);
       const score = (alike ? 20 : 10) - rankOf(said as Verdict) + (s.symbol && s.symbol === c.symbol ? 0.5 : 0) + (s.q.errors.length ? 0.2 : 0);
       if (!good || score > good.score) good = { said, other: s, score };
       firm ||= alike;
@@ -335,7 +465,7 @@ function lookUp(c: Num, pools: Pool[], least = 1, among: (s: Num) => boolean = (
     }
   }
   // A cell of a table without a unit agrees with 138 GeV, but the text says 138 MeV.
-  const both = best.other && c.q.unit && best.other.q.unit && (best.said === 'different unit' || best.said === 'different power of ten');
+  const both = best.other && unitOf(c) && unitOf(best.other) && /^(?:different unit|different power of ten|unit not read)$/.test(best.said);
   return good && !(both && !firm && best.score >= 1.25) ? good : best;
 }
 
@@ -350,11 +480,16 @@ function alike(c: Num, pools: Pool[]): Answer | null {
     if (c.q.errors.length && s.q.errors.length && !errors) continue;
     if (!errors && c.digits.length < 3 && !words && !sameName(c, s)) continue;
     const [a, b] = [c, s].map((n) => ({ ...n.q, ...small, symbol: '', bound: '' as const }));
-    const units = !a.unit || !b.unit || (compatible(a.unit, b.unit) && a.unit.scale.eq(b.unit.scale));
+    const how = units(c, s);
+    const equal = how !== 'known' || (compatible(a.unit!, b.unit!) && a.unit!.scale.eq(b.unit!.scale));
     const [x, y] = [a, b].map((q) => ({ ...q, unit: null }));
     const bareSaid = compare(x, y);
-    const said: Said = !units ? 'different unit' : isOk(bareSaid) ? 'unit missing' : bareSaid;
-    if (!['different unit', 'unit missing', 'opposite sign', 'different power of ten'].includes(said) || (said === 'unit missing' && !a.unit === !b.unit))
+    if (how === 'unclear' && !isOk(bareSaid)) continue;
+    const said: Said = how === 'unclear' ? 'unit not read' : !equal ? 'different unit' : isOk(bareSaid) ? 'unit missing' : bareSaid;
+    if (
+      !['different unit', 'unit not read', 'unit missing', 'opposite sign', 'different power of ten'].includes(said) ||
+      (said === 'unit missing' && !a.unit === !b.unit)
+    )
       continue;
     const score = (errors ? 1 : 0) + words * 0.25 + (sameName(c, s) ? 1 : 0) + (said === 'different power of ten' ? 0 : 0.1);
     if (!best || score > best.score) best = { said, other: s, score };
@@ -364,6 +499,10 @@ function alike(c: Num, pools: Pool[]): Answer | null {
 
 // ---------------------------------------------------------------- what to say about it
 function levelOf(said: Said, c: Num, s: Num): Level {
+  const level = levelAlone(said, c, s);
+  return level === 'differs' && units(c, s) === 'unclear' ? 'look' : level;
+}
+function levelAlone(said: Said, c: Num, s: Num): Level {
   switch (said) {
     case 'exact':
     case 'rounded':
@@ -375,8 +514,7 @@ function levelOf(said: Said, c: Num, s: Num): Level {
       return c.q.errors.length > s.q.errors.length ? 'look' : 'differs';
     case 'different power of ten': {
       // Somewhere the paper may say "in units of 10^-10".
-      const power = (n: Num) => /10\^|10⁻/.test(n.q.text);
-      return !c.q.unit && !s.q.unit && power(c) !== power(s) ? 'look' : 'differs';
+      return (!c.q.unit && !s.q.unit && (hasPower(c.q) !== hasPower(s.q) || c.loose || s.loose)) || c.powers.length || s.powers.length ? 'look' : 'differs';
     }
     case 'different unit':
       // 42 events/day and 42 candidates/day may be the same.
@@ -397,6 +535,10 @@ function levelOf(said: Said, c: Num, s: Num): Level {
   }
 }
 
+const headed = (n: Num) => {
+  const by = n.powers.find((p) => p.sure)?.by;
+  return by === undefined ? '' : `, under a head with 10^{${by}}`;
+};
 const tail = (said: Said, c: Num, s: Num): string => {
   switch (said) {
     case 'different uncertainty':
@@ -411,6 +553,12 @@ const tail = (said: Said, c: Num, s: Num): string => {
       return ', in another unit.';
     case 'unit not read':
       return `. Whether the two units are the same can't be told here.`;
+    case 'sign not clear':
+      return `. Whether the two have the same sign can't be told here.`;
+    case 'comma not clear':
+      return '. The comma may stand for thousands or for the decimal point.';
+    case 'power in the head':
+      return `${headed(c)}${headed(s)}.`;
     case 'unit missing':
       return c.q.unit ? ', without a unit.' : ', with a unit.';
     case 'opposite sign':
@@ -436,7 +584,11 @@ const tail = (said: Said, c: Num, s: Num): string => {
   }
 };
 /** "< 1.8" reads better than the number alone where the direction is what differs. */
-const shown = (n: Num, said: Said) => (n.q.bound && /limit|direction/.test(said) ? `${n.q.bound} ` : '') + n.q.text;
+const shown = (n: Num, said: Said) => {
+  // What wasn't read is shown, because that is what may differ.
+  const behind = said === 'unit not read' && n.loose ? n.at.text.slice(n.q.end, n.loose.end).replace(/\s+$/, '') : '';
+  return (n.q.bound && /limit|direction/.test(said) ? `${n.q.bound} ` : '') + n.q.text + behind;
+};
 
 export interface Names {
   /** The number that a label got in the last compile. */
@@ -538,7 +690,7 @@ export function* checkingOwn({ of, bare }: Numbers, names: Names = {}, left = ne
         const { said, other } = like;
         last.verdict = said;
         last.other = { claim: at(other), number: other.q.text };
-        last.message = `${placeName(at(c), names)} gives ${c.q.text}. It was not found like that anywhere else in the paper. ${placeName(at(other), names)} gives ${other.q.text}${tail(said, c, other)}`;
+        last.message = `${placeName(at(c), names)} gives ${shown(c, said)}. It was not found like that anywhere else in the paper. ${placeName(at(other), names)} gives ${shown(other, said)}${tail(said, c, other)}`;
       }
       if (same) {
         last.other = { claim: at(same), number: same.q.text };

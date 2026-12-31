@@ -5,7 +5,7 @@ import { citationsIn } from '../refcheck.js';
 import { finish } from '../pagetext.js';
 import { macrosIn, numbersText, type Macros } from './onetext.js';
 import { matchAt } from './quantities.js';
-import { readAnyUnit } from './units.js';
+import { looseUnit, readAnyUnit } from './units.js';
 
 export type Where = 'abstract' | 'conclusion' | 'text' | 'caption' | 'table';
 export interface Claim {
@@ -191,16 +191,19 @@ function headerRows(grid: Cell[][]): number {
 function unitIn(head: string): string {
   // "[10^-3 GeV]" may mean either way, so nothing is made of it.
   if (/10\^|×/.test(head)) return '';
-  const named = [...head.matchAll(/[([]\s*([^()[\]]{1,24}?)\s*[)\]]|(?:\/\s?|\bin )([^()[\]\s/]{1,20})$/gu)].map((m) => m[1] ?? m[2]);
-  return (
-    named.findLast((n) => {
-      const [unit, end] = readAnyUnit(` ${n}`, 0);
-      return unit && end === n.length + 1;
-    }) ?? ''
-  );
+  const named = [...head.matchAll(/[([]\s*([^()[\]]{1,24}?)\s*[)\]]|(?:\/\s?|\bin |, )([^()[\]\s/,]{1,20})$/gu)].map((m) => m[1] ?? m[2]);
+  const known = named.findLast((n) => {
+    const [unit, end] = readAnyUnit(` ${n}`, 0);
+    return unit && end === n.length + 1;
+  });
+  // A unit that isn't known goes along too, so that 63.7 under "[kt]" isn't taken for 63.7 Mt.
+  return known ?? named.findLast((n) => LIKE_UNIT.test(n) && looseUnit(` ${n}`, 0)?.end === n.length + 1) ?? '';
 }
+/** `kt`, `Mt CO2/yr` and `a.u.`, but not `ours`, `HISQ` or `stat`. */
+const LIKE_UNIT =
+  /^(?![kMBG]$)(?:\p{L}{1,2}|(?:\p{L}\.){2,}|(?!stat$|sys$|syst$|tot$|this|our)\p{Ll}{1,3}|\p{Ll}{1,2}\p{Lu}\p{L}{0,3}|.*(?:\/|\^|€|\$|£|°).*)$/u;
 /** The columns "Quantity, Value, Unit" keep the unit in a cell of its own. */
-const cellUnit = (cell: string | undefined) => (cell ? unitIn(`[${cell}]`) : '');
+const cellUnit = (cell: string | undefined) => (cell ? unitIn(`[${cell}]`) || (looseUnit(` ${cell}`, 0)?.end === cell.length + 1 ? cell : '') : '');
 const withUnit = (cell: string, head: string, row: string, beside = '') => {
   const unit =
     numeric(cell) && !/[A-Za-z%°µμΩÅ]\S*$/.test(cell.replace(/_\{?\w+\}?|\((?:stat|sys|syst)\.?\)/g, '')) ? unitIn(head) || unitIn(row) || beside : '';

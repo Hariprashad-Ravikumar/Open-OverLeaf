@@ -38,6 +38,12 @@ test('numbers are compared, and a PDF brings the text of a paper that stays afte
   assert.equal(s.cited.rows[0].level, 'look');
   assert.equal(s.cited.rows[0].source.page, 2);
   assert.ok(!JSON.stringify(await b.handle('GET', `${p}/tree`)).includes('cited'));
+  // Suggestions are read as if they were accepted, and it says how many there are.
+  assert.equal(s.suggestions, 0);
+  await b.handle('POST', `${p}/replace`, { query: '1.246(11)', replacement: '1.246(12)', suggest: true });
+  s = await check();
+  assert.equal(s.suggestions, 1);
+  assert.match(s.own.rows[0].message, /^The abstract gives 1\.246\(12\)\./);
 
   assert.equal(((await b.handle('GET', p)) as any).ai, false);
   await assert.rejects(b.handle('POST', `${p}/assist`, { task: 'rewrite', text: 'x' }), /under This browser/);

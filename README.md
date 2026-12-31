@@ -119,6 +119,9 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
   - Harmless rewrites, such as a rounded value: 4 of 74 were listed as worth a look, none as a difference.
 - That test leaves a lot out. It starts from text that was already read, so it says nothing about reading LaTeX or PDFs. It changes only numbers that agreed before. It doesn't test the comparison with cited papers, and all 20 papers are from one field. I used them while I built it, so expect it to do worse on yours. `scripts/claims-bench.ts` runs this again.
 - It misses numbers in pictures, a right number tied to the wrong thing (the value of another quark, for example), and changes to short numbers like 2 GeV, because those often stand somewhere else too. A number without a unit agrees with the same number that has one, because the unit may stand in the head of a table.
+- When both numbers have a unit and one of them isn't known here, such as `kt` or `furlongs`, it lists the number as worth a look and says that it can't tell, unless both are written the same. It does that too where a dash may be a minus or not, or where 5 K and 5 °C may be the same rise.
+- A power of ten in the head of a table is compared as well. Either sign of it is taken, because people write such heads both ways.
+- Suggestions that nobody has decided yet are read as if they were accepted, and the page says how many there are.
 - The number checks come from [AI Research Auditor](https://github.com/Hariprashad-Ravikumar/AI-Research-Auditor). It knows the names of quantities in lattice QCD and uses them only in papers of that field. In others it goes by values, errors, units and symbols.
 
 **References**

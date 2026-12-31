@@ -12,7 +12,8 @@ export function useMode(project: ProjectInfo | null, projectId: string, phone: b
   const mode = startMode(asked, last, { role: project?.role ?? 'owner', guest: !!project?.me.guest }, phone);
   useEffect(() => {
     // Someone may have chosen a mode since this was drawn.
-    if (project && !modeOf(place())) navigate(withMode(place(), mode), true);
+    const now = modeOf(place());
+    if (project && (!now || (now === asked && now !== mode))) navigate(withMode(place(), mode), true);
   }, [project, asked, mode, loc]);
   const go = useCallback(
     (m: Mode) => {

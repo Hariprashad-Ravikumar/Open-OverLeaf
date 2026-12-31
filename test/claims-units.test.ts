@@ -1,0 +1,375 @@
+/** What Claims says about two numbers when their units, signs, powers or commas are written in other ways, and when it can't know. */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { checkCited, checkOwn, claimsOf, type Found } from '../shared/claims/own.js';
+import { parse } from '../shared/claims/quantities.js';
+import { passagesOf } from '../shared/claims/sentences.js';
+import { readAnyUnit } from '../shared/claims/units.js';
+
+const r = String.raw;
+const paper = (abstract: string, body: string) =>
+  r`\documentclass{article}\begin{document}\begin{abstract}${abstract}\end{abstract}\section{Results}${body}\end{document}`;
+const loud = (list: Found[]) => list.filter((f) => f.level !== 'fine').map((f) => `${f.level}: ${f.message}`);
+const own = (abstract: string, body: string) => checkOwn(claimsOf([{ path: 'main.tex', src: paper(abstract, body) }]));
+
+/** What it says: agrees, or the worst of what it shows, or nothing at all. */
+type Says = 'agrees' | 'look' | 'differs' | 'nothing';
+const says = (a: string, b: string): Says => {
+  const list = own(a, b);
+  const shown = loud(list);
+  return shown.some((x) => x.startsWith('differs')) ? 'differs' : shown.length ? 'look' : list.length ? 'agrees' : 'nothing';
+};
+const want = (allowed: Says[], a: string, b: string, ways: 1 | 2 = 2) => {
+  for (const [x, y] of ways === 2
+    ? [
+        [a, b],
+        [b, a],
+      ]
+    : [[a, b]])
+    assert.ok(allowed.includes(says(x, y)), `${x} | ${y}: ${says(x, y)}, ${loud(own(x, y)).join(' ')}`);
+};
+const agrees = (a: string, b: string, ways?: 1 | 2) => want(['agrees'], a, b, ways);
+const shown = (a: string, b: string, ways?: 1 | 2) => want(['look', 'differs'], a, b, ways);
+const look = (a: string, b: string, ways?: 1 | 2) => want(['look'], a, b, ways);
+const differs = (a: string, b: string, ways?: 1 | 2) => want(['differs'], a, b, ways);
+/** The same thing, so whatever it can't tell it must not call a difference. */
+const harmless = (a: string, b: string, ways?: 1 | 2) => want(['agrees', 'look'], a, b, ways);
+
+const table = (head: string, cell: string, caption = 'Results.') =>
+  r`\begin{table}\caption{${caption}}\begin{tabular}{lll} Sample & ${head} & Other \\ A & ${cell} & 1.7 \\ B & 9.99(9) & 2.2 \\ \end{tabular}\end{table}`;
+
+// ---------------------------------------------------------------- units
+/** One unit in each row, in several spellings. */
+const UNITS = [
+  ['kWh', r`$\mathrm{kWh}$`, r`\,kWh`],
+  ['MWh'],
+  ['MJ'],
+  ['ha', 'hectares'],
+  [r`km$^2$`, 'km2', 'square kilometers', r`km\textsuperscript{2}`],
+  [r`m$^2$`, 'm2'],
+  ['acres'],
+  ['Mt'],
+  ['kt'],
+  ['kg', 'kilograms'],
+  ['lb'],
+  ['oz'],
+  ['Ma'],
+  ['ka'],
+  ['Gyr'],
+  ['mCi'],
+  [r`$\mu$Ci`],
+  [r`$^\circ$F`, r`\textdegree F`, 'degrees Fahrenheit'],
+  [r`$^\circ$C`, '°C', 'degrees Celsius'],
+  ['Ry'],
+  ['eV', 'electronvolts'],
+  ['Ha'],
+  ['dBm'],
+  ['dB'],
+  ['TFLOPS'],
+  ['GFLOPS'],
+  ['GMACs'],
+  ['MMACs'],
+  ['M€', r`M\texteuro`],
+  ['k€'],
+  ['MEUR'],
+  ['Mbit/s'],
+  ['GB/s'],
+  [r`t ha$^{-1}$`, 't/ha'],
+  [r`kg ha$^{-1}$`, 'kg/ha'],
+  [r`mm yr$^{-1}$`, 'mm/yr', r`mm a$^{-1}$`, 'mm per year', 'mm/a'],
+  [r`mm d$^{-1}$`, 'mm/day'],
+  ['mm/month'],
+  [r`mm kyr$^{-1}$`, 'mm/kyr'],
+  [r`\%/K`, r`\%~K$^{-1}$`, r`\% per kelvin`, r`\%/$^\circ$C`, r`$\,\%\,\mathrm{K}^{-1}$`, r`\%\,$(\mathrm{K})^{-1}$`],
+  [r`\% yr$^{-1}$`, r`\%/yr`, r`\% per year`, r`\% a$^{-1}$`],
+  [r`\% per decade`, r`\%/decade`, r`\% decade$^{-1}$`],
+  [r`\%`, 'percent'],
+  ['ppm'],
+  ['ppmv'],
+  ['inches', 'inch'],
+  ['feet', 'ft'],
+  ['nautical miles'],
+  ['miles'],
+  ['furlongs'],
+  ['fathoms'],
+  ['patients'],
+  ['kgf'],
+  ['N', 'newtons'],
+  ['kN'],
+  ['T'],
+  ['G'],
+  ['emu/g'],
+  [r`emu/cm$^3$`],
+  [r`$\mu_B$`],
+  [r`$\mu_B$/f.u.`],
+  [r`$T_c$`],
+  [r`$T_N$`],
+  ['cP', r`mPa\,s`],
+  ['V/m', r`V m$^{-1}$`],
+  ['V m', r`V$\cdot$m`],
+  ['kVA'],
+  ['sccm'],
+  ['slm'],
+  [r`W m$^{-2}$`, r`W/m$^2$`, 'W/m2'],
+  ['W/(m K)', r`W m$^{-1}$ K$^{-1}$`],
+  ['wt\\%', r`\% by weight`, 'weight percent', 'wt.-\\%', r`\% (w/w)`],
+  ['vol\\%', r`\% by volume`],
+];
+test('two units agree when they are the same or written the same, and never when one of them is not known', () => {
+  const say = (unit: string) => `The sample used 63.7 ${unit} here.`;
+  for (const [i, row] of UNITS.entries()) {
+    for (const a of row) for (const b of row) want(['agrees'], say(a), say(b), 1);
+    for (const [k, other] of UNITS.entries()) if (i !== k) shown(say(row[0]), say(other[0]), 1);
+  }
+});
+
+test('a unit that is not known is never called another unit', () => {
+  for (const [a, b] of [
+    ['kt', 'Mt'],
+    ['Ma', 'Myr'],
+    ['furlongs', 'fathoms'],
+    ['GMACs', 'MMACs'],
+    ['MEUR', 'M€'],
+    ['Mev', 'GeV'],
+    ['um', r`$\mu$m`],
+    ['kt/yr', 'Mt/yr'],
+    ['mm/decade', 'mm/yr'],
+    [r`mm$^2$/widget`, r`mm$^2$/gadget`],
+    ['pounds', 'dollars'],
+    ['N cm', 'N m'],
+    [r`$\sigma$`, r`\%`],
+    ['TeV', 'TeV/nucleon'],
+  ])
+    for (const [x, y] of [
+      [a, b],
+      [b, a],
+    ]) {
+      const list = loud(own(`The sample used 63.7(2) ${x} here.`, `The sample used 63.7(2) ${y} here.`)).join();
+      assert.match(
+        list,
+        /^look: The abstract gives 63\.7\(2\) \S.*\. The text gives 63\.7\(2\) \S.*\. Whether the two units are the same can't be told here\.$/,
+        `${x} | ${y}`,
+      );
+    }
+});
+
+test('two units that people use for the same thing are no difference', () => {
+  for (const [a, b] of [
+    ['K', r`$^\circ$C`],
+    ['wt\\%', r`\%`],
+    ['ppm', 'mg/L'],
+    ['kDa', 'kg/mol'],
+    ['rad/s', r`s$^{-1}$`],
+    ['Oe', 'G'],
+    ['mGy', 'mSv'],
+    ['A', r`\AA`],
+    [r`$^\circ$`, r`$^\circ$C`],
+    ['A GeV', 'GeV'],
+    ['Mbps', 'Mbit/s'],
+    ['GeV/A', 'A GeV'],
+    ['kt/yr', r`kt a$^{-1}$`],
+  ])
+    harmless(`It rose by 42.5(3) ${a} here.`, `It rose by 42.5(3) ${b} here.`);
+  // What is known stays a difference.
+  for (const [a, b] of [
+    ['wt\\%', 'mol\\%'],
+    ['K', r`$^\circ$F`],
+    ['mJ', 'kJ'],
+    [r`\%/K`, r`\%/mK`],
+    ['cells/mL', r`cells/$\mu$L`],
+    ['millimeters', 'cm'],
+    ['ppm', 'ppb'],
+  ])
+    differs(`It rose by 42.5(3) ${a} here.`, `It rose by 42.5(3) ${b} here.`);
+  agrees('It has 42.5 ppm.', 'It has 42.5 mg/kg.');
+  agrees('It turns 3000 rpm.', r`It turns 3000 min$^{-1}$.`);
+  differs('A 42.5-MeV beam.', 'A beam of 42.5 GeV.');
+  agrees('A 42.5-MeV beam.', 'A beam of 42.5 MeV.');
+  // The unit behind two numbers belongs to both only in a list.
+  agrees('We made three 20 GeV beams.', 'We made three beams with 20 GeV and heard 2.67 kHz.', 1);
+  // What stands behind a unit is no part of it.
+  for (const more of [' (coarse)', r` for A$^{-1}$`, ' W bosons', ', K and s', ' in a day']) agrees('It has 42.5(3) GeV.', `It has 42.5(3) GeV${more}.`);
+});
+
+test('a rate in per cent is shown whole, also beside a cited paper', () => {
+  const [found] = loud(own(r`The coefficient is $-0.41(2)$~\%/K.`, r`The coefficient is $-0.41(2)$ \%~V$^{-1}$.`));
+  assert.equal(found, 'differs: The abstract gives -0.41(2) %/K. The text gives -0.41(2) % V^-1, in another unit.');
+  const cited = (unit: string) =>
+    loud(
+      checkCited(claimsOf([{ path: 'm.tex', src: paper('Nothing.', r`The coefficient is $-0.41(2)$~\%/K~\cite{a}.`) }]), [
+        { key: 'a', pdf: false, passages: passagesOf([{ path: 's.tex', src: paper('Nothing.', `The coefficient is $-0.41(2)$ ${unit}.`) }]) },
+      ]),
+    ).length;
+  assert.deepEqual([cited(r`\%~K$^{-1}$`), cited(r`\%`)], [0, 1]);
+});
+
+test('a number counts with the word behind it: thousand, million, billion', () => {
+  shown('It has 6.37 billion parameters.', 'It has 6.37 million parameters.');
+  agrees('It has 6.37 billion parameters.', r`It has $6.37\times10^9$ parameters.`);
+  agrees('It has 6.37 million parameters.', 'It has 6,370,000 trainable parameters.');
+  look('It has 6.37B parameters.', 'It has 6.37M parameters.');
+  agrees('The sun is 4.57 billion years old.', 'The sun is 4.57 Gyr old.');
+  agrees('It costs 63.7 €.', 'It costs €63.7.');
+  differs(r`It costs \$63.7.`, 'It costs €63.7.');
+  agrees('It has 1.602e-19 C.', r`It has $1.602\times10^{-19}$ C.`);
+  // In a table the word stands in the head.
+  agrees('It has 6.37 million parameters.', table('Params (M)', '6.37'), 1);
+  look('It has 6.37 billion parameters.', table('Params (M)', '6.37'), 1);
+});
+
+test('the head of a table can name a unit that is not known', () => {
+  for (const head of ['Energy (kWh)', 'Energy [kWh]', 'Energy, kWh', 'Energy / kWh', 'Energy in kWh']) {
+    agrees('The energy is 63.7 kWh.', table(head, '63.7'), 1);
+    shown('The energy is 63.7 MWh.', table(head, '63.7'), 1);
+  }
+  look('The mass of the sample is 63.7(2) Mt.', table('Mass (kt)', '63.7(2)'), 1);
+  look(r`The moment is 63.7 emu/g.`, table(r`Moment ($\mu_B$/f.u.)`, '63.7'), 1);
+  agrees('The accuracy is 63.7(2).', table('Ours (HISQ)', '63.7(2)'), 1);
+});
+
+// ---------------------------------------------------------------- signs
+test('a minus typed as a dash stays a minus behind another number', () => {
+  const shift = 'The shift is $-4.75(3)$ mV.';
+  for (const s of [
+    '2.31(3) mV and --4.75(3) mV',
+    '2.31(3) mV and –4.75(3) mV',
+    '2.31(3) mV to --4.75(3) mV',
+    'from 2.31(3) to --4.75(3) mV',
+    '2.31(3) mV or --4.75(3) mV',
+    '2.31(3), --4.75(3) mV',
+    '2.31(3) mV, and --4.75(3) mV',
+    '2.31(3) mV but --4.75(3) mV',
+    '2.31(3) mV followed by --4.75(3) mV',
+    '2.31(3) mV for A and --4.75(3) mV for B',
+    '2.31(3) mV while sample 3 gives --4.75(3) mV',
+    '2.31(3) mV while level 2 sits at –4.75(3) mV',
+    r`2.31(3) mV and \textminus4.75(3) mV`,
+    r`2.31(3) mV and $-$4.75(3) mV`,
+    r`2.31(3) mV and $-$ 4.75(3) mV`,
+    r`2.31(3) mV and $-(4.75\pm0.03)$ mV`,
+  ]) {
+    agrees(shift, `The shifts are ${s}.`, 1);
+    agrees(`The shifts are ${s}.`, 'Shifts of 2.31(3) mV and $-4.75(3)$ mV.', 1);
+  }
+  for (const cell of [r`\textminus 4.75(3)`, '--4.75(3)', '$-$4.75(3)', '–4.75(3)', '−4.75(3)', '$-$ 4.75(3)', r`$-4.75 \pm 0.03$`])
+    agrees(shift, table('V (mV)', cell), 1);
+  // Still a mistake.
+  for (const s of ['The shift is 4.75(3) mV.', 'The shifts are 2.31(3) mV and 4.75(3) mV.', 'The shift is close to 4.75(3) mV.']) differs(shift, s);
+});
+
+test('where a dash may be a minus or not, or a word says the sign, nobody is told that a sign is wrong', () => {
+  for (const s of [
+    'We see 2.31 furlongs –4.75(3) mV.',
+    'The value – 4.75(3) mV – is large.',
+    'The value---4.75(3) mV---is large.',
+    'It covers 2.31(3) mV – 4.75(3) mV.',
+    'It is minus 4.75(3) mV.',
+    'The level drops by 4.75(3) mV.',
+    'It has a magnitude of 4.75(3) mV.',
+    'We have $|V| = 4.75(3)$ mV.',
+  ])
+    harmless('The shift is $-4.75(3)$ mV.', s);
+  assert.match(
+    loud(own('The shift is $-4.75(3)$ mV.', 'The level drops by 4.75(3) mV.')).join(),
+    /^look: .* Whether the two have the same sign can't be told here\.$/,
+  );
+  for (const s of ['1.25 -- 4.75 GeV', '1.25 GeV -- 4.75 GeV', '1.25 GeV--4.75 GeV', '$1.25-4.75$ GeV', '1.25---4.75 GeV', '1.25$-$4.75 GeV', '1.25 –4.75 GeV'])
+    agrees('It ends at 4.75 GeV.', `We cover ${s}.`, 1);
+});
+
+// ---------------------------------------------------------------- powers of ten in a head
+test('the power of ten in the head of a table is compared', () => {
+  const density = r`The density is $3.18(7)\times10^{19}$ cm$^{-3}$.`;
+  for (const head of [
+    r`$n$ ($10^{19}$ cm$^{-3}$)`,
+    r`$n$ [$10^{19}$\,cm$^{-3}$]`,
+    r`$n$ ($\times 10^{19}$ cm$^{-3}$)`,
+    r`$n/10^{19}$ cm$^{-3}$`,
+    r`$n$ in 10$^{19}$ cm$^{-3}$`,
+    r`$n$ (1e19 cm$^{-3}$)`,
+    r`$n$ ($10^{25}$ m$^{-3}$)`,
+    // Some write what the cells were multiplied with.
+    r`$n \times 10^{-19}$ (cm$^{-3}$)`,
+  ]) {
+    agrees(density, table(head, '3.18(7)'), 1);
+    for (const [from, to] of [
+      ['19', '18'],
+      ['19', '16'],
+      ['25', '19'],
+    ])
+      if (head.includes(from)) shown(density, table(head.replace(from, to), '3.18(7)'), 1);
+    shown(density, table(head, '3.18(9)'), 1);
+  }
+  assert.deepEqual(loud(own(density, table(r`$n$ ($10^{18}$ cm$^{-3}$)`, '3.18(7)'))), [
+    'look: The abstract gives 3.18(7) × 10^19 cm^-3. A table gives 3.18(7), under a head with 10^{18}.',
+  ]);
+  shown(r`The rate is $3.18\times10^3$.`, table(r`Rate ($10^{-4}$)`, '3.18'), 1);
+  agrees(density, table('$n$', '3.18(7)', 'Densities in units of $10^{19}$ cm$^{-3}$.'), 1);
+  agrees('The mass is 3.18 kg.', table('Mass ($10^3$ g)', '3.18'), 1);
+  shown('The mass is 3.18 kg.', table('Mass ($10^3$ kg)', '3.18'), 1);
+  // Here the power is the name of a row.
+  agrees(
+    'The gain is 3.18(7) dB.',
+    r`\begin{table}\caption{Gain.}\begin{tabular}{ll} Doping & Gain \\ $10^{18}$ cm$^{-3}$ & 3.18(7) \\ \end{tabular}\end{table}`,
+    1,
+  );
+  const cited = (power: number) =>
+    loud(
+      checkCited(claimsOf([{ path: 'm.tex', src: paper('Nothing.', r`The density is $3.18(7)\times10^{19}$ cm$^{-3}$~\cite{a}.`) }]), [
+        { key: 'a', pdf: false, passages: passagesOf([{ path: 's.tex', src: paper('Nothing.', table(`$n$ ($10^{${power}}$ cm$^{-3}$)`, '3.18(7)')) }]) },
+      ]),
+    ).length;
+  assert.deepEqual([cited(19), cited(18)], [0, 1]);
+});
+
+// ---------------------------------------------------------------- commas, and errors in a column of their own
+test('a comma can be a decimal point', () => {
+  agrees('It is 0,532(4) nm.', 'It is 0.532(4) nm.');
+  agrees('It is $-0,532(4)$ nm.', 'It is $-0.532(4)$ nm.');
+  agrees('It is 0,5 nm.', 'It is 0.5 nm.');
+  agrees('It is 5,27(3) nm.', 'It is 5.27(3) nm.');
+  agrees('It is 12,345(6) nm.', 'It is 12345(6) nm.');
+  agrees('It is 6,370,000 m.', 'It is 6370 km.');
+  look('It is 5,270(3) nm.', 'It is 5.270(3) nm.');
+  shown('It is 0,532(4) nm.', 'It is 0.523(4) nm.');
+  agrees('For $n = 0,1$ it is 42.5 nm.', 'For $n = 0,1$ it is 42.5 nm.');
+});
+
+test('a value and its error can stand in two columns', () => {
+  const two = (spec: string, head: string) =>
+    r`\begin{table}\caption{All.}\begin{tabular}{${spec}} Quantity & ${head} \\ width & 5.27 & 0.03 \\ \end{tabular}\end{table}`;
+  for (const t of [two('lrr', 'Value & Error'), two(r`lr@{$\,\pm\,$}l`, r`\multicolumn{2}{c}{Value (nm)}`)]) {
+    agrees('The width is $5.27(3)$ nm.', t, 1);
+    agrees(r`The width is $5.27\pm0.03$ nm.`, t, 1);
+    look('The width is $5.27(4)$ nm.', t, 1);
+  }
+});
+
+test('text that is meant to keep the reader of units busy does not', () => {
+  const start = performance.now();
+  for (const s of [
+    '1 a',
+    '1 kt/',
+    '1 (kt ',
+    '1 a.',
+    '– 1 ',
+    '1 – ',
+    '1 mV and – ',
+    '1,111,111',
+    '1,',
+    '0,1',
+    '1 a_{b',
+    '1 a^{b',
+    '-(1 ± 1',
+    '€1',
+    '1 million ',
+    '|x| = 1',
+    '1 square ',
+    '10^{3} ',
+    '1 % by ',
+    '1 A GeV/',
+    '1-a',
+  ])
+    parse(s.repeat(Math.ceil(10_000 / s.length)), readAnyUnit);
+  assert.ok(performance.now() - start < 8000, `${performance.now() - start} ms`);
+});

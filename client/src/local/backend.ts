@@ -322,6 +322,9 @@ function blobName(d: string | Uint8Array): string {
   return `${typeof d === 'string' ? 't' : 'b'}${d.length.toString(36)}-${hash(0)}-${hash(7)}`;
 }
 
+/** What a paper is read from. */
+const PAPER_FILE = /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|bib|sty|cls|def)$/i;
+
 export class Backend {
   private metas = new Map<string, Meta>();
   private thumbs = new Map<string, Uint8Array>();
@@ -2138,8 +2141,12 @@ export class Backend {
   }
 
   /** The paper as the check of its numbers reads it. */
+  private async paperWithSuggestions(p: Open) {
+    const waiting = (await this.undecided(p)).filter((c) => PAPER_FILE.test(c.path));
+    return { ...this.paperOf(p), suggestions: waiting.reduce((n, c) => n + c.count, 0) };
+  }
   private paperOf(p: Open) {
-    const files = [...p.files.keys()].filter((f) => /\.(tex|ltx|rnw|rtex|bbl|tikz|inc|bib|sty|cls|def)$/i.test(f));
+    const files = [...p.files.keys()].filter((f) => PAPER_FILE.test(f));
     const aux = p.build ? [...p.build.aux].filter(([f]) => f.endsWith('.aux')).map(([, data]) => new TextDecoder('latin1').decode(data)) : [];
     const labels = numbersOf(aux);
     return { main: p.meta.main, files: files.map((path) => ({ path, text: this.text(p, path) ?? '' })), label: (l: string) => labels.get(l)?.number };
@@ -2268,7 +2275,7 @@ export class Backend {
       this.emit(id, { type: 'comments' });
       return { ok: true };
     }
-    if (/^\/claims(\/|$)/.test(rest)) return this.claims.answer(`${method} ${rest}`, id, () => this.paperOf(p), q.get('key') ?? '', json);
+    if (/^\/claims(\/|$)/.test(rest)) return this.claims.answer(`${method} ${rest}`, id, () => this.paperWithSuggestions(p), q.get('key') ?? '', json);
     if (/^\/links(\/|$)/.test(rest)) return this.links(p, method, rest, json);
     if (/^\/reply(\/|$)/.test(rest)) return this.replies(p, method, rest, q, json);
     if (/^\/(notes|notes\.pdf|notes\.md|paragraph|finished|outcome|outline|pages)$/.test(rest)) return this.notes(p, method, rest, q, json);

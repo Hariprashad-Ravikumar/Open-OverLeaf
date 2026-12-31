@@ -51,6 +51,9 @@ export function headline(report: ClaimsReport, { differs, look, left }: Sorted):
       : !own.compared
         ? 'There are no results with an error or a unit in the abstract yet.'
         : `${count(own.compared, 'number')} in the abstract and the conclusion compared with the rest of the paper. ${own.agree === own.compared ? (own.compared === 1 ? 'It agrees.' : 'All agree.') : agreeing(own.agree, own.compared)}`,
+    report.suggestions
+      ? `${count(report.suggestions, 'suggestion is', 'suggestions are')} not decided yet. The numbers here are read as if ${report.suggestions === 1 ? 'it were' : 'all of them were'} accepted.`
+      : '',
     cited.compared
       ? `${count(cited.compared, 'number')} beside a citation compared with the paper that is cited. ${cited.agree === cited.compared ? (cited.compared === 1 ? 'It agrees.' : 'All agree.') : agreeing(cited.agree, cited.compared)}`
       : '',
