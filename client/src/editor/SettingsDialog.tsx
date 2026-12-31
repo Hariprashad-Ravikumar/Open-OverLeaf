@@ -17,6 +17,8 @@ interface Props {
   autoCompile: boolean;
   onAutoCompile: (on: boolean) => void;
   readOnly: boolean;
+  /** The desktop app, which has the writing checker in it. */
+  desktop: boolean;
   start?: SettingsTab;
   onClose: () => void;
   onSaved: () => void;
@@ -99,7 +101,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
   ],
 ];
 
-export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, onAutoCompile, readOnly, start = 'project', onClose, onSaved }: Props) {
+export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, onAutoCompile, readOnly, desktop, start = 'project', onClose, onSaved }: Props) {
   // A guest can change nothing about the project, and doesn't know what a compiler is.
   const groups = project.me.guest ? TABS.slice(1) : TABS;
   const [tab, setTab] = useState<SettingsTab>(project.me.guest && start === 'project' ? 'editor' : start);
@@ -236,7 +238,7 @@ export function SettingsDialog({ project, tree, prefs, setPrefs, autoCompile, on
             </Setting>
             <Setting
               label="Check grammar and style"
-              note="For papers in English. The checker reads your text in this browser and sends it nowhere. It downloads once, about 8 MB."
+              note={`For papers in English. The checker reads your text ${desktop ? 'on this computer and sends it nowhere.' : 'in this browser and sends it nowhere. It downloads once, about 8 MB.'}`}
             >
               <Switch on={prose.on} label="Check grammar and style" onChange={(on) => setPrefs({ ...prefs, prose: { ...prose, on } })} />
             </Setting>

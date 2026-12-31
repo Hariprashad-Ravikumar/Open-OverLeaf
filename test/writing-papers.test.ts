@@ -277,3 +277,83 @@ test('an abbreviation with a long explanation is explained, and a product number
 test('a hyphen before a noun is used in one way', async () => {
   assert.deepEqual(brief(await read('We build low-cost sensors. The low cost nodes work, and they come at a low cost.')), ['low cost > low-cost']);
 });
+
+test('an abbreviation is explained by the words behind it, in front of it, or beside a source', async () => {
+  await quiet([
+    'WAMP, the Web Application Messaging Protocol, bears a resemblance. We use WAMP here.',
+    '\\title{SAMP, the Simple Application Messaging Protocol: Interoperability} We take SAMP, and SAMP again.',
+    'The Web Application Messaging Protocol, WAMP, bears a resemblance. We use WAMP here.',
+    'WAMP is the Web Application Messaging Protocol. We use WAMP here.',
+    'It becomes the \\emph{partial credit model} \\citep[PCM;][]{a}. The PCM is good.',
+    'We call it differential item\nfunctioning \\citep[DIF;][see p.~3]{b, c}. Items with DIF are rare.',
+    'It is the partial credit model \\parencite[hereafter PCM;][]{a}. The PCM is good.',
+  ]);
+  for (const line of [
+    'We use WAMP, the old way, and it works. Then WAMP again.',
+    'We use WAMP, which people like, and WAMP again.',
+    'We use WAMP, and WAMP of another kind.',
+    'It is not for the WAMP, but with web apps more people come, and WAMP goes on.',
+    'This was found before \\citep[WAMP;][]{a}. The WAMP is good.',
+    'It is the old way \\citep[see WAMP][]{a}. The WAMP is good.',
+  ])
+    assert.deepEqual(
+      (await read(line)).map((m) => m.rule),
+      ['Unexplained'],
+      line,
+    );
+});
+test('units, genes and the initials of an author need no explanation', async () => {
+  await quiet([
+    'It takes 32 GB of memory and 3 TB on a disk, at 5 AU. We need 512 MB, 64 GB, 14 TB and 2 AU more.',
+    'Mutations in EZH2, FOXO1, CREBBP, and CARD11 matter. Both EZH2 and CREBBP and FOXO1 and CARD11 are known.',
+    'It ends here.\n\n\\acknowledgments\nMGS acknowledges a grant. MGS and CPD thank the referee, and so does CPD.',
+    'We are done. MGS and CPD acknowledge a grant, and MGS and CPD thank the referee.',
+    '\\acknowledgements{MGS acknowledges a grant. MGS thanks the referee.}',
+  ]);
+  const after = await read('\\acknowledgments MGS thanks them.\n\n\\section{More} We use PIV here. Then PIV again.');
+  assert.deepEqual(brief(after), ['PIV > ?'], 'a section ends it');
+});
+
+test('text in the letters of a typewriter is code, however it is set', async () => {
+  await quiet([
+    'We take {\\tt samp.mtype} and {\\tt table.load.votable} here.',
+    'We take {\\ttfamily samp.mtype} and {\\small\\ttfamily table.load.votable} here.',
+    '\\newcommand{\\codefont}{\\small\\ttfamily}We take {\\codefont samp.mtype} here.',
+    '\\newcommand{\\mt}[1]{{\\tt #1}}We take \\mt{samp.mtype} here.',
+    'We start.\n\n\\begin{center}\\tt recieve \\{ definately\\end{center}\n\nIt ends.',
+  ]);
+  const found = await read('We take {\\tt recieve \\rm and definately} so. It occured in {\\tt x}, and seperate.');
+  assert.deepEqual(brief(found), ['definately > definitely', 'occured > occurred', 'seperate > separate']);
+  assert.deepEqual(brief(await read('A \\tt that nobody closes takes nothing with it. It occured.')), ['occured > occurred']);
+  assert.deepEqual(brief(await read('We see {\\tt a} definately.')), ['definately > definitely'], 'the text around it is read on');
+});
+
+test('the name of a package may start a sentence in small letters', async () => {
+  await quiet([
+    'It is fine. \\pkg{brms} supports several priors.',
+    'It is fine. \\textsf{brms} supports several priors.',
+    'It is fine. {\\it brms} supports several priors.',
+    'It is fine. \\textit{lavaan}’s models are old.',
+    'We take lavaan for it. It is fine. lavaan has several models.',
+  ]);
+  for (const line of [
+    'It is fine. the model has several.',
+    'It is fine. \\emph{the model} has several.',
+    'We see the model. It is fine. eigenvalues are small, and eigenvalues matter.',
+  ])
+    assert.equal((await read(line)).find((m) => m.rule === 'Capital')?.fixes.length, 1, line);
+});
+
+test('no fix is a slip of its own', async () => {
+  const more = 'We maximize it, we minimize it and we normalize it.';
+  const [m, ...rest] = await read(`${more} We emphazise it.`, { language: null });
+  assert.deepEqual(rest, []);
+  assert.equal(m.said, 'emphazise');
+  assert.equal(m.fixes[0], 'emphasize');
+  assert.deepEqual(brief(await read(`${more} We emphasise it.`, { language: null })), ['emphasise > emphasize']);
+  assert.deepEqual(brief(await read('We make a partioning of it.')), ['partioning > partitioning']);
+  for (const slip of ['pubilc', 'publc']) {
+    const [x] = await read(`It is a ${slip} place.`);
+    assert.deepEqual([x.fixes[0], x.fixes.some((f) => /^pubic/i.test(f))], ['public', false]);
+  }
+});

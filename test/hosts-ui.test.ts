@@ -96,6 +96,11 @@ test('what is wrong with an address is said there, and the token stays', async (
   page.field(/^Token/).focus();
   await page.until(() => /starts with https/.test(page.$('#address-error').textContent), 'the error, before a token is there');
   assert.equal(address.getAttribute('aria-invalid'), 'true');
+  // On a phone the two fields stand one above the other, and the error is read with its own.
+  const order = page.$$('#address-error, form select, form input').map((e: any) => e.id || page.text(e.closest('label')));
+  const n = order.indexOf('address-error');
+  assert.match(order[n - 1], /^Address of the server/);
+  assert.match(order[n + 1], /^What runs there/);
   assert.equal(page.field(/^Token/).getAttribute('aria-invalid'), 'false');
   assert.equal(page.text(page.$('#host-error')), '');
   await page.type(page.field(/^Token/), 'a-token');

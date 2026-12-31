@@ -47,6 +47,8 @@ const BASE_ENV: Record<string, string> = {
   GIT_CONFIG_NOSYSTEM: '1',
   // No folders of this server and no programs as a remote. `remoteEnv` lets folders in where the server says so.
   GIT_ALLOW_PROTOCOL: 'http:https:ssh',
+  // Git LFS leaves its short text in place of a large file. `lfsEnv` has it fetch the file where the server says so.
+  GIT_LFS_SKIP_SMUDGE: '1',
 };
 
 /** Windows has paths of up to 260 letters unless a program asks for more. */
@@ -402,9 +404,9 @@ export async function touchedByMerge(dir: string): Promise<string[]> {
 /**
  * Takes a merge back. Git refuses to when somebody has changed a file since that the merge had changed too. So these files go
  * back first, and what was written in them is put on the text from before the merge: the answer has their new contents, where
- * both fit together.
+ * both fit together. `env` is for git where it writes files.
  */
-export async function abortMerge(dir: string): Promise<Map<string, Uint8Array>> {
+export async function abortMerge(dir: string, env: Record<string, string> = {}): Promise<Map<string, Uint8Array>> {
   const names = async (...args: string[]) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...args])).stdout.split('\0').filter(Boolean);
   const conflicts = new Set(await conflictedFiles(dir));
   const merged = new Set(await touchedByMerge(dir));
@@ -413,11 +415,11 @@ export async function abortMerge(dir: string): Promise<Map<string, Uint8Array>> 
   for (const f of written) {
     const abs = path.join(dir, f);
     was.set(f, [(await git(dir, ['cat-file', 'blob', `:0:${f}`])).buf!, fs.existsSync(abs) ? fs.readFileSync(abs) : null]);
-    await git(dir, ['checkout-index', '-f', '-u', '--', f]);
+    await git(dir, ['checkout-index', '-f', '-u', '--', f], { env });
   }
   // Somebody made a file again that the merge had deleted. The version that was saved before this has it.
   for (const f of await names('--cached', '--diff-filter=D', 'HEAD')) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
-  await git(dir, ['merge', '--abort']);
+  await git(dir, ['merge', '--abort'], { env });
   const out = new Map<string, Uint8Array>();
   for (const [f, [base, now]] of was) {
     const abs = path.join(dir, f);

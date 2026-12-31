@@ -86,7 +86,11 @@ const ARGS: Record<string, number> = {
 };
 /** A macro that has one of these in it makes a formula, code or a reference. */
 const MAKES_MATH =
-  /\$|\\\(|(?<!\\)[_^]|\\(ensuremath|math[a-z]+|operatorname|texttt|url|href|path|SI|si|qty|unit|num|ce|(?:auto|eq|[cC])?ref|[a-zA-Z]*cite[a-z]*|gls)(?![A-Za-z])/;
+  /\$|\\\(|(?<!\\)[_^]|\\(ensuremath|math[a-z]+|operatorname|texttt|tt|ttfamily|url|href|path|SI|si|qty|unit|num|ce|(?:auto|eq|[cC])?ref|[a-zA-Z]*cite[a-z]*|gls)(?![A-Za-z])/;
+
+/** The letters of a typewriter from here to the end of the group, or to other letters. */
+const TYPEWRITER = /\\(?:tt|ttfamily)\s*$/;
+const OTHER_LETTERS = /^\\(?:rm|rmfamily|normalfont|sf|sffamily|it|sl|sc|bf)(?![A-Za-z])/;
 
 /** Environments for code and tables that a paper makes itself. */
 export function codeIn(sources: string[]): Set<string> {
@@ -150,6 +154,22 @@ export function notProse(src: string, macros: Record<string, Macro> = {}, code: 
       p = shut;
     }
   };
+  /** Where the group around a place ends, or its letters change. Nothing for one that never ends. */
+  const groupEnd = (from: number) => {
+    let open = 0;
+    for (let k = from; k < stop; k++) {
+      if (s[k] === '{') open++;
+      else if (s[k] === '}' && open-- === 0) return k;
+      else if (s[k] === '\\') {
+        const word = s.slice(k, k + 12);
+        if (open === 0 && OTHER_LETTERS.test(word)) return k;
+        if (/^\\begin(?![A-Za-z])/.test(word)) open++;
+        else if (/^\\end(?![A-Za-z])/.test(word) && open-- === 0) return k;
+        k++;
+      }
+    }
+    return null;
+  };
   while (i < stop) {
     const c = s[i];
     if (c === '$') {
@@ -202,6 +222,10 @@ export function notProse(src: string, macros: Record<string, Macro> = {}, code: 
       const at = shut ? src.indexOf(shut, q + 1) : -1;
       q = at < 0 || src.slice(q, at).includes('\n') ? q : at + 1;
       add(i, q, true);
+    } else if (TYPEWRITER.test(Object.hasOwn(macros, name) ? macros[name].body : m[0])) {
+      const e = groupEnd(p);
+      if (e === null) i = p;
+      else add(i, e, true);
     } else if (Object.hasOwn(macros, name)) {
       const macro = macros[name];
       if (MAKES_MATH.test(macro.body)) add(i, pass(p, macro.args - (macro.first === null ? 0 : 1)), true);

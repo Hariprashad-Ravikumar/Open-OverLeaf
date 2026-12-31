@@ -36,6 +36,8 @@ interface Page {
   inText: (act: (ed: CodeEditorHandle) => void, path?: string | null) => void;
   /** Opens the list. */
   onPanel: () => void;
+  /** The desktop app, which has the checker in it. */
+  desktop: boolean;
   /** Missing when no model is set up, or for people who only read. */
   onRewrite?: (from: number, to: number) => void;
 }
@@ -58,6 +60,7 @@ export interface Prose {
   foreign: string | null;
   /** A model is set up, and a sentence can be sent to it. */
   model: boolean;
+  desktop: boolean;
   /** For the editor. Null while there is nothing to draw. */
   host: ProseHost | null;
   /** The files of the paper, in the order someone reads them. */
@@ -223,6 +226,7 @@ export function useProse(page: Page): Prose {
     setPrefs: page.setPrefs,
     state,
     model: rewrites,
+    desktop: page.desktop,
     foreign: wrong ?? (on && !state.english ? '' : null),
     host,
     files,

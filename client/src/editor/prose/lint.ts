@@ -148,10 +148,18 @@ const OFTEN = new Set(
     ' ',
   ),
 );
+/** Whether a piece that stands twice in a word was written once, as in "partioning". That is one slip and not two. */
+const once = (word: string, x: string) => {
+  const n = x.length - word.length;
+  return n > 0 && [...word].some((_, i) => word.slice(0, i + n) + word.slice(i) === x);
+};
 /** The likeliest words first. People get the first letter right, and the number of a noun. */
 const likely = (word: string, fixes: string[]) => {
   const far = (x: string) =>
-    apart(word, x) + strange(word, x) / 10 + (x[0] === word[0] ? 0 : 1) + (/s$/.test(x) === /s$/.test(word) ? 0 : 0.5) - (OFTEN.has(x) ? 1 : 0);
+    (once(word, x) ? 0.9 : apart(word, x) + strange(word, x) / 10) +
+    (x[0] === word[0] ? 0 : 1) +
+    (/s$/.test(x) === /s$/.test(word) ? 0 : 0.5) -
+    (OFTEN.has(x) ? 1 : 0);
   const sorted = [...fixes].sort((a, b) => far(a) - far(b));
   // A word that is much further off only makes the choice harder.
   return sorted.filter((x) => far(x) <= far(sorted[0]) + 1);
@@ -164,7 +172,9 @@ const slipOf = (word: string, x: string) => {
   const n = apart(word, x);
   // In a short word every other word is close: "ret" is no slip of "rat", and "hte" is one of "the".
   if (word.length < 5) return n === 1 && OFTEN.has(x) && (strange(word, x) === 0 || word.length === 4);
-  return n === 1 || (n === 2 && word.length > 6 && word.slice(0, 2) === x.slice(0, 2) && word.slice(-2) === x.slice(-2));
+  if (n !== 2 || word.length < 7 || word.slice(0, 2) !== x.slice(0, 2)) return n === 1;
+  // Two letters that swapped places from further away, as in "emphazise", may be the last ones.
+  return word.slice(-2) === x.slice(-2) || (strange(word, x) === 0 && [...word].filter((c, i) => c !== x[i]).length === 2);
 };
 
 /**
@@ -250,6 +260,8 @@ export class Desk {
   private kept = new Map<string, Raw[]>();
   /** Words that Harper doesn't know, with what else could be meant. Those that are fine all the same have nothing. */
   private words = new Map<string, string[]>();
+  /** Words that no dictionary has, whatever they are. */
+  private foreign = new Set<string>();
   private open: string | null = null;
   private url = '';
   /** How often Harper stopped at something and had to start again. */
@@ -363,6 +375,7 @@ export class Desk {
     this.dialect = dialect;
     this.kept.clear();
     this.words.clear();
+    this.foreign.clear();
   }
 
   private async run() {
@@ -495,6 +508,7 @@ export class Desk {
     if (listed(w)) return void this.words.set(w, FINE);
     const [alone] = (await this.ask(w)).filter((r) => r.rule === SPELLING && r.to - r.from === w.length);
     if (!alone) return void this.words.set(w, FINE);
+    this.foreign.add(w);
     const fixes = alone.fixes.filter((x) => /^[\p{Ll}'’-]+$/u.test(x));
     const forms = baseForms(
       w,
@@ -557,6 +571,21 @@ export class Desk {
     let n = 0;
     for (const f of this.files.values()) n += f.words.get(w) ?? 0;
     return n;
+  }
+
+  /**
+   * Whether a word in small letters is a name, like `\pkg{brms}` or lavaan. It has a command of its own, or no dictionary
+   * has it and the paper writes it small in other places too.
+   */
+  private isName({ prose: p, text }: File, m: WritingMark): boolean {
+    const { from } = placeOf(p, m.from, m.to);
+    if (/\{\s*(?:\\[A-Za-z]+\s+)?$/.test(text.slice(Math.max(0, from - 30), from)) && /^[\p{L}\p{N}._-]+\s*\}/u.test(text.slice(from, from + 60))) return true;
+    const word = bare(p.text.slice(m.from, m.to));
+    if (!this.foreign.has(word)) return false;
+    const small = new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, 'gu');
+    let n = 0;
+    for (const f of this.files.values()) for (const _ of f.prose.text.matchAll(small)) if (++n > 1) return true;
+    return false;
   }
 
   private whole() {
@@ -633,6 +662,7 @@ export class Desk {
     const out: PaperMark[] = [];
     for (const m of all) {
       if (!sound(prose, m.from, m.to, m.near ?? 2)) continue;
+      if (m.rule === 'Capital' && this.isName(f, m)) continue;
       // A label in capitals, like "the STATIC group", stands for the word that it is.
       if (m.rule === 'Unexplained' && this.labels.has(m.word!)) continue;
       // Abstracts have no citations.

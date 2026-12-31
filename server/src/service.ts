@@ -45,7 +45,7 @@ import { FolderSync } from './mirror.js';
 import { anonymousDir } from './submit.js';
 import { GitHosts, TOKEN_NEEDS } from './hosts.js';
 import { KNOWN_HOSTS, nameOf, originOf, repoWebUrl, type HostName } from '../../shared/githosts.js';
-import { movedTo, normalizeRemote, remoteEnv } from './remotes.js';
+import { lfsEnv, movedTo, normalizeRemote, remoteEnv } from './remotes.js';
 
 export { HttpError };
 
@@ -1589,7 +1589,7 @@ export class Workspace {
                 ...['merge', '--no-edit', '-Xignore-cr-at-eol', ...(unrelated ? ['--allow-unrelated-histories'] : [])],
                 ...['-m', `Merge changes from ${branch}`, remoteRef],
               ],
-              { author, check: false },
+              { author, check: false, env: lfsEnv(this.config) },
             );
             pulled += newOnes;
             if (m.code !== 0) {
@@ -1657,7 +1657,7 @@ export class Workspace {
         const stage = choice === 'ours' ? ':2:' : ':3:';
         const exists = await G.git(dir, ['cat-file', '-e', `${stage}${clean}`], { check: false });
         if (exists.code === 0) {
-          await G.git(dir, ['checkout', `--${choice}`, '--', clean]);
+          await G.git(dir, ['checkout', `--${choice}`, '--', clean], { env: lfsEnv(this.config) });
           await G.git(dir, ['add', '--', clean]);
         } else {
           await G.git(dir, ['rm', '-q', '--', clean], { check: false });
@@ -1688,7 +1688,7 @@ export class Workspace {
       const dir = this.dir(projectId);
       if (!(await G.mergeInProgress(dir))) return;
       await this.keepMerge(projectId, 'Before cancelling the merge');
-      const written = await G.abortMerge(dir);
+      const written = await G.abortMerge(dir, lfsEnv(this.config));
       for (const [rel, text] of written) writeFileAtomic(path.join(dir, rel), text);
     });
   }

@@ -2,6 +2,7 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -212,5 +213,87 @@ test('with the setting, and for one person at their own computer, folders work',
     }
   } finally {
     await own.stop();
+  }
+});
+
+/** Whether Git LFS is on this machine. On many it is not. */
+const LFS = (() => {
+  try {
+    return !!execFileSync('git', ['lfs', 'version'], { stdio: 'pipe' });
+  } catch {
+    return false;
+  }
+})();
+test('files in Git LFS are fetched only by a server that may use private addresses', { skip: !LFS && 'Git LFS is not here' }, async () => {
+  const oidOf = (text: string) => createHash('sha256').update(text).digest('hex');
+  const pointerOf = (text: string) => `version https://git-lfs.github.com/spec/v1\noid sha256:${oidOf(text)}\nsize ${text.length}\n`;
+  const pointer = pointerOf('hello');
+  const site = await website(async (req, res) => {
+    if (req.method !== 'POST') return void res.end(['hello', 'howdy'].find((text) => req.url!.endsWith(oidOf(text))));
+    let body = '';
+    for await (const piece of req) body += piece;
+    const wanted = (JSON.parse(body) as { objects: { oid: string; size: number }[] }).objects;
+    const objects = wanted.map((o) => ({ ...o, actions: { download: { href: `http://127.0.0.1:${site.port}/${o.oid}` } } }));
+    res.writeHead(200, { 'content-type': 'application/vnd.git-lfs+json' }).end(JSON.stringify({ transfer: 'basic', objects }));
+  });
+  const root = tempDirSync();
+  // What `git lfs install` writes for an account.
+  const filter = ['clean = git-lfs clean -- %f', 'smudge = git-lfs smudge -- %f', 'process = git-lfs filter-process', 'required = true'];
+  const settings = path.join(root, 'gitconfig');
+  fs.writeFileSync(settings, `[filter "lfs"]\n\t${filter.join('\n\t')}\n[user]\n\tname = Bo\n\temail = bo@example.org\n`);
+  const was = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = settings;
+  try {
+    for (const privateUrls of [false, true]) {
+      const [bare, desk] = [path.join(root, `${privateUrls}.git`), path.join(root, `${privateUrls}`)];
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, stdio: 'pipe', env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } });
+      const push = (files: Record<string, string>) => {
+        for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(desk, f), text);
+        git(desk, 'add', '-A');
+        git(desk, 'commit', '-q', '-m', 'More');
+        git(desk, 'push', '-q', 'origin', 'HEAD:main');
+      };
+      git(root, 'init', '-q', '--bare', '-b', 'main', bare);
+      git(root, 'clone', '-q', bare, desk);
+      push({
+        'main.tex': 'one\n',
+        '.gitattributes': '*.bin filter=lfs -text\n',
+        '.lfsconfig': `[lfs]\n\turl = http://127.0.0.1:${site.port}/lfs\n`,
+        'a.bin': pointer,
+      });
+      const own = await startServer({ localGit: true, privateUrls });
+      try {
+        const me = await signedIn(own.base, 'ada');
+        const { id } = await me.call('POST', '/api/projects/import-git', { url: bare });
+        const file = (f: string) => fs.readFileSync(path.join(own.dataDir, 'projects', id, f), 'utf8');
+        const there = privateUrls ? 'hello' : pointer;
+        assert.equal(file('a.bin'), there, 'an import');
+        // A merge writes files too, and so does giving one up or taking a side.
+        push({ 'a.bin': pointerOf('howdy'), 'b.bin': pointer, 'main.tex': 'two\n' });
+        await me.call('PUT', P(id, '/upload?path=main.tex'), 'three\n', true);
+        for (const round of ['given up', 'taken']) {
+          assert.equal((await me.call('POST', P(id, '/sync'), { message: 'x' })).state, 'conflict');
+          assert.equal(file('b.bin'), there, 'a merge');
+          assert.equal(file('a.bin'), privateUrls ? 'howdy' : pointerOf('howdy'), 'a merge into a file');
+          if (round === 'taken') continue;
+          // Somebody puts another one there meanwhile. It is in History, and the project has the one from before.
+          await me.call('PUT', P(id, '/upload?path=a.bin'), 'mine!', true);
+          await me.call('POST', P(id, '/sync/abort'));
+          assert.equal(file('a.bin'), there, 'a merge that was given up');
+        }
+        await me.call('POST', P(id, '/sync/resolve'), { path: 'main.tex', choice: 'theirs' });
+        assert.equal(file('main.tex'), 'two\n');
+        assert.equal((await me.call('POST', P(id, '/sync/finish'))).pushed, true);
+        assert.equal(git(bare, 'show', 'main:b.bin').toString(), pointer, 'what is pushed stays the same');
+      } finally {
+        await own.stop();
+      }
+      if (!privateUrls) assert.deepEqual(site.asked, []);
+    }
+    assert.ok(site.asked.length);
+  } finally {
+    if (was === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = was;
   }
 });

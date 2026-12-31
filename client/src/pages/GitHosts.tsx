@@ -142,20 +142,25 @@ function Connect({ connected, replace, onDone, onCancel }: ConnectProps) {
       {!known && (
         <>
           <div className="grid2">
-            <label>
-              Address of the server
-              <input
-                value={address}
-                ref={addressField}
-                onChange={(e) => typeAddress(e.target.value)}
-                onBlur={() => address.trim() && wrongAddress() && setError({ text: wrongAddress(), field: 'address' })}
-                aria-invalid={atAddress}
-                aria-describedby="address-error"
-                placeholder="https://git.example.org"
-                autoComplete="off"
-                inputMode="url"
-              />
-            </label>
+            <div>
+              <label>
+                Address of the server
+                <input
+                  value={address}
+                  ref={addressField}
+                  onChange={(e) => typeAddress(e.target.value)}
+                  onBlur={() => address.trim() && wrongAddress() && setError({ text: wrongAddress(), field: 'address' })}
+                  aria-invalid={atAddress}
+                  aria-describedby="address-error"
+                  placeholder="https://git.example.org"
+                  autoComplete="off"
+                  inputMode="url"
+                />
+              </label>
+              <p id="address-error" className={atAddress ? 'field-error' : 'visually-hidden'} role="alert">
+                {atAddress && error.text}
+              </p>
+            </div>
             <label>
               What runs there
               <select value={kind} onChange={(e) => (setKind(e.target.value as typeof kind), setError({ text: '' }))}>
@@ -164,9 +169,6 @@ function Connect({ connected, replace, onDone, onCancel }: ConnectProps) {
               </select>
             </label>
           </div>
-          <p id="address-error" className={atAddress ? 'field-error' : 'visually-hidden'} role="alert">
-            {atAddress && error.text}
-          </p>
         </>
       )}
       <Steps kind={of} origin={origin} />

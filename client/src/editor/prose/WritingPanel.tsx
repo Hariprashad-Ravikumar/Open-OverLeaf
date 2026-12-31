@@ -37,7 +37,7 @@ const places = (n: number) => `${n} ${n === 1 ? 'place' : 'places'}`;
 
 /** Everything that the writing checker found, in the left column. */
 export function WritingPanel({ prose, file, ed, onClose }: { prose: Prose; file: string | null; ed: () => CodeEditorHandle | null; onClose: () => void }) {
-  const { prefs, state, foreign } = prose;
+  const { prefs, state, foreign, desktop } = prose;
   const [scope, setScope] = usePersisted<'file' | 'paper'>('ool.writingScope', 'file');
   const [more, setMore] = useState<ReadonlySet<Area>>(new Set());
   const list = useRef<HTMLDivElement>(null);
@@ -73,9 +73,9 @@ export function WritingPanel({ prose, file, ed, onClose }: { prose: Prose; file:
     if (!prefs.on)
       return (
         <div className="writing-start">
-          <p>Checks grammar, spelling and style in English. It runs in this browser, so your text is not sent anywhere.</p>
+          <p>Checks grammar, spelling and style in English. It runs {desktop ? 'on this computer' : 'in this browser'}, so your text is not sent anywhere.</p>
           {prose.model && <p>A model is set up here too. If you press “Rewrite this sentence” on a mark, that sentence goes to the model.</p>}
-          <p>It downloads once, {SIZE}, and works without a connection from then on.</p>
+          <p>{desktop ? 'It comes with the app, so it needs no connection.' : `It downloads once, ${SIZE}, and works without a connection from then on.`}</p>
           <button className="primary" onClick={() => prose.setPrefs({ ...prefs, on: true })}>
             Turn on the writing checker
           </button>
@@ -92,8 +92,8 @@ export function WritingPanel({ prose, file, ed, onClose }: { prose: Prose; file:
       return (
         <div className="writing-start">
           <p>
-            <Spinner /> <span role="status">Getting the writing checker, {SIZE}. It comes only once.</span>
-            {!!state.fetched && <span aria-hidden> {Math.round(state.fetched * 100)} percent</span>}
+            <Spinner /> <span role="status">{desktop ? 'Starting the writing checker.' : `Getting the writing checker, ${SIZE}. It comes only once.`}</span>
+            {!desktop && !!state.fetched && <span aria-hidden> {Math.round(state.fetched * 100)} percent</span>}
           </p>
         </div>
       );
@@ -244,7 +244,8 @@ function Words({ prose }: { prose: Prose }) {
             onBlur={save}
           />
           <p className="muted small">
-            These are never marked. They stay in this browser and count for all of your papers. Copy the list to take it to another one.
+            These are never marked. They stay {prose.desktop ? 'in this app' : 'in this browser'} and count for all of your papers. Copy the list to take it to
+            another one.
           </p>
         </>
       )}

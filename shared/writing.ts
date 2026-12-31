@@ -724,16 +724,19 @@ const couldMean = (short: string, words: string) => {
   const first = (words.match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w[0].toUpperCase());
   return first.includes(short[0]) || words.includes(HOLE);
 };
-/** Whether these words start with the letters of an abbreviation, one after the other. Small words in between don't count. */
-const spells = (short: string, words: string) => {
-  const list = words.match(/\p{L}+/gu)?.filter((w) => !/^(?:of|the|and|for|in|on|to|a|an|with|by)$/.test(w)) ?? [];
+/**
+ * Whether these words start with the letters of an abbreviation, one after the other. Small words in between don't count.
+ * `at` says that they have to do so from their start on, or up to their end.
+ */
+const spells = (short: string, words: string, at?: 'start' | 'end') => {
+  const list = words.match(/\p{L}+/gu)?.filter((w) => w !== short && !/^(?:of|the|and|for|in|on|to|a|an|with|by)$/.test(w)) ?? [];
   const letters = short.replace(/[^A-Z]/g, '').toLowerCase();
   /** Whether the letters from `at` on can be found from the word `n` on. Each word gives its first letter, and some give more. */
-  const rest = (n: number, at: number): boolean => {
-    if (at === letters.length) return true;
+  const rest = (n: number, done: number): boolean => {
+    if (done === letters.length) return at !== 'end' || n === list.length;
     const w = list[n]?.toLowerCase();
-    if (w?.[0] !== letters[at]) return false;
-    for (let c = 1, k = at + 1; ;) {
+    if (w?.[0] !== letters[done]) return false;
+    for (let c = 1, k = done + 1; ;) {
       if (rest(n + 1, k)) return true;
       while (c < w.length && w[c] !== letters[k]) c++;
       if (c >= w.length || k >= letters.length) return false;
@@ -741,7 +744,7 @@ const spells = (short: string, words: string) => {
       k++;
     }
   };
-  return letters.length > 1 && list.some((_, n) => rest(n, 0) && list.length - n > 1);
+  return letters.length > 1 && list.some((_, n) => (at !== 'start' || !n) && rest(n, 0) && list.length - n > 1);
 };
 
 /** Parts of the source that stand on their own. */
@@ -752,6 +755,12 @@ function partsOf(src: string) {
   // Who did what, and who paid. Names stand there with their first letters, like EMW.
   const thanks = parts(
     /\\(?:section|subsection|subsubsection|paragraph|textbf|bmhead|chapter)\*?\s*\{[^{}]*(?:contribut|acknowledg|funding|competing|interests?\b)[^{}]*\}[^]*?(?=\\(?:section|subsection|subsubsection|paragraph|chapter|bibliography|printbibliography|appendix|begin\{thebib|end\{document)|$)|\\begin\{(ack\w*|acknowledge?ments?)\*?\}[^]*?\\end\{\1\*?\}/gi,
+  );
+  // In some classes it is a command, and what follows it has no braces.
+  thanks.push(
+    ...parts(
+      /\\(?:acknowledge?ments?|acks?)(?![A-Za-z])[^]*?(?=\\(?:section|appendix|bibliography|printbibliography|begin\{|end\{|facilit|software|clearpage|newpage)|$)/g,
+    ),
   );
   const chapters = [...src.matchAll(/\\chapter\b/g)].map((m) => m.index);
   const within = (list: (readonly [number, number])[], at: number) => list.some(([a, b]) => at >= a && at < b);
@@ -821,6 +830,18 @@ export function scan(src: string, p: Prose): Scan {
       (/(?:,\s(?:or|hereafter|henceforth|in short)\s|\()$/.test(before) &&
         spells(word, front.replace(/[,(]?\s*(?:or|hereafter|henceforth|in short)?\s*$/, ''))) ||
       spells(word, /^\s?(?:[:=–—]|\s-)\s([^.;:,\n]{5,90})/.exec(after)?.[1] ?? '') ||
+      // "WAMP, the Web Application Messaging Protocol, is" and "WAMP is the Web Application Messaging Protocol".
+      spells(word, /^(?:,|\s(?:is|are|was|were))\s([^.;:,()\n]{5,90})/.exec(after)?.[1] ?? '', 'start') ||
+      // "The Web Application Messaging Protocol, WAMP, is".
+      (/,\s$/.test(before) && /^\s?[,.;:)]/.test(after) && spells(word, front.replace(/,\s*$/, ''), 'end')) ||
+      // Someone's initials, wherever the thanks stand.
+      /^(?:(?:,\s|,?\sand\s)[A-Z]{2,4})*\s(?:gratefully\s)?(?:acknowledges?|thanks?)\s/.test(after) ||
+      // "The partial credit model \citep[PCM;][]{a}".
+      (spells(word, front) &&
+        /\\[A-Za-z]*cite[A-Za-z]*\*?\s*\[\s*(?:or\s|hereafter\s|henceforth\s)?\s*$/i.test(src.slice(Math.max(0, p.from[m.index] - 60), p.from[m.index]))) ||
+      // "Mutations of the CREBBP gene", and one in a row of names that have numbers, as many genes do.
+      /^\s(?:gene|protein|mutation|allele|locus|promoter|knockout)s?(?!\p{L})/u.test(after) ||
+      (/\b[A-Z]{2,}\d+[A-Z]?,\s(?:and\s)?$/.test(before) && /^,\s(?:and\s)?[A-Z]{2,}\d+[A-Z]?(?![\p{L}\p{N}])/u.test(after)) ||
       // A program, a telescope and a license have names, and nobody asks what the letters stand for.
       /^\s(?:software|package|library|language|catalog(?:ue)?|survey|telescope|satellite|mission|spacecraft|licen[sc]e|toolbox|toolkit)s?(?!\p{L})/u.test(
         after,
@@ -974,7 +995,8 @@ export function wholePaper(files: [path: string, scan: Scan][], language: Langua
     if (told.has(word)) continue;
     const explained = all.filter((u) => u.use.told);
     const { from, to } = all[0].use;
-    if (!explained.length && all.length > 1)
+    // EZH2 and GATA4 are genes, and other names with a number say as little about their letters.
+    if (!explained.length && all.length > 1 && !/\d$/.test(word))
       mark(all[0].file, {
         from,
         to,
