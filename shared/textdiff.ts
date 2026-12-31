@@ -173,6 +173,8 @@ function crumbs(ytext: Y.Text, ops: Op[], text: string): [index: number, length:
     const parts = ([at, length]: [number, number]) => [at, at + length].some((x) => LETTER.test(text[x - 1] ?? '') && LETTER.test(text[x] ?? ''));
     if (!over.some(([a, b]) => a <= to && b >= from) && !left.some(parts)) return [];
     if (size(left) * 2 < to - from) return left;
+    // Nothing of it went, and nothing came in between.
+    if (left.length === 1 && left[0][1] === to - from) return [];
     // Or some of it stands in other words: "Begin" became "Begonias".
     const pieces = left.flatMap(([at, length]) =>
       [...text.slice(at, at + length).matchAll(/[\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+/gu)].map((m): [number, number] => [at + m.index, m[0].length]),
@@ -206,21 +208,22 @@ export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
     }
     return;
   }
-  const was = Letters.of(doc);
-  let index = from.length;
+  const l = Letters.of(doc);
+  const beside = neighbours(l);
+  // Words that take the place of others stand where those were, and other new ones behind what is struck there. See `behind` in tracking.ts.
+  const behind = new Map<number, Id | null>();
+  let at = 0;
+  for (const [i, [op, { length }]] of ops.entries()) {
+    const [prev, next] = [ops[i - 1], ops[i + 1]].map((o) => (o?.[0] === diff.DELETE ? o[1].length : 0));
+    if (op !== diff.INSERT) at += length;
+    else behind.set(i, prev || next ? idAt(l, at + next - 1) : (l.before(at) ?? idAt(l, at - 1)));
+  }
   for (let i = ops.length - 1; i >= 0; i--) {
     const [op, text] = ops[i];
-    if (op !== diff.INSERT) index -= text.length;
-    if (op === diff.EQUAL) continue;
-    // Words that take the place of others stand where those were, also when a struck one stands right behind them.
-    const [prev, next] = [ops[i - 1], ops[i + 1]];
-    if (op === diff.DELETE) takeOut(ytext, index, text.length);
-    else if (prev?.[0] === diff.DELETE || next?.[0] === diff.DELETE) {
-      const { at } = was.at(index - 1 + (prev?.[0] === diff.DELETE ? 0 : next[1].length))!;
-      putBehind(doc, [at[0], at[1]], text, undefined);
-    }
-    // Empty attributes, or text next to someone's suggestion would become part of it.
-    else ytext.insert(index, text, {});
+    if (op !== diff.INSERT) at -= text.length;
+    if (op === diff.DELETE) takeOut(ytext, at, text.length);
+    // Without a mark, also right beside somebody's suggestion.
+    else if (op === diff.INSERT) putBehind(doc, behind.get(i)!, text, undefined);
   }
   if (plain.length) {
     // Only with marks that are added. Yjs would take the ends of others out, and what somebody types there meanwhile would get theirs.
@@ -231,52 +234,83 @@ export function applyTextDiff(ytext: Y.Text, from: string, to: string): void {
       undefined,
     );
   }
-  apart(doc, was);
+  apart(doc, beside);
+}
+
+const idAt = (l: Letters, index: number): Id | null => {
+  const p = l.at(index);
+  return p ? [p.at[0], p.at[1]] : null;
+};
+/** Struck words that stand together, by the numbers of the first and the last in the list, and their place in the text. */
+function* struck(l: Letters): Generator<{ first: number; last: number; index: number }> {
+  for (let last = l.gone.length - 1; last >= 0; last--) {
+    if (l.gone[last].live.length) continue;
+    const index = l.indexOf(l.gone[last].rank);
+    let first = last;
+    while (first > 0 && !l.gone[first - 1].live.length && l.indexOf(l.gone[first - 1].rank) === index) first--;
+    yield { first, last, index };
+    last = first;
+  }
+}
+const sticks = (a: string | undefined, b: string | undefined) => LETTER.test(a ?? '') && LETTER.test(b ?? '');
+/** The struck words that are whole ones, by their first and last letter, with the letters that they stand between. */
+function neighbours(l: Letters): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const { first, last, index } of struck(l)) {
+    const [start, end] = [l.gone[first], l.gone[last]];
+    if (sticks(l.at(index - 1)?.s, start.s[0]) || sticks(end.s.at(-1), l.at(index)?.s)) continue;
+    out.set(`before ${start.at[0]},${start.at[1]}`, String(idAt(l, index - 1)));
+    out.set(`behind ${end.at[0]},${end.at[1] + end.at[2] - 1}`, String(idAt(l, index)));
+  }
+  return out;
 }
 
 /**
  * Struck words stand between the letters that were beside them, and in a line that was written anew those can be in the
  * middle of another word by now. Then the part of that word on one side of them goes to the other side.
  */
-function apart(doc: Y.Doc, was: Letters): void {
-  if (!was.gone.length) return;
+function apart(doc: Y.Doc, beside: Map<string, string>): void {
+  if (!beside.size) return;
   let l = Letters.of(doc);
-  // By the places that they have in the text, from the end.
-  for (let i = l.gone.length - 1; i >= 0; i--) {
-    if (l.gone[i].live.length) continue;
-    const last = i;
-    const index = l.indexOf(l.gone[i].rank);
-    while (i > 0 && !l.gone[i - 1].live.length && l.indexOf(l.gone[i - 1].rank) === index) i--;
-    const [first, end] = [l.gone[i], l.gone[last]];
-    const old = was.indexOf(was.rankOf([first.at[0], first.at[1]]));
-    const same = (x: number, y: number) => String(l.at(x)?.at) === String(was.at(y)?.at);
-    const [left, right] = [l.at(index - 1)?.s ?? '', l.at(index)?.s ?? ''];
-    const sticks = (a: string, b: string) => LETTER.test(a) && LETTER.test(b);
-    // As it was before, somebody struck a part of a word.
-    const cut = (sticks(left, first.s[0]) && !same(index - 1, old - 1)) || (sticks(end.s.at(-1)!, right) && !same(index, old));
-    if (!cut) continue;
-    let [a, b] = [index, index];
-    while (LETTER.test(l.at(a - 1)?.s ?? '')) a--;
-    while (LETTER.test(l.at(b)?.s ?? '')) b++;
-    const before = !LETTER.test(end.s.at(-1)!) || LETTER.test(first.s[0]);
-    const move = before ? l.text(a, index) : l.text(index, b);
-    if (!move.length) continue;
-    const prev = l.at(index - 1)?.at;
-    let to: Id | null = before ? [end.at[0], end.at[1] + end.at[2] - 1] : prev ? [prev[0], prev[1]] : null;
-    const rows: Row[] = [];
-    for (const { s, ins, at } of move) {
-      const [client, clock] = putBehind(doc, to, s, ins);
-      rows.push([client, clock, s.length, at[0], at[1]]);
-      to = [client, clock + s.length - 1];
+  const done = new Set<string>();
+  const step = (): boolean => {
+    for (const { first, last, index } of struck(l)) {
+      const [start, end] = [l.gone[first], l.gone[last]];
+      const [a, b]: Id[] = [
+        [start.at[0], start.at[1]],
+        [end.at[0], end.at[1] + end.at[2] - 1],
+      ];
+      if (done.has(String(a))) continue;
+      const [prev, next] = [idAt(l, index - 1), idAt(l, index)];
+      const [left, right] = [beside.get(`before ${a}`), beside.get(`behind ${b}`)];
+      // Where somebody struck a part of a word, that is how it was before.
+      const cut =
+        (sticks(l.at(index - 1)?.s, start.s[0]) && left && left !== String(prev)) || (sticks(end.s.at(-1), l.at(index)?.s) && right && right !== String(next));
+      if (!cut) continue;
+      done.add(String(a));
+      let [from, to] = [index, index];
+      while (LETTER.test(l.at(from - 1)?.s ?? '')) from--;
+      while (LETTER.test(l.at(to)?.s ?? '')) to++;
+      const toBehind = !LETTER.test(end.s.at(-1)!) || LETTER.test(start.s[0]);
+      const move = toBehind ? l.text(from, index) : l.text(index, to);
+      if (!move.length) continue;
+      let behind = toBehind ? b : prev;
+      const rows: Row[] = [];
+      for (const { s, ins, at } of move) {
+        const [client, clock] = putBehind(doc, behind, s, ins);
+        rows.push([client, clock, s.length, at[0], at[1]]);
+        behind = [client, clock + s.length - 1];
+      }
+      erase(
+        doc,
+        move.map((p) => p.at),
+      );
+      noteAgain(doc, rows);
+      return true;
     }
-    erase(
-      doc,
-      move.map((p) => p.at),
-    );
-    noteAgain(doc, rows);
-    l = new Letters(doc);
-    i = Math.min(i, l.gone.length);
-  }
+    return false;
+  };
+  while (step()) l = new Letters(doc);
 }
 
 /** Turns lines into characters, a different one for each different line, so that the character diff works on lines. */
