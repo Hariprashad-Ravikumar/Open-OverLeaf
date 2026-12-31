@@ -1,3 +1,4 @@
+import type { HostName } from '../../shared/githosts.js';
 import type { symbolsOf } from '../../shared/project.js';
 import { tooLarge, type UploadLimits } from '../../shared/uploads.js';
 import type { WordGoal } from '../../shared/words.js';
@@ -16,6 +17,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** The field in the form that it is about, if the server says so. */
+    public field?: string,
   ) {
     super(message);
   }
@@ -60,7 +63,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
     if (res.status === 401 && !url.startsWith('/api/login') && !location.pathname.startsWith('/login')) {
       location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
     }
-    throw new ApiError(msg, res.status);
+    throw new ApiError(msg, res.status, data?.field);
   }
   return data as T;
 }
@@ -211,7 +214,8 @@ export interface SyncStatus {
   linked: boolean;
   remote: string | null;
   web: string | null;
-  github: boolean;
+  /** Null for an address that nobody here knows more about. */
+  host: HostName | null;
   branch: string | null;
   changes: { path: string; change: string }[];
   ahead: number;

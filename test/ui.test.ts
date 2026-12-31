@@ -443,7 +443,7 @@ test('chat messages appear for everyone in the project', async () => {
 test('the project list shows the project as synced', async () => {
   click($('.topbar .brand'));
   const row = await until(() => byText('.project-card', /UI test paper/), 'project row');
-  assert.match(row.textContent, /Synced with GitHub/);
+  assert.match(row.textContent, /Synced with a git repository/);
   click(row.querySelector('.menu-wrap button'));
   await press('.menu button', 'Tags');
   type(await until(() => labelInput(/^Tags/), 'tags field'), 'thesis, physics');

@@ -173,7 +173,9 @@ export function Dashboard({ session }: { session: Session }) {
       note: 'One project with its files',
       run: () => zipInput.current?.click(),
     },
-    ...(__BROWSER_EDITION__ ? [] : [{ icon: 'github', name: 'Import from GitHub', note: 'Stays linked to the repository', run: () => setDialog('git') }]),
+    ...(__BROWSER_EDITION__
+      ? []
+      : [{ icon: 'git', name: 'Import from git', note: 'GitHub, GitLab, Codeberg or any git address', run: () => setDialog('git') }]),
     { icon: 'book', name: 'Start with an example', note: 'Two pages that show how suggestions and comments work', run: () => void example() },
   ];
   // The same order as on the first page, which has a place of its own for moving.
@@ -414,7 +416,7 @@ export function Dashboard({ session }: { session: Session }) {
       {moveIn && <MoveIn start={moveIn.start} onClose={() => (setMoveIn(null), void load())} />}
       {dialog === 'new' && <NewPaper template="blank" onClose={() => setDialog(null)} />}
       {dialog === 'template' && <Templates onClose={() => setDialog(null)} />}
-      {dialog === 'git' && <ImportGit session={session} onClose={() => setDialog(null)} />}
+      {dialog === 'git' && <ImportGit onClose={() => setDialog(null)} />}
     </div>
   );
 }

@@ -58,3 +58,15 @@ jobs:
           EXPECT_SANDBOX=1 node scripts/smoke.mjs http://127.0.0.1:3210
       - if: failure()
         run: docker logs open-overleaf
+
+  forgejo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Sync with a real Forgejo
+        run: npx tsx scripts/forgejo-check.mts 15.0.15

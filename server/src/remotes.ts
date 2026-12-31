@@ -1,8 +1,9 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { HttpError } from '../../shared/errors.js';
+import { GITHUB, onGitHub } from '../../shared/githosts.js';
 import type { Config } from './config.js';
-import { tokenAuth } from './git.js';
+import { tokenAuth, type SignIn } from './git.js';
 import { fetchPublic, isPrivateAddress } from './net.js';
 
 /**
@@ -11,7 +12,8 @@ import { fetchPublic, isPrivateAddress } from './net.js';
  */
 export function normalizeRemote(input: string): string {
   const s = input.trim();
-  if (/^[\w.-]+\/[\w.-]+$/.test(s) && !/^[.-]|\/\.\.?$/.test(s)) return `https://github.com/${s.replace(/\.git$/, '')}.git`;
+  const short = onGitHub(s);
+  if (short) return `${GITHUB}/${short}.git`;
   const gh = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(s);
   if (gh) return `https://github.com/${gh[1]}/${gh[2]}.git`;
   if (/^https?:\/\//i.test(s)) {
@@ -20,7 +22,7 @@ export function normalizeRemote(input: string): string {
     if (url) return url.href;
   }
   if (isFolder(s) || hostOf(s)) return s;
-  throw new HttpError(400, 'Enter owner/repo or a git URL');
+  throw new HttpError(400, 'Enter the whole address of the repository, or owner/repo for one on GitHub');
 }
 
 const isFolder = (url: string) => /^(\/|file:\/\/)/i.test(url);
@@ -39,6 +41,10 @@ function hostOf(url: string): { name: string; port: string; ssh: boolean } | nul
 /** These send people on to where a renamed repository is now, and to nowhere else. Nobody here decides what their names stand for. */
 const PUBLIC = ['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org'];
 
+/** Whether a server on the local network may be asked, because this one was told so. */
+export const mayBePrivate = (config: Pick<Config, 'gitHosts' | 'privateUrls'>, name: string, port: string) =>
+  config.privateUrls || config.gitHosts.some((h) => h === name || h === `${name}:${port}`);
+
 /**
  * What git needs to know for a transfer with this address, or an error when it may not go there. It runs before each
  * transfer, since a link can be older than the rule.
@@ -46,7 +52,7 @@ const PUBLIC = ['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org'];
 export async function remoteEnv(
   config: Pick<Config, 'localGit' | 'gitHosts' | 'privateUrls'>,
   url: string,
-  token: string | null,
+  signIn: SignIn | string | null,
 ): Promise<Record<string, string>> {
   if (isFolder(url)) {
     if (!config.localGit)
@@ -58,13 +64,13 @@ export async function remoteEnv(
   }
   const host = hostOf(url);
   if (!host) throw new HttpError(400, 'Git cannot use that address. Unlink the repository and link it again with owner/repo or a git URL.');
-  const signIn = tokenAuth(url, token);
-  const set: [string, string][] = [['submodule.recurse', 'false'], ['fetch.recurseSubmodules', 'false'], ...signIn];
+  const auth = typeof signIn === 'string' ? tokenAuth(url, signIn) : tokenAuth(url, signIn?.token, signIn?.login);
+  const set: [string, string][] = [['submodule.recurse', 'false'], ['fetch.recurseSubmodules', 'false'], ...auth];
   const known = PUBLIC.includes(host.name);
-  const listed = config.gitHosts.some((h) => h === host.name || h === `${host.name}:${host.port}`);
+  const inside = mayBePrivate(config, host.name, host.port);
   // Where an answer sends git on to is not checked, so git doesn't go there. With a sign-in, `movedTo` finds the new address first.
-  set.push(['http.followRedirects', (known || config.privateUrls) && !signIn.length ? 'initial' : 'false']);
-  if (!known && !listed && !config.privateUrls) {
+  set.push(['http.followRedirects', (known || config.privateUrls) && !auth.length ? 'initial' : 'false']);
+  if (!known && !inside) {
     const found = await addresses(host.name);
     if (found.some(isPrivateAddress))
       throw new HttpError(

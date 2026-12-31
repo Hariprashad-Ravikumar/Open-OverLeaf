@@ -38,7 +38,7 @@ test('the empty desk says what to do first, and the example opens with one press
   await page.until(() => page.$('.first-desk'), 'the empty desk');
   assert.ok(!page.$('.papers'));
   const starts = page.$$('.starts button b').map(page.text);
-  assert.match(starts.join(), /^Empty project,Start from a template,Upload a \.zip[^,]*,Import from GitHub,Start with an example$/);
+  assert.match(starts.join(), /^Empty project,Start from a template,Upload a \.zip[^,]*,Import from git,Start with an example$/);
   await page.press('.starts button', /Start with an example/);
   await page.until(() => page.w.__oolView?.state.doc.toString().includes('cup of tea'), 'the example in the editor');
   page.close();

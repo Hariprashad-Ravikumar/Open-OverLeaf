@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from '../router';
 import { del, get, post, timeAgo, type SyncStatus, type SyncSummary } from '../api';
+import { AddressHint, HostChoice, RepoList, TokenHint, useHosts } from '../components/hosts';
 import { useKeptFocus } from '../components/focus';
 import { askFirst, Icon, Modal, Spinner, toast, unlessBusy } from '../components/ui';
 
@@ -15,7 +16,7 @@ interface Props {
 
 /** What is going on, for someone who can't see the spinner. */
 const DOING: Record<string, string> = {
-  sync: 'Syncing with GitHub',
+  sync: 'Syncing with the repository',
   pull: 'Bringing in the commits of your co-authors',
   fetch: 'Checking the repository',
   finish: 'Finishing the merge',
@@ -78,7 +79,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
   // The conflicts and the errors speak for themselves.
   const says = busy ? DOING[busy] : !st?.linked || st.merging || error ? '' : (st.fetchError ?? (same ? 'This project and the repository are the same.' : ''));
   return (
-    <Modal title="GitHub sync" onClose={onClose} wide>
+    <Modal title={st?.host ? `Sync with ${st.host.name}` : 'Git sync'} onClose={onClose} wide>
       <p className="visually-hidden" role="status">
         {says}
       </p>
@@ -96,7 +97,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
           </p>
         )
       ) : !st.linked ? (
-        <LinkForm projectId={projectId} projectName={projectName} hasToken={st.hasToken} readOnly={readOnly} onLinked={(s) => apply(s)} />
+        <LinkForm projectId={projectId} projectName={projectName} readOnly={readOnly} onLinked={(s) => apply(s)} />
       ) : st.merging ? (
         <ConflictView projectId={projectId} st={st} busy={busy} run={run} onOpenFile={onOpenFile} onDone={(r) => setResult(r)} />
       ) : (
@@ -104,11 +105,11 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
           <p className="sync-remote">
             {st.web ? (
               <a href={st.web} target="_blank" rel="noreferrer">
-                {st.web.replace('https://github.com/', '')}
+                {st.host ? st.web.slice(st.host.origin.length + 1) : st.web}
               </a>
             ) : (
               <code>{st.remote}</code>
-            )}
+            )}{' '}
             <span className="muted">
               branch {st.branch}, {st.lastSyncAt ? `last synced ${timeAgo(st.lastSyncAt)}` : 'not synced yet'}
             </span>
@@ -189,7 +190,7 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
                 <button
                   className="danger-outline small"
                   {...unlessBusy(!!busy, async () => {
-                    const ok = await askFirst({ title: 'Unlink the repository?', body: 'Nothing is deleted on GitHub or here.', action: 'Unlink' });
+                    const ok = await askFirst({ title: 'Unlink the repository?', body: 'Nothing is deleted there or here.', action: 'Unlink' });
                     if (ok) void run('unlink', () => del(`/api/projects/${projectId}/sync/link`));
                   })}
                 >
@@ -207,17 +208,15 @@ export function SyncDialog({ projectId, projectName, readOnly, onClose, onOpenFi
 function LinkForm({
   projectId,
   projectName,
-  hasToken,
   readOnly,
   onLinked,
 }: {
   projectId: string;
   projectName: string;
-  hasToken: boolean;
   readOnly: boolean;
   onLinked: (s: SyncStatus) => void;
 }) {
-  const [mode, setMode] = useState<'existing' | 'new'>(hasToken ? 'new' : 'existing');
+  const [mode, setMode] = useState<'existing' | 'new' | null>(null);
   const [remote, setRemote] = useState('');
   const [branch, setBranch] = useState('main');
   const [name, setName] = useState(
@@ -229,16 +228,18 @@ function LinkForm({
   const [priv, setPriv] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [repos, setRepos] = useState<{ fullName: string; private: boolean; defaultBranch: string }[] | null>(null);
-
-  useEffect(() => {
-    if (hasToken)
-      get('/api/github/repos')
-        .then(setRepos)
-        .catch(() => setRepos([]));
-  }, [hasToken]);
+  const hosts = useHosts();
+  const [origin, setOrigin] = useState('');
+  const host = hosts?.find((h) => h.origin === origin) ?? hosts?.[0];
 
   if (readOnly) return <p>This project is not linked to a repository. The owner or an editor can link it.</p>;
+  if (!hosts)
+    return (
+      <p className="muted" role="status">
+        <Spinner /> Looking for your git hosts
+      </p>
+    );
+  const making = mode ? mode === 'new' : !!host;
 
   const link = async () => {
     setBusy(true);
@@ -257,7 +258,7 @@ function LinkForm({
     setBusy(true);
     setError('');
     try {
-      const r = await post<SyncSummary>(`/api/projects/${projectId}/sync/create-repo`, { name, private: priv });
+      const r = await post<SyncSummary>(`/api/projects/${projectId}/sync/create-repo`, { name, private: priv, origin: host?.origin });
       toast(r.message, 'success');
       onLinked(await get<SyncStatus>(`/api/projects/${projectId}/sync`));
     } catch (e) {
@@ -267,6 +268,7 @@ function LinkForm({
     }
   };
 
+  const choice = <HostChoice hosts={hosts} origin={host?.origin ?? ''} onChange={(o) => (setOrigin(o), setError(''))} />;
   const bad = { 'aria-invalid': !!error, 'aria-describedby': 'link-error' };
   const wrong = (
     <p id="link-error" className={error ? 'field-error' : 'visually-hidden'} role="alert">
@@ -281,16 +283,17 @@ function LinkForm({
         committed under your name, and theirs are merged in.
       </p>
       <div className="seg" role="group" aria-label="Which repository">
-        <button className={mode === 'new' ? 'active' : ''} aria-pressed={mode === 'new'} onClick={() => (setMode('new'), setError(''))}>
-          Create a new one on GitHub
+        <button className={making ? 'active' : ''} aria-pressed={making} onClick={() => (setMode('new'), setError(''))}>
+          Create a new one
         </button>
-        <button className={mode === 'existing' ? 'active' : ''} aria-pressed={mode === 'existing'} onClick={() => (setMode('existing'), setError(''))}>
+        <button className={making ? '' : 'active'} aria-pressed={!making} onClick={() => (setMode('existing'), setError(''))}>
           Use an existing repository
         </button>
       </div>
-      {mode === 'new' ? (
-        hasToken ? (
+      {making ? (
+        host ? (
           <>
+            {choice}
             <label>
               Repository name
               <input value={name} onChange={(e) => (setName(e.target.value), setError(''))} {...bad} />
@@ -301,14 +304,14 @@ function LinkForm({
             </label>
             <div className="row end">
               <button className="primary" disabled={!name} {...unlessBusy(busy, () => void create())}>
-                {busy && <Spinner />} Create it and push
+                {busy && <Spinner />} Create it on {host.name} and push
               </button>
             </div>
           </>
         ) : (
           <p className="note">
-            To create repositories, add a GitHub token in <Link to="/account">your account settings</Link>. You can also create an empty repository on GitHub
-            yourself and link it with the other option.
+            To create repositories from here, connect GitHub, GitLab, Codeberg or a server of your own in <Link to="/account">your account settings</Link>. You
+            can also create an empty repository there yourself and link it with the other option.
           </p>
         )
       ) : (
@@ -318,41 +321,28 @@ function LinkForm({
             <input
               value={remote}
               onChange={(e) => (setRemote(e.target.value), setError(''))}
-              placeholder="owner/repo, https://..., or git@host:owner/repo.git"
+              placeholder="https://git.example.org/ada/paper.git"
               {...bad}
+              aria-describedby="link-error link-hint"
             />
           </label>
           {wrong}
+          <AddressHint id="link-hint" value={remote} />
           <label>
             Branch
             <input value={branch} onChange={(e) => setBranch(e.target.value)} />
           </label>
-          {repos && repos.length > 0 && (
-            <div className="repo-list">
-              {repos.slice(0, 40).map((r) => (
-                <button
-                  key={r.fullName}
-                  className={remote === r.fullName ? 'active' : ''}
-                  aria-pressed={remote === r.fullName}
-                  onClick={() => {
-                    setRemote(r.fullName);
-                    setBranch(r.defaultBranch);
-                  }}
-                >
-                  {r.fullName} {r.private && <span className="muted small">private</span>}
-                </button>
-              ))}
-            </div>
-          )}
-          {!hasToken && (
-            <p className="muted small">
-              Public repositories can be pulled without a token. To push, or to use private repositories, add a GitHub token in{' '}
-              <Link to="/account">your account settings</Link>.
-            </p>
+          {host ? (
+            <>
+              {choice}
+              <RepoList host={host} picked={remote} onPick={(address, r) => (setRemote(address), setBranch(r.defaultBranch), setError(''))} />
+            </>
+          ) : (
+            <TokenHint />
           )}
           <p className="muted small">
-            If the repository already has files, the first sync merges them with this project. To start from a repository's files instead, use Import from
-            GitHub on the projects page.
+            If the repository already has files, the first sync merges them with this project. To start from a repository's files instead, use Import from git
+            on the projects page.
           </p>
           <div className="row end">
             <button className="primary" disabled={!remote.trim()} {...unlessBusy(busy, () => void link())}>

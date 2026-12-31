@@ -272,6 +272,16 @@ CREATE TABLE IF NOT EXISTS visits (
   at INTEGER NOT NULL,
   PRIMARY KEY (user_id, project_id)
 );
+-- A token for each git host besides GitHub, whose own is with the user. Sealed, like that one.
+CREATE TABLE IF NOT EXISTS git_hosts (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  origin TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  login TEXT NOT NULL,
+  token TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, origin)
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL

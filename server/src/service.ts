@@ -42,7 +42,8 @@ import { lookInside } from './pdfinfo.js';
 import { setupSandbox } from './sandbox.js';
 import { FolderSync } from './mirror.js';
 import { anonymousDir } from './submit.js';
-import { isGitHubUrl, repoWebUrl } from './github.js';
+import { GitHosts, TOKEN_NEEDS } from './hosts.js';
+import { KNOWN_HOSTS, nameOf, originOf, repoWebUrl, type HostName } from '../../shared/githosts.js';
 import { movedTo, normalizeRemote, remoteEnv } from './remotes.js';
 
 export { HttpError };
@@ -115,6 +116,7 @@ export class Workspace {
   readonly facts: Facts;
   readonly locks = new KeyedMutex();
   readonly secrets: SecretBox;
+  readonly hosts: GitHosts;
   readonly folders: FolderSync;
   /** Whether each compile is confined to its own project. */
   readonly sandboxed: boolean;
@@ -137,6 +139,7 @@ export class Workspace {
     // Projects that were on their way in when the server stopped.
     if (fs.existsSync(builds)) for (const f of fs.readdirSync(builds)) if (f.startsWith('import-')) rmrf(path.join(builds, f));
     this.secrets = new SecretBox(config.dataDir);
+    this.hosts = new GitHosts(config, db, this.secrets, (user) => this.githubToken(user));
     this.waiting = new Waiting(db, this.events);
     this.outcomes = new Outcomes(db, this.waiting, this.events);
     this.facts = new Facts(db, {
@@ -224,6 +227,18 @@ export class Workspace {
     return URL.canParse(url) && new URL(url).origin === 'https://github.com' ? this.githubToken(user) : null;
   }
 
+  private signInFor(user: UserRow, url: string): G.SignIn | null {
+    const github = this.tokenFor(user, url);
+    return github ? { login: 'x-access-token', token: github } : this.hosts.signInFor(user, url);
+  }
+
+  /** The git host at an address, if it is one that everybody knows or that this person has connected. */
+  private hostAt(user: UserRow, url: string): HostName | null {
+    const origin = originOf(url);
+    const known = origin ? [...KNOWN_HOSTS, ...this.hosts.list(user)].find((h) => h.origin === origin) : undefined;
+    return known ? { kind: known.kind, origin: known.origin, name: known.name } : null;
+  }
+
   githubToken(user: UserRow): string | null {
     if (!user.github_token) return null;
     try {
@@ -286,6 +301,7 @@ export class Workspace {
         color: colorIn(this.db, m.project_id, m.id),
       });
     const facts = this.facts.of(user.id);
+    const hosts = user.guest ? [] : this.hosts.list(user);
     return rows.map((r) => ({
       ...facts(r.id),
       id: r.id,
@@ -296,7 +312,7 @@ export class Workspace {
       createdAt: r.created_at,
       trashed: !!r.trashed,
       archived: archived.has(r.id),
-      remote: r.remote_url && !user.guest ? (repoWebUrl(r.remote_url) ?? r.remote_url) : null,
+      remote: r.remote_url && !user.guest ? (repoWebUrl(r.remote_url, hosts) ?? r.remote_url) : null,
       wordGoal: r.word_goal ? { words: r.word_goal, kind: r.word_goal_kind === 'limit' ? ('limit' as const) : ('goal' as const) } : null,
       people: (others.get(r.id) ?? []).slice(0, MOST_PEOPLE),
       others: others.get(r.id)?.length ?? 0,
@@ -493,20 +509,20 @@ export class Workspace {
 
   async importGit(owner: UserRow, name: string, remoteInput: string, branch?: string): Promise<ProjectRow> {
     let url = normalizeRemote(remoteInput);
-    const token = this.tokenFor(owner, url);
-    await remoteEnv(this.config, url, token);
+    const signIn = this.signInFor(owner, url);
+    await remoteEnv(this.config, url, signIn);
     const project = this.insertProject(owner, name || repoNameFrom(url), 'main.tex');
     const dir = this.dir(project.id);
     try {
       fs.mkdirSync(path.dirname(dir), { recursive: true });
       // core.symlinks=false: a symlink committed by someone else becomes a plain file, so it can't point TeX at server files.
       const args = ['-c', 'core.symlinks=false', 'clone', '--quiet', ...(branch ? ['--branch', branch] : [])];
-      const r = await this.transfer(url, token, (at, env) => {
+      const r = await this.transfer(url, signIn, (at, env) => {
         url = at;
         return G.git(path.dirname(dir), [...args, at, dir], { env, check: false, timeoutMs: 5 * 60_000, signal: this.life(project.id) });
       });
       if (r.code !== 0 && this.life(project.id).aborted) throw new HttpError(409, STOPPED.replace('sync', 'import'));
-      if (r.code !== 0) throw new HttpError(400, friendlyGitError(r.stderr, url, !!token));
+      if (r.code !== 0) throw new HttpError(400, friendlyGitError(r.stderr, url, this.hostAt(owner, url), !!signIn));
     } catch (e) {
       this.db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
       rmrf(dir);
@@ -1175,7 +1191,7 @@ export class Workspace {
     await this.locks.get(projectId).run(async () => {
       this.docs.flushProject(projectId);
       const dir = this.dir(projectId);
-      if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A GitHub merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
+      if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
       const names = this.activity.get(projectId)?.users;
       // Whoever typed is the author, not whoever happens to clone.
       const author = this.user([...(names?.keys() ?? [])][0] ?? '') ?? this.user(this.project(projectId).owner_id) ?? user;
@@ -1189,7 +1205,7 @@ export class Workspace {
     await this.takeSnapshot(projectId);
     await this.withGit(projectId, async () => {
       const dir = this.dir(projectId);
-      if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A GitHub merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
+      if (await G.mergeInProgress(dir)) throw new HttpError(409, 'A merge is open in this project. Finish or cancel it in Open-OverLeaf first.');
       // Anything typed since the client looked becomes a commit it doesn't know, so git asks it to pull first.
       await G.commitAll(dir, 'Edits in Open-OverLeaf', this.authorFor(user));
       await run();
@@ -1396,14 +1412,19 @@ export class Workspace {
    * Has git talk to a remote, if it may go there. GitLab sends an address without .git at its end on to the one with it,
    * and GitHub sends the old name of a repository on to the new one.
    */
-  private async transfer(url: string, token: string | null, run: (url: string, env: Record<string, string>) => Promise<G.GitResult>) {
+  private async transfer(url: string, signIn: string | G.SignIn | null, run: (url: string, env: Record<string, string>) => Promise<G.GitResult>) {
     // The address in its usual spelling, as new links have it.
     if (/^https?:/i.test(url) && URL.canParse(url)) url = new URL(url).href;
-    const r = await run(url, await remoteEnv(this.config, url, token));
+    const r = await run(url, await remoteEnv(this.config, url, signIn));
     if (r.code === 0 || !MOVED.test(r.stderr)) return r;
-    const next = token ? await movedTo(url, token) : /^https?:.*[^/]$/.test(url) && !url.endsWith('.git') ? `${url}.git` : null;
+    const next =
+      signIn && originOf(url) === 'https://github.com'
+        ? await movedTo(url, typeof signIn === 'string' ? signIn : signIn.token)
+        : /^https?:.*[^/]$/.test(url) && !url.endsWith('.git')
+          ? `${url}.git`
+          : null;
     if (!next) return r;
-    const again = await run(next, await remoteEnv(this.config, next, token));
+    const again = await run(next, await remoteEnv(this.config, next, signIn));
     return again.code === 0 ? again : r;
   }
 
@@ -1411,7 +1432,7 @@ export class Workspace {
   private withRemote(projectId: string, user: UserRow, args: string[], timeoutMs: number) {
     const linked = this.project(projectId).remote_url;
     if (!linked) throw new HttpError(409, 'The repository was unlinked meanwhile');
-    return this.transfer(linked, this.tokenFor(user, linked), async (url, env) => {
+    return this.transfer(linked, this.signInFor(user, linked), async (url, env) => {
       const [dir, signal] = [this.dir(projectId), this.life(projectId)];
       // Git keeps the address as well, and it goes by its own.
       await G.setRemote(dir, url);
@@ -1444,11 +1465,13 @@ export class Workspace {
     const p = this.project(projectId);
     const dir = this.dir(projectId);
     await this.saved(projectId);
+    const host = p.remote_url ? this.hostAt(user, p.remote_url) : null;
+    const hasToken = !!p.remote_url && !!this.signInFor(user, p.remote_url);
     let fetchError: string | null = null;
     if (fetchFirst && p.remote_url) {
       try {
         const r = await this.withRemote(projectId, user, fetchOf(p.remote_branch ?? 'main'), 120_000);
-        if (r.code !== 0) fetchError = friendlyGitError(r.stderr, p.remote_url, !!this.tokenFor(user, p.remote_url));
+        if (r.code !== 0) fetchError = friendlyGitError(r.stderr, p.remote_url, host, hasToken);
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         fetchError = e.message;
@@ -1475,8 +1498,8 @@ export class Workspace {
     return {
       linked: !!p.remote_url,
       remote: p.remote_url,
-      web: p.remote_url ? repoWebUrl(p.remote_url) : null,
-      github: p.remote_url ? isGitHubUrl(p.remote_url) : false,
+      web: p.remote_url ? repoWebUrl(p.remote_url, host ? [host] : []) : null,
+      host,
       branch: p.remote_branch,
       changes,
       ahead,
@@ -1486,13 +1509,13 @@ export class Workspace {
       conflicts: merging ? await G.conflictedFiles(dir) : [],
       lastSyncAt: p.last_sync_at,
       autoSync: !!p.auto_sync,
-      hasToken: !!user.github_token,
+      hasToken,
       fetchError,
     };
   }
 
   /**
-   * The GitHub sync: commit local edits, pull what co-authors pushed, merge, push.
+   * The git sync: commit local edits, pull what co-authors pushed, merge, push.
    * With push=false it stops after merging (Pull only).
    */
   async sync(projectId: string, user: UserRow, message: string, push = true): Promise<SyncSummary> {
@@ -1501,7 +1524,8 @@ export class Workspace {
     await this.takeSnapshot(projectId);
     const branch = p.remote_branch ?? 'main';
     const author = this.authorFor(user);
-    const hasToken = !!this.tokenFor(user, p.remote_url);
+    const host = this.hostAt(user, p.remote_url);
+    const hasToken = !!this.signInFor(user, p.remote_url);
     const summary = await this.withGit(projectId, async (): Promise<SyncSummary> => {
       const dir = this.dir(projectId);
       if (await G.mergeInProgress(dir)) throw new HttpError(409, 'Finish or cancel the open merge first');
@@ -1512,7 +1536,7 @@ export class Workspace {
         const f = await this.withRemote(projectId, user, fetchOf(branch), 120_000);
         const remoteRef = `refs/remotes/origin/${branch}`;
         const missingBranch = f.code !== 0 && /couldn't find remote ref/i.test(f.stderr);
-        if (f.code !== 0 && !missingBranch) throw new HttpError(502, friendlyGitError(f.stderr, p.remote_url!, hasToken));
+        if (f.code !== 0 && !missingBranch) throw new HttpError(502, friendlyGitError(f.stderr, p.remote_url!, host, hasToken));
         const remoteSha = missingBranch ? null : await G.revParse(dir, remoteRef);
         if (remoteSha) {
           const head = await G.headSha(dir);
@@ -1557,7 +1581,7 @@ export class Workspace {
         }
         // Someone pushed between our fetch and push: fetch, merge and try again.
         if (/fetch first|non-fast-forward|rejected/i.test(pr.stderr) && attempt < 2) continue;
-        throw new HttpError(502, friendlyGitError(pr.stderr, p.remote_url!, hasToken));
+        throw new HttpError(502, friendlyGitError(pr.stderr, p.remote_url!, host, hasToken));
       }
       this.db.prepare('UPDATE projects SET last_sync_at = ? WHERE id = ?').run(Date.now(), projectId);
       const state = committed || pulled || pushed ? 'ok' : 'nothing';
@@ -1848,24 +1872,33 @@ const STOPPED = 'The sync was stopped, because the project was deleted or the se
 /** What git says when a server answers with another address. */
 const MOVED = /returned error: 30\d/;
 
-export function friendlyGitError(stderr: string, url: string, hasToken: boolean): string {
-  const s = G.scrubSecrets(stderr);
+export function friendlyGitError(stderr: string, url: string, host: HostName | null, hasToken: boolean): string {
+  const said = G.scrubSecrets(stderr);
+  // The numbers of an error can stand in an address as well.
+  const where = originOf(url);
+  const s = said.replaceAll(url, '').replaceAll(where ?? url, '');
+  const add = host
+    ? `add a token for ${host.name} in your account settings`
+    : where
+      ? `connect ${nameOf(where)} in your account settings, if it runs GitLab, Forgejo or Gitea`
+      : null;
   if (MOVED.test(s)) return `${url} sends on to another address, and git does not follow it here. Open it in a browser and use the address you end up at.`;
-  if (/Repository not found|not found|404/i.test(s)) {
-    return hasToken
-      ? `GitHub could not find ${url}, or your token cannot reach it. Check the name, and that the token has access to this repository with Contents read and write permission.`
-      : isGitHubUrl(url)
-        ? `Could not find ${url}. If it's private, add a GitHub token in your account settings.`
-        : `Could not find ${url}. If it's private, use an SSH URL, if this server has a key set up.`;
+  if (/not found|\b404\b/i.test(s)) {
+    if (hasToken && host)
+      return `${host.name} could not find ${url}, or your token cannot reach it. Check the name, and that the token has access to this repository. It needs ${TOKEN_NEEDS[host.kind]}.`;
+    return `Could not find ${url}. If it's private, ${add ?? 'use an SSH URL, if this server has a key set up'}.`;
   }
-  if (/Authentication failed|could not read Username|403|Permission .* denied|terminal prompts disabled/i.test(s)) {
-    return hasToken
-      ? 'GitHub refused the token. It may have expired, or it lacks Contents read and write permission for this repository.'
-      : isGitHubUrl(url)
-        ? 'This repository needs a login. Add a GitHub token in your account settings, or use an SSH URL if this server has a key set up.'
-        : 'This repository needs a login. Use an SSH URL, if this server has a key set up.';
+  if (/Authentication failed|could not read Username|\b403\b|Permission .* denied|terminal prompts disabled/i.test(s)) {
+    if (hasToken && host)
+      return `${host.name} refused the token. It may have expired, or it is not good enough for this repository. It needs ${TOKEN_NEEDS[host.kind]}.`;
+    return add
+      ? `This repository needs a login. ${add[0].toUpperCase()}${add.slice(1)}, or use an SSH URL if this server has a key set up.`
+      : 'This repository needs a login. Use an SSH URL, if this server has a key set up.';
   }
-  if (/protected branch|GH006/i.test(s)) return 'This branch is protected on GitHub. Unlink the repository, then link it again with another branch.';
+  if (/protected branch|GH006/i.test(s))
+    return `This branch is protected${host ? ` on ${host.name}` : ''}. Unlink the repository, then link it again with another branch.`;
+  if (/SSL certificate|certificate problem/i.test(s))
+    return 'This server does not trust the certificate of the git server. Whoever runs Open-OverLeaf can add it with GIT_SSL_CAINFO and NODE_EXTRA_CA_CERTS.';
   if (/Could not resolve host|unable to access/i.test(s)) return 'Could not reach the git server. Check the network connection.';
-  return s.trim().split('\n').slice(-3).join(' ') || 'Git failed for an unknown reason.';
+  return said.trim().split('\n').slice(-3).join(' ') || 'Git failed for an unknown reason.';
 }

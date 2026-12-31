@@ -53,7 +53,7 @@ export function ProjectMenu(p: Props) {
           {item('chat', 'Chat', p.onShare && (() => p.onPanel('chat')))}
           {item('book', 'References', () => p.onPanel('refs'))}
           {item('search', 'Search in all files', () => p.onPanel('search'))}
-          {item('github', 'GitHub sync', p.onSync)}
+          {item('git', 'Git sync', p.onSync)}
         </>
       )}
       <hr />

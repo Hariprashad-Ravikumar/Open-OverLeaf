@@ -37,7 +37,7 @@ export function AppHeader({ session, children }: { session: Session; children?: 
         {(close) => (
           <>
             <button onClick={() => (close(), navigate('/account'))}>
-              <Icon name="settings" /> {__BROWSER_EDITION__ ? 'Your name and backup' : user.guest ? 'Your name, and making an account' : 'Account and GitHub'}
+              <Icon name="settings" /> {__BROWSER_EDITION__ ? 'Your name and backup' : user.guest ? 'Your name, and making an account' : 'Account and Git'}
             </button>
             {!session.status.singleUser && (
               <button

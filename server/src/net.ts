@@ -44,6 +44,8 @@ export interface FetchOptions {
   allowPrivate?: boolean;
   maxBytes?: number;
   timeoutMs?: number;
+  method?: 'GET' | 'POST';
+  body?: string;
   /** Give the answer that says where to go on, and don't go there. */
   stay?: boolean;
 }
@@ -82,9 +84,15 @@ export async function fetchPublic(input: string, opts: FetchOptions = {}, hops =
   };
   const res = await new Promise<Fetched>((resolve, reject) => {
     const mod = url.protocol === 'https:' ? https : http;
-    const req = mod.get(
+    const send = (opts.method ?? 'GET') === 'GET' ? mod.get : mod.request;
+    const req = send(
       url,
-      { headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers }, lookup, signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000) },
+      {
+        method: opts.method ?? 'GET',
+        headers: { 'User-Agent': 'Open-OverLeaf', ...opts.headers },
+        lookup,
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
+      },
       (r) => {
         const parts: Buffer[] = [];
         let size = 0;
@@ -107,13 +115,16 @@ export async function fetchPublic(input: string, opts: FetchOptions = {}, hops =
         r.on('error', reject);
       },
     );
+    // A GET has been sent off already.
+    if (opts.method === 'POST') req.end(opts.body);
     req.on('error', (e) => reject(e.name === 'TimeoutError' || e.name === 'AbortError' ? new Error(`${host} took too long to answer`) : e));
   });
   if (!opts.stay && res.status >= 300 && res.status < 400 && res.headers.location) {
     if (hops >= 6) throw new Error('That address redirects too many times');
     const next = new URL(res.headers.location, url);
-    // Keys are for the host they were meant for.
-    const headers = next.host === url.host ? opts.headers : opts.headers?.Accept ? { Accept: opts.headers.Accept } : undefined;
+    // Keys are for the host they were meant for, and never go on without TLS.
+    const same = next.host === url.host && !(url.protocol === 'https:' && next.protocol === 'http:');
+    const headers = same ? opts.headers : opts.headers?.Accept ? { Accept: opts.headers.Accept } : undefined;
     return fetchPublic(next.href, { ...opts, headers }, hops + 1);
   }
   return res;

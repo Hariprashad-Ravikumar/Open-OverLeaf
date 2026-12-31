@@ -57,7 +57,7 @@ export function ChatPanel({
         {messages.length === 0 && (
           <div className="empty small-empty">
             <Icon name="chat" size={26} />
-            <p>Everyone in the project sees what you write here. It stays on this server and is not pushed to GitHub.</p>
+            <p>Everyone in the project sees what you write here. It stays on this server and is not pushed with git.</p>
           </div>
         )}
         {messages.map((m, i) => {

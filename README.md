@@ -45,7 +45,7 @@ Limits and prices are from Overleaf's own [plans page](https://www.overleaf.com/
 | Tracked changes                    | Yes                                           | No                  | Yes                                                                  |
 | Project history                    | All of it, with named versions                | Last 24 hours       | All of it                                                            |
 | Longest compile                    | You decide (240 seconds unless you change it) | 10 seconds          | 240 seconds                                                          |
-| GitHub sync                        | Yes, and any other git host                   | No                  | Yes                                                                  |
+| Git sync                           | GitHub, GitLab, Codeberg, any git host        | No                  | Yes                                                                  |
 | Clone and push a project with git  | Yes                                           | No                  | Yes                                                                  |
 | Dropbox                            | Through a folder that Dropbox syncs           | No                  | Yes                                                                  |
 | Find references by author or title | Yes                                           | No                  | Yes                                                                  |
@@ -129,7 +129,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 
 **Working in your own tools**
 
-- Sync with a new or existing GitHub repository, or any git host over HTTPS or SSH. One button commits, merges and pushes. A git server on your own network has to be named in `OPEN_OVERLEAF_GIT_HOSTS`.
+- Sync with a new or existing repository on GitHub, GitLab, Codeberg or your own GitLab, Forgejo or Gitea, or with any git address over HTTPS or SSH. One button commits, merges and pushes. A git server on your own network has to be named in `OPEN_OVERLEAF_GIT_HOSTS`.
 - `git clone` a project from Open-OverLeaf and push back to it. People who have the file open see your push merge into their editor.
 - Keep projects in step with a folder that Dropbox, Nextcloud, Syncthing or iCloud syncs
 - Let an AI assistant that speaks MCP read a project, compile it, comment and suggest edits. See [AI assistants](#ai-assistants).
@@ -146,7 +146,7 @@ The browser edition is a folder of plain files. LaTeX itself runs in the page: p
 - Projects stay in that browser, on that device. Nothing you write is sent anywhere. Clearing the site's data deletes them, so there is a button that backs up every project into one .zip.
 - After the first compile it works without a connection.
 - It has the editor, the visual editor, suggestions, comments, search and replace, history, the check before you submit and all the templates.
-- It has no co-authors, GitHub sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
+- It has no co-authors, git sync, XeLaTeX, LuaLaTeX, Biber, AI help or Word files. Those need a server. A project's .zip moves it from one to the other.
 
 I checked it in Chromium, Firefox and WebKit, the engine of Safari. On GitHub's test machines the first PDF took 2 to 6 seconds.
 
@@ -166,9 +166,9 @@ Measured on a 4-core Linux machine with TeX Live 2023. Your numbers will depend 
 
 The co-editing times leave out the network, because the server and all the test clients ran on one machine.
 
-## How the GitHub sync works
+## How the git sync works
 
-![A merge conflict in the GitHub sync window, with buttons to keep mine, keep theirs, edit or mark fixed](docs/screenshots/conflict.png)
+![A merge conflict in the git sync window, with buttons to keep mine, keep theirs, edit or mark fixed](docs/screenshots/conflict.png)
 
 Every Open-OverLeaf project is a git repository on the server. The sync button runs the same steps a careful person would run by hand:
 
@@ -236,12 +236,24 @@ node bin/open-overleaf.js --single-user --open
 
 Single-user mode has no login at all, so keep the server on 127.0.0.1 (the default).
 
-## Connecting GitHub
+## Connecting GitHub, GitLab, Codeberg or your own server
 
-1. In Open-OverLeaf, open your name in the top right, then **Account and GitHub**.
+1. In Open-OverLeaf, open your name in the top right, then **Account and Git**.
 2. Set your name and the email for commits. To have commits count on your GitHub profile, use an email on your GitHub account or your GitHub no-reply address. Open-OverLeaf fills in the no-reply address when you connect, if the field is empty.
-3. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for the repositories Open-OverLeaf may use, with **Contents: Read and write**. To create new repositories from Open-OverLeaf, use a classic token with the `repo` scope instead.
-4. Paste it into Open-OverLeaf. The token is encrypted on the server (AES-256-GCM) and used only for your own syncs.
+3. Under **Git hosts**, choose where your repositories are and follow the steps there to a token:
+   - **GitHub:** a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for the repositories Open-OverLeaf may use, with **Contents: Read and write**. To create new repositories from Open-OverLeaf, use a classic token with the `repo` scope instead.
+   - **GitLab:** a personal access token with the scope `api`. Without new repositories, `read_api` and `write_repository` are enough.
+   - **Codeberg, Forgejo and Gitea:** an access token with read and write for **repository** and **user**. Without new repositories, **user** needs only read.
+   - **Another server:** the same tokens, and the address of the server. It has to start with `https://`.
+4. Paste the token into Open-OverLeaf. It is encrypted on the server (AES-256-GCM) and used only for your own syncs with that host.
+
+You can connect several hosts and choose one when you create, link or import a repository.
+
+If your git server is on your own network, name it in `OPEN_OVERLEAF_GIT_HOSTS` (see [Configuration](#configuration)). If it has a certificate that you made yourself, start Open-OverLeaf with `NODE_EXTRA_CA_CERTS` and `GIT_SSL_CAINFO` set to a file with that certificate. For `GIT_SSL_CAINFO` the file also needs the certificates of the other hosts you use, because git then trusts only what is in it.
+
+The sync with Forgejo is tested against a real server on every change. GitLab is tested against a stand-in that I wrote from its documentation, so if something is off there, [open an issue](https://github.com/Hariprashad-Ravikumar/Open-OverLeaf/issues/new/choose).
+
+`owner/repo` on its own always means a repository on GitHub. For any other host, enter the whole address or pick from the list. The list has up to 500 repositories, or 250 on Codeberg, Forgejo and Gitea, and says so when there are more.
 
 Public repositories can be imported without a token. SSH URLs (`git@github.com:owner/repo.git`) use the SSH keys of the account Open-OverLeaf runs under.
 
@@ -250,11 +262,11 @@ Public repositories can be imported without a token. SSH URLs (`git@github.com:o
 - **On the same Open-OverLeaf server:** share the project. You edit together live.
 - **Without an account:** under Share, make a link to read or to suggest and tick **Anyone with the link, no account needed**. Whoever opens it gives a name and is in. Turning the link off ends their access at once. A guest who wants to edit makes an account, or gets one from the admin if sign-up is closed, and keeps their comments.
 - **In their own editor:** a co-author with an account on your server can clone the project with git. See [Git access](#git-access).
-- **On different servers:** one person links the project to a repository (the GitHub button, then Create a new GitHub repository). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
+- **On different servers:** one person links the project to a repository (the Git button, then **Create a new one**). The other imports the repository from the projects page. From then on, each of you presses **Commit, pull and push** when you want to exchange work. A co-author who prefers their own editor can use plain git on the same repository.
 
 ## Git access
 
-Open the menu on the project's name and choose **Work in your own tools**. It shows a `git clone` address. Git asks for a password: use your username and an access token, which you make in the same window or under **Account and GitHub**.
+Open the menu on the project's name and choose **Work in your own tools**. It shows a `git clone` address. Git asks for a password: use your username and an access token, which you make in the same window or under **Account and Git**.
 
 A push merges into the live documents, so people who are typing keep their text. Viewers can clone and can't push. Reviewers can't push either, because a push can't arrive as suggestions.
 
@@ -285,7 +297,7 @@ The container writes as user id 10001, so the folder has to be writable for that
 
 ## AI help with your own model
 
-Off until an admin sets it, under **Account and GitHub** or with the variables below. For a model on the same computer, start Ollama and use `http://127.0.0.1:11434/v1` as the address. From inside Docker, that computer is `http://host.docker.internal:11434/v1` (on Linux, add `--add-host host.docker.internal:host-gateway`).
+Off until an admin sets it, under **Account and Git** or with the variables below. For a model on the same computer, start Ollama and use `http://127.0.0.1:11434/v1` as the address. From inside Docker, that computer is `http://host.docker.internal:11434/v1` (on Linux, add `--add-host host.docker.internal:host-gateway`).
 
 If you use an outside service instead, the text you ask about is sent to that service.
 
@@ -329,7 +341,7 @@ Open-OverLeaf is built for people who trust each other enough to share a server,
 - Git never creates symbolic links from what co-authors push, and the editor refuses symlinks inside a project.
 - Every state-changing request needs a custom header, which blocks cross-site request forgery. Websockets check the page origin, and a content security policy blocks outside scripts.
 - .bib addresses can't point at the server itself or its network unless you allow it.
-- Passwords are hashed with scrypt, access tokens with SHA-256, and login attempts, sign-ups and new guests are rate limited. GitHub tokens, Zotero keys and the AI key are encrypted.
+- Passwords are hashed with scrypt, access tokens with SHA-256, and login attempts, sign-ups and new guests are rate limited. Tokens for GitHub and other git hosts, Zotero keys and the AI key are encrypted.
 
 Version 0.1.0 had none of the compile sandbox: a LuaLaTeX document could read any file the server could. If you share a server, update to 0.2.0 or newer.
 
@@ -390,6 +402,8 @@ The tests need git and TeX Live with latexmk. [CONTRIBUTING.md](CONTRIBUTING.md#
 - There is no direct sign-in to Dropbox, Mendeley or ReadCube. Folder sync and .bib files cover those.
 - A main document in a subfolder can use files beside it and files named from the top folder, but not `../` paths. Version 0.2.0 and older only find files named from the top folder.
 - Offline typing is kept only while the tab stays open.
+- A GitLab server that lives under a path, like `https://example.org/gitlab`, can't be connected with a token. A token here belongs to a whole server, never to a part of one. SSH addresses work.
+- With more than 250 repositories on Gitea, or on Forgejo before version 11, the list to pick from can miss the newest ones. Type the address instead.
 - Lookups by DOI and arXiv number and the Zotero link were tested against stand-in servers, not yet against the live services.
 - One TeX installation serves every project on a server, so per-project TeX Live versions are not possible. The Docker image has TeX Live 2025.
 - It has been tested on Linux. macOS should work the same way, and Windows has not been tested.

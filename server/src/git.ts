@@ -47,12 +47,18 @@ const BASE_ENV: Record<string, string> = {
   GIT_ALLOW_PROTOCOL: 'http:https:ssh',
 };
 
+/** Who git signs in as. GitHub takes any name with a token. */
+export interface SignIn {
+  login: string;
+  token: string;
+}
+
 /** The setting that gives git an Authorization header for one host. It goes in the environment, which others can't see. */
-export function tokenAuth(remoteUrl: string, token: string | null | undefined): [string, string][] {
+export function tokenAuth(remoteUrl: string, token: string | null | undefined, login = 'x-access-token'): [string, string][] {
   if (!token || !URL.canParse(remoteUrl)) return [];
   const url = new URL(remoteUrl);
   if (url.protocol !== 'https:') return [];
-  const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+  const basic = Buffer.from(`${login}:${token}`).toString('base64');
   return [[`http.${url.origin}/.extraheader`, `AUTHORIZATION: basic ${basic}`]];
 }
 
@@ -117,6 +123,8 @@ export function scrubSecrets(text: string): string {
   return text
     .replace(/(https?:\/\/)[^/@\s]+@/g, '$1***@')
     .replace(/(gh[pousr]_|github_pat_)[A-Za-z0-9_]+/g, '$1***')
+    .replace(/(glpat-|gldt-|gloas-)[\w.-]+/g, '$1***')
+    .replace(/(:\/\/|token[ :=]+)[0-9a-f]{40}\b/gi, '$1***')
     .replace(/(AUTHORIZATION: basic )\S+/gi, '$1***');
 }
 
@@ -311,7 +319,7 @@ export async function diffFile(dir: string, from: string | null, to: string, rel
 }
 
 // ---------------------------------------------------------------------------
-// Working tree status and commits for GitHub sync.
+// Working tree status and commits for git sync.
 // ---------------------------------------------------------------------------
 
 export interface StatusEntry {

@@ -244,7 +244,7 @@ export function ShareDialog({ project, members, present, onClose, onSaved }: Pro
         ))}
       </div>
       {isOwner && <Links url={url} guestLinks={project.guestLinks} hasGuests={list.some((m) => m.guest)} />}
-      <p className="muted small share-more">Co-authors who use git, or have an Open-OverLeaf of their own, work with you through GitHub sync.</p>
+      <p className="muted small share-more">Co-authors who use git, or have an Open-OverLeaf of their own, work with you through git sync.</p>
     </Modal>
   );
 }

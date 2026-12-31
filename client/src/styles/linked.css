@@ -56,6 +56,12 @@
 .pick-list p {
   margin: 8px 12px;
 }
+p.field-hint {
+  margin: -4px 0 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 p.field-error {
   margin: -4px 0 12px;
   color: var(--red);
