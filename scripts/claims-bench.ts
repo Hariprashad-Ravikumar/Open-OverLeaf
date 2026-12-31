@@ -56,11 +56,14 @@ const HARMLESS: Record<string, Change> = {
   'in GeV': (n) => at(n, /^(\d+)\((\d+)\) MeV$/, (_, a, e) => `${(Number(a) / 1000).toFixed(3)}(${e}) GeV`),
 };
 
+const unchanged = { fine: 0, look: 0, differs: 0 };
 const table: Record<string, { all: number; differs: number; look: number }> = {};
 for (const file of fs.readdirSync(folder).filter((f) => f.endsWith('.json'))) {
   const claims = claimsIn(file);
+  const before = checkOwn(claims).filter((x) => x.claim.where === 'abstract');
+  for (const f of before) unchanged[f.level]++;
   // Only numbers that agree with the rest of their paper to begin with.
-  for (const f of checkOwn(claims).filter((x) => x.level === 'fine' && x.claim.where === 'abstract')) {
+  for (const f of before.filter((x) => x.level === 'fine')) {
     const start = Number(f.id.split(':').at(-1));
     const i = claims.indexOf(f.claim);
     const kind = /\(\d|±|\^\{?\+/.test(f.number) ? 'with an error' : 'with a unit';
@@ -77,6 +80,7 @@ for (const file of fs.readdirSync(folder).filter((f) => f.endsWith('.json'))) {
       }
   }
 }
+console.log('numbers in the abstracts as they were published:', unchanged);
 console.table(table);
 const sum = (start: string) => {
   const rows = Object.entries(table).filter(([k]) => k.startsWith(start));

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api, del, get, post, timeAgo } from '../../api';
 import { useKeptFocus } from '../../components/focus';
 import { Icon, Spinner, toast, toastError, unlessBusy } from '../../components/ui';
@@ -124,7 +124,8 @@ export function Claims({ projectId, readOnly, onOpen }: Props) {
         <footer className="claims-foot">
           <p>This compares numbers. It can't tell whether a claim is right.</p>
           <p className="muted">
-            It doesn't read pictures, and it can miss a right number that is tied to the wrong thing. When two places differ, it can't say which one to trust.
+            It compares results that have an error or a unit. Others, like an AUC of 0.87 or 1204 pictures, are mostly passed over. It doesn't read pictures,
+            and it can miss a right number that is tied to the wrong thing. When two places differ, it can't say which one to trust.
           </p>
         </footer>
       </div>
@@ -147,6 +148,7 @@ function Finding({ row, onOpen, action }: { row: ClaimRow; onOpen: Open; action:
             <footer>
               {row.source.name}
               {row.source.page ? `, page ${row.source.page} of the PDF` : ''}
+              {row.source.pdf && '. A PDF can lose what is raised and lowered, so look at the page itself.'}
             </footer>
           </div>
         )}
@@ -187,11 +189,17 @@ function Quote({ spot, onOpen }: { spot: Spot; onOpen: Open }) {
 }
 
 // ---------------------------------------------------------------- the papers that are cited
+/** "Stop" takes the place of the button that started something, and gives it back. The focus goes along. */
+const useButtonBeside = (part: RefObject<HTMLElement | null>) =>
+  useKeptFocus(part, () => part.current?.querySelector<HTMLElement>('.cited-get button, .cited-row button'));
+
 const NONE: FetchState = { running: false, done: 0, total: 0, failed: [] };
 
 function CitedPapers({ base, report, readOnly, onChange }: { base: string; report: Report; readOnly: boolean; onChange: () => Promise<void> }) {
   const [state, setState] = useState(report.fetching ?? NONE);
   const [reading, setReading] = useState('');
+  const part = useRef<HTMLElement>(null);
+  useButtonBeside(part);
   useEffect(() => void (report.fetching && setState(report.fetching)), [report]);
   useEffect(() => {
     if (!state.running) return;
@@ -248,7 +256,7 @@ function CitedPapers({ base, report, readOnly, onChange }: { base: string; repor
   const get1 = gettable(used);
   const more = gettable(others);
   return (
-    <section className="cited" aria-label="Papers you cite">
+    <section className="cited" aria-label="Papers you cite" ref={part}>
       <h2>Papers you cite</h2>
       <p className="muted">
         {used.length
@@ -371,6 +379,8 @@ function CitedRow({ paper, readOnly, reading, failed, onPdf, onForget }: CitedRo
 // ---------------------------------------------------------------- with a model
 function AskModel({ base, report, model, onOpen }: { base: string; report: Report; model: { host: string; name: string }; onOpen: Open }) {
   const [state, setState] = useState<JudgeState | null>(null);
+  const part = useRef<HTMLElement>(null);
+  useButtonBeside(part);
   useEffect(() => void get<JudgeState>(`${base}/model`).then(setState, () => {}), [base]);
   useEffect(() => {
     if (!state?.running) return;
@@ -381,7 +391,7 @@ function AskModel({ base, report, model, onOpen }: { base: string; report: Repor
   if (!n && !state?.rows.length) return null;
   const once = Math.min(n, MOST_AT_ONCE);
   return (
-    <section className="claims-model" aria-label="Ask your model">
+    <section className="claims-model" aria-label="Ask your model" ref={part}>
       <h2>Sentences without a number</h2>
       <p className="muted">
         {count(n, 'sentence cites', 'sentences cite')} a paper that is here and {n === 1 ? 'has' : 'have'} no number to compare. Your model can look for the

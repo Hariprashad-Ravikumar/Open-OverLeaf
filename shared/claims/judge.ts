@@ -108,9 +108,9 @@ export function readAnswer(answer: string, passages: Passage[]): Pick<JudgedRow,
   return at ? { answer: said.answer, quote, ...(at.page && { page: at.page }) } : none;
 }
 
-/** Passages as data: none can end its own quotation. */
+/** Passages as data: none can end its own quotation. Without its angle brackets nothing in a paper can put a tag together. */
 export const quoted = (passages: Passage[]) =>
-  passages.map((p, i) => `<passage ${i + 1}>\n${p.text.replace(/<\/?passage/gi, '').slice(0, 2800)}\n</passage ${i + 1}>`).join('\n');
+  passages.map((p, i) => `<passage ${i + 1}>\n${p.text.replace(/</g, '‹').replace(/>/g, '›').slice(0, 2800)}\n</passage ${i + 1}>`).join('\n');
 
 /** One run at a time for each project. What it found stays until the next one. */
 export class Judge {
