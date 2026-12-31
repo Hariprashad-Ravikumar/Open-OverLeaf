@@ -149,9 +149,10 @@ const OFTEN = new Set(
   ),
 );
 /** Whether a piece that stands twice in a word was written once, as in "partioning". That is one slip and not two. */
-const once = (word: string, x: string) =>
-  x.length > word.length &&
-  [...word].some((_, i) => word.slice(0, i) + x.slice(i, i + x.length - word.length).repeat(2) + word.slice(i + x.length - word.length) === x);
+const once = (word: string, x: string) => {
+  const n = x.length - word.length;
+  return n > 0 && [...word].some((_, i) => word.slice(0, i + n) + word.slice(i) === x);
+};
 /** The likeliest words first. People get the first letter right, and the number of a noun. */
 const likely = (word: string, fixes: string[]) => {
   const far = (x: string) =>
@@ -173,7 +174,7 @@ const slipOf = (word: string, x: string) => {
   if (word.length < 5) return n === 1 && OFTEN.has(x) && (strange(word, x) === 0 || word.length === 4);
   if (n !== 2 || word.length < 7 || word.slice(0, 2) !== x.slice(0, 2)) return n === 1;
   // Two letters that swapped places from further away, as in "emphazise", may be the last ones.
-  return word.slice(-2) === x.slice(-2) || strange(word, x) === 0;
+  return word.slice(-2) === x.slice(-2) || (strange(word, x) === 0 && [...word].filter((c, i) => c !== x[i]).length === 2);
 };
 
 /**
