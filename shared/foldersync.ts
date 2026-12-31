@@ -39,7 +39,7 @@ export function leftBehind(path: string, there: { has(path: string): boolean }):
   return JUNK.test(path) || (!!made && there.has(`${made[1]}.tex`));
 }
 
-/** Says which copy of a shared project is in step with the folder, see `claimed`. */
+/** Says which copy of a shared project is in step with the folder, see `claim` in client/src/local/folder.ts. */
 export const MARK = '.open-overleaf-folder.json';
 
 /** What is no part of a paper. It stays where it is, on either side. */
@@ -339,6 +339,7 @@ export async function syncRound(o: RoundOptions): Promise<Round> {
     return false;
   };
   const steps = wanted.filter(mayGo);
+  done.apart.sort();
   if (!steps.length) return done;
 
   const agree = async (path: string, data: Uint8Array | null, typed: string[] = []) => {
