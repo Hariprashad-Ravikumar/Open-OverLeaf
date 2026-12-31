@@ -224,7 +224,7 @@ const NEVER =
   'nff nffrf nefr nefrf ohgg ohggf obbo obbof obbol obbovrf gvg gvgf gvggl gvggvrf pbpx pbpxf qvpx qvpxf cevpx cevpxf phag phagf gjng gjngf chffl chffvrf fuvg* ohyyfuvg* penc* shpx* fyhg* juber juberf ovgpu* onfgneq onfgneqf snt sntf snttbg* avtt* fcvp fcvpf xvxr xvxrf puvax puvaxf tbbx tbbxf pbba pbbaf qlxr qlxrf ergneq ergneqf jnax* cvff* sneg* gheq gheqf cbbc* cbea* frkl frkvre ubeal phz phzf phzzvat wvmm qvyqb qvyqbf ohttre* obyybpxf qnza* qhzonff* wnpxnff* nffubyr* ubbxre ubbxref qbhpur* ovzob* ubr ubrf fpuybat*';
 /** These have their place in medicine, so they are offered where the paper has them already. */
 const SELDOM =
-  'oernfg oernfgf avccyr avccyrf cravf cravfrf cravyr intvan intvanf intvany nany nahf betnfz* betl betvrf rebgvp* frzra encr encrf encrq encvfg* encvat zbyrfg* frk frkhny* anxrq ahqr* fhvpvqr* jubevat fpebghz grfgvpyr* erpghz erpgny travgny* vaprfg*';
+  'oernfg oernfgf avccyr avccyrf cravf cravfrf cravyr intvan intvanf intvany nany nahf betnfz* betl betvrf rebgvp* frzra encr encrf encrq encvfg* encvat zbyrfg* frk frkhny* anxrq ahqr* fhvpvqr* jubevat fpebghz grfgvpyr* chovp erpghz erpgny travgny* vaprfg*';
 const shifted = (s: string) => s.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 84) % 26) + 97));
 const oneOf = (list: string) => new RegExp(`^(?:${shifted(list).replaceAll('*', '\\p{L}*').replaceAll(' ', '|')})$`, 'iu');
 const RUDE = oneOf(NEVER);
