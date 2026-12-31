@@ -6,7 +6,7 @@ import { finish } from '../pagetext.js';
 import { Dec } from './decimal.js';
 import { readText, type Reading } from './gate.js';
 import { around, type Around, type Power } from './heads.js';
-import { clashes, Lexicon, sayConcept, type Concept } from './lexicon.js';
+import { clashes, Lexicon, type Concept } from './lexicon.js';
 import {
   compatible,
   compare,
@@ -23,7 +23,7 @@ import {
   type Unit,
   type Verdict,
 } from './quantities.js';
-import { sameThing, signsClear } from './same.js';
+import { plainCell, plainText, sameWords, sentenceAround, surelyAgree, surelyDiffer, turnsElsewhere, type Differs, type Plain } from './plain.js';
 import { claimsOf, type Claim, type Passage, type SourceFile } from './sentences.js';
 import { isCounted, looseUnit, maybeSame, readAnyUnit, samePhrase, sameUnit, type Loose } from './units.js';
 
@@ -36,7 +36,6 @@ export type Said =
   | 'error not repeated'
   | 'unit not read'
   | 'unit missing'
-  | 'sign not clear'
   | 'comma not clear'
   | 'power in the head'
   | 'power not clear';
@@ -51,8 +50,12 @@ export interface Found {
   number: string;
   verdict: Said;
   level: Level;
-  /** Where the paper says otherwise. */
-  other?: { claim: Claim; number: string };
+  /** The digits of the number as they stand in the source, for a look. */
+  quoted?: string;
+  /** The place that it was compared with. */
+  other?: { claim: Claim; number: string; quoted?: string };
+  /** As far as it can be read both are the same, but one of them isn't written in a plain way. */
+  alike?: boolean;
   /** What a cited paper says instead, with the number in the middle. */
   source?: { key: string; passage: string; text: string; number: string; pdf: boolean };
   /** The papers that were read for a number that a sentence takes from others. */
@@ -80,6 +83,10 @@ interface Num {
   powers: Power[];
   /** The number behind it, for an error in a column of its own. */
   next?: Quantity;
+  /** Its error stands in a bracket behind it, or it is the end of an interval: 58.3 (SD 9.4), 95% CI 6.9 to 10.5. */
+  spread?: boolean;
+  /** How it is written, when that is one of the plain ways. Read when it is asked for. */
+  plain?: Plain | null;
 }
 interface Place {
   text: string;
@@ -115,6 +122,8 @@ const digitsOf = (q: Quantity) =>
         .replace(/^0+(?=\d)/, '')
     : sig(q.value);
 
+const SPREAD = /^ ?\((?:±|(?:SD|SE|SEM|IQR|(?:\d\d(?:\.\d)?% )?CI)[ ,:=])/;
+const INTERVAL = /\d\d(?:\.\d)?% (?:CI|confidence interval)[ :,=[(]*(?:[-−]?[\d.]+(?: to | ?[,–] ?))?$/;
 const HEAD = /([^\s;:]{1,24})(?: [[(][^\])]{0,20}[\])])?: \(?$/;
 function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
   at.count = reading.numbers.length;
@@ -125,7 +134,12 @@ function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
     const [q, next] = [reading.numbers[i], reading.numbers[i + 1]];
     if (!q.unit && !loose[i] && loose[i + 1] && inOneList(reading.text.slice(q.end, next.start))) loose[i] = loose[i + 1];
   }
-  return reading.numbers.map((read, i) => {
+  // 95% CL, and the 1 in "W m-1".
+  const name = (q: Quantity) =>
+    (q.unit?.percent && !q.errors.length && /^ ?(?:C\.?[IL](?!\p{L})|confidence|credible)/u.test(reading.text.slice(q.end, q.end + 12))) ||
+    /[\p{L}\p{N}] ?\p{L}{1,3}[-−]$/u.test(reading.text.slice(Math.max(0, q.start - 8), q.start));
+  return reading.numbers.flatMap((read, i) => {
+    if (name(read)) return [];
     let q = read;
     // €63.7 is 63.7 €.
     const money = q.unit ? null : /(?:^|[\s(~≈=<>])([€$£])\s?$/.exec(reading.text.slice(Math.max(0, q.start - 4), q.start));
@@ -147,9 +161,29 @@ function numbersIn(at: Place, reading: Reading, lead = 0): Num[] {
       loose: q.unit || !loose[i] ? null : { ...loose[i]!, shown: loose[i]!.shown + lead },
       around: said,
       powers: said && !hasPower(q) ? said.powers : [],
+      spread: !table && (SPREAD.test(reading.text.slice(q.end, q.end + 14)) || INTERVAL.test(reading.text.slice(Math.max(0, q.start - 40), q.start))),
       next: table && !q.errors.length ? reading.numbers[i + 1] : undefined,
     };
   });
+}
+
+/** The plain way that a number is written in, or null. */
+export function plainOf(n: Num): Plain | null {
+  if (n.plain !== undefined) return n.plain;
+  const { claim, passage, text } = n.at;
+  const read = (): Plain | null => {
+    if (claim ? claim.where === 'table' : passage?.kind === 'table') {
+      const cell = (claim ?? passage)!.cells?.find((c) => n.q.start >= c.from && n.q.start < c.to);
+      return cell ? plainCell(text, n.q, cell) : null;
+    }
+    if (claim?.odd) return null;
+    if (passage?.odd) {
+      const [from, to] = sentenceAround(text, n.q.start, n.q.end);
+      if (passage.odd.some(([a, b]) => a < to && from < b)) return null;
+    }
+    return plainText(text, n.q, n.loose?.shown ?? null);
+  };
+  return (n.plain = read());
 }
 
 /** The number itself says its power of ten. */
@@ -289,7 +323,6 @@ function judge(a: Num, b: Num): Said {
     if (c.bound && s.bound && c.bound !== s.bound) return a.digits.length > 1 || (!c.symbol && !s.symbol) ? 'other direction' : verdict;
     return verdict;
   }
-  if (verdict === 'opposite sign') return signs(a, b);
   // A 3 may be anything, and 2.67 of another unit is one of them.
   if (verdict === 'different unit' && a.digits !== b.digits && Math.min(a.digits.length, b.digits.length) < 2) return none;
   // The place that is compared with gives the value alone, or with a part of the error. That is no contradiction.
@@ -315,19 +348,7 @@ function judge(a: Num, b: Num): Said {
   return verdict;
 }
 
-/** What a number is, for a look at its name and its sign. */
-const saidOf = (n: Num) => ({
-  text: n.at.text,
-  lead: (n.around && (n.at.claim?.lead ?? n.at.passage?.lead)) || 0,
-  start: n.q.start,
-  end: n.q.end,
-  around: n.around,
-  negative: n.value < 0,
-});
 const named = (a: Num, b: Num) => (!!a.about && !!b.about && !clashes(a.about, b.about)) || sameName(a, b);
-/** A minus is missing only where nothing else can say it: no word, no head, no dash that may be one. */
-const signs = (a: Num, b: Num): Said => (signsClear(saidOf(a), saidOf(b), named(a, b)) ? 'opposite sign' : 'sign not clear');
-
 /**
  * A cell under a head with a power of ten, against a number that is given in full. It agrees only when the head leaves
  * one way to read it, and never because of a power that the caption mentions for something else.
@@ -365,7 +386,7 @@ function judgePower(full: Num, cell: Num, order: (cell: Quantity) => [Quantity, 
       if (isOk(said)) maybe = true;
       else if (sure && said === 'different uncertainty')
         best = !s.errors.length && c.errors.length ? (errorBeside(c, cell) ? 'exact' : 'error not repeated') : said;
-      else if (sure && said === 'opposite sign') best ??= signs(full, cell);
+      else if (sure && said === 'opposite sign') best ??= said;
     }
   if (best || maybe || heads.length) return best ?? 'power in the head';
   // "Moduli in units of 10^-6 GPa" under a table with the digits of 3.18 MPa.
@@ -402,6 +423,8 @@ interface Answer {
   said: Said;
   other?: Num;
   score: number;
+  /** Both are written in a plain way, so it is certain that they agree. */
+  sure?: boolean;
 }
 const unitGroup = (n: Num) => (n.q.unit ? `${n.q.unit.massDim} ${n.q.unit.charge} ${n.q.unit.kind ?? ''}` : '');
 type Sorted = { key: number; i: number }[];
@@ -482,8 +505,9 @@ function lookUp(c: Num, pools: Pool[], least = 1, among: (s: Num) => boolean = (
     if (agrees(said)) {
       // An error bar with the same number says more than a number alone.
       const alike = !unitOf(c) === !unitOf(s);
-      const score = (alike ? 20 : 10) - rankOf(said as Verdict) + (s.symbol && s.symbol === c.symbol ? 0.5 : 0) + (s.q.errors.length ? 0.2 : 0);
-      if (!good || score > good.score) good = { said, other: s, score };
+      const sure = surelyAgree(plainOf(c), plainOf(s));
+      const score = (sure ? 40 : alike ? 20 : 10) - rankOf(said as Verdict) + (s.symbol && s.symbol === c.symbol ? 0.5 : 0) + (s.q.errors.length ? 0.2 : 0);
+      if (!good || score > good.score) good = { said, other: s, score, sure };
       firm ||= alike;
     } else if (!firm) {
       const inside = said.startsWith('inside') ? 0.5 : 0;
@@ -493,7 +517,7 @@ function lookUp(c: Num, pools: Pool[], least = 1, among: (s: Num) => boolean = (
   }
   // A cell of a table without a unit agrees with 138 GeV, but the text says 138 MeV.
   const both = best.other && unitOf(c) && unitOf(best.other) && /^(?:different unit|different power of ten|unit not read)$/.test(best.said);
-  return good && !(both && !firm && best.score >= 1.25) ? good : best;
+  return good && (good.sure || !(both && !firm && best.score >= 1.25)) ? good : best;
 }
 
 /** The same digits with another power of ten, unit or sign, for a number that was not found: the place to look first, and no more than that. */
@@ -526,20 +550,11 @@ function alike(c: Num, pools: Pool[]): Answer | null {
               ? 'different unit'
               : isOk(bareSaid)
                 ? 'unit missing'
-                : bareSaid === 'opposite sign'
-                  ? signs(c, s)
-                  : bareSaid;
+                : bareSaid;
     if (
-      ![
-        'power in the head',
-        'error not repeated',
-        'different unit',
-        'unit not read',
-        'unit missing',
-        'opposite sign',
-        'sign not clear',
-        'different power of ten',
-      ].includes(said) ||
+      !['power in the head', 'error not repeated', 'different unit', 'unit not read', 'unit missing', 'opposite sign', 'different power of ten'].includes(
+        said,
+      ) ||
       (said === 'unit missing' && !a.unit === !b.unit)
     )
       continue;
@@ -550,108 +565,137 @@ function alike(c: Num, pools: Pool[]): Answer | null {
 }
 
 // ---------------------------------------------------------------- what to say about it
-function levelOf(said: Said, c: Num, s: Num): Level {
-  const level = levelAlone(said, c, s);
-  if (level !== 'differs') return level;
-  // "Sample (A)" is no head for a current.
-  if (units(c, s) === 'unclear' || [c, s].some((n) => n.around?.unit.state === 'likely')) return 'look';
-  // Two names that are both known are two things, and that is what it says.
-  if (said === 'belongs to another quantity') return level;
-  return sameThing(saidOf(c), saidOf(s), named(c, s)) ? level : 'look';
+const HOW: Partial<Record<Said, Differs>> = {
+  'different uncertainty': 'another error',
+  'different power of ten': 'another power',
+  'different unit': 'another unit',
+  'opposite sign': 'opposite sign',
+  'other direction': 'other direction',
+  'other digits': 'other digits',
+};
+function paragraphsOf(claims: Claim[]): Map<number, Claim[]> {
+  const parts = new Map<number, Claim[]>();
+  for (const claim of claims) {
+    const list = parts.get(claim.part);
+    if (list) list.push(claim);
+    else parts.set(claim.part, [claim]);
+  }
+  return parts;
 }
-function levelAlone(said: Said, c: Num, s: Num): Level {
+/** What the paper says just before the sentence of a number: the sentences of its paragraph. */
+const paragraph = (n: Num, claims: Map<number, Claim[]>) => {
+  const { claim, text } = n.at;
+  if (!claim) return text.slice(0, sentenceAround(text, n.q.start, n.q.end)[0]);
+  return (claims.get(claim.part) ?? [])
+    .filter((c) => c.file === claim.file && c.from < claim.from)
+    .map((c) => c.text)
+    .join(' ');
+};
+/** Whether two numbers can be called different. Both have to be written in a plain way, about the same thing. */
+function differs(said: Said, c: Num, s: Num, among: Num[], parts: Map<number, Claim[]>): boolean {
+  const how = HOW[said];
+  const [a, b] = [plainOf(c), plainOf(s)];
+  if (!how || !surelyDiffer(a, b, how)) return false;
+  // 1.246 and 1.264 are a slip of the hand. 42(6) and 41(6) may be two fits.
+  if (how === 'other digits' && !(c.q.errors.length && c.digits.length >= 3 && [...c.digits].filter((d, i) => d !== s.digits[i]).length === 2)) return false;
+  // What another paper found is no result of this one.
+  if ([c, s].some((n) => n.at.claim?.cites.length) && !s.at.passage) return false;
+  // The sentences before may have gone on to something else, unless a symbol says what the number is.
+  const same = !!c.q.symbol && c.q.symbol === s.q.symbol;
+  if (
+    [c, s].some((n) => {
+      const before = paragraph(n, parts);
+      const summary = n.at.claim?.where === 'abstract' || n.at.claim?.where === 'conclusion';
+      // A summary goes from one thing to the next, and there the symbol has to do.
+      return same ? !summary && turnsElsewhere(before) : /\S/.test(before);
+    })
+  )
+    return false;
+  // The paper has several values with this name, so the name doesn't say which one is meant.
+  return !among.some((n) => {
+    const p = n === s || n === c ? null : plainOf(n);
+    return !!p && sameWords(p, b!) && !surelyAgree(p, a) && !surelyAgree(p, b);
+  });
+}
+
+const digitsIn = (q: Quantity) => /\d[\d.,]*\d|\d/.exec(q.text)?.[0] ?? '';
+const places = (text: string, digits: string) => [...text.matchAll(new RegExp(`(?<![\\d.])${digits.replace(/\./g, '\\.')}(?!\\d)`, 'g'))].map((m) => m.index);
+const REACH = 45;
+/** The words around a number as they stand in the source, so that nothing depends on how they were read here. */
+export function quoteOf(n: Pick<Num, 'q' | 'at'>): { text: string; number: string } {
+  const { claim, text } = n.at;
+  const digits = digitsIn(n.q);
+  const lead = claim?.where === 'table' ? claim.lead : 0;
+  const nth = digits ? places(text.slice(lead, n.q.start), digits).length : 0;
+  const source = (claim?.tex ?? text.slice(lead)).replace(/\s+/g, ' ').trim();
+  const found = digits ? places(source, digits) : [];
+  // A macro may hold the number. Then the beginning of the sentence has to do.
+  const at = claim?.tex !== undefined || !claim ? (found[Math.min(nth, found.length - 1)] ?? -1) : n.q.start - lead;
+  const [from, to] = at < 0 ? [0, 2 * REACH] : [at - REACH, at + digits.length + REACH];
+  const start = from <= 0 ? 0 : source.indexOf(' ', from) + 1;
+  const cut = to >= source.length ? source.length : source.lastIndexOf(' ', to);
+  const end = cut < at + digits.length ? source.length : cut;
+  const begin = start > at && at >= 0 ? at : start;
+  const number = at < 0 ? '' : (/^[\d.,]+(?:\([\d.]+\))*/.exec(source.slice(at))?.[0].replace(/[.,]+$/, '') ?? digits);
+  return { text: `“${begin ? '… ' : ''}${source.slice(begin, end)}${end < source.length ? ' …' : ''}”`, number };
+}
+
+const tail = (said: Said, c: Num, s: Num): string => {
+  switch (said) {
+    case 'different uncertainty':
+      return ', with another error.';
+    case 'different unit':
+      return ', in another unit.';
+    case 'opposite sign':
+      return ', with the opposite sign.';
+    case 'different power of ten':
+      return c.q.unit && s.q.unit && !equalUnits(c.q.unit, s.q.unit) ? ', in another unit.' : ', with another power of ten.';
+    case 'other digits':
+      return ', with other digits.';
+    case 'other direction':
+      return ', as a limit in the other direction.';
+    default:
+      return '.';
+  }
+};
+/** What to look at. It says nothing about the paper, because the auditor may have misread it. */
+const advice = (said: Said): string => {
   switch (said) {
     case 'exact':
     case 'rounded':
     case 'converted':
     case 'combined errors':
-      return 'fine';
+      return 'They may say the same, but not everything here could be read for sure.';
     case 'different uncertainty':
-      // A first analysis often has one error, and the final result has two.
-      return c.q.errors.length > s.q.errors.length ? 'look' : 'differs';
-    case 'different power of ten': {
-      // Somewhere the paper may say "in units of 10^-10".
-      return (!c.q.unit && !s.q.unit && (hasPower(c.q) !== hasPower(s.q) || c.loose || s.loose)) || c.powers.length || s.powers.length ? 'look' : 'differs';
-    }
-    case 'different unit':
-      // 42 events/day and 42 candidates/day may be the same.
-      return [c, s].some((n) => n.q.unit && isCounted(n.q.unit)) ? 'look' : 'differs';
-    case 'opposite sign':
-    case 'other direction':
-      return 'differs';
-    case 'other digits':
-      // 1.246 and 1.264 are a slip of the hand. 42(6) and 41(6) may be two fits.
-      return c.q.errors.length && c.digits.length >= 3 && [...c.digits].filter((d, i) => d !== s.digits[i]).length === 2 ? 'differs' : 'look';
-    case 'belongs to another quantity':
-      // An axial charge is no tensor charge. T_c and T_onset may be one thing, and so may M and m_p.
-      return c.about && s.about ? 'differs' : 'look';
-    default:
-      return 'look';
-  }
-}
-
-const headed = (n: Num) => {
-  const p = n.around?.powers[0];
-  return !p ? '' : p.caption ? `, in a table with 10^{${p.by}} in its caption` : `, under a head with 10^{${p.by}}`;
-};
-const tail = (said: Said, c: Num, s: Num): string => {
-  switch (said) {
-    case 'different uncertainty':
-      return ', with another error.';
     case 'error not repeated':
-      if (!c.q.errors.length) return ', with an error.';
-      // 12.3 s (SD 0.4) and 12.3 (95% CI 11.9 to 12.7) have one that isn't read.
-      return /^\s?[([,]?\s?(?:±|\d|[+-]\d|SD|SE|SEM|CI|IQR|error|std)/i.test(s.at.text.slice(s.q.end, s.q.end + 16))
-        ? ', without an error that could be read here.'
-        : ', without an error.';
     case 'part of the error left out':
-      return `, so a part of the error is missing in ${c.q.text}.`;
     case 'errors added without squares':
-      return '. The errors were added as they are. Independent errors are added in squares.';
+      return 'Compare the errors.';
     case 'different unit':
-      return ', in another unit.';
     case 'unit not read':
-      return `. Whether the two units are the same can't be told here.`;
-    case 'sign not clear':
-      return `. Whether the two have the same sign can't be told here.`;
-    case 'comma not clear':
-      return '. The comma may stand for thousands or for the decimal point.';
-    case 'power not clear':
-      return `. What the power of ten in ${(c.q.loosePower ? c : s).q.text} belongs to can't be told here.`;
-    case 'power in the head':
-      return `${headed(c)}${headed(s)}.`;
     case 'unit missing':
-      return c.q.unit ? ', without a unit.' : ', with a unit.';
+      return 'Compare the units.';
     case 'opposite sign':
-      return ', with the opposite sign.';
+      return 'Compare the signs.';
     case 'different power of ten':
-      if (c.q.unit && s.q.unit && !equalUnits(c.q.unit, s.q.unit)) return ', in another unit.';
-      if (hasPower(c.q) && !hasPower(s.q)) return ', without a power of ten that could be read here.';
-      return hasPower(s.q) && !hasPower(c.q) ? ', with a power of ten.' : ', with another power of ten.';
-    case 'other digits':
-      return ', with other digits.';
+    case 'comma not clear':
+    case 'power not clear':
+    case 'power in the head':
+      return 'Compare the powers of ten and the units.';
     case 'other direction':
-      return ', as a limit in the other direction.';
     case 'limit quoted as a value':
-      return ' as a limit and not as a value.';
-    case 'inside the error bar, but not the reported value':
-      return `. ${c.q.text} is inside that error bar, but it is not the same value.`;
-    case 'belongs to another quantity': {
-      // Two names of one kind: g_A and g_T, or axial charge and tensor charge.
-      const both = c.about && s.about;
-      const [a, b] = [c, s].map((n) => (both || !(n.q.symbol || n.symbol) ? n.about && sayConcept(n.about) : n.q.symbol || n.symbol));
-      return a && b && a !== b ? ` for ${b}, not for ${a}.` : ' for another quantity.';
-    }
+      return 'Compare the limits.';
+    case 'belongs to another quantity':
+      return 'Compare what the numbers stand for.';
     default:
-      return '.';
+      return 'Compare the numbers.';
   }
 };
+const TABLE_TOO = ' Read the head and the caption of the table too.';
+const inTable = (n: Num) => n.at.claim?.where === 'table' || n.at.passage?.kind === 'table';
+const hint = (said: Said, c: Num, s: Num) => advice(said) + (inTable(c) || inTable(s) ? TABLE_TOO : '');
 /** "< 1.8" reads better than the number alone where the direction is what differs. */
-const shown = (n: Num, said: Said) => {
-  // What wasn't read is shown, because that is what may differ.
-  const behind = said === 'unit not read' && n.loose ? n.at.text.slice(n.q.end, n.loose.shown).replace(/\s+$/, '') : '';
-  return (n.q.bound && /limit|direction/.test(said) ? `${n.q.bound} ` : '') + n.q.text + behind;
-};
+const shown = (n: Num, said: Said) => (said === 'other direction' ? `${n.q.bound} ` : '') + n.q.text;
 
 export interface Names {
   /** The number that a label got in the last compile. */
@@ -669,7 +713,7 @@ function placeName(c: Claim, names: Names): string {
 }
 
 /** What a paper reports: a number with an error or a unit. */
-const measured = (n: Num) => n.q.errors.length > 0 || !!n.q.unit;
+const measured = (n: Num) => n.q.errors.length > 0 || !!n.q.unit || !!n.spread;
 /** A number like 0.913 or 12,345. It is compared, but nobody expects it to stand somewhere else too. */
 const precise = (n: Num) => n.digits.length >= 3 && (n.q.quantum.cmp(Dec.one) < 0 || n.q.value.abs().cmp(Dec.of(1000)) >= 0);
 const idOf = (n: Num) => `${n.at.claim!.file}:${n.at.claim!.from}:${n.q.start}`;
@@ -679,6 +723,8 @@ export interface Numbers {
   of: Num[];
   /** Short ones without an error or a unit. They are only asked for when something was not found. */
   bare: Num[];
+  /** All claims, for what stands around a number. */
+  claims: Claim[];
 }
 export function* readNumbers(claims: Claim[]): Generator<void, Numbers> {
   const of: Num[] = [];
@@ -688,7 +734,7 @@ export function* readNumbers(claims: Claim[]): Generator<void, Numbers> {
     if (/\d/.test(claims[i].text)) for (const n of numbersOfClaim(claims[i], lexicon)) (measured(n) || precise(n) ? of : bare).push(n);
     if (i % 20 === 19) yield;
   }
-  return { of, bare };
+  return { of, bare, claims };
 }
 
 /** Numbers that no finding speaks of, so that the page can say how many it passed over. */
@@ -702,7 +748,7 @@ export class LeftOut {
 }
 
 /** Compares the abstract and the conclusion with the rest, and results in the text with each other. */
-export function* checkingOwn({ of, bare }: Numbers, names: Names = {}, left = new LeftOut()): Generator<void, Found[]> {
+export function* checkingOwn({ of, bare, claims }: Numbers, names: Names = {}, left = new LeftOut()): Generator<void, Found[]> {
   const out: Found[] = [];
   const at = (n: Num) => n.at.claim!;
   const summary = (n: Num) => at(n).where === 'abstract' || at(n).where === 'conclusion';
@@ -710,18 +756,28 @@ export function* checkingOwn({ of, bare }: Numbers, names: Names = {}, left = ne
   const short = new Pool(bare);
   const summaries = new Pool(of.filter(summary));
   const told = new Set<Num>();
-  const tell = (c: Num, { said, other }: Answer) => {
-    const level = other ? levelOf(said, c, other) : 'look';
+  const parts = paragraphsOf(claims);
+  const tell = (c: Num, { said, other, sure }: Answer) => {
+    const level = sure ? 'fine' : other && (summary(c) || summary(other)) && differs(said, c, other, of, parts) ? 'differs' : 'look';
     const found: Found = { id: idOf(c), claim: at(c), number: c.q.text, verdict: said, level, message: '' };
-    const gives = `${placeName(at(c), names)} gives ${shown(c, said)}.`;
+    const place = placeName(at(c), names);
     if (other) {
       found.other = { claim: at(other), number: other.q.text };
       if (level !== 'fine') told.add(other);
+      const there =
+        at(other) !== at(c) && at(other).where === at(c).where && !/^(?:table|caption)$/.test(at(c).where)
+          ? 'Another sentence there'
+          : placeName(at(other), names);
+      if (level === 'differs') found.message = `${place} gives ${shown(c, said)}. ${there} gives ${shown(other, said)}${tail(said, c, other)}`;
+      else if (level === 'look') {
+        found.message = `${place} has ${quoteOf(c).text}. ${there} has ${quoteOf(other).text}. ${hint(said, c, other)}`;
+        [found.quoted, found.other.quoted] = [quoteOf(c).number, quoteOf(other).number];
+      }
+    } else {
+      found.message = `${place} has ${quoteOf(c).text}. No match for it was found in the rest of the paper.`;
+      found.quoted = quoteOf(c).number;
     }
-    if (level !== 'fine')
-      found.message = other
-        ? `${gives} ${placeName(at(other), names).replace(/^The (text|abstract|conclusion|discussion)$/, (all) => (at(other).where === at(c).where ? 'Another sentence there' : all))} gives ${shown(other, said)}${tail(said, c, other)}`
-        : `${gives} It was not found anywhere else in the paper.`;
+    if (agrees(said) && level === 'look') found.alike = true;
     out.push(found);
   };
 
@@ -746,18 +802,12 @@ export function* checkingOwn({ of, bare }: Numbers, names: Names = {}, left = ne
           ((c.about && n.about && !clashes(c.about, n.about) && !!c.about.flavour === !!n.about.flavour) || (!!c.q.symbol && c.symbol === n.symbol)) &&
           !!c.q.errors.length === !!n.q.errors.length,
       );
-      const like = same ? null : alike(c, [body, short]);
-      tell(c, { said: 'not in the source', other: undefined, score: 0 });
-      const last = out.at(-1)!;
-      if (like?.other) {
-        const { said, other } = like;
-        last.verdict = said;
-        last.other = { claim: at(other), number: other.q.text };
-        last.message = `${placeName(at(c), names)} gives ${shown(c, said)}. It was not found like that anywhere else in the paper. ${placeName(at(other), names)} gives ${shown(other, said)}${tail(said, c, other)}`;
-      }
+      const like = same ? undefined : alike(c, [body, short]);
+      tell(c, like?.other ? like : { said: 'not in the source', score: 0 });
       if (same) {
-        last.other = { claim: at(same), number: same.q.text };
-        last.message = `${last.message} ${placeName(at(same), names)} gives ${same.q.text} for ${c.about ? `the ${sayConcept(c.about)}` : c.q.symbol}.`;
+        const last = out.at(-1)!;
+        last.other = { claim: at(same), number: same.q.text, quoted: quoteOf(same).number };
+        last.message += ` ${placeName(at(same), names)} has ${quoteOf(same).text}, and that may be about the same thing.`;
       }
     }
   }
@@ -771,7 +821,7 @@ export function* checkingOwn({ of, bare }: Numbers, names: Names = {}, left = ne
     if (at(c).where !== 'text' || at(c).cites.length || !c.q.errors.length || c.digits.length < 3 || told.has(c)) continue;
     yield;
     const answer = lookUp(c, [everywhere], 1.5, (n) => at(n) !== at(c));
-    if (answer.other && !told.has(answer.other) && !agrees(answer.said) && levelOf(answer.said, c, answer.other) === 'differs') tell(c, answer);
+    if (answer.other && !told.has(answer.other) && !agrees(answer.said) && differs(answer.said, c, answer.other, [], parts)) tell(c, answer);
   }
   return out;
 }
@@ -802,8 +852,9 @@ export function* readLibrary(papers: CitedPaper[]): Generator<void, Library> {
 }
 
 /** Looks up each number of a sentence that cites a paper in the text of that paper. */
-export function* checkingCited({ of }: Numbers, library: Library, names: Names = {}, left = new LeftOut()): Generator<void, Found[]> {
+export function* checkingCited({ of, claims }: Numbers, library: Library, names: Names = {}, left = new LeftOut()): Generator<void, Found[]> {
   const out: Found[] = [];
+  const parts = paragraphsOf(claims);
   const own = new Pool(of.filter((n) => !n.at.claim!.cites.length));
   /** The sentence gives the number of the other paper too, so it compares the two itself. */
   const beside = (c: Num, there: Num) => of.some((n) => n !== c && n.at.claim === c.at.claim && agrees(judge(n, there)));
@@ -815,8 +866,19 @@ export function* checkingCited({ of }: Numbers, library: Library, names: Names =
     const pools = keys.map((k) => library.get(k)!);
     // The sentence says that the number is from there, so less likeness is enough to name what stands there instead.
     const answer = lookUp(c, pools, 0.5);
-    let level = answer.other ? levelOf(answer.said, c, answer.other) : 'look';
-    if (level === 'differs' && answer.score < 1) level = 'look';
+    // Another paper may count its signs the other way.
+    const sure =
+      !!answer.other &&
+      answer.score >= 1 &&
+      answer.said !== 'opposite sign' &&
+      differs(
+        answer.said,
+        c,
+        answer.other,
+        pools.flatMap((p) => p.all),
+        parts,
+      );
+    let level: Level = answer.sure ? 'fine' : sure ? 'differs' : 'look';
     let mine = false;
     const found: Found = { id: idOf(c), claim, number: c.q.text, verdict: answer.said, level, keys, message: '' };
     const called = (k: string) => names.paper?.(k) ?? k;
@@ -836,7 +898,8 @@ export function* checkingCited({ of }: Numbers, library: Library, names: Names =
         }
         const list = keys.map(called);
         const text = list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list.at(-1)}` : list[0];
-        found.message = `You write ${c.q.text}. It was not found in the text of ${text}. It may be in a figure, or in another version.`;
+        found.message = `You write ${quoteOf(c).text}. No match for it was found in the text of ${text}. It may be in a figure, or in another version.`;
+        found.quoted = quoteOf(c).number;
       }
     }
     if (answer.other) {
@@ -846,8 +909,13 @@ export function* checkingCited({ of }: Numbers, library: Library, names: Names =
       found.source = { key: from.key, passage: from.id, text, number: answer.other.q.text, pdf: from.pdf };
       // Text from a PDF loses what is raised and lowered, so nothing there is certain. Neither is it with a number that may be from here.
       if ((from.pdf || mine) && level === 'differs') found.level = level = 'look';
-      if (level !== 'fine')
-        found.message = `You write ${shown(c, answer.said)}. ${called(from.key)} gives ${shown(answer.other, answer.said)}${tail(answer.said, c, answer.other)}${mine ? ` The same number stands in a sentence without a citation, so it may be your own.` : ''}`;
+      if (level === 'differs')
+        found.message = `You write ${shown(c, answer.said)}. ${called(from.key)} gives ${shown(answer.other, answer.said)}${tail(answer.said, c, answer.other)}`;
+      else if (level === 'look') {
+        found.message = `You write ${quoteOf(c).text}. The text of ${called(from.key)}, as it was read here, has ${quoteOf(answer.other).text}. ${hint(answer.said, c, answer.other)}${mine ? ` The same number may stand in a sentence without a citation, so it may be your own.` : ''}`;
+        found.quoted = quoteOf(c).number;
+        if (agrees(answer.said)) found.alike = true;
+      }
     }
     out.push(found);
   }

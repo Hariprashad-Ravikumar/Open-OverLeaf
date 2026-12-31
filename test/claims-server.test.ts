@@ -128,7 +128,13 @@ test('the paper is compared with itself, and nobody is asked', async () => {
   assert.deepEqual([s.own.compared, s.own.agree, s.abstract], [2, 1, true]);
   assert.equal(s.own.rows.length, 1);
   const [row] = s.own.rows;
-  assert.equal(row.message, 'The abstract gives 1.246(11). The text gives 1.246(28), with another error.');
+  // The mass is only named in one of them, so it is a look.
+  assert.equal(row.level, 'look');
+  assert.equal(
+    row.message,
+    r`The abstract has “We find $g_A = 1.246(11)$ at a mass of $138(2)$~MeV.”. The text has “Our fit gives $g_A = 1.246(28)$ at 138(2)~MeV.”. Compare the errors.`,
+  );
+  assert.deepEqual([row.here.number, row.there.number], ['1.246(11)', '1.246(28)']);
   assert.deepEqual([row.here.file, row.here.line, row.there.line], ['main.tex', 3, 4]);
   assert.equal(s.cited.compared, 0);
   const states = Object.fromEntries(s.papers.map((x: any) => [x.key, x.state]));
@@ -159,10 +165,13 @@ test('papers come from arXiv as an archive or one file, and what can not be read
   const now = await check();
   const says = now.cited.rows.map((x: any) => x.message);
   assert.deepEqual(says, [
-    'You write 1.218(52). Gupta and Jang (2018) gives 1.218(25)(30), with another error.'.replace('Gupta and Jang', now.papers[0].name.replace(' (2018)', '')),
-    'You write 1.25(3) eV. One (2020) gives 1.52(3) eV, with other digits.',
+    r`You write “Earlier work found $g_A = 1.218(52)$~\cite{gupta}.”. The text of ${now.papers[0].name}, as it was read here, has “We obtain g_A = 1.218(25)(30).”. Compare the errors.`,
+    r`You write “The gap is $1.25(3)$~eV in \cite{one}, and 5.5~eV in …”. The text of One (2020), as it was read here, has “The gap is 1.52(3) eV in this one file.”. Compare the numbers.`,
+    // Both may say the same, so these come last.
+    r`You write “Others say 1~eV~\cite{pdfonly,bomb,gone,broken,lost} and …”. The text of Old (2001), as it was read here, has “Old papers have m = 0.777(5) too.”. They may say the same, but not everything here could be read for sure.`,
+    r`You write “… and 0.777(5)~\cite{old}.”. The text of Old (2001), as it was read here, has “Old papers have m = 0.777(5) too.”. They may say the same, but not everything here could be read for sure.`,
   ]);
-  assert.deepEqual([now.cited.compared, now.cited.agree], [5, 3]);
+  assert.deepEqual([now.cited.compared, now.cited.agree], [5, 1]);
   assert.match(now.cited.rows[0].source.text, /We obtain g_A = 1\.218\(25\)\(30\)/);
   assert.equal(now.papers.find((x: any) => x.key === 'old').from, 'arXiv');
   await assert.rejects(ada.call('POST', `${p}/claims/papers`, { keys: ['gupta', 'journal'] }), /None of these/);
@@ -192,7 +201,10 @@ test('a PDF brings its text, and what it says is only worth a look', async () =>
   const s = await check();
   const row = s.cited.rows.find((x: any) => x.source?.key === 'journal');
   assert.equal(row.level, 'look');
-  assert.match(row.message, /^You write 5\.5 eV\. Paid \(2011\) gives 5\.5 meV, in another unit\.$/);
+  assert.match(
+    row.message,
+    /^You write “.*5\.5~eV in .*”\. The text of Paid \(2011\), as it was read here, has “.*5\.5 meV at last\.”\. Compare the powers of ten and the units\.$/,
+  );
   assert.equal(row.source.page, 2);
   await ada.call('DELETE', `${p}/claims/paper?key=${key}`);
   assert.equal((await check()).papers.find((x: any) => x.key === 'journal').state, 'needs a PDF');

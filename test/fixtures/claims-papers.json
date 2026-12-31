@@ -1,0 +1,804 @@
+[
+ {
+  "name": "battery",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe report a layered sodium cathode that delivers a reversible capacity of 162.4(9) mAh g$^{-1}$ at C/10 and keeps 91.2(4)\\% of it after 300 cycles. The sodium diffusion coefficient is $3.6(3)\\times10^{-11}$ cm$^2$ s$^{-1}$, with an activation energy of 312(8) meV. The cell reaches an energy density of 512 Wh/kg.\n\\end{abstract}\n\\section{Methods} Electrodes with a loading of 4.1 mg/cm$^2$ were dried at 120~$^\\circ$C for 12 h. Cells were cycled between 2.0 and 4.2 V at 25~$^\\circ$C.\n\\section{Results} The first discharge gives $162.4\\pm0.9$ mAh/g at C/10, against 131.7(8) mAh/g for the undoped material. After 300 cycles the capacity is $148.1\\pm1.0$ mAh/g, a retention of $91.2\\pm0.4$\\,\\%. \nThe diffusion coefficient follows from the titration curves and is listed in Table~\\ref{t}. An Arrhenius fit gives $E_a=0.312(8)$ eV. The average voltage of 3.15 V leads to 512 Wh kg$^{-1}$ on the material level.\n\\begin{table}\\caption{Electrochemical data of both materials.}\\label{t}\\begin{tabular}{lcc}\\toprule & Undoped & Doped \\\\ \\midrule \\multicolumn{3}{l}{\\textit{Capacity (mAh/g)}} \\\\ C/10 & 131.7(8) & 162.4(9) \\\\ 1C & 98.2(9) & 140.3(8) \\\\ \\multicolumn{3}{l}{\\textit{Diffusion ($10^{-11}$ cm$^2$/s)}} \\\\ $D_\\mathrm{Na}$ & 1.2(2) & 3.6(3) \\\\ \\multicolumn{3}{l}{\\textit{Activation energy (meV)}} \\\\ $E_a$ & 371(9) & 312(8) \\\\ \\bottomrule\\end{tabular}\\end{table}\n\\section{Conclusion}\nDoping raises the capacity to 162.4(9) mAh g$^{-1}$ and lowers the activation energy from 371(9) to 312(8) meV.\n\\end{document}",
+  "wrong": [
+   [
+    "capacity of 162.4(9)",
+    "capacity of 164.2(9)",
+    0
+   ],
+   [
+    "91.2(4)\\% of it",
+    "92.1(4)\\% of it",
+    0
+   ],
+   [
+    "$3.6(3)\\times10^{-11}$",
+    "$3.6(3)\\times10^{-10}$",
+    0
+   ],
+   [
+    "of 312(8) meV. The",
+    "of 312(8) eV. The",
+    0
+   ],
+   [
+    "of 512 Wh",
+    "of 521 Wh",
+    0
+   ],
+   [
+    "from 371(9) to",
+    "from 317(9) to",
+    0
+   ],
+   [
+    "312(8) meV.\n\\end{doc",
+    "382(8) meV.\n\\end{doc",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "trial",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nIn 412 adults with hypertension, 12 weeks of treatment lowered systolic pressure by 8.7 mmHg (95\\% CI 6.9 to 10.5) more than placebo. LDL cholesterol fell by 0.42 mmol/L (95\\% CI 0.31 to 0.53). Adverse events did not exceed 4.5\\% in either group. The mean age was 58.3 (SD 9.4) years.\n\\end{abstract}\n\\section{Methods} Patients aged 40 to 75 years took 50 mg once daily. Office pressure had to be above 140 mmHg.\n\\section{Results} Of 412 patients, 206 were assigned to each group. The mean age was $58.3\\pm9.4$ years and the mean weight $82.1\\pm13.0$ kg. The difference in systolic pressure was $-8.7$ mmHg (95\\% CI $-10.5$ to $-6.9$; $p<0.001$). Table~\\ref{t} shows all outcomes. Adverse events occurred in less than 4.5\\% of patients.\n\\begin{table}\\caption{Changes at week 12, mean (SE).}\\label{t}\\begin{tabular}{lccc}\\toprule Outcome & Treatment & Placebo & Difference (95\\% CI) \\\\ \\midrule Systolic pressure (mmHg) & $-12.1$ (0.6) & $-3.4$ (0.7) & $-8.7$ ($-10.5$ to $-6.9$) \\\\ Diastolic pressure (mmHg) & $-6.3$ (0.4) & $-2.0$ (0.4) & $-4.3$ ($-5.4$ to $-3.2$) \\\\ LDL (mmol/L) & $-0.47$ (0.04) & $-0.05$ (0.04) & $-0.42$ ($-0.53$ to $-0.31$) \\\\ \\bottomrule\\end{tabular}\\end{table}\n\\section{Conclusion}\nTreatment lowered systolic pressure by 8.7 mmHg and LDL cholesterol by 0.42 mmol/L, with adverse events below 4.5\\%.\n\\end{document}",
+  "wrong": [
+   [
+    "pressure by 8.7 mmHg (95",
+    "pressure by 7.8 mmHg (95",
+    0
+   ],
+   [
+    "6.9 to 10.5) more",
+    "6.9 to 15.0) more",
+    0
+   ],
+   [
+    "fell by 0.42 mmol/L",
+    "fell by 0.42 mg/L",
+    0
+   ],
+   [
+    "0.31 to 0.53)",
+    "0.31 to 0.35)",
+    0
+   ],
+   [
+    "58.3 (SD 9.4)",
+    "53.8 (SD 9.4)",
+    0
+   ],
+   [
+    "cholesterol by 0.42",
+    "cholesterol by 0.24",
+    0
+   ],
+   [
+    "exceed 4.5\\%",
+    "exceed 5.4\\%",
+    0
+   ],
+   [
+    "systolic pressure by 8.7 mmHg and",
+    "systolic pressure by 8.7 kPa and",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "astro",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe resolve the disk around the young star with ALMA at a resolution of $0.12''$. The dust disk has a radius of 87(3) au and a mass of $1.9(2)\\times10^{-4}\\,M_\\odot$, seen at an inclination of $41.3(6)^\\circ$. The CO disk is 2.4(1) times larger. The spectral index between 0.87 and 1.3 mm is $\\alpha=2.31(5)$. The star accretes at $4.4(5)\\times10^{-9}\\,M_\\odot$ yr$^{-1}$.\n\\end{abstract}\n\\section{Observations} The beam is $0.12''\\times0.10''$ and the noise 28 $\\mu$Jy/beam. The distance is 141.2(4) pc.\n\\section{Results} The flux density at 1.3 mm is 118(3) mJy. A Nuker profile fit gives $R_\\mathrm{dust}=87\\pm3$ au, $i=41.3\\pm0.6^\\circ$ and a position angle of $112.7\\pm0.9^\\circ$. With an opacity of 2.3 cm$^2$ g$^{-1}$ the dust mass is 63(7) $M_\\oplus$, or $1.9(2)\\times10^{-4}$ $M_\\odot$. The CO emission reaches 209(6) au, a ratio of $2.4\\pm0.1$. From the fluxes $F_\\nu\\propto\\nu^\\alpha$ gives $\\alpha=2.31\\pm0.05$.\n\\begin{table}\\caption{Properties of the star.}\\begin{tabular}{lll}\\hline Parameter & Value & Unit \\\\ \\hline $M_\\star$ & 0.83(4) & $M_\\odot$ \\\\ $T_\\mathrm{eff}$ & 4210(60) & K \\\\ $\\dot M$ & 4.4(5) & $10^{-9}\\,M_\\odot$/yr \\\\ Age & 1.6(4) & Myr \\\\ \\hline\\end{tabular}\\end{table}\n\\section{Conclusion}\nThe disk has a dust radius of 87(3) au and a dust mass of 63(7) $M_\\oplus$. The accretion rate is $4.4(5)\\times10^{-9}\\,M_\\odot$ yr$^{-1}$.\n\\end{document}",
+  "wrong": [
+   [
+    "resolution of $0.12''$",
+    "resolution of $0.12'$",
+    0
+   ],
+   [
+    "resolution of $0.12''$",
+    "resolution of $0.21''$",
+    0
+   ],
+   [
+    "radius of 87(3) au and a mass",
+    "radius of 78(3) au and a mass",
+    0
+   ],
+   [
+    "mass of $1.9(2)\\times10^{-4}",
+    "mass of $1.9(2)\\times10^{-5}",
+    0
+   ],
+   [
+    "of $41.3(6)",
+    "of $43.1(6)",
+    0
+   ],
+   [
+    "\\alpha=2.31(5)",
+    "\\alpha=2.13(5)",
+    0
+   ],
+   [
+    "at $4.4(5)\\times10^{-9}",
+    "at $4.4(5)\\times10^{-8}",
+    0
+   ],
+   [
+    "rate is $4.4(5)",
+    "rate is $4.4(9)",
+    0
+   ],
+   [
+    "mass of 63(7) $M_\\oplus$",
+    "mass of 63(7) $M_\\odot$",
+    0
+   ],
+   [
+    "radius of 87(3) au and a dust",
+    "radius of 87(8) au and a dust",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "hep",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe search for a new heavy resonance in 139 fb$^{-1}$ of proton--proton collisions at 13 TeV. No excess is found, and masses below 4.52 TeV are excluded at 95\\% confidence level. The upper limit on the cross section times branching ratio is 0.082 fb at 5 TeV. The selection efficiency is 61.4(1.2)\\%.\n\\end{abstract}\n\\section{Data} The data correspond to an integrated luminosity of $139.0\\pm2.4$ fb$^{-1}$. Leptons must have $p_T>25$ GeV and $|\\eta|<2.47$.\n\\section{Results} The signal efficiency is $(61.4\\pm1.2)$\\% at 4 TeV. We expect 12.3(1.4) events above 2 TeV and observe 11. The lower limit on the mass is 4.52 TeV, while 4.48 TeV is expected. At a mass of 5 TeV cross sections above 0.082 fb are excluded. The mass resolution is 1.3\\% for electrons.\n\\begin{table}\\caption{Events and limits.}\\begin{tabular}{lccc}\\hline Channel & Observed & Expected & $m$ limit (TeV) \\\\ \\hline $ee$ & 7 & 7.4(9) & 4.31 \\\\ $\\mu\\mu$ & 4 & 4.9(8) & 4.02 \\\\ Combined & 11 & 12.3(1.4) & 4.52 \\\\ \\hline\\end{tabular}\\end{table}\n\\section{Conclusion}\nThe data exclude masses up to 4.52 TeV, and $\\sigma\\times B$ below 0.082 fb is allowed at 5 TeV.\n\\end{document}",
+  "wrong": [
+   [
+    "in 139 fb",
+    "in 193 fb",
+    0
+   ],
+   [
+    "below 4.52 TeV are excluded at",
+    "below 4.25 TeV are excluded at",
+    0
+   ],
+   [
+    "ratio is 0.082 fb",
+    "ratio is 0.082 pb",
+    0
+   ],
+   [
+    "is 61.4(1.2)\\%",
+    "is 64.1(1.2)\\%",
+    0
+   ],
+   [
+    "up to 4.52 TeV",
+    "up to 4.52 GeV",
+    0
+   ],
+   [
+    "below 0.082 fb is",
+    "below 0.028 fb is",
+    0
+   ],
+   [
+    "139 fb$^{-1}$ of",
+    "139 pb$^{-1}$ of",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "hydro",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe measured nitrate export from a 24.6 km$^2$ catchment over 5 years. The mean annual load was 18.4(1.1) kg N ha$^{-1}$ yr$^{-1}$, of which 63.2(2.5)\\% left in winter. Mean streamflow was 0.38 m$^3$ s$^{-1}$. Nitrate in the stream fell by 0.21(4) mg L$^{-1}$ per year, and the mean residence time was 7.3(8) years.\n\\end{abstract}\n\\section{Site} The catchment covers 24.6 km$^2$ between 212 and 486 m above sea level. Mean annual rainfall is 842 mm and the mean temperature 9.1~$^\\circ$C.\n\\section{Results} Discharge averaged 380 L/s. The nitrate concentration has a trend of $-0.21\\pm0.04$ mg/L per year. A tritium model gives a mean residence time of $7.3\\pm0.8$ yr. Loads are in Table~1.\n\\begin{table}\\caption{Nitrogen budget.}\\begin{tabular}{lcc}\\hline Term & \\multicolumn{2}{c}{Flux (kg N/ha/yr)} \\\\ & mean & SE \\\\ \\hline Deposition & 11.2 & 0.6 \\\\ Fertilizer & 96.5 & 4.0 \\\\ Stream load & 18.4 & 1.1 \\\\ Winter share (\\%) & 63.2 & 2.5 \\\\ \\hline\\end{tabular}\\end{table}\n\\section{Conclusion}\nThe catchment exports 18.4(1.1) kg N ha$^{-1}$ yr$^{-1}$, or 19.1\\% of the fertilizer, and responds with a delay of 7.3(8) years.\n\\end{document}",
+  "wrong": [
+   [
+    "from a 24.6 km",
+    "from a 26.4 km",
+    0
+   ],
+   [
+    "was 18.4(1.1) kg",
+    "was 14.8(1.1) kg",
+    0
+   ],
+   [
+    "63.2(2.5)\\% left",
+    "62.3(2.5)\\% left",
+    0
+   ],
+   [
+    "was 0.38 m$^3$",
+    "was 0.83 m$^3$",
+    0
+   ],
+   [
+    "by 0.21(4) mg",
+    "by 0.21(4) g",
+    0
+   ],
+   [
+    "was 7.3(8) years",
+    "was 3.7(8) years",
+    0
+   ],
+   [
+    "exports 18.4(1.1)",
+    "exports 18.4(1.7)",
+    0
+   ],
+   [
+    "of 7.3(8) years",
+    "of 7.3(8) months",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "polymer",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe present a crosslinked polymer film with a Young's modulus of 2.84(6) GPa and a tensile strength of 71.5(1.8) MPa. Its glass transition lies at 156.2(5)~$^\\circ$C, 23 K above that of the linear polymer. The thermal conductivity is 0.31(2) W m$^{-1}$ K$^{-1}$ and the oxygen permeability $1.7(2)\\times10^{-3}$ barrer. Films of 48(3) $\\mu$m transmit 92.4\\% of light at 550 nm.\n\\end{abstract}\n\\section{Results} Table~\\ref{m} lists the mechanical data. Calorimetry gives $T_g=156.2\\pm0.5~^\\circ$C for the network and $133.1\\pm0.4~^\\circ$C for the linear polymer. A 48~$\\mu$m film has a transmittance of 92.4\\% at 550~nm. The conductivity from laser flash is $\\kappa=0.31(2)$ W/(m$\\cdot$K). The oxygen permeability is $(1.7\\pm0.2)\\times10^{-3}$ barrer.\n\\begin{table}\\caption{Mechanical properties ($n=6$, mean $\\pm$ SD).}\\label{m}\\begin{tabular}{lcccc}\\hline Film & Thickness & Modulus & Strength & Strain at break \\\\ & ($\\mu$m) & (GPa) & (MPa) & (\\%) \\\\ \\hline Linear & 51 $\\pm$ 4 & 1.92 $\\pm$ 0.05 & 48.3 $\\pm$ 1.5 & 41 $\\pm$ 5 \\\\ Network & 48 $\\pm$ 3 & 2.84 $\\pm$ 0.06 & 71.5 $\\pm$ 1.8 & 12 $\\pm$ 2 \\\\ \\hline\\end{tabular}\\end{table}\n\\section{Conclusion}\nCrosslinking raises the modulus from 1.92(5) to 2.84(6) GPa and the strength from 48.3(1.5) to 71.5(1.8) MPa.\n\\end{document}",
+  "wrong": [
+   [
+    "of 2.84(6) GPa and a",
+    "of 2.48(6) GPa and a",
+    0
+   ],
+   [
+    "of 71.5(1.8) MPa. Its",
+    "of 71.5(1.8) GPa. Its",
+    0
+   ],
+   [
+    "at 156.2(5)",
+    "at 165.2(5)",
+    0
+   ],
+   [
+    "is 0.31(2) W",
+    "is 0.13(2) W",
+    0
+   ],
+   [
+    "is 0.31(2) W m",
+    "is 0.31(2) mW m",
+    0
+   ],
+   [
+    "$1.7(2)\\times10^{-3}$ barrer. F",
+    "$1.7(2)\\times10^{-4}$ barrer. F",
+    0
+   ],
+   [
+    "transmit 92.4",
+    "transmit 94.2",
+    0
+   ],
+   [
+    "of 48(3) $\\mu$m",
+    "of 48(3) nm",
+    0
+   ],
+   [
+    "from 1.92(5) to",
+    "from 1.29(5) to",
+    0
+   ],
+   [
+    "to 71.5(1.8) MPa.\n\\end{d",
+    "to 71.5(1.3) MPa.\n\\end{d",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "alloy",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe report a refractory alloy with a yield strength of $1.284(17)$~GPa at 300~K and a fracture toughness of 38.4(9)~MPa$\\,$m$^{1/2}$. Its density is 9.87(2)~g\\,cm$^{-3}$, its thermal conductivity 11.6(3)~W\\,m$^{-1}$\\,K$^{-1}$, and it expands by $7.31(6)\\times10^{-6}$~K$^{-1}$. The oxide grows at $4.63(11)\\times10^{-12}$~g$^2$\\,cm$^{-4}$\\,s$^{-1}$ at 1273~K. The misfit is $-0.47(2)$~\\%.\n\\end{abstract}\\section{Introduction}Many groups have studied this.\\section{Results}\nTensile tests at 300~K gave a yield strength of $1284\\pm17$~MPa. The fracture toughness is 38.4(9)~MPa$\\sqrt{\\mathrm{m}}$. Laser flash gave a thermal conductivity of 11.6(3)~W/m$\\cdot$K at 300 K. Oxidation at 1273 K follows a parabolic law. The lattice misfit is --0.47(2)\\,\\%.\n\\begin{table}\\caption{Properties of the alloy.}\\begin{tabular}{lll}\\toprule Property & Unit & Value \\\\ \\midrule Density & g/cm$^3$ & 9.87(2) \\\\ Expansion & $10^{-6}$/K & 7.31(6) \\\\ Rate & $10^{-12}$ g$^2$ cm$^{-4}$ s$^{-1}$ & 4.63(11) \\\\ \\bottomrule\\end{tabular}\\end{table}\n\\section{Conclusions}\nThe alloy has a yield strength of 1.28~GPa and a toughness of 38~MPa\\,m$^{1/2}$. The misfit of $-0.47\\%$ explains this.\n\\end{document}",
+  "wrong": [
+   [
+    "1284\\pm17",
+    "1248\\pm17",
+    0
+   ],
+   [
+    "38.4(9)~MPa$\\sq",
+    "34.8(9)~MPa$\\sq",
+    0
+   ],
+   [
+    "--0.47(2)",
+    "0.47(2)",
+    0
+   ],
+   [
+    "$10^{-6}$/K",
+    "$10^{-5}$/K",
+    0
+   ],
+   [
+    "g/cm$^3$ & 9.87",
+    "kg/cm$^3$ & 9.87",
+    0
+   ],
+   [
+    "7.31(6) \\\\",
+    "7.13(6) \\\\",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "semiconductor",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe grow films with an electron mobility of 214(6)~cm$^2$\\,V$^{-1}$\\,s$^{-1}$ at a density of $2.37(5)\\times10^{12}$~cm$^{-2}$. The band gap is 1.846(4)~eV and moves by $-0.392(7)$~meV/K. The contact resistance is 0.83(4)~k$\\Omega\\,\\mu$m, the subthreshold swing 71.5(8)~mV/dec and the on/off ratio $4\\times10^{8}$. Leakage stays below 0.6~pA\\,$\\mu$m$^{-1}$.\n\\end{abstract}\\section{Introduction}Many groups have studied this.\\section{Results}\nThe gap of 1846(4)~meV shifts at a rate of $-0.392(7)$~meV\\,K$^{-1}$ between 80 and 300 K. The swing is 71.5(8)~mV\\,dec$^{-1}$. We find an on/off ratio of $4\\times10^8$ and leakage $<0.6$~pA/$\\mu$m.\n\\begin{table}\\caption{Transport at 300~K.}\\begin{tabular}{llll}\\toprule Film & $n$ ($10^{12}$ cm$^{-2}$) & $\\mu$ (cm$^2$/(V\\,s)) & $R_c$ (k$\\Omega\\,\\mu$m) \\\\ \\midrule A & 2.37(5) & 214(6) & 0.83(4) \\\\ B & 1.92(4) & 187(5) & 1.10(6) \\\\ \\bottomrule\\end{tabular}\\end{table}\n\\section{Conclusions}\nThe mobility reaches 214~cm$^2$/Vs. The gap is 1.85~eV.\n\\end{document}",
+  "wrong": [
+   [
+    "1846(4)",
+    "1864(4)",
+    0
+   ],
+   [
+    "71.5(8)~mV\\,",
+    "71.5(8)~V\\,",
+    0
+   ],
+   [
+    "$n$ ($10^{12}$",
+    "$n$ ($10^{11}$",
+    0
+   ],
+   [
+    "0.83(4) \\\\",
+    "0.88(4) \\\\",
+    0
+   ],
+   [
+    "$-0.392(7)$~meV\\,K",
+    "$-0.392(7)$~eV\\,K",
+    0
+   ],
+   [
+    "is 1.85~eV",
+    "is 1.95~eV",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "climate",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nThe glacier lost mass at $-0.86\\pm0.09$~m w.e.~yr$^{-1}$ from 2001 to 2020, or 5.4(6)~Gt\\,yr$^{-1}$. Its area shrank by 12.7\\% to 748(11)~km$^2$. Black carbon in snow was 23.6(1.8)~ng\\,g$^{-1}$ and lowered the albedo by 0.031(4). Air warmed by 0.38(6)~$^\\circ$C per decade. The melt factor is 6.2(4)~mm\\,d$^{-1}$\\,$^\\circ$C$^{-1}$.\n\\end{abstract}\\section{Introduction}Many groups have studied this.\\section{Results}\nBetween 2001 and 2020 the balance was --0.86 $\\pm$ 0.09 m w.e. a$^{-1}$, which is 5.4 $\\pm$ 0.6 Gt a$^{-1}$. The area fell from 857(13) to 748(11) square kilometers, that is by 12.7 per cent. Snow held 23.6 $\\pm$ 1.8 ng/g of black carbon, and the albedo dropped by 0.031(4). The trend of 0.38(6) K per decade is significant. A melt factor of 6.2(4) mm $^\\circ$C$^{-1}$ day$^{-1}$ fits best.\n\\section{Conclusions}\nThe glacier loses $0.86\\pm0.09$~m of water each year. Warming of 0.38~$^\\circ$C per decade explains most of it.\n\\end{document}",
+  "wrong": [
+   [
+    "--0.86 $",
+    "--0.68 $",
+    0
+   ],
+   [
+    "5.4 $\\pm$ 0.6 Gt",
+    "5.4 $\\pm$ 0.6 Mt",
+    0
+   ],
+   [
+    "23.6 $\\pm$ 1.8 ng/g",
+    "23.6 $\\pm$ 1.8 $\\mu$g/g",
+    0
+   ],
+   [
+    "0.031(4). The",
+    "0.013(4). The",
+    0
+   ],
+   [
+    "12.7 per",
+    "17.2 per",
+    0
+   ],
+   [
+    "6.2(4) mm $^\\circ$C$^{-1}$ day",
+    "6.2(4) cm $^\\circ$C$^{-1}$ day",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "pulsar",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe time a pulsar with a spin period of 3.4172(1)~ms and a companion of 0.263(8)~$M_\\odot$ in an orbit of 8.421(3)~d. Its parallax is 0.74(5)~mas, for a distance of 1.35(9)~kpc. The orbital decay is $-1.92(14)\\times10^{-13}$~s\\,s$^{-1}$, and the flux density at 1.4~GHz is 1.18(7)~mJy. The rms residual is 87~ns. The proper motion is 14.63(2)~mas\\,yr$^{-1}$.\n\\end{abstract}\\section{Introduction}Many groups have studied this.\\section{Results}\nThe rms of the residuals is 0.087~$\\mu$s over eleven years. The flux density at 1.4~GHz is $1180\\pm70$~$\\mu$Jy.\n\\begin{table}\\caption{Timing solution.}\\begin{tabular}{ll}\\toprule Parameter & Value \\\\ \\midrule Spin period, $P$ (ms) & 3.4172(1) \\\\ Orbital period, $P_b$ (days) & 8.421(3) \\\\ Orbital decay, $\\dot P_b$ ($10^{-13}$) & $-1.92(14)$ \\\\ Parallax, $\\varpi$ (mas) & 0.74(5) \\\\ Proper motion, $\\mu$ (mas yr$^{-1}$) & 14.63(2) \\\\ Companion mass, $m_c$ ($M_\\odot$) & 0.263(8) \\\\ Distance, $d$ (kpc) & 1.35(9) \\\\ \\bottomrule\\end{tabular}\\end{table}\n\\section{Conclusions}\nThe companion has $0.263(8)\\,\\mathrm{M}_\\odot$. The parallax puts the pulsar at 1.4(1)~kpc.\n\\end{document}",
+  "wrong": [
+   [
+    "3.4172(1) \\\\",
+    "3.4712(1) \\\\",
+    0
+   ],
+   [
+    "($10^{-13}$)",
+    "($10^{-12}$)",
+    0
+   ],
+   [
+    "$-1.92(14)$",
+    "$1.92(14)$",
+    0
+   ],
+   [
+    "$1180\\pm70$~$\\mu$Jy",
+    "$1180\\pm70$~mJy",
+    0
+   ],
+   [
+    "0.087~$\\mu$s",
+    "0.87~$\\mu$s",
+    0
+   ],
+   [
+    "14.63(2) \\\\",
+    "14.63(20) \\\\",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "trial",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nIn 1,248 patients, mean systolic pressure fell by 8.7~mmHg (95\\% CI 6.9 to 10.5) with treatment. LDL was 1.94(6)~mmol/L after 24 weeks. The rate of events was 3.12 per 100 person-years. The dose was 2.5~mg/kg per day. Clearance was 14.8(9)~mL/min/kg and the half-life 6.4(3)~h. Costs were \\$1,270 per patient.\n\\end{abstract}\\section{Introduction}Many groups have studied this.\\section{Results}\nWe enrolled 1248 patients. Systolic pressure changed by $-8.7$~mm~Hg (95\\% CI $-10.5$ to $-6.9$). At week 24, LDL was $1.94\\pm0.06$~mmol~L$^{-1}$. Events occurred at 3.12 per 100 person-years. Patients took 2.5~mg~kg$^{-1}$~day$^{-1}$. Clearance was 14.8(9)~mL\\,min$^{-1}$\\,kg$^{-1}$, with a half-life of 6.4(3)~hours. The cost per patient was US\\$1270.\n\\section{Conclusions}\nTreatment lowers systolic pressure by 8.7~mmHg and costs \\$1,270 per patient.\n\\end{document}",
+  "wrong": [
+   [
+    "$-8.7$~mm",
+    "$-7.8$~mm",
+    0
+   ],
+   [
+    "$1.94\\pm0.06$~mmol",
+    "$1.94\\pm0.06$~$\\mu$mol",
+    0
+   ],
+   [
+    "3.12 per 100 p",
+    "3.12 per 1000 p",
+    1
+   ],
+   [
+    "2.5~mg~kg",
+    "2.5~$\\mu$g~kg",
+    0
+   ],
+   [
+    "6.4(3)~hours",
+    "6.4(3)~min",
+    0
+   ],
+   [
+    "US\\$1270",
+    "US\\$1720",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "learning",
+  "by": "review",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nOur model has 7.3 million parameters and needs 1.42~GFLOPs. It reaches 83.6\\% top-1 accuracy, 1.7 points above the baseline, and runs at 412 images/s. Training took 38.5~GPU hours and 11.2~kWh. The error falls by 9.4(6)\\%. On long inputs it uses 5.61~GB of memory.\n\\end{abstract}\\section{Introduction}Many groups have studied this.\\section{Results}\n\\begin{table}\\caption{Accuracy and cost.}\\begin{tabular}{lllll}\\toprule Model & Params (M) & FLOPs (G) & Top-1 (\\%) & Images/s \\\\ \\midrule Baseline & 7.9 & 1.55 & 81.9 & 398 \\\\ Ours & 7.3 & 1.42 & 83.6 & 412 \\\\ \\bottomrule\\end{tabular}\\end{table}\nTraining used 38.5 GPU-hours, or 11.2~kWh. The error is $9.4\\pm0.6$\\,\\% lower. Peak memory is 5.61~GB.\n\\section{Conclusions}\nWith 7.3M parameters the model reaches 83.6\\%.\n\\end{document}",
+  "wrong": [
+   [
+    "Params (M)",
+    "Params (B)",
+    0
+   ],
+   [
+    "83.6 & 412",
+    "86.3 & 412",
+    0
+   ],
+   [
+    "11.2~kWh. The",
+    "11.2~MWh. The",
+    1
+   ],
+   [
+    "5.61~GB.",
+    "5.61~MB.",
+    0
+   ],
+   [
+    "$9.4\\pm0.6$",
+    "$4.9\\pm0.6$",
+    0
+   ],
+   [
+    "1.42 & 83",
+    "1.24 & 83",
+    0
+   ]
+  ],
+  "same": []
+ },
+ {
+  "name": "perovskite",
+  "by": "plain",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe measure the band gap of a halide perovskite. The gap is 1.573(8) eV at room temperature. The exciton binding energy is 14.2(9) meV and the carrier lifetime 1.86(7) $\\mu$s. The film has a thickness of 420(15) nm and a mobility of 38.6(1.4) cm$^2$ V$^{-1}$ s$^{-1}$.\n\\end{abstract}\n\\section{Experiment} Films were annealed at 100 $^\\circ$C for 10 min. The laser had a wavelength of 532 nm and a pulse energy of 2.4 nJ.\n\\section{Results} Absorption gives a gap of $1.573\\pm0.008$ eV. A fit to the Elliott formula yields $E_b=14.2(9)$ meV. The decay has a lifetime of $1.86\\pm0.07$ $\\mu$s.\n\\begin{table}\\caption{Properties of the films.}\\begin{tabular}{lccc}\\toprule Film & Thickness (nm) & Mobility (cm$^2$ V$^{-1}$ s$^{-1}$) & Roughness (nm) \\\\ \\midrule Reference & 405(15) & 21.3(9) & 12.1(6) \\\\ Passivated & 420(15) & 38.6(1.4) & 8.7(5) \\\\ \\bottomrule\\end{tabular}\\end{table}\n\\section{Conclusions}\nThe passivated film has a gap of 1.573(8) eV and a mobility of 38.6(1.4) cm$^2$ V$^{-1}$ s$^{-1}$.\n\\end{document}",
+  "wrong": [
+   [
+    "gap is 1.573(8) eV",
+    "gap is 1.537(8) eV",
+    0
+   ],
+   [
+    "is 14.2(9) meV",
+    "is 14.2(9) eV",
+    0
+   ],
+   [
+    "is 14.2(9) meV",
+    "is 12.4(9) meV",
+    0
+   ],
+   [
+    "1.86(7) $\\mu$s",
+    "1.86(7) ms",
+    0
+   ],
+   [
+    "1.86(7) $\\mu$s",
+    "1.86(2) $\\mu$s",
+    0
+   ],
+   [
+    "of 420(15) nm",
+    "of 240(15) nm",
+    0
+   ],
+   [
+    "gap of 1.573(8) eV and",
+    "gap of 1.573(18) eV and",
+    0
+   ]
+  ],
+  "same": [
+   [
+    "gap is 1.573(8) eV",
+    "gap is 1.57(1) eV",
+    0
+   ],
+   [
+    "is 14.2(9) meV",
+    "is 0.0142(9) eV",
+    0
+   ],
+   [
+    "1.86(7) $\\mu$s",
+    "1860(70) ns",
+    0
+   ],
+   [
+    "of 420(15) nm",
+    "of $420\\pm15$ nm",
+    0
+   ],
+   [
+    "gap of 1.573(8) eV and",
+    "gap of 1573(8) meV and",
+    0
+   ]
+  ]
+ },
+ {
+  "name": "nuclear",
+  "by": "plain",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe report the half-life and the masses of two isotopes. The ground state has a half-life of 23.41(12) ms and a $Q$ value of 8.274(6) MeV. The first excited state lies at 1.316(2) MeV. We obtain a quadrupole moment of $-0.217(14)$ b and a magnetic moment of $\\mu=2.541(9)$ $\\mu_N$.\n\\end{abstract}\n\\section{Setup} The beam had an energy of 65 MeV and an intensity of $3\\times10^4$ particles per second.\n\\section{Results} The decay curve gives a half-life of $23.41\\pm0.12$ ms, and the end point $Q=8.274(6)$ MeV. Gamma rays place the first excited state at 1316(2) keV. The hyperfine splitting yields $\\mu=2.541(9)$ $\\mu_N$ and a quadrupole moment of $-0.217(14)$ b. The branching ratio is 12.6(5)\\%.\n\\section{Conclusions}\nThe half-life of 23.41(12) ms is shorter than the predicted one. The branching ratio is 12.6(5)\\%.\n\\end{document}",
+  "wrong": [
+   [
+    "of 23.41(12) ms and",
+    "of 24.31(12) ms and",
+    0
+   ],
+   [
+    "of 23.41(12) ms and",
+    "of 23.41(12) s and",
+    0
+   ],
+   [
+    "of 8.274(6) MeV",
+    "of 8.247(6) MeV",
+    0
+   ],
+   [
+    "at 1.316(2) MeV",
+    "at 1.316(2) keV",
+    0
+   ],
+   [
+    "of $-0.217(14)$ b and",
+    "of $0.217(14)$ b and",
+    0
+   ],
+   [
+    "=2.541(9)$ $\\mu_N$.\n",
+    "=2.451(9)$ $\\mu_N$.\n",
+    0
+   ],
+   [
+    "of 23.41(12) ms is",
+    "of 23.41(21) ms is",
+    0
+   ],
+   [
+    "ratio is 12.6(5)\\%.\n\\end",
+    "ratio is 16.2(5)\\%.\n\\end",
+    0
+   ]
+  ],
+  "same": [
+   [
+    "of 23.41(12) ms and",
+    "of 0.02341(12) s and",
+    0
+   ],
+   [
+    "of 8.274(6) MeV",
+    "of 8274(6) keV",
+    0
+   ],
+   [
+    "at 1.316(2) MeV",
+    "at 1.32 MeV",
+    0
+   ],
+   [
+    "of $-0.217(14)$ b and",
+    "of $-0.22(1)$ b and",
+    0
+   ],
+   [
+    "of 23.41(12) ms is",
+    "of $23.4\\pm0.1$ ms is",
+    0
+   ]
+  ]
+ },
+ {
+  "name": "soil",
+  "by": "plain",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nIrrigation with treated water changed the soil over 6 years. The salinity rose to 3.42(18) dS/m and the organic carbon content to 1.87(9)\\%. Maize yielded 9.63(41) t/ha, which is 12.4\\% more than with well water. Nitrous oxide emissions were 2.15(23) kg/ha per year. The infiltration rate fell from 31.4(2.1) to 24.8(1.9) mm/h.\n\\end{abstract}\n\\section{Methods} Plots of 25 m$^2$ were sampled to a depth of 30 cm. Water was applied at 480 mm per season.\n\\section{Results} After 6 years the salinity was $3.42\\pm0.18$ dS/m, against 1.96(11) dS/m in the control. The infiltration rate was 31.4(2.1) mm/h at the start and 24.8(1.9) mm/h at the end. Emissions of nitrous oxide amounted to $2.15\\pm0.23$ kg ha$^{-1}$ yr$^{-1}$.\n\\begin{table}\\caption{Yield and carbon in the last year.}\\begin{tabular}{lcc}\\hline Water & Yield (t/ha) & Organic carbon (\\%) \\\\ \\hline Well & 8.57(38) & 1.52(8) \\\\ Treated & 9.63(41) & 1.87(9) \\\\ \\hline\\end{tabular}\\end{table}\nThe yield gain of 12.4\\% is significant.\n\\section{Conclusions}\nTreated water raises the maize yield to 9.63(41) t/ha at the cost of a salinity of 3.42(18) dS/m.\n\\end{document}",
+  "wrong": [
+   [
+    "to 3.42(18) dS/m and",
+    "to 4.32(18) dS/m and",
+    0
+   ],
+   [
+    "to 1.87(9)\\%",
+    "to 1.78(9)\\%",
+    0
+   ],
+   [
+    "yielded 9.63(41) t/ha",
+    "yielded 9.36(41) t/ha",
+    0
+   ],
+   [
+    "is 12.4\\% more",
+    "is 14.2\\% more",
+    0
+   ],
+   [
+    "were 2.15(23) kg/ha",
+    "were 2.15(23) g/ha",
+    0
+   ],
+   [
+    "from 31.4(2.1) to 24.8(1.9)",
+    "from 34.1(2.1) to 24.8(1.9)",
+    0
+   ],
+   [
+    "to 9.63(41) t/ha at",
+    "to 9.63(14) t/ha at",
+    0
+   ],
+   [
+    "of 3.42(18) dS/m.",
+    "of 3.42(18) mS/m.",
+    0
+   ]
+  ],
+  "same": [
+   [
+    "to 3.42(18) dS/m and",
+    "to 3.4(2) dS/m and",
+    0
+   ],
+   [
+    "yielded 9.63(41) t/ha",
+    "yielded 9.6(4) t/ha",
+    0
+   ],
+   [
+    "were 2.15(23) kg/ha per year",
+    "were 2.15(23) kg ha$^{-1}$ yr$^{-1}$",
+    0
+   ],
+   [
+    "to 1.87(9)\\%",
+    "to 1.9\\%",
+    0
+   ],
+   [
+    "of 3.42(18) dS/m.",
+    "of $3.42\\pm0.18$ dS/m.",
+    0
+   ]
+  ]
+ },
+ {
+  "name": "cosmology",
+  "by": "plain",
+  "src": "\\documentclass{article}\\usepackage{siunitx,booktabs}\\begin{document}\\begin{abstract}\nWe constrain the growth of structure with 1.2 million galaxies at $0.2<z<1.1$. We find $S_8=0.782(17)$ and $\\Omega_m=0.311(9)$. The Hubble constant is $H_0=68.9(1.3)$ km s$^{-1}$ Mpc$^{-1}$, and the sum of the neutrino masses is below 0.18 eV. The equation of state is $w=-0.97(6)$.\n\\end{abstract}\n\\section{Data} The survey covers 1350 square degrees with a density of 5.9 galaxies per square arcminute.\n\\section{Results} The fiducial analysis gives $S_8=0.782\\pm0.017$, with $\\Omega_m=0.311(9)$. Adding the acoustic scale yields $H_0=68.9\\pm1.3$ km/s/Mpc. The neutrino mass sum is less than 0.18 eV at 95\\% confidence. If $w$ is free we find $w=-0.97(6)$.\n\\begin{table}\\caption{Parameters for each choice of the scale cuts.}\\begin{tabular}{lcc} \\hline Analysis & $S_8$ & $\\Omega_m$ \\\\ \\hline Fiducial & 0.782(17) & 0.311(9) \\\\ Conservative & 0.774(24) & 0.305(13) \\\\ \\hline\\end{tabular}\\end{table}\n\\section{Conclusions}\nOur result $S_8=0.782(17)$ is lower than the one from the microwave background by 2.3 standard deviations. We also find $w=-0.97(6)$.\n\\end{document}",
+  "wrong": [
+   [
+    "$S_8=0.782(17)$ and",
+    "$S_8=0.728(17)$ and",
+    0
+   ],
+   [
+    "_m=0.311(9)$. The H",
+    "_m=0.311(6)$. The H",
+    0
+   ],
+   [
+    "H_0=68.9(1.3)$ km s",
+    "H_0=69.8(1.3)$ km s",
+    0
+   ],
+   [
+    "below 0.18 eV",
+    "below 0.18 meV",
+    0
+   ],
+   [
+    "is $w=-0.97(6)$",
+    "is $w=0.97(6)$",
+    0
+   ],
+   [
+    "result $S_8=0.782(17)$",
+    "result $S_8=0.782(71)$",
+    0
+   ]
+  ],
+  "same": [
+   [
+    "$S_8=0.782(17)$ and",
+    "$S_8=0.78(2)$ and",
+    0
+   ],
+   [
+    "H_0=68.9(1.3)$ km s$^{-1}$ Mpc$^{-1}$",
+    "H_0=68.9(1.3)$ km/s/Mpc",
+    0
+   ],
+   [
+    "below 0.18 eV",
+    "below 180 meV",
+    0
+   ],
+   [
+    "is $w=-0.97(6)$",
+    "is $w=-0.97\\pm0.06$",
+    0
+   ]
+  ]
+ }
+]

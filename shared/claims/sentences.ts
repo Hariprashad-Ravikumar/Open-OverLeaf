@@ -6,6 +6,7 @@ import { finish } from '../pagetext.js';
 import { macrosIn, numbersText, type Macros } from './onetext.js';
 import { matchAt } from './quantities.js';
 import { besideUnit, nameOf, numeric, saysUnit, UNIT_HEAD, unitFor } from './heads.js';
+import { plainCells, type PlainCell } from './plain.js';
 
 export type Where = 'abstract' | 'conclusion' | 'text' | 'caption' | 'table';
 export interface Claim {
@@ -25,6 +26,12 @@ export interface Claim {
   open?: boolean;
   /** The \label of a table or a figure. */
   label?: string;
+  /** As it stands in the source. */
+  tex?: string;
+  /** It has a command that isn't known here, so its text may say something else than the paper. */
+  odd?: boolean;
+  /** The numbers of a table row that are written in a plain way, by their places in `text`. */
+  cells?: PlainCell[];
 }
 export interface SourceFile {
   path: string;
@@ -127,7 +134,9 @@ export function sentenceSpans(src: string, from: number, to: number, ends = ends
       const more = matchAt(TRAILING, src, end);
       if (more && end + more[0].length <= to && opens(end + more[0].length)) end += more[0].length;
       else if (!opens(end)) continue;
-      if (c === '.' && ABBREV.test(src.slice(Math.max(from, i - 14), i + 1))) continue;
+      // 300 K. is no initial.
+      if (c === '.' && ABBREV.test(src.slice(Math.max(from, i - 14), i + 1)) && !/\d[\d)\s~\\,$]{0,6}[A-Z]\.$/.test(src.slice(Math.max(from, i - 14), i + 1)))
+        continue;
       push(end);
       depth = 0;
       i = end - 1;
@@ -142,6 +151,9 @@ interface Cell {
   from: number;
   to: number;
   text: string;
+  odd?: boolean;
+  /** It goes across several columns or rows. */
+  wide?: boolean;
 }
 const RULES =
   /^(?:\s|\\(?:hline|toprule|midrule|bottomrule|endhead|endfirsthead|endfoot|endlastfoot|nobreak)(?:\[[^\]]*\])?(?![A-Za-z])|\\(?:cline|cmidrule|addlinespace|rowcolor|noalign|specialrule)(?:\[[^\]]*\]|\([^)]*\)|\{[^{}]*\})*)+/;
@@ -194,14 +206,26 @@ const withUnit = (cell: string, head: string, row: string, beside = '') => {
 };
 const clip = (s: string, most: number) => (s.length > most ? `${s.slice(0, most).replace(/\s\S*$/, '')} ...` : s);
 
+/** What a float says beside its caption and its table: notes, which may speak about all the numbers. */
+const notesIn = (body: string) =>
+  (
+    /\\(?:tablecomments|tablenotetext|tablefoot|tablefoottext)[^]*|\\begin\s*\{(?:tablenotes|tabnote|minipage|flushleft)\}[^]*/.exec(body)?.[0] ??
+    body
+      .slice(body.search(/\\end\s*\{(?:tabular|tblr|longtable)/) + 1)
+      .replace(/\\(?:caption|label|end|vspace|begin)\b[^]*?\}/g, ' ')
+      .replace(/\\[A-Za-z]+/g, ' ')
+  ).replace(/\s+/g, ' ');
+
 interface Row {
   from: number;
   to: number;
   text: string;
+  cells: PlainCell[];
 }
+type Read = ((tex: string) => string) & { odd?: boolean };
 const WIDE = 100;
 /** One line for each row of a table. Every cell repeats the head of its column, because `0.1184(10)` alone says nothing. */
-function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex: string) => string): { rows: Row[]; notes: string } {
+function tableRows(src: string, from: number, to: number, ends: Ends, read: Read, caption: string | null): { rows: Row[]; notes: string } {
   const grid: Cell[][] = [];
   const spill = new Map<number, { left: number; cell: Cell }>();
   for (const cells of rowsOf(src, from, to, ends)) {
@@ -209,7 +233,9 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
     for (const [a, b] of cells) {
       const skip = RULES.exec(src.slice(a, b))?.[0].length ?? 0;
       const raw = src.slice(a + skip, b);
-      const cell = { from: a + skip, to: b, text: /\\caption/.test(raw) ? '' : read(raw) };
+      const cell: Cell = { from: a + skip, to: b, text: /\\caption/.test(raw) ? '' : read(raw) };
+      cell.odd = !!read.odd;
+      cell.wide = /\\multi(?:column|row)|\\c(?:line|midrule)/.test(src.slice(a, b));
       const wide = Number(/^\s*\\multicolumn\s*\{\s*(\d{1,2})\s*\}/.exec(raw)?.[1] ?? 1);
       const tall = Number(/\\multirow\s*(?:\[\w\])?\{\s*(\d{1,2})\s*\}/.exec(raw)?.[1] ?? 1);
       for (let k = 0; k < wide; k++) {
@@ -237,7 +263,8 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
     .slice(top)
     .filter(isNote)
     .map((row) => `${row[0].text.replace(/^\^(?:\{[^{}]*\}|\S) ?/, '').replace(/\.$/, '')}.`);
-  const rows = grid.slice(top).flatMap((row) => {
+  const simple = caption === null ? null : plainCells(grid, `${caption} ${notes.join(' ')}`);
+  const rows = grid.slice(top).flatMap((row, r) => {
     const cells = row
       .map((c, i) => [
         heads[i],
@@ -250,13 +277,27 @@ function tableRows(src: string, from: number, to: number, ends: Ends, read: (tex
             )
           : c.text,
       ])
-      .map(([head, text], i) => ({ ...row[i], text: text && (head ? `${head}: ${text}` : text) }));
+      .map(([head, text], i) => ({
+        ...row[i],
+        text: text && (head ? `${head}: ${text}` : text),
+        label: top === 1 ? (simple?.[r]?.[i] ?? null) : null,
+        at: head ? head.length + 2 : 0,
+        length: row[i].text.length,
+      }));
     // A table that is wider than any page is read in parts, each with the name of the row.
     const parts: Row[] = [];
     for (let k = 0; k < cells.length; k += WIDE) {
       const part = cells.slice(k, k + WIDE);
-      const said = [k ? cells[0].text : '', ...part.map((c) => c.text)].filter(Boolean);
-      if (said.length) parts.push({ from: part[0].from, to: part.at(-1)!.to, text: `${said.join('; ')}.` });
+      const said = k ? [cells[0].text].filter(Boolean) : [];
+      const plain: PlainCell[] = [];
+      let at = said.reduce((n, t) => n + t.length + 2, 0);
+      for (const c of part) {
+        if (!c.text) continue;
+        if (c.label) plain.push({ from: at + c.at, to: at + c.at + c.length, names: c.label.name, unit: c.label.unit, ten: c.label.ten });
+        said.push(c.text);
+        at += c.text.length + 2;
+      }
+      if (said.length) parts.push({ from: part[0].from, to: part.at(-1)!.to, text: `${said.join('; ')}.`, cells: plain });
     }
     return parts;
   });
@@ -280,25 +321,30 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
   const texts = new Map(files.map((f) => [f.path, f]));
   const main = files[0].path;
   const seen = new Set<string>();
-  const budget = { steps: 1_000_000 + 20 * files.reduce((n, f) => n + f.src.length, 0) };
-  const read = (tex: string) => numbersText(tex.slice(0, LONGEST), macros, budget);
+  const budget: { steps: number; odd?: boolean } = { steps: 1_000_000 + 20 * files.reduce((n, f) => n + f.src.length, 0) };
+  const read: Read = (tex) => {
+    const text = numbersText(tex.slice(0, LONGEST), macros, budget);
+    read.odd = budget.odd || tex.length > LONGEST;
+    return text;
+  };
   let part = 0;
   /** Where the text stands now. A chapter in a file of its own goes on where the main document was. */
   let where: 'abstract' | 'conclusion' | 'text' = 'text';
   let level = 0;
   let open = false;
-  let float: { caption: string; label?: string } | null = null;
+  let float: { caption: string; label?: string; odd?: boolean; notes?: string } | null = null;
 
   const visit = function* (path: string): Generator<void, void> {
     if (seen.has(path) || seen.size > 500) return;
     seen.add(path);
-    const src = mask(texts.get(path)!.src);
-    const cited = noCites ? [] : citationsIn(path, texts.get(path)!.src).flat();
+    const whole = texts.get(path)!.src;
+    const src = mask(whole);
+    const cited = noCites ? [] : citationsIn(path, whole).flat();
     const ends = endsIn(src);
     /** Broken braces are looked for a few times and then no more. */
     let failed = 0;
     const citesIn = (from: number, to: number) => [...new Set(cited.filter((c) => c.from >= from && c.to <= to).map((c) => c.key))];
-    const add = (from: number, to: number, place: Where, text: string, lead = 0) =>
+    const add = (from: number, to: number, place: Where, text: string, lead = 0, more: Pick<Claim, 'odd' | 'cells'> = {}) =>
       text &&
       out.push({
         file: path,
@@ -311,14 +357,18 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
         part,
         ...(place === 'conclusion' && open && { open }),
         ...(float?.label && place !== 'text' && { label: float.label }),
+        ...(!noCites && { tex: src.slice(from, to) }),
+        ...(more.odd && { odd: true }),
+        ...(more.cells?.length && { cells: more.cells }),
       });
     const paragraph = (from: number, to: number, place: Where = where) => {
       if (!/\S/.test(src.slice(from, to))) return;
       part++;
       for (const [a, b] of sentenceSpans(src, from, to, ends)) {
         const text = read(src.slice(a, b));
+        const { odd } = read;
         // Beside its caption, a float holds settings, pictures and sometimes a note.
-        if (!float || place === 'caption' || /(?:\p{L}{2,}[^\p{L}]+){4}/u.test(text)) add(a, b, place, text);
+        if (!float || place === 'caption' || /(?:\p{L}{2,}[^\p{L}]+){4}/u.test(text)) add(a, b, place, text, 0, { odd });
       }
     };
     /** The text of the braces at `at`, as [start, end] without them, and where it goes on. */
@@ -332,17 +382,20 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
       const own = /\\caption\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/.exec(src.slice(from, to));
       if (own) {
         const [a, b] = braces(from + own.index + own[0].length);
-        float = { caption: read(src.slice(a, b)), label: float?.label ?? /\\label\s*\{([^{}]{1,200})\}/.exec(src.slice(from, to))?.[1] };
+        const caption = read(src.slice(a, b));
+        float = { caption, odd: read.odd, label: float?.label ?? /\\label\s*\{([^{}]{1,200})\}/.exec(src.slice(from, to))?.[1] };
         paragraph(a, b, 'caption');
       }
       part++;
-      const { rows, notes } = tableRows(src, from, to, ends, read);
+      const { rows, notes } = tableRows(src, from, to, ends, read, float?.odd ? null : [float?.caption, around?.notes].filter(Boolean).join(' '));
       const lead = [float?.caption, notes].flatMap((said) => (said ? `${clip(said, 420)} ` : [])).join('');
       for (const row of rows) {
         let [a, b] = [row.from, row.to];
         while (a < b && /\s/.test(src[a])) a++;
         while (b > a && /\s/.test(src[b - 1])) b--;
-        add(a, b, 'table', lead + row.text, lead.length);
+        add(a, b, 'table', lead + row.text, lead.length, {
+          cells: row.cells.map((c) => ({ ...c, from: c.from + lead.length, to: c.to + lead.length, names: `${lead}${c.names}` })),
+        });
       }
       float = around;
     };
@@ -397,8 +450,11 @@ export function* readingClaims(files: SourceFile[], { macros = macrosIn(files.ma
             const body = src.slice(past, Math.min(ends.get(past)?.[0] ?? past, past + 300_000));
             const cap = /\\(?:caption|tablecaption)\*?\s*(?:\[[^\]]{0,500}\])?\s*(?=\{)/.exec(body);
             const [a, b] = cap ? braces(past + cap.index + cap[0].length) : [0, 0];
+            const caption = cap ? read(src.slice(a, b)) : null;
             float = {
-              caption: cap ? read(src.slice(a, b)) : (was?.caption ?? ''),
+              caption: caption ?? was?.caption ?? '',
+              odd: caption === null ? was?.odd : read.odd,
+              notes: /table/i.test(env) ? notesIn(body) : '',
               label: /\\label\s*\{([^{}]{1,200})\}/.exec(body)?.[1] ?? was?.label,
             };
             back.push({ env, undo: () => void (float = was) });
@@ -483,6 +539,9 @@ export interface Passage {
   page?: number;
   /** Where the row of a table begins, behind its caption. */
   lead?: number;
+  /** Stretches of the text with commands that aren't known here. */
+  odd?: [number, number][];
+  cells?: PlainCell[];
 }
 /** More than a long thesis has. */
 const MOST_PASSAGES = 6000;
@@ -492,9 +551,21 @@ export function* readingPassages(files: SourceFile[]): Generator<void, Passage[]
   for (const c of yield* readingClaims(files, { noCites: true })) {
     const kind = c.where === 'table' || c.where === 'caption' ? c.where : 'text';
     const last = out.at(-1);
-    if (kind !== 'table' && last?.part === c.part && last.text.length < 2500) last.text += ` ${c.text}`;
+    const joined = kind !== 'table' && last?.part === c.part && last.text.length < 2500;
+    if (joined) last.text += ` ${c.text}`;
     else if (out.length < MOST_PASSAGES)
-      out.push({ id: `p${out.length + 1}`, text: c.text.slice(0, 4000), kind, part: c.part, ...(kind === 'table' && c.lead && { lead: c.lead }) });
+      out.push({
+        id: `p${out.length + 1}`,
+        text: c.text.slice(0, 4000),
+        kind,
+        part: c.part,
+        ...(kind === 'table' && c.lead && { lead: c.lead }),
+        ...(c.cells && { cells: c.cells }),
+      });
+    if (c.odd && (joined || out.length < MOST_PASSAGES)) {
+      const now = out.at(-1)!;
+      (now.odd ??= []).push([now.text.length - Math.min(c.text.length, now.text.length), now.text.length]);
+    }
   }
   return out.map(({ part: _, ...p }) => p);
 }

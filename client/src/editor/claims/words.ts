@@ -21,6 +21,8 @@ export const signOf = (r: ClaimRow) => [r.message, r.here.text].join('|');
 export interface Sorted {
   differs: ClaimRow[];
   look: ClaimRow[];
+  /** Worth a look too, but as far as they can be read both places say the same. */
+  alike: ClaimRow[];
   /** What someone has seen and left as it is. */
   left: ClaimRow[];
 }
@@ -28,18 +30,25 @@ export function sortRows(report: ClaimsReport, seen: string[]): Sorted {
   const all = [...report.own.rows, ...report.cited.rows];
   const known = new Set(seen);
   const open = all.filter((r) => !known.has(signOf(r)));
-  return { differs: open.filter((r) => r.level === 'differs'), look: open.filter((r) => r.level === 'look'), left: all.filter((r) => known.has(signOf(r))) };
+  return {
+    differs: open.filter((r) => r.level === 'differs'),
+    look: open.filter((r) => r.level === 'look' && !r.alike),
+    alike: open.filter((r) => r.level === 'look' && r.alike),
+    left: all.filter((r) => known.has(signOf(r))),
+  };
 }
 
-const agreeing = (n: number, of: number) => (n ? `${n} ${n === 1 ? 'agrees' : 'agree'}.` : of === 1 ? 'It does not agree.' : 'None of them agrees.');
+/** "Clearly", because the others may agree too, and only can't be read for sure. */
+const agreeing = (n: number, of: number) =>
+  n ? `${n} clearly ${n === 1 ? 'agrees' : 'agree'}.` : of === 1 ? 'It is worth a look.' : 'All of them are worth a look.';
 
 /** The result in a line, and what was compared. */
-export function headline(report: ClaimsReport, { differs, look, left }: Sorted): { title: string; text: string[] } {
+export function headline(report: ClaimsReport, { differs, look, alike, left }: Sorted): { title: string; text: string[] } {
   const { own, cited, left: out } = report;
   const title = differs.length
     ? `${count(differs.length, 'number differs', 'numbers differ')}`
-    : look.length
-      ? `${count(look.length, 'number')} to look at`
+    : look.length + alike.length
+      ? `${count(look.length + alike.length, 'number')} to look at`
       : !own.compared && !cited.compared
         ? 'Nothing to compare yet'
         : left.length

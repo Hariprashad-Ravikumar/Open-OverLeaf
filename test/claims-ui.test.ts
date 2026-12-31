@@ -72,7 +72,10 @@ test('what differs comes first, with both places, and one press goes there', asy
   await page.until(() => page.$('.topbar'), 'the editor');
   await openClaims();
   assert.equal(page.text(page.$('.claims h1')), '1 number differs');
-  assert.match(page.text(page.$('.submit-head')), /2 numbers in the abstract and the conclusion compared with the rest of the paper\. None of them agrees\./);
+  assert.match(
+    page.text(page.$('.submit-head')),
+    /2 numbers in the abstract and the conclusion compared with the rest of the paper\. All of them are worth a look\./,
+  );
   const heads = page.$$('.findings > h2').map(page.text);
   assert.deepEqual(heads, ['These differ', 'Worth a look']);
   const first = page.$('.claim.problem');
@@ -85,7 +88,7 @@ test('what differs comes first, with both places, and one press goes there', asy
 });
 
 test('a finding that was looked at can be left as it is, and comes back', async () => {
-  const look = page.byText('.claim.advice', /12\.7% *\. It was not found anywhere else/) ?? page.byText('.claim.advice', /12\.7/);
+  const look = page.byText('.claim.advice', /No match for it was found in the rest of the paper/) ?? page.byText('.claim.advice', /12\.7/);
   await page.press('.claim.advice button', 'Leave it as it is');
   await page.until(() => page.byText('summary', /1 finding left as it is/), 'it below');
   assert.ok(look && !page.byText('.findings > h2', 'Worth a look'));
@@ -106,7 +109,10 @@ test('papers come from arXiv after a press, and what failed says why', async () 
   await page.until(() => focused() === 'Stop', 'the focus on it');
   await page.until(() => page.byText('.cited-row', /Read from arXiv/), 'the paper that is there');
   await page.until(() => page.byText('.cited-row', /arXiv has no source for this number/), 'why the other is not');
-  const found = await page.until(() => page.byText('.claim', /You write 1\.25\(3\) eV\. One \(2020\) gives 1\.52\(3\) eV/), 'what the paper says');
+  const found = await page.until(
+    () => page.byText('.claim', /You write “.*1\.25\(3\).*The text of One \(2020\), as it was read here, has “.*1\.52\(3\) eV/),
+    'what the paper says',
+  );
   assert.match(page.text(found), /The gap is 1\.52\(3\) eV\. *One \(2020\)/);
   assert.ok(page.byText('.cited-get button', 'Get 1 paper from arXiv'), 'the other can be tried again');
   await page.until(() => focused() === 'Get 1 paper from arXiv', 'the focus on the button that came back');

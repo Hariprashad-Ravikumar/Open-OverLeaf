@@ -10,14 +10,27 @@ const r = String.raw;
 const paper = (abstract: string, body: string) =>
   r`\documentclass{article}\begin{document}\begin{abstract}${abstract}\end{abstract}\section{Results}${body}\end{document}`;
 const loud = (list: Found[]) => list.filter((f) => f.level !== 'fine').map((f) => `${f.level}: ${f.message}`);
+/** Without the ones that are read as the same. */
+const loudest = (list: Found[]) => loud(list.filter((f) => !f.alike));
 const own = (abstract: string, body: string) => checkOwn(claimsOf([{ path: 'main.tex', src: paper(abstract, body) }]));
 
-/** What it says: agrees, or the worst of what it shows, or nothing at all. */
-type Says = 'agrees' | 'look' | 'differs' | 'nothing';
+/**
+ * What it says: agrees, or the worst of what it shows, or nothing at all. `alike` is a look at two numbers that are
+ * read as the same, where one isn't written in a plain way. Which ways are plain is tested in claims-plain.test.ts.
+ */
+type Says = 'agrees' | 'alike' | 'look' | 'differs' | 'nothing';
 const says = (a: string, b: string): Says => {
   const list = own(a, b);
   const shown = loud(list);
-  return shown.some((x) => x.startsWith('differs')) ? 'differs' : shown.length ? 'look' : list.length ? 'agrees' : 'nothing';
+  return shown.some((x) => x.startsWith('differs'))
+    ? 'differs'
+    : list.some((f) => f.level === 'look' && !f.alike)
+      ? 'look'
+      : shown.length
+        ? 'alike'
+        : list.length
+          ? 'agrees'
+          : 'nothing';
 };
 const want = (allowed: Says[], a: string, b: string, ways: 1 | 2 = 2) => {
   for (const [x, y] of ways === 2
@@ -28,12 +41,12 @@ const want = (allowed: Says[], a: string, b: string, ways: 1 | 2 = 2) => {
     : [[a, b]])
     assert.ok(allowed.includes(says(x, y)), `${x} | ${y}: ${says(x, y)}, ${loud(own(x, y)).join(' ')}`);
 };
-const agrees = (a: string, b: string, ways?: 1 | 2) => want(['agrees'], a, b, ways);
+/** Both are read as the same. */
+const agrees = (a: string, b: string, ways?: 1 | 2) => want(['agrees', 'alike'], a, b, ways);
 const shown = (a: string, b: string, ways?: 1 | 2) => want(['look', 'differs'], a, b, ways);
 const look = (a: string, b: string, ways?: 1 | 2) => want(['look'], a, b, ways);
-const differs = (a: string, b: string, ways?: 1 | 2) => want(['differs'], a, b, ways);
 /** The same thing, so whatever it can't tell it must not call a difference. */
-const harmless = (a: string, b: string, ways?: 1 | 2) => want(['agrees', 'look'], a, b, ways);
+const harmless = (a: string, b: string, ways?: 1 | 2) => want(['agrees', 'alike', 'look'], a, b, ways);
 
 const table = (head: string, cell: string, caption = 'Results.') =>
   r`\begin{table}\caption{${caption}}\begin{tabular}{lll} Sample & ${head} & Other \\ A & ${cell} & 1.7 \\ B & 9.99(9) & 2.2 \\ \end{tabular}\end{table}`;
@@ -120,7 +133,7 @@ const UNITS = [
 test('two units agree when they are the same or written the same, and never when one of them is not known', () => {
   const say = (unit: string) => `The sample used 63.7 ${unit} here.`;
   for (const [i, row] of UNITS.entries()) {
-    for (const a of row) for (const b of row) want(['agrees'], say(a), say(b), 1);
+    for (const a of row) for (const b of row) want(['agrees', 'alike'], say(a), say(b), 1);
     for (const [k, other] of UNITS.entries()) if (i !== k) shown(say(row[0]), say(other[0]), 1);
   }
 });
@@ -147,11 +160,7 @@ test('a unit that is not known is never called another unit', () => {
       [b, a],
     ]) {
       const list = loud(own(`The sample used 63.7(2) ${x} here.`, `The sample used 63.7(2) ${y} here.`)).join();
-      assert.match(
-        list,
-        /^look: The abstract gives 63\.7\(2\) \S.*\. The text gives 63\.7\(2\) \S.*\. Whether the two units are the same can't be told here\.$/,
-        `${x} | ${y}`,
-      );
+      assert.match(list, /^look: The abstract has “.*63\.7\(2\) \S.*”\. The text has “.*63\.7\(2\) \S.*”\. Compare the units\.$/, `${x} | ${y}`);
     }
 });
 
@@ -194,10 +203,10 @@ test('two units that people use for the same thing are no difference', () => {
     ['millimeters', 'cm'],
     ['ppm', 'ppb'],
   ])
-    differs(`It rose by 42.5(3) ${a} here.`, `It rose by 42.5(3) ${b} here.`);
+    shown(`It rose by 42.5(3) ${a} here.`, `It rose by 42.5(3) ${b} here.`);
   agrees('It has 42.5 ppm.', 'It has 42.5 mg/kg.');
   agrees('It turns 3000 rpm.', r`It turns 3000 min$^{-1}$.`);
-  differs('A 42.5-MeV beam.', 'A beam of 42.5 GeV.');
+  shown('A 42.5-MeV beam.', 'A beam of 42.5 GeV.');
   agrees('A 42.5-MeV beam.', 'A beam of 42.5 MeV.');
   // The unit behind two numbers belongs to both only in a list.
   agrees('We made three 20 GeV beams.', 'We made three beams with 20 GeV and heard 2.67 kHz.', 1);
@@ -207,9 +216,12 @@ test('two units that people use for the same thing are no difference', () => {
 
 test('a rate in per cent is shown whole, also beside a cited paper', () => {
   const [found] = loud(own(r`The coefficient is $-0.41(2)$~\%/K.`, r`The coefficient is $-0.41(2)$ \%~V$^{-1}$.`));
-  assert.equal(found, 'differs: The abstract gives -0.41(2) %/K. The text gives -0.41(2) % V^-1, in another unit.');
+  assert.equal(
+    found,
+    r`look: The abstract has “The coefficient is $-0.41(2)$~\%/K.”. The text has “The coefficient is $-0.41(2)$ \%~V$^{-1}$.”. Compare the units.`,
+  );
   const cited = (unit: string) =>
-    loud(
+    loudest(
       checkCited(claimsOf([{ path: 'm.tex', src: paper('Nothing.', r`The coefficient is $-0.41(2)$~\%/K~\cite{a}.`) }]), [
         { key: 'a', pdf: false, passages: passagesOf([{ path: 's.tex', src: paper('Nothing.', `The coefficient is $-0.41(2)$ ${unit}.`) }]) },
       ]),
@@ -224,7 +236,7 @@ test('a number counts with the word behind it: thousand, million, billion', () =
   look('It has 6.37B parameters.', 'It has 6.37M parameters.');
   agrees('The sun is 4.57 billion years old.', 'The sun is 4.57 Gyr old.');
   agrees('It costs 63.7 €.', 'It costs €63.7.');
-  differs(r`It costs \$63.7.`, 'It costs €63.7.');
+  shown(r`It costs \$63.7.`, 'It costs €63.7.');
   agrees('It has 1.602e-19 C.', r`It has $1.602\times10^{-19}$ C.`);
   // In a table the word stands in the head.
   agrees('It has 6.37 million parameters.', table('Params (M)', '6.37'), 1);
@@ -268,7 +280,7 @@ test('a minus typed as a dash stays a minus behind another number', () => {
   for (const cell of [r`\textminus 4.75(3)`, '--4.75(3)', '$-$4.75(3)', '–4.75(3)', '−4.75(3)', '$-$ 4.75(3)', r`$-4.75 \pm 0.03$`])
     agrees(shift, table('V (mV)', cell), 1);
   // Still a mistake.
-  for (const s of ['The shift is 4.75(3) mV.', 'The shifts are 2.31(3) mV and 4.75(3) mV.', 'The shift is close to 4.75(3) mV.']) differs(shift, s);
+  for (const s of ['The shift is 4.75(3) mV.', 'The shifts are 2.31(3) mV and 4.75(3) mV.', 'The shift is close to 4.75(3) mV.']) shown(shift, s);
 });
 
 test('where a dash may be a minus or not, or a word says the sign, nobody is told that a sign is wrong', () => {
@@ -283,10 +295,7 @@ test('where a dash may be a minus or not, or a word says the sign, nobody is tol
     'We have $|V| = 4.75(3)$ mV.',
   ])
     harmless('The shift is $-4.75(3)$ mV.', s);
-  assert.match(
-    loud(own('The shift is $-4.75(3)$ mV.', 'The level drops by 4.75(3) mV.')).join(),
-    /^look: .* Whether the two have the same sign can't be told here\.$/,
-  );
+  assert.match(loud(own('The shift is $-4.75(3)$ mV.', 'The level drops by 4.75(3) mV.')).join(), /^look: .* Compare the signs\.$/);
   for (const s of ['1.25 -- 4.75 GeV', '1.25 GeV -- 4.75 GeV', '1.25 GeV--4.75 GeV', '$1.25-4.75$ GeV', '1.25---4.75 GeV', '1.25$-$4.75 GeV', '1.25 –4.75 GeV'])
     agrees('It ends at 4.75 GeV.', `We cover ${s}.`, 1);
 });
@@ -315,7 +324,7 @@ test('the power of ten in the head of a table is compared', () => {
     shown(density, table(head, '3.18(9)'), 1);
   }
   assert.deepEqual(loud(own(density, table(r`$n$ ($10^{18}$ cm$^{-3}$)`, '3.18(7)'))), [
-    'look: The abstract gives 3.18(7) × 10^19 cm^-3. A table gives 3.18(7), under a head with 10^{18}.',
+    r`look: The abstract has “The density is $3.18(7)\times10^{19}$ cm$^{-3}$.”. A table has “A & 3.18(7) & 1.7”. Compare the powers of ten and the units. Read the head and the caption of the table too.`,
   ]);
   shown(r`The rate is $3.18\times10^3$.`, table(r`Rate ($10^{-4}$)`, '3.18'), 1);
   agrees(density, table('$n$', '3.18(7)', 'Densities in units of $10^{19}$ cm$^{-3}$.'), 1);
@@ -328,7 +337,7 @@ test('the power of ten in the head of a table is compared', () => {
     1,
   );
   const cited = (power: number) =>
-    loud(
+    loudest(
       checkCited(claimsOf([{ path: 'm.tex', src: paper('Nothing.', r`The density is $3.18(7)\times10^{19}$ cm$^{-3}$~\cite{a}.`) }]), [
         { key: 'a', pdf: false, passages: passagesOf([{ path: 's.tex', src: paper('Nothing.', table(`$n$ ($10^{${power}}$ cm$^{-3}$)`, '3.18(7)')) }]) },
       ]),
@@ -497,8 +506,8 @@ test('a sign that a word, a head or a caption may say is never called wrong', ()
   // The minus that Word types.
   agrees('The shift is $-4.75(3)$ mV.', 'The shift is \u20114.75(3) mV.');
   // Copied without its sign, or the same name with another one.
-  differs('The shift is $-4.75(3)$ mV.', 'The shift is 4.75(3) mV.');
-  differs(r`We find $g_A = -1.246(28)$ here.`, r`The fit gives $g_A = 1.246(28)$ for all.`);
+  shown('The shift is $-4.75(3)$ mV.', 'The shift is 4.75(3) mV.');
+  shown(r`We find $g_A = -1.246(28)$ here.`, r`The fit gives $g_A = 1.246(28)$ for all.`);
 });
 
 test('a power of ten in the caption does not take the place of the one in the head', () => {
@@ -524,11 +533,8 @@ test('a power of ten in a second line of heads, a column for units or a note is 
   ];
   for (const t of places(19)) agrees(density, t, 1);
   for (const t of places(18))
-    assert.match(loud(own(density, t)).join(), /^look: .* A table gives 3\.18\(7\)[^,]*, (?:under a head|in a table) with 10\^\{-?18\}/, t);
-  assert.match(
-    loud(own(density, tab('Sample & $n$ & $T$', 'A & 3.18(7) & 5.1'))).join(),
-    /A table gives 3\.18\(7\), without a power of ten that could be read here\.$/,
-  );
+    assert.match(loud(own(density, t)).join(), /^look: .* A table has “.*3\.18\(7\).*”\. Compare the powers of ten and the units\./, t);
+  assert.match(loud(own(density, tab('Sample & $n$ & $T$', 'A & 3.18(7) & 5.1'))).join(), /A table has “A & 3\.18\(7\) & 5\.1”\. Compare the powers of ten/);
 });
 
 test('two names that may be one thing are no difference', () => {
@@ -556,5 +562,5 @@ test('an error can have a power of ten or a unit of its own', () => {
 
 test("what can't be read is shown whole in the message", () => {
   for (const unit of ['Earth radii', 'person-years', 'furlongs'])
-    assert.match(loud(own(`The value is 4.52(8) ${unit} here.`, 'The value is 4.52(8) km here.')).join(), new RegExp(`gives 4\\.52\\(8\\) ${unit}\\.`));
+    assert.match(loud(own(`The value is 4.52(8) ${unit} here.`, 'The value is 4.52(8) km here.')).join(), new RegExp(`has “.*4\\.52\\(8\\) ${unit} here\\.”`));
 });

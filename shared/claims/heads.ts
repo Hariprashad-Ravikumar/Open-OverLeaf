@@ -287,12 +287,7 @@ export interface Around {
   powers: Power[];
   /** Units that only the caption names: "Moduli in MPa." */
   caption: Unit[];
-  /** The head says that the cells have another sign, or none: `-ΔH`, `|V|`. */
-  sign: boolean;
-  /** Words of the head and the row. */
-  names: string;
 }
-const TURNED = /\||[([]\s?[-−–]|(?:^|[\s(=;:,])[-−–]\s?[\p{L}Δ⟨∣]|\b(?:abs|absolute|magnitude|modulus|negative|minus)\b/iu;
 const CAPTION_UNIT = /(?:\b(?:in units? of|units? of|unit is|in) |, )([^\s,;]{1,24}(?: [^\s,;]{1,6}\^\S{1,6}){0,3}?)(?=[.,;)]?(?:\s|$))/g;
 
 export const numeric = (cell: string) => /^[-−–+(~≈<>]*\s*\d/.test(cell) && !/[A-Za-z]{4,}/.test(cell);
@@ -329,8 +324,5 @@ export function around(text: string, lead: number, start: number): Around {
     unit: unitFor(head, name, beside),
     powers,
     caption: captionUnits(caption),
-    // A column of its own may hold the signs.
-    sign: TURNED.test(head) || TURNED.test(name) || cells.some((c) => /(?:^|: )[-−–]$/.test(c)),
-    names: `${head} ${name}`,
   };
 }

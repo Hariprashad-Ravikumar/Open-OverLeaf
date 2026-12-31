@@ -68,10 +68,11 @@ export function Claims({ projectId, readOnly, onOpen }: Props) {
   const sorted = sortRows(report, seen);
   const says = headline(report, sorted);
   const leave = (r: ClaimRow) => setSeen((s) => [...s.filter((x) => x !== signOf(r)), signOf(r)].slice(-500));
-  const list = (title: string, rows: ClaimRow[]) =>
+  const list = (title: string, rows: ClaimRow[], about = '') =>
     rows.length > 0 && (
       <section className="findings">
         <h2>{title}</h2>
+        {about && <p className="muted">{about}</p>}
         {rows.map((r) => (
           <Finding key={signOf(r)} row={r} onOpen={onOpen} action={{ label: 'Leave it as it is', run: () => leave(r) }} />
         ))}
@@ -102,6 +103,11 @@ export function Claims({ projectId, readOnly, onOpen }: Props) {
 
         {list('These differ', sorted.differs)}
         {list('Worth a look', sorted.look)}
+        {list(
+          'Maybe the same',
+          sorted.alike,
+          'As far as they can be read here, both places say the same. One of them is written in a way that is not read for sure, so look at the unit, the sign and the power of ten.',
+        )}
         {sorted.left.length > 0 && (
           <details className="findings fine">
             <summary>
@@ -124,8 +130,9 @@ export function Claims({ projectId, readOnly, onOpen }: Props) {
         <footer className="claims-foot">
           <p>This compares numbers. It can't tell whether a claim is right.</p>
           <p className="muted">
-            It compares results that have an error or a unit. Others, like an AUC of 0.87 or 1204 pictures, are mostly passed over. It doesn't read pictures,
-            and it can miss a right number that is tied to the wrong thing. When two places differ, it can't say which one to trust.
+            It is only sure about plain ways to write a number, like 1.24(3) eV in a sentence or in a simple table. Everything else is worth a look, and most of
+            that is fine. It compares results that have an error or a unit. Others, like an AUC of 0.87 or 1204 pictures, are mostly passed over. It doesn't
+            read pictures, and it can miss a right number that is tied to the wrong thing. When two places differ, it can't say which one to trust.
           </p>
         </footer>
       </div>

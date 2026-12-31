@@ -31,6 +31,7 @@ const PREFIXED: Record<string, Atom> = {
   F: ['M-1 L-2 T4 A2', '1e-3'],
   H: ['M L2 T-2 A-2', '1e3'],
   T: ['M T-2 A-1', '1e3'],
+  St: ['L2 T-1', '1e-4'],
   G: ['M T-2 A-1', '0.1'],
   Wb: ['M L2 T-2 A-1', '1e3'],
   erg: ['M L2 T-2', '1e-4'],
@@ -830,8 +831,16 @@ export function wholeUnit(text: string): Unit | null {
 /** The energy of heavy ions: 200 A GeV, 200 GeV/A. */
 const NUCLEON = rx(String.raw`[ \u00a0]*(?:A[ .·]?(?<a>[kMGT]eV)|(?<b>[kMGT]eV)[ ]?\/[ ]?(?:A|u|nucleon))(?![\p{L}\p{N}_(=^])`, 'y');
 const AREA = /[ \u00a0-](?:square|cubic|sq\.?|cu\.?)(?= )/uy;
+const ARC = rx(String.raw`(?:\^\{['′"″”]{1,2}\}|\^?(?:['′]{1,2}|["″”]))(?![\p{L}\p{N}])`, 'y');
 /** Reads the unit that follows a number, in any field. What it can't read it says in `rest`, so that nobody takes it for the same. */
 export function readAnyUnit(text: string, pos: number): [Unit | null, number] {
+  // 12.3' and 0.82'' are minutes and seconds of arc.
+  const arc = /[\d)]/.test(text[pos - 1] ?? '') ? matchAt(ARC, text, pos) : null;
+  if (arc) {
+    const [name, parts] = [/^\^?\{?(?:['′]{2}|["″”])/.test(arc[0]) ? 'arcsec' : 'arcmin', new Parts()];
+    parts.add(name, known.get(name)!, 1);
+    return [parts.unit(), arc.index + arc[0].length];
+  }
   const mark = text[pos] === MARK ? pos : text[pos + 1] === MARK && /\s/.test(text[pos]) ? pos + 1 : -1;
   if (mark >= 0) {
     const close = text.indexOf(MARK, mark + 1);

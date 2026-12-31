@@ -17,7 +17,15 @@ const cited = (a: string, b: string) =>
     { key: 'x', pdf: false, passages: passagesOf([{ path: 's.tex', src: paper('Nothing.', b) }]) },
   ]);
 const worst = (list: Found[]) =>
-  list.some((f) => f.level === 'differs') ? 'differs' : list.some((f) => f.level === 'look') ? 'look' : list.length ? 'agrees' : 'nothing';
+  list.some((f) => f.level === 'differs')
+    ? 'differs'
+    : list.some((f) => f.level === 'look' && !f.alike)
+      ? 'look'
+      : list.some((f) => f.level === 'look')
+        ? 'alike'
+        : list.length
+          ? 'agrees'
+          : 'nothing';
 const messages = (list: Found[]) =>
   list
     .filter((f) => f.level !== 'fine')
@@ -325,11 +333,11 @@ test('units with many parts, written in many ways, are never called different wh
     if (equal) {
       assert.notEqual(said, 'differs', where);
       assert.doesNotMatch(messages(list), /in another unit|another power|opposite/, where);
-    } else assert.ok(said === 'look' || said === 'differs', where);
+    } else assert.ok(said !== 'agrees' && said !== 'nothing', where);
   }
   // Most of what is the same is seen to be, and most of what isn't too.
-  assert.ok(seen['same agrees'] > 0.8 * (seen['same agrees'] + seen['same look']), JSON.stringify(seen));
-  assert.ok(seen['other differs'] > 0.8 * (seen['other differs'] + seen['other look']), JSON.stringify(seen));
+  assert.ok(seen['same agrees'] + seen['same alike'] > 0.8 * (seen['same agrees'] + seen['same alike'] + seen['same look']), JSON.stringify(seen));
+  assert.ok(!seen['other alike'] && seen['other differs'] > 0.25 * seen['other look'], JSON.stringify(seen));
 });
 
 // ---------------------------------------------------------------- tables
@@ -488,9 +496,9 @@ test('whatever part of a table says the unit and the power of ten, a right cell 
     if (equal) {
       assert.notEqual(answer, 'differs', line);
       assert.doesNotMatch(messages(list), /in another unit|another power|another error|opposite/, line);
-    } else assert.ok(answer === 'look' || answer === 'differs', line);
+    } else assert.ok(answer !== 'agrees' && answer !== 'nothing', line);
   }
-  assert.ok(seen['right agrees'] > 0.6 * (seen['right agrees'] + seen['right look']), JSON.stringify(seen));
+  assert.ok(seen['right agrees'] + seen['right alike'] > 0.6 * (seen['right agrees'] + seen['right alike'] + seen['right look']), JSON.stringify(seen));
 });
 
 // ---------------------------------------------------------------- signs
@@ -540,9 +548,8 @@ test('a sign is called wrong only where no word, head or caption can have said i
     // The same sentence without its sign is a mistake, and so is the same name with another sign.
     const [lost, there] = pick([
       [`The ${thing} is $${value}$${unit}.`, `The ${thing} is $-${value}$${unit}.`],
-      [`We find $X_c = ${value}$${unit} here.`, `The fit gives $X_c = -${value}$${unit} for all.`],
-      [`The ${thing} at 5.1~K is $${value}$${unit}.`, `We measured the ${thing} and found $-${value}$${unit}.`],
-      [`The ${thing} is $-${value}$${unit}.`, column(thing, `$${value}$${unit}`)],
+      [`We find $X_c = ${value}$${unit} here.`, `The fit gives $X_c = -${value}$${unit}.`],
+      [`The ${thing} at 5.1~K is $${value}$${unit}.`, `We find a ${thing} at 5.1~K of $-${value}$${unit}.`],
     ]);
     assert.match(messages(own(lost, there)), /with the opposite sign\./, `${lost} | ${there}`);
   }

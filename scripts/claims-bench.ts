@@ -1,6 +1,7 @@
 // Changes one number at a time in the abstracts of published papers and counts how often Claims shows it.
 // The papers are those of the AI Research Auditor, already read into sentences and table rows, so this says
-// nothing about reading LaTeX. They were used while Claims was built.
+// nothing about reading LaTeX, and none of their tables counts as a simple one, because nothing says how its heads stood.
+// They were used while Claims was built.
 //   git clone https://github.com/Hariprashad-Ravikumar/AI-Research-Auditor
 //   npx tsx scripts/claims-bench.ts AI-Research-Auditor/data/corpus
 import fs from 'node:fs';
@@ -57,13 +58,12 @@ const HARMLESS: Record<string, Change> = {
 };
 
 const unchanged = { fine: 0, look: 0, differs: 0 };
-const table: Record<string, { all: number; differs: number; look: number }> = {};
+const table: Record<string, { all: number; differs: number; look: number; listed: number; missed: number }> = {};
 for (const file of fs.readdirSync(folder).filter((f) => f.endsWith('.json'))) {
   const claims = claimsIn(file);
   const before = checkOwn(claims).filter((x) => x.claim.where === 'abstract');
   for (const f of before) unchanged[f.level]++;
-  // Only numbers that agree with the rest of their paper to begin with.
-  for (const f of before.filter((x) => x.level === 'fine')) {
+  for (const f of before) {
     const start = Number(f.id.split(':').at(-1));
     const i = claims.indexOf(f.claim);
     const kind = /\(\d|±|\^\{?\+/.test(f.number) ? 'with an error' : 'with a unit';
@@ -74,9 +74,13 @@ for (const file of fs.readdirSync(folder).filter((f) => f.endsWith('.json'))) {
         const { text } = f.claim;
         const claim = { ...f.claim, text: text.slice(0, start) + now + text.slice(start + f.number.length) };
         const found = checkOwn(claims.with(i, claim)).find((x) => x.claim === claim && Math.abs(Number(x.id.split(':').at(-1)) - start) <= 2);
-        const row = (table[`${wrong ? 'mistake' : 'harmless'}, ${kind}: ${name}`] ??= { all: 0, differs: 0, look: 0 });
+        const row = (table[`${wrong ? 'mistake' : 'harmless'}, ${kind}: ${name}`] ??= { all: 0, differs: 0, look: 0, listed: 0, missed: 0 });
         row.all++;
+        // It was on the list before anything was changed.
+        const listed = f.level !== 'fine';
+        if (listed) row.listed++;
         if (found?.level === 'differs' || found?.level === 'look') row[found.level]++;
+        else if (!listed) row.missed++;
       }
   }
 }
@@ -84,7 +88,7 @@ console.log('numbers in the abstracts as they were published:', unchanged);
 console.table(table);
 const sum = (start: string) => {
   const rows = Object.entries(table).filter(([k]) => k.startsWith(start));
-  const of = (k: 'all' | 'differs' | 'look') => rows.reduce((n, [, r]) => n + r[k], 0);
-  return `${start}: ${of('differs') + of('look')} of ${of('all')} shown, ${of('differs')} of them as a difference`;
+  const of = (k: 'all' | 'differs' | 'look' | 'listed' | 'missed') => rows.reduce((n, [, r]) => n + r[k], 0);
+  return `${start}: ${of('differs') + of('look')} of ${of('all')} shown, ${of('differs')} of them as a difference. ${of('listed')} were on the list before the change, and of the others ${of('missed')} were not shown`;
 };
 for (const start of ['mistake, with an error', 'mistake, with a unit', 'harmless']) console.log(sum(start));
