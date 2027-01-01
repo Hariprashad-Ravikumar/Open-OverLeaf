@@ -13,6 +13,18 @@ It is open source under the MIT license. Nothing is paid or locked.
 
 ![A reviewer suggests an edit while the author types, the author accepts it, compiles the paper and switches to the visual editor](docs/screenshots/demo.gif)
 
+## Two projects, now in one
+
+Open-OverLeaf now combines two other projects of mine, [OpenGrammar](https://github.com/Hariprashad-Ravikumar/OpenGrammar) and [AI Research Auditor](https://github.com/Hariprashad-Ravikumar/AI-Research-Auditor), with a LaTeX editor in one final product. Both still exist on their own.
+
+**A writing checker, from OpenGrammar.** OpenGrammar is my writing assistant for Chrome. Open-OverLeaf adapts its rules for wordy phrases, passive voice and long sentences to LaTeX papers, and uses [Harper](https://writewithharper.com) for grammar and spelling. It runs in your browser, needs no extension or server, and is off until you turn it on. [What it checks](#features).
+
+![The writing checker lists spelling, grammar and clarity suggestions beside the LaTeX source and the PDF](docs/screenshots/writing.png)
+
+**A check of your numbers, from AI Research Auditor.** The auditor checks answers about physics papers against their sources. Its number checks are now part of Submit: the results in your abstract and conclusion are compared with the rest of the paper and with the papers you cite. It compares numbers and can't tell whether a claim is right. [How far to trust it](#features).
+
+![The Claims check shows 9.81 in the abstract beside 9.18 in the text, with their line numbers](docs/screenshots/claims.png)
+
 ## Try it
 
 With Docker, which brings its own TeX Live (the image is about 3 GB):
@@ -102,7 +114,7 @@ Choose Overleaf if you don't want to run a server, or if you need single sign-on
 - It reads the words of a paper and leaves out formulas, commands, citations, tables and code. Names and addresses on the title page are left out too.
 - It runs in your browser, in both editions, and sends your text nowhere. It downloads once, about 8 MB, and then needs no connection. The desktop app has it already. Only the button “Rewrite this sentence”, which is there when you set up a model, gives that sentence to the model.
 - It reads US, UK, Australian and Canadian English. It knows many words of the sciences, and it takes an unknown word that a paper writes three times for a term. One press puts a mark away or adds the word to your own list.
-- Grammar and spelling come from [Harper](https://writewithharper.com), copyright 2024 Automattic Inc., under the [Apache license 2.0](client/public/licenses/harper.txt). The rules for papers are part of Open-OverLeaf.
+- Grammar and spelling come from [Harper](https://writewithharper.com), copyright 2024 Automattic Inc., under the [Apache license 2.0](client/public/licenses/harper.txt). The rules for papers are part of Open-OverLeaf. Those for wordy phrases, passive voice and long sentences are adapted from [OpenGrammar](https://github.com/Hariprashad-Ravikumar/OpenGrammar).
 
 **Checking your numbers**
 
