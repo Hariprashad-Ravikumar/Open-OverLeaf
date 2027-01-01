@@ -11,7 +11,7 @@ It is open source under the MIT license. Nothing is paid or locked.
 
 > Open-OverLeaf is an independent project. It is not affiliated with or endorsed by Overleaf. Overleaf is a trademark of its owner, and the name is used here only to say what this project is an alternative to. Open-OverLeaf shares no code with Overleaf.
 
-![A reviewer suggests an edit while the author types, the author accepts it, compiles the paper and switches to the visual editor](docs/screenshots/demo.gif)
+<p align="center"><img src="docs/screenshots/launch.gif" width="560" alt="Launch video for Open-OverLeaf 0.3.0, playing as a moving picture"></p>
 
 ## Two projects, now in one
 
