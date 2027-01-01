@@ -198,6 +198,7 @@
   flex: 1;
   min-width: 0;
   display: flex;
+  box-shadow: var(--shadow-work);
 }
 .work-text {
   flex: 0 1 auto;
@@ -216,7 +217,7 @@
 .read-pane {
   flex: 1;
   container: pdf / inline-size;
-  background: var(--canvas);
+  background: transparent;
 }
 /* A hairline that is easier to grab than it looks. */
 .divider {

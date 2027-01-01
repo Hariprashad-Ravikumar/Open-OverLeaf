@@ -350,7 +350,7 @@ label.inline {
 }
 [data-theme='dark'] .seg button.active,
 [data-theme='dark'] .seg button.active:hover:not(:disabled) {
-  background: #3a3f47;
+  background: #37433f;
 }
 .seg.small {
   margin: 0;
@@ -625,7 +625,7 @@ label.inline {
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  background: #23272f;
+  background: #1f2a28;
   color: #f3f4f7;
   padding: 9px 14px;
   border-radius: 10px;
@@ -636,7 +636,7 @@ label.inline {
   pointer-events: auto;
 }
 [data-theme='dark'] .toast {
-  background: #2d333f;
+  background: #2b3936;
 }
 .toast .icon {
   margin-top: 2px;

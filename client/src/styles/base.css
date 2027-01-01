@@ -19,6 +19,20 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+/* The desk lies behind the whole window and stays put while a list scrolls. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--desk);
+}
+@media print {
+  body::before {
+    display: none;
+  }
+}
 body.resizing {
   cursor: col-resize;
   user-select: none;
@@ -130,6 +144,9 @@ kbd {
 }
 /* Windows with high contrast takes away every background and shadow. Lines stay, so what is chosen, floats or is on gets one. */
 @media (forced-colors: active) {
+  body::before {
+    display: none;
+  }
   :is(.menu, .modal, .palette, .toast, .sheet, .note-pop, .page-pop, .error-strip, .pdf-find, .cm-tooltip, .mention-list, .switch) {
     border: 1px solid CanvasText;
   }

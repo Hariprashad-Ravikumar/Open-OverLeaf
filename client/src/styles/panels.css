@@ -348,7 +348,7 @@ button.fold:focus-visible::after {
   width: 100%;
   justify-content: flex-start;
   border: none;
-  background: var(--canvas);
+  background: transparent;
   min-height: 28px;
   padding: 3px 8px 3px 5px;
   font-size: 13px;

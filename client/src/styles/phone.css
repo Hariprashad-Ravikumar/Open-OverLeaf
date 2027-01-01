@@ -54,7 +54,8 @@ body:has(.phone-bar) .toast:not(:last-child) {
   position: absolute;
   inset: 0;
   z-index: 20;
-  background: var(--canvas);
+  background: var(--desk), var(--canvas);
+  background-attachment: fixed;
 }
 .ed.phone .topbar {
   grid-template-columns: minmax(0, 1fr) auto;

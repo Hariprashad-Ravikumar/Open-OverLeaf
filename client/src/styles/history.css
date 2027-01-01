@@ -45,7 +45,8 @@
   top: 0;
   z-index: 1;
   padding: 12px 8px 4px;
-  background: var(--canvas);
+  background: var(--desk), var(--canvas);
+  background-attachment: fixed;
   color: var(--ink-2);
   font-size: 13px;
   font-weight: 600;

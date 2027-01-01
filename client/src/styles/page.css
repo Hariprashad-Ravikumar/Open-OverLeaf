@@ -303,7 +303,8 @@ span.read-by {
 .page-tab {
   height: 100dvh;
   display: flex;
-  background: var(--canvas);
+  background: var(--desk), var(--canvas);
+  background-attachment: fixed;
   container: pdf / inline-size;
 }
 .page-tab .pdf-toolbar .small {

@@ -14,30 +14,30 @@
   --gap: 8px;
 
   /* The desk, the sheets on it, and quiet areas on a sheet. */
-  --canvas: #ecedeb;
-  --surface: #ffffff;
-  --surface-2: #f6f6f4;
-  --hover: rgba(27, 29, 34, 0.055);
-  --pressed: rgba(27, 29, 34, 0.095);
-  --line: #dcddd9;
-  --line-strong: #c3c5bf;
+  --canvas: #ebe6dd;
+  --surface: #fffdf9;
+  --surface-2: #f7f3ec;
+  --hover: rgba(30, 38, 34, 0.055);
+  --pressed: rgba(30, 38, 34, 0.095);
+  --line: #ddd6c9;
+  --line-strong: #c3bbab;
   /* The edge of a field, and a switch that is off: 3 to 1 on every sheet. */
-  --field-line: #7c807a;
+  --field-line: #737064;
 
-  --ink: #1b1d22;
-  --ink-2: #484c55;
-  --ink-3: #5a5e66;
+  --ink: #1a211f;
+  --ink-2: #444c48;
+  --ink-3: #4f5653;
 
   /* Ink for the one thing to press. Blue only for where you are and what you can follow. */
-  --brand: #1b2a4e;
-  --brand-hover: #2a3d6c;
-  --on-brand: #ffffff;
-  --logo-fold: #8d9cc4;
-  --accent: #1d56b8;
-  --accent-hover: #17479a;
-  --accent-ink: #1a4c9f;
-  --accent-soft: #e5ecf7;
-  --accent-line: #b3c7e8;
+  --brand: #103f40;
+  --brand-hover: #1b5a59;
+  --on-brand: #fbf9f4;
+  --logo-fold: #cf8b58;
+  --accent: #0c6a72;
+  --accent-hover: #09555c;
+  --accent-ink: #095860;
+  --accent-soft: #dbecea;
+  --accent-line: #a3cbc7;
   --on-accent: #ffffff;
 
   /* Red pencil: taken out, or wrong. Green: put in, or done. Ochre: a comment. */
@@ -47,60 +47,71 @@
   --amber: #765400;
   --amber-solid: #946c00;
   --amber-soft: #fbf1d6;
-  --green: #0b6438;
-  --green-solid: #0b6b3a;
-  --green-soft: #e2f1e8;
+  --green: #356416;
+  --green-solid: #3b6e19;
+  --green-soft: #e6efd8;
 
   --shadow-pane: 0 0 0 1px var(--line);
-  --shadow-sheet: 0 0 0 1px rgba(27, 29, 34, 0.09), 0 1px 3px rgba(27, 29, 34, 0.12);
-  --shadow-pop: 0 0 0 1px rgba(27, 29, 34, 0.1), 0 6px 14px rgba(27, 29, 34, 0.08), 0 18px 44px rgba(27, 29, 34, 0.16);
+  --shadow-sheet: 0 0 0 1px rgba(54, 40, 20, 0.09), 0 2px 5px rgba(54, 40, 20, 0.1), 0 14px 30px -10px rgba(54, 40, 20, 0.22);
+  --shadow-pop: 0 0 0 1px rgba(54, 40, 20, 0.1), 0 6px 14px rgba(54, 40, 20, 0.09), 0 20px 48px rgba(54, 40, 20, 0.18);
 
-  --editor-active: rgba(27, 29, 34, 0.035);
-  --editor-selection: rgba(29, 86, 184, 0.18);
-  --editor-match: rgba(29, 86, 184, 0.14);
+  --editor-active: rgba(60, 48, 24, 0.035);
+  --editor-selection: rgba(12, 106, 114, 0.18);
+  --editor-match: rgba(12, 106, 114, 0.14);
   --search-match: rgba(236, 178, 0, 0.36);
   --comment-bg: rgba(236, 184, 20, 0.26);
   --comment-line: #946c00;
   /* Dots under words: a slip in the language, and something that could be better. 3 to 1 on a sheet. */
-  --prose-wrong: #1d56b8;
-  --prose-better: #7c807a;
-  --cm-command: #1f4796;
-  --cm-keyword: #1b2a4e;
-  --cm-atom: #7a2a6b;
-  --cm-number: #6b4a12;
-  --cm-comment: #5e626a;
-  --cm-bracket: #5e626a;
-  --cm-env: #6b4a12;
-  --cm-string: #7a2a6b;
+  --prose-wrong: #0c6a72;
+  --prose-better: #7b776b;
+  --cm-command: #095c66;
+  --cm-keyword: #103f40;
+  --cm-atom: #8a2d52;
+  --cm-number: #754608;
+  --cm-comment: #5d645f;
+  --cm-bracket: #5d645f;
+  --cm-env: #754608;
+  --cm-string: #8a2d52;
   --cm-error: #a8261c;
-  --pdf-bg: #e0e1de;
+  /* The work sheet lifting off the desk. */
+  --shadow-work: 0 0 30px -12px rgba(54, 40, 20, 0.28);
+  --pdf-bg: #dfd9ce;
+  /* The desk under everything: lamplight from the top left, two faint pools of color and paper grain.
+     Only the desk has them. Sheets, where people read and write, stay one plain color. */
+  --glow-lamp: rgba(255, 250, 235, 0.9);
+  --glow-cool: rgba(16, 106, 110, 0.1);
+  --glow-warm: rgba(196, 112, 52, 0.1);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .35 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  --desk:
+    var(--grain), radial-gradient(70% 60% at 8% 0%, var(--glow-lamp), transparent 70%),
+    radial-gradient(55% 55% at 100% 100%, var(--glow-cool), transparent 72%), radial-gradient(45% 40% at 96% 0%, var(--glow-warm), transparent 70%);
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --canvas: #15171b;
-  --surface: #1c1f24;
-  --surface-2: #23272d;
-  --hover: rgba(226, 229, 220, 0.07);
-  --pressed: rgba(226, 229, 220, 0.12);
-  --line: #30343b;
-  --line-strong: #474c55;
-  --field-line: #72777f;
+  --canvas: #101615;
+  --surface: #171e1d;
+  --surface-2: #1e2725;
+  --hover: rgba(222, 232, 224, 0.07);
+  --pressed: rgba(222, 232, 224, 0.12);
+  --line: #2a3533;
+  --line-strong: #42504d;
+  --field-line: #6e7c78;
 
-  --ink: #dfe1dc;
-  --ink-2: #b0b4b6;
-  --ink-3: #989ca2;
+  --ink: #e3e4dc;
+  --ink-2: #b3bbb5;
+  --ink-3: #99a39d;
 
-  --brand: #a9bde8;
-  --brand-hover: #bccbee;
-  --on-brand: #131a2b;
-  --logo-fold: #5d72a6;
-  --accent: #7ea2e6;
-  --accent-hover: #93b2ec;
-  --accent-ink: #a6c0f0;
-  --accent-soft: #26324a;
-  --accent-line: #45597f;
-  --on-accent: #10151f;
+  --brand: #95d2ca;
+  --brand-hover: #b0e0d9;
+  --on-brand: #0a1c1b;
+  --logo-fold: #a86f47;
+  --accent: #66c0b9;
+  --accent-hover: #85cfc9;
+  --accent-ink: #92d5ce;
+  --accent-soft: #1a3735;
+  --accent-line: #31605c;
+  --on-accent: #07171a;
 
   --red: #f0958b;
   --red-solid: #b83c30;
@@ -108,31 +119,41 @@
   --amber: #e2b95a;
   --amber-solid: #b98900;
   --amber-soft: #37301c;
-  --green: #7fcb9c;
-  --green-solid: #2c8a57;
-  --green-soft: #1d3327;
+  --green: #a8cd7c;
+  --green-solid: #4d872b;
+  --green-soft: #253120;
 
   --shadow-pane: 0 0 0 1px var(--line);
-  --shadow-sheet: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  --shadow-sheet: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 16px 34px -12px rgba(0, 0, 0, 0.7);
   --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 16px 40px rgba(0, 0, 0, 0.55);
 
-  --editor-active: rgba(226, 229, 220, 0.04);
-  --editor-selection: rgba(126, 162, 230, 0.23);
-  --editor-match: rgba(126, 162, 230, 0.24);
+  --editor-active: rgba(222, 232, 224, 0.04);
+  --editor-selection: rgba(102, 192, 185, 0.23);
+  --editor-match: rgba(102, 192, 185, 0.23);
   --search-match: rgba(226, 178, 40, 0.2);
   --comment-bg: rgba(226, 178, 40, 0.2);
   --comment-line: #c99a10;
-  --prose-wrong: #7ea2e6;
-  --prose-better: #868c95;
-  --cm-command: #9db9f0;
-  --cm-keyword: #c4d2f4;
-  --cm-atom: #dda3d0;
-  --cm-number: #d9b57c;
-  --cm-comment: #a8adb7;
-  --cm-bracket: #a8adb7;
-  --cm-env: #d9b57c;
-  --cm-string: #dda3d0;
+  --prose-wrong: #66c0b9;
+  --prose-better: #85908b;
+  --cm-command: #85ced0;
+  --cm-keyword: #c0e4df;
+  --cm-atom: #e6a8bf;
+  --cm-number: #dcb777;
+  --cm-comment: #a3b0aa;
+  --cm-bracket: #a3b0aa;
+  --cm-env: #dcb777;
+  --cm-string: #e6a8bf;
   --cm-error: #f0958b;
-  --pdf-bg: #101215;
+  --shadow-work: 0 0 34px -12px rgba(0, 0, 0, 0.75);
+  --pdf-bg: #0b0f0e;
+  /* The desk under everything: lamplight from the top left, two faint pools of color and paper grain.
+     Only the desk has them. Sheets, where people read and write, stay one plain color. */
+  --glow-lamp: rgba(74, 150, 138, 0.13);
+  --glow-cool: rgba(40, 110, 120, 0.1);
+  --glow-warm: rgba(188, 118, 66, 0.09);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .35 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  --desk:
+    var(--grain), radial-gradient(70% 60% at 8% 0%, var(--glow-lamp), transparent 70%),
+    radial-gradient(55% 55% at 100% 100%, var(--glow-cool), transparent 72%), radial-gradient(45% 40% at 96% 0%, var(--glow-warm), transparent 70%);
   color-scheme: dark;
 }

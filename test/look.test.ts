@@ -36,6 +36,14 @@ for (const [name, theme] of [
     // On the line that the cursor is in as well.
     for (const mark of ['prose-wrong', 'prose-better'])
       for (const under of ['surface', 'editor-active']) enough(`${mark} on ${under}`, c(mark), c(under, 'surface'), 3);
+    // On the desk, also where two pools of color overlap.
+    const pool = (n: string, under: Rgb) => color(theme, n, under);
+    const pooled = pool('glow-warm', pool('glow-cool', c('canvas')));
+    for (const ink of ['ink', 'ink-2', 'ink-3']) {
+      enough(`${ink} on the desk's pools`, c(ink), pooled, 4.5);
+      enough(`${ink} under the lamp`, c(ink), pool('glow-lamp', c('canvas')), 4.5);
+    }
+    enough('field-line on the desk', c('field-line'), pooled, 3);
     enough('ink-3 on something pressed', c('ink-3'), c('pressed', 'canvas'), 4.5);
     for (const ink of ['cm-comment', 'cm-command', 'cm-string', 'cm-atom', 'cm-env', 'ink'])
       for (const under of ['search-match', 'comment-bg', 'editor-selection']) enough(`${ink} on ${under}`, c(ink), c(under, 'surface'), 4.5);

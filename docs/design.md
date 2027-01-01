@@ -42,13 +42,17 @@ Sizes: 12 (the status line, counts and tags), 13 (secondary, and small buttons),
 | `--prose-better`    | Dots under something that could be clearer or more consistent                                                                        |
 | `--field-line`      | The edge of a field and of a chosen part, and a switch that is off                                                                   |
 
-One accent at a time. No gradients, no colored cards. Text needs a contrast of 4.5 to 1 on its background, marks and lines that carry meaning 3 to 1. `test/look.test.ts` checks the colors themselves, and `scripts/tour.mjs` the text on every screen in both themes. Color alone never says anything: a link in a sentence is underlined, the chosen line of a list has a bar beside it, and a file with errors shows how many.
+The colors are petrol ink on warm paper in light, and a lamp on a green-black desk in dark. The accent is teal, the fold of the logo is copper. No purple, and no blue-to-purple fades.
+
+The desk is not flat. `--desk` lays three faint pools of color (`--glow-lamp`, `--glow-cool`, `--glow-warm`) and a paper grain over `--canvas`, behind everything. Sheets stay one plain color, so the source, the page and running text are never read over a pattern.
+
+One accent at a time. No gradients on controls or sheets, no colored cards. Text needs a contrast of 4.5 to 1 on its background, marks and lines that carry meaning 3 to 1. `test/look.test.ts` checks the colors themselves, and `scripts/tour.mjs` the text on every screen in both themes. Color alone never says anything: a link in a sentence is underlined, the chosen line of a list has a bar beside it, and a file with errors shows how many.
 
 ## Space and depth
 
 Everything sits on a 4px grid: 4, 8, 12, 16, 24, 32, 48. Related things are 8 apart, groups 24.
 
-Depth has two levels. Sheets have a hairline (`--shadow-pane`). Things that float for a moment, like menus and windows, have `--shadow-pop`. Nothing else casts a shadow. Corners: 4 for controls, 6 for fields and cards, 10 for windows. Panes run edge to edge and have none.
+Depth has two levels. Sheets have a hairline (`--shadow-pane`), and the pages and the work area lie on the desk with a soft shadow (`--shadow-sheet`, `--shadow-work`). Things that float for a moment, like menus and windows, have `--shadow-pop`. Nothing else casts a shadow. Corners: 4 for controls, 6 for fields and cards, 10 for windows. Panes run edge to edge and have none.
 
 ## Controls
 

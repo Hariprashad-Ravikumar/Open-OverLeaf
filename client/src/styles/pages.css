@@ -244,7 +244,8 @@ span.first-page.skeleton {
   min-height: 48px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--line);
-  background: var(--canvas);
+  background: var(--desk), var(--canvas);
+  background-attachment: fixed;
 }
 .pick-bar b {
   font-weight: 600;
