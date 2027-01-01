@@ -430,7 +430,7 @@ test('what became of the notes stands above the pages, and resolved ones can be 
   me = (await ada.call('GET', '/api/me')).user.id;
   const p = open(`/project/${id}?open=outcome&mode=read`, ada.cookie);
   const line = await p.until(() => p.$('.read-outcome'), 'the line');
-  assert.match(p.text(line), /^Since you read it on \d+ \w+: 2 of your 6 comments are resolved, 1 has an answer, 1 suggestion was accepted\./);
+  assert.match(p.text(line), /^Since you read it on \d+ \w+( \d{4})?: 2 of your 6 comments are resolved, 1 has an answer, 1 suggestion was accepted\./);
   // The address asked for it, so the list is open at once.
   await p.until(() => /Accepted.*wide.*large.*Maya/.test(p.text(p.$('.read-outcome'))), 'the suggestions that were decided');
   const old = await p.until(() => p.$('.page-notes [data-note="c9"]'), 'the resolved one');
@@ -565,10 +565,10 @@ test('a guest sees the pages, how old they are and what changed, and no source',
       return web(url, init);
     };
   });
-  await p.until(() => p.byText('.read-age', /^These pages are from \d+ \w+\. The text has changed since/), 'how old they are');
+  await p.until(() => p.byText('.read-age', /^These pages are from \d+ \w+( \d{4})?\. The text has changed since/), 'how old they are');
   await p.until(() => compiles === 1, 'new pages of the whole paper');
   assert.match(p.w.location.search, /mode=read/, 'whoever reads starts with the pages');
-  await p.until(() => p.byText('.read-outcome', /^The text has changed since you read it on \d+ \w+\. See what changed$/), 'what changed');
+  await p.until(() => p.byText('.read-outcome', /^The text has changed since you read it on \d+ \w+( \d{4})?\. See what changed$/), 'what changed');
   await p.until(() => p.$('[data-page="2"] .page-mark.pin'), 'the dot on the figure');
   assert.equal(p.$$('[data-page="2"] .page-mark').length, 2, 'and no words of its caption');
   // The page that says 1 is the second sheet.
