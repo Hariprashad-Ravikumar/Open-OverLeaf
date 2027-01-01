@@ -5,13 +5,13 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Pull requests welcome](https://img.shields.io/badge/pull_requests-welcome-brightgreen)](CONTRIBUTING.md)
 
+<p align="center"><img src="docs/screenshots/launch.gif" width="560" alt="Launch video for Open-OverLeaf 0.3.0, playing as a moving picture"></p>
+
 Open-OverLeaf is an open-source alternative to Overleaf™: a LaTeX editor that you run yourself. People pay Overleaf for more co-authors, tracked changes, the full history, longer compiles and git or GitHub sync. Open-OverLeaf has all of these for free. The price is that you host it: on your laptop, on a lab server or on a small rented machine.
 
 It is open source under the MIT license. Nothing is paid or locked.
 
 > Open-OverLeaf is an independent project. It is not affiliated with or endorsed by Overleaf. Overleaf is a trademark of its owner, and the name is used here only to say what this project is an alternative to. Open-OverLeaf shares no code with Overleaf.
-
-<p align="center"><img src="docs/screenshots/launch.gif" width="560" alt="Launch video for Open-OverLeaf 0.3.0, playing as a moving picture"></p>
 
 ## Two projects, now in one
 
