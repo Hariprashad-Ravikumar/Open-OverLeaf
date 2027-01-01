@@ -1,0 +1,18 @@
+(node:6631) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+Warning: latexmk was not found, so documents will not compile. Install TeX Live or use the Docker image.
+ok   one shares a project (2.9 s)
+ok   the other opens the link (1.3 s)
+ok   both type in one paragraph at once (1.2 s)
+ok   a picture and a comment arrive (0.1 s)
+(node:6759) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+Warning: latexmk was not found, so documents will not compile. Install TeX Live or use the Docker image.
+ok   without a relay both go on, and rename the same file (3.2 s)
+ok   each compiles for themselves (0.6 s)
+ok   a reader on a phone sees the paper and can not change it (2.0 s)
+ok   the project is there after a reload, and still shared (0.5 s)
+ok   only the files of a paper go to a folder, and only one of the two syncs with it (5.7 s)
+ok   the relay has stored nothing that can be read (0.0 s)
+
+Sharing works in chromium.

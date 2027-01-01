@@ -1,0 +1,19 @@
+ok   the page opens with nothing set up (0.5 s)
+ok   a template becomes a PDF in the browser (2.2 s)
+ok   typing compiles again on its own (1.1 s)
+ok   a mistake shows on its line (2.7 s)
+ok   the source and the PDF point to each other (0.1 s)
+ok   the project is there after a reload (1.5 s)
+ok   the history has a version to go back to (0.3 s)
+ok   the submission check compiles from scratch (1.6 s)
+ok   the numbers of a paper are compared, and nothing leaves the page (0.6 s)
+ok   the source and the PDF can be downloaded (0.6 s)
+ok   the project and a folder keep in step, also after a reload (14.7 s)
+ok   a second tab with the same project is told so (0.9 s)
+ok   the writing checker finds slips, and nothing of it is loaded before (3.1 s)
+ok   it works without a connection (5.7 s)
+     longest pause with the checker 9 ms while typing and 38 ms after it, without it 7 and 42 ms
+ok   typing in a thesis of 60,000 words is as smooth as without the checker (27.3 s)
+ok   the projects page shows the paper and the backup holds it (0.9 s)
+
+Everything works in chromium.
